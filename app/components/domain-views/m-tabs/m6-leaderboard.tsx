@@ -115,7 +115,9 @@ export function M6Leaderboard() {
   const options = data ?? previous;
   const rangeAvailable = enabled && !legacyOnly && rangeConfirmed.current;
   const dataStart = oldest && !upgrading ? rangeStart(oldest.from, oldest.businessZone ?? timeZone) : undefined;
-  const period = rangeDates(range, timeZone);
+  // 旧链接的首月还在等起点时，保留 month 网址和所选月份，不把内部默认值当成用户选择。
+  const filterRange = rangeAvailable && selectedMonth.current ? rangeFromMonth(selectedMonth.current, timeZone, dataStart?.day) ?? range : range;
+  const period = rangeDates(filterRange, timeZone);
   const selectedRange = range.preset !== "thisMonth" || range.explicit === true;
   /** 后端说能看的范围变了，按新授权重读还没读成：旧的组目录不再给。 */
   const [scopeStale, setScopeStale] = useState(false);
@@ -286,11 +288,16 @@ export function M6Leaderboard() {
       if (!next || !active || controller.signal.aborted || liveKey.current !== requestKey) return;
       if (!next.leaderboardContract && selectedRange) { fallbackToMonths(); return; }
       setLastGood({ identity, data: next }); setScopeStale(false);
+      // 月榜没有 effectiveFrom。只有存在更早的开放月，才能在缺少目录时确认整月可用。
+      const needsStart = (month: string) => !dataStart && !next.selectableMonths.some(value => value < month);
+      if (next.leaderboardContract && range.preset === "lastMonth" && next.rankMonth && needsStart(next.rankMonth)) {
+        throw new LeaderboardRangeDataStartUnavailable();
+      }
       if (next.leaderboardContract && selectedMonth.current) {
         const month = selectedMonth.current;
         const converted = next.selectableMonths.includes(month) ? rangeFromMonth(month, next.businessZone, dataStart?.day) : undefined;
         if (!converted) { resetRange(INVALID_ADDRESS); return; }
-        if (converted.preset === "custom" && !dataStart && !next.selectableMonths.some(value => value < month)) {
+        if (converted.preset !== "thisMonth" && needsStart(month)) {
           throw new LeaderboardRangeDataStartUnavailable();
         }
         selectedMonth.current = undefined;
@@ -492,7 +499,7 @@ export function M6Leaderboard() {
   const mineRow = selfRow && selfConfirmed && !query.keyword && !rows.some(row => row.id === selfRow.id) ? selfRow : undefined;
   /* 时间段：快捷项点了立即生效；自定义要点「应用」（ST-16、ST-20）。起止颠倒、越界、超过 92 天时不应用，原因写在框下（ST-19、OP-15）。 */
   const today = businessDay(0, timeZone);
-  const rangeLabel = range.preset === "custom" ? rangeDays(range.from, range.to) : RANGE_PRESETS.find(item => item.value === range.preset)?.label ?? "本月";
+  const rangeLabel = filterRange.preset === "custom" ? rangeDays(filterRange.from, filterRange.to) : RANGE_PRESETS.find(item => item.value === filterRange.preset)?.label ?? "本月";
   const draftProblem = rangeDraft.from && rangeDraft.to ? rangeProblem(rangeDraft.from, rangeDraft.to, today, dataStart) : undefined;
   const rangeBlocked = !rangeDraft.from || !rangeDraft.to ? "先选开始和结束日期" : draftProblem?.replace(/。$/, "");
   /** 列表现在用的起止日（跨过数据起点时从起点算）：打开「自定义」时先填好它，只改一头就能应用；和它一样不算未应用。 */
@@ -520,7 +527,7 @@ export function M6Leaderboard() {
   /** 当前绑定客户不分时间段，沿用日变化。 */
   const showMovement = !rangeAvailable || board === "customers" || range.preset === "thisMonth";
   /** 「清除筛选」可用：时间段不是「本月」（点过的「本月」也算默认）、范围不是全员榜、币种不是 USDT，或有已提交的搜索。当前绑定客户页签上时间段置灰，不算条件（ST-22）。 */
-  const filtered = board !== "customers" && range.preset !== "thisMonth" || query.scope !== "all" || query.currency !== "USDT" || !!query.keyword;
+  const filtered = board !== "customers" && filterRange.preset !== "thisMonth" || query.scope !== "all" || query.currency !== "USDT" || !!query.keyword;
   const clearFilters = () => {
     closeDetail(); setNotice(undefined); setKeyword("");
     if (board !== "customers") {
@@ -593,7 +600,7 @@ export function M6Leaderboard() {
               <span id={rangeHintId} className="m6-range-note">不分时间段</span>
             </span>
             : <span className="m6-range">
-              <Segments<RangePreset> label="时间段" value={rangeDraft.open ? "custom" : range.preset} onChange={pickRange} items={RANGE_PRESETS} describedBy={rangeHintId} />
+              <Segments<RangePreset> label="时间段" value={rangeDraft.open ? "custom" : filterRange.preset} onChange={pickRange} items={RANGE_PRESETS} describedBy={rangeHintId} />
               <span id={rangeHintId} className="m6-range-note">{zoneLabel}</span>
             </span>}>
           {board !== "customers" && rangeDraft.open && <div className="rd-filter-line m6-range-custom">
