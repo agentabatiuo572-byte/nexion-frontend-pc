@@ -13,7 +13,7 @@ import { SupportAvatar, advisorAvatarPath } from "./support-avatar";
 
 /** D-7: a routine first assignment gets a preset reason; it can still be edited. */
 const FIRST_ASSIGNMENT_REASON = "新客户首次咨询分配";
-type Assignment = { targetName: string; request: Parameters<typeof supportClient.transfer>[0] };
+type Assignment = { targetName: string; targetNameIdentity?: SupportAgentCandidate["nameIdentity"]; request: Parameters<typeof supportClient.transfer>[0] };
 const assignmentCommands = createPendingMutationStore<SupportIntent<Assignment>>({
   storageKey: "nexion-m3-first-assignment-v1", retainExpiredRecords: true,
   isValidRecord: row => typeof row.payload?.targetName === "string" && row.payload.request?.customers?.length === 1,
@@ -64,7 +64,7 @@ export function AssignAdvisorDialog({ adminId, customerId, customerName, canWrit
 
   function assign() {
     if (isRobot || item?.robot || !item || !chosen || !reasonOk || saving || !canWrite) return;
-    void command.run("submit", { targetName: chosen.name, request: {
+    void command.run("submit", { targetName: chosen.name, targetNameIdentity: chosen.nameIdentity, request: {
       targetAgentAdminId: chosen.adminId, customers: [{ id: customerId, expectedAssignmentId: null, expectedVersion: item.version }], reason: reason.trim(),
     } });
   }

@@ -47,7 +47,11 @@ import { ASSIGNMENT_SOURCE_LABELS, type SupportAssignmentSource } from "@/lib/ad
 import { INVITATION_REREAD_BLOCK, inviterDetailView, supportCountsView, supportLevels } from "@/app/components/invitation/wiring";
 
 const statusText = { READY: "已加载", UNKNOWN: "未知", FORBIDDEN: "无权限", ERROR: "加载失败" };
-const asRows = (value: unknown): Record<string, unknown>[] => Array.isArray(value) ? value.filter(v => v && typeof v === "object") : [];
+function asRows<T extends Record<string, unknown>>(value: T[] | undefined): T[];
+function asRows(value: unknown): Record<string, unknown>[];
+function asRows(value: unknown): Record<string, unknown>[] {
+  return Array.isArray(value) ? value.filter(v => v && typeof v === "object") : [];
+}
 const EMPTY = "—";
 const show = (value: unknown): string => value == null || value === "" || value === "-" ? EMPTY : typeof value === "boolean" ? value ? "是" : "否" : typeof value === "string" || typeof value === "number" ? String(value) : EMPTY;
 // M-12: compact stamps; the panel states once that times are Beijing time.
@@ -572,7 +576,10 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
   const cumulativeReason = perfOfProfile.cumulative.state === "unavailable" ? perfOfProfile.cumulative.reason : perfOfProfile.cumulative.state === "partial" ? "有数据没核完" : undefined;
   const firstSource = firstConfirmed ? perfOfProfile.firstSource ?? (statistics?.first.kind === "DEPOSIT" ? "充值" : statistics?.first.kind === "DEVICE_PURCHASE" ? "购机" : "-") : "-";
   // 会话缺名字时 owner 是占位「Unassigned」，不当名字显示（F01）。
-  const advisorName = service?.agentName ?? (conversation?.owner !== "Unassigned" ? conversation?.owner : undefined);
+  const advisor = service?.agentName != null
+    ? { name: service.agentName, agentIdentity: service.agentIdentity }
+    : conversation?.owner !== "Unassigned" ? { name: conversation?.owner, agentIdentity: conversation?.ownerAgentIdentity } : undefined;
+  const advisorName = advisor?.name;
   const canSeeAssignmentSource = session?.role === "super" || session?.role === "superadmin" || Boolean(session?.supportReadModes?.some(mode => mode === "PERSONAL" || mode === "MANAGED"));
   const assignmentSource = canSeeAssignmentSource && Object.hasOwn(ASSIGNMENT_SOURCE_LABELS, String(service?.assignmentSource)) ? ASSIGNMENT_SOURCE_LABELS[String(service?.assignmentSource) as SupportAssignmentSource] : undefined;
   const advisorId = typeof service?.agentAdminId === "number" ? service.agentAdminId : conversation?.ownerAdminId;
@@ -864,7 +871,7 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
       <p className="rd-form-group-title">自定义标签</p><div className="m3-profile-tags">{Array.isArray(annotations?.customTags)&&annotations.customTags.map(t=><span key={String(t)}>{show(t)} {!readOnlyAnnotations && <IconButton aria-label={`删除标签 ${show(t)}`} disabled={!writable||writing||annotationsStale} disabledReason={writable && !writing && !annotationsStale ? annotationBlock ?? invitationWriteBlock : undefined} onClick={()=>void annotate(id=>ctx.removeCustomerTag(id,String(t)),()=>{})}><Icon name="x" size={12}/></IconButton>}</span>)}</div>
       {writable&&<div className="m3-profile-editor"><Field label="新标签">{control=><Input {...control} value={tag} maxLength={30} disabled={!writable||writing||statisticsRetrying||annotationsStale||Boolean(annotationBlock)} onChange={e=>setTag(e.target.value)}/>}</Field><Button size="sm" disabled={!writable||writing||annotationsStale||!tag.trim()} disabledReason={writable && !writing && !annotationsStale && tag.trim() ? annotationBlock ?? invitationWriteBlock : undefined} onClick={()=>void annotate(id=>ctx.addCustomerTag(id,tag.trim()),()=>setTag(""))}>添加标签</Button></div>}
       {asRows(annotations?.notes).length === 0 ? <p className="m-admin-muted">暂无内部备注。</p> : <Timeline label="内部备注" entries={asRows(annotations?.notes).map((r,i) => ({
-        id: String(r.id ?? i), actor: show(r.authorName ?? r.author), at: String(r.createdAt ?? ""),
+        id: String(r.id ?? i), actor: show(r.authorName ?? r.author), actorIdentity: r.authorIdentity, at: String(r.createdAt ?? ""),
         action: <div className="m3-profile-note-event"><span className="rd-pre">{show(r.text)}</span>{!readOnlyAnnotations && <Button size="sm" disabled={!writable||writing||annotationsStale} disabledReason={writable && !writing && !annotationsStale ? annotationBlock ?? invitationWriteBlock : undefined} onClick={()=>ctx.openActionConfirm({action:"删除内部备注",briefKind:"note-delete",detail:"删除后这条备注不再显示。",facts:<Facts><Fact k="客户">{userNicknameText(show(identity?.nickname), identity?.phoneMasked)}</Fact><Fact k="备注内容">{show(r.text)}</Fact></Facts>,effect:<><StatusTag tone="progress" filled>立即生效</StatusTag><IrreversibleTag/></>,confirmLabel:"确认删除备注",confirmTone:"danger",reasonMin:8,reasonMax:200,run:async(reason)=>{let failure="";if(!await annotate(id=>ctx.removeCustomerNote(id,String(r.id),reason,message=>{failure=message;}),()=>{},true))throw new Error(failure||"备注没有删除成功，请核对客户归属和原备注。");return true;}})}>删除备注</Button>}</div>,
       }))} />}
       {writable&&<div className="m3-profile-editor"><Field label="新内部备注">{control=><Textarea {...control} value={note} maxLength={1000} disabled={!writable||writing||statisticsRetrying||annotationsStale||Boolean(annotationBlock)} onChange={e=>setNote(e.target.value)}/>}</Field><Button size="sm" disabled={!writable||writing||annotationsStale||!note.trim()} disabledReason={writable && !writing && !annotationsStale && note.trim() ? annotationBlock ?? invitationWriteBlock : undefined} onClick={()=>void annotate(id=>ctx.addCustomerNote(id,note.trim()),()=>setNote(""))}>保存备注</Button></div>}
@@ -879,6 +886,7 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
         : !conversation.detailReady ? <p role={messageError ? "alert" : "status"}>{messageError ? `服务记录加载失败：${messageError}` : "正在加载服务记录…"}{messageError && <Button size="sm" onClick={onRetryMessages}>重试服务记录</Button>}</p>
         : <Timeline label="最近服务记录" entries={conversation.messages.slice(-4).map((message,index) => ({
           id: String(message.id ?? index),
+          actorIdentity: message.sourceSenderType === "AGENT" ? message.senderIdentity : undefined,
           actor: message.sourceSenderType === "SYSTEM" || message.sourceSenderType === "INTERNAL" ? "系统" : message.sender === "agent" ? message.agentName || "历史专属客服" : conversation.customer || "客户",
           at: Number.isFinite(message.ts) && message.ts > 0 ? new Date(message.ts).toISOString() : "",
           action: <span className="rd-pre">{message.kind === "IMAGE" ? "[图片]" : message.text || "服务记录无正文"}</span>,

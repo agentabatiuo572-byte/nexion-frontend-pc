@@ -566,7 +566,7 @@ export function InitiateModal({
 
 /* ============ 跨坐席转交(选目标 + 转交原因)============
  * 例行内部交接:不弹操作确认(MC)、不写 A2 审计;转交原因记入会话系统消息。 */
-type TransferAgentOption = { id: string; name: string; position?: string };
+type TransferAgentOption = { id: string; name: string; nameIdentity?: InitiateIdentity["nameIdentity"]; position?: string };
 export type TransferPayload = { to: TransferTarget; reason: string };
 export function TransferModal({
   currentOwnerId,

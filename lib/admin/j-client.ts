@@ -1,3 +1,4 @@
+import { parseAdminIdentity, type AdminIdentity } from "./admin-identity";
 import { GIFT_CODE_GATE, hasCompleteGateKeys, type J1GateKey } from "./j1-gates";
 import { isDeterministicRejection, isIdempotencyOutcomeOpen, outcomeStaysUnknown } from "@/lib/admin/outcome-classification";
 import { formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
@@ -919,10 +920,10 @@ export type KillSwitchOverview = {
   sources: string[];
 };
 
-export type GeoCountry = { cc: string; name: string; reason: string; status: string; operator: string; updatedAt: string; activeUsers: number; walletUsdt: string };
+export type GeoCountry = { cc: string; name: string; reason: string; status: string; operator: string; operatorIdentity?: AdminIdentity | null; updatedAt: string; activeUsers: number; walletUsdt: string };
 export type GeoCountryOption = { value: string; label: string; source: string; activeUsers: number; walletUsdt: string };
 export type GeoEdgeSourceOption = { value: string; label: string; description: string; healthy: boolean; healthStatus: string; sampleCount: number };
-export type GeoRecentChange = { action: string; resourceType: string; resourceId: string; operator: string; reason: string; beforeValue: string; afterValue: string; createdAt: string };
+export type GeoRecentChange = { action: string; resourceType: string; resourceId: string; operator: string; operatorIdentity?: AdminIdentity | null; reason: string; beforeValue: string; afterValue: string; createdAt: string };
 export type GeoEndpoint = {
   key: string;
   ep: string;
@@ -1152,6 +1153,7 @@ export type SopExecution = {
   mode: string;
   steps: string[];
   operator: string;
+  operatorIdentity?: AdminIdentity | null;
   roleGate: string;
   executionId?: string;
   executionGeneration?: number;
@@ -1533,6 +1535,7 @@ function normalizeGeo(raw: unknown): GeoBlockOverview {
     reason: str(row.reason),
     status: requiredText(row.status, `${field}.${index}.status`),
     operator: str(row.operator),
+    operatorIdentity: parseAdminIdentity(row.operatorIdentity),
     updatedAt: str(row.updatedAt),
     activeUsers: requiredNum(row.activeUsers, `${field}.${index}.activeUsers`),
     walletUsdt: requiredDecimalText(row.walletUsdt, `${field}.${index}.walletUsdt`),
@@ -1607,6 +1610,7 @@ function normalizeGeo(raw: unknown): GeoBlockOverview {
       resourceType: str(row.resourceType),
       resourceId: str(row.resourceId),
       operator: str(row.operator),
+      operatorIdentity: parseAdminIdentity(row.operatorIdentity),
       reason: str(row.reason),
       beforeValue: str(row.beforeValue),
       afterValue: str(row.afterValue),
@@ -1928,6 +1932,7 @@ function normalizeSopExecution(raw: unknown): SopExecution {
     mode: requiredText(row.mode, "sop.execution.mode"),
     steps: requiredStringArrayAllowEmpty(row.steps, "sop.execution.steps"),
     operator: str(row.operator),
+    operatorIdentity: parseAdminIdentity(row.operatorIdentity),
     roleGate: str(row.roleGate),
     executionId: str(row.executionId),
     executionGeneration,

@@ -48,6 +48,7 @@ type CopyRow = {
   revision?: number; usedVersionKeys?: string[];
 };
 type VersionRow = {
+  operatorIdentity?: CopyAbOverview["versions"][number]["operatorIdentity"];
   copyKey: string; v: string; st: string; chain: string; ts: string; at?: string | null;
   zh: string; en: string; vi: string; copyPosition?: string; surface: string;
   audience: string; audienceTarget?: CopyAudienceTarget | null; estimatedAudience?: number; trafficSplit: string; versionNote: string;
@@ -438,6 +439,7 @@ export function I1CopyAb({ ctx, errorText }: { ctx: ICtx; errorText?: string | n
     v: row.version,
     st: row.status,
     chain: row.chain,
+    operatorIdentity: row.operatorIdentity,
     // The existing caption is storage-local Beijing time. Keep legacy labels unparsed;
     // a new explicit null must not invent a last-operation time from creation or today.
     ts: row.updatedAt === undefined ? row.ts : row.updatedAt?.replace("T", " ").slice(0, 16) ?? "",

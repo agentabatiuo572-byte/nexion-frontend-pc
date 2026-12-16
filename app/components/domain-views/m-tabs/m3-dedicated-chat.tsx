@@ -516,7 +516,8 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
   const hasOwn = visible.some((convo) => convo.ownerAdminId === adminId);
   const reviewing = canReviewAll && (scopeView ?? (hasOwn && listTab !== "unassigned" ? "mine" : "team")) === "team";
   const scoped = useMemo(() => !canReviewAll ? visible : reviewing ? visible.filter((convo) => convo.ownerAdminId !== adminId && (!agentFilter || convo.ownerAdminId === agentFilter)) : visible.filter((convo) => convo.ownerAdminId === adminId), [visible, canReviewAll, reviewing, agentFilter, adminId]);
-  const teamAgents = useMemo(() => [...new Map(visible.filter((convo) => convo.ownerAdminId && convo.ownerAdminId !== adminId).map((convo) => [convo.ownerAdminId!, convo.owner])).entries()], [visible, adminId]);
+  const teamAgents = useMemo(() => Array.from(new Map(visible.filter((convo) => convo.ownerAdminId && convo.ownerAdminId !== adminId)
+    .map((convo) => [convo.ownerAdminId!, convo])), ([id, convo]) => [id, convo.owner, convo.ownerAgentIdentity] as const), [visible, adminId]);
   const customerRows = customerConversations(scoped);
   // 「我接待中」 needs the inbox holder field (B15); hidden while the backend does not send it.
   const holderKnown = customerRows.some(row => row.holder !== undefined);
@@ -1749,7 +1750,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
         ...(currentReplyTarget && (intent === "SERVICE" || includeCurrentReply) ? [currentReplyTarget] : []),
         ...closedReplyTargets,
       ];
-      const message: SessionMsg = { ts: Date.now(), sender: "agent", agentName: session?.operator || session?.username || selected.owner, text: body, kind, attachmentId, skuId:kind==="SKU"&&contentChoice?.kind==="SKU"?contentChoice.skuId:undefined, linkTarget:kind==="LINK"&&contentChoice?.kind==="LINK"?contentChoice.linkTarget:undefined, intent, clientMessageId: crypto.randomUUID(), replyTargets: replyTargets.length ? replyTargets : undefined };
+      const message: SessionMsg = { ts: Date.now(), sender: "agent", agentName: session?.operator || session?.username || selected.owner, senderIdentity: session?.operatorIdentity, text: body, kind, attachmentId, skuId:kind==="SKU"&&contentChoice?.kind==="SKU"?contentChoice.skuId:undefined, linkTarget:kind==="LINK"&&contentChoice?.kind==="LINK"?contentChoice.linkTarget:undefined, intent, clientMessageId: crypto.randomUUID(), replyTargets: replyTargets.length ? replyTargets : undefined };
       return { conversationId: selected.id, customerId: customerIdOf(selected), key: newKey(), body, draftSlot: targetKey, draftDetached: kind !== "IMAGE", originalDraft: kind !== "IMAGE" && draft !== body ? draft : undefined, intent, kind, attachmentId, message, expectedAssignmentId: currentProfileDetail!.assignmentId!, expectedStatus: currentStatus, expectedVersion: currentVersion, ...(chosenStrongReminder && { strongReminder: true as const }) };
     })();
     const slot = retry ? activeEntry!.row.fingerprint : replySlot(adminId, customerIdOf(selected));

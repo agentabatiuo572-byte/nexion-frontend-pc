@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useEffectEvent, useMemo, useState } from "react";
+import { parseAdminIdentity, type AdminIdentity } from "@/lib/admin/admin-identity";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { guardedFetch } from "@/lib/admin/error-messages";
 import { fetchExportMaskingOptions } from "@/lib/admin/export-masking";
@@ -36,7 +37,7 @@ const COVERAGE_TEXT: Record<string, string> = { COMPLETE: "完整", PARTIAL: "�
 const STALE_BLOCKED = "这一版数据更新延迟，暂时不能导出。关掉这个框，在页面上刷新到最新一版后再导出。";
 const SCOPES = ["SELF", "MANAGED_GROUPS", "ALL"] as const;
 const STATES = ["PENDING_GENERATION", "PENDING_APPROVAL", "APPROVED", "REJECTED", "WITHDRAWN", "READY", "FAILED", "EXPIRED"] as const;
-type Operator = { id: string; epoch: number; name: string; authorities: readonly string[] };
+type Operator = { id: string; epoch: number; name: string; nameIdentity?: AdminIdentity | null; authorities: readonly string[] };
 type Selection = ExportSelection;
 type Scope = Selection["scope"];
 type ScopeChoice = { scope: Scope; label: string; types: ExportType[] };
@@ -180,12 +181,13 @@ function exportChoices(options: Options, authorities: readonly string[]) {
   return choices;
 }
 
-function exportDialogCatalog(options: Options, choices: Map<string, ScopeChoice>, name: string) {
+function exportDialogCatalog(options: Options, choices: Map<string, ScopeChoice>, operator: Operator) {
   return {
     months: options.months,
     since: options.months.length ? `自 ${businessStamp(Date.parse(options.months.at(-1)!.from))} 起` : "",
     scopes: Array.from(choices, ([value, { label, types }]) => ({ value, label, types })),
-    downloader: name,
+    downloader: operator.name,
+    downloaderIdentity: operator.nameIdentity,
     catalogState: options.months.length ? "ready" as const : "no-months" as const,
     minReasonChars: options.minReasonChars, maxReasonChars: options.maxReasonChars,
   };
@@ -193,7 +195,7 @@ function exportDialogCatalog(options: Options, choices: Map<string, ScopeChoice>
 
 function originalDialog(options: Options, original: SavedSubmit, operator: Operator,
   choices = exportChoices(options, operator.authorities)): ExportDialogData {
-  const catalog = exportDialogCatalog(options, choices, operator.name);
+  const catalog = exportDialogCatalog(options, choices, operator);
   const label = originalScopeLabel(options, original.body, operator.authorities);
   if (label === undefined) return { ...catalog, month: "", scope: "", asOf: "—", items: [], selected: [], originalHidden: true };
   const scope = original.selection.scope;
@@ -260,6 +262,8 @@ function taskParser(operator: Operator) {
     // Legacy task responses may omit the actual mode.
     const masking = type === "CUSTOMER_DETAIL" && !scopeLost && (row.masking === "MASKED" || row.masking === "NONE")
       ? row.masking : undefined;
+    const requesterIdentity = parseAdminIdentity(row.requesterIdentity);
+    const reviewerIdentity = parseAdminIdentity(row.reviewerIdentity);
     const requesterName = scopeLost ? "" : optionalName(row.requesterName);
     const requesterRole = requesterName ? requesterRoleLabel(row.requesterRole) : "";
     const requester = requesterName ? [requesterName, requesterRole].filter(Boolean).join(" · ")
@@ -273,12 +277,14 @@ function taskParser(operator: Operator) {
     return {
       taskId: id(row.taskId), version: integer(row.version), type, mine,
       requester, hasRequesterName: !!requesterName,
+      requesterIdentity: scopeLost ? undefined : requesterIdentity,
       scope: row.scope === null ? null : scopeTitle(row.scope), month: window?.month ?? null, asOf: window?.asOf ?? null,
       rows: nullableNumber(row.rowCount), columns: columns(row.columns, type),
       coverage: row.coverage == null ? null : COVERAGE_TEXT[String(object(row.coverage).status)] ?? null,
       requestReason: row.requestReason == null ? "" : text(row.requestReason), requestedAt: instant(row.requestedAt),
       state: status, masking,
       decidedBy,
+      reviewerIdentity: scopeLost ? undefined : reviewerIdentity,
       decidedAt: approvalTime ? businessStamp(Date.parse(approvalTime)) : undefined,
       decidedAtRaw: approvalTime ? Date.parse(approvalTime) : undefined,
       decisionReason: row.decisionReason == null ? undefined : text(row.decisionReason), failure,
@@ -450,12 +456,12 @@ export function usePerformanceExportPorts(scopeRevision = 0, recordsRefresh = 0)
   const accessReady = access?.key === key;
   const operations = useMemo(() => {
     if (!authorized || !canRequest || !session || !accessReady) return;
-    return exportPorts({ id: String(session.adminId), epoch, name, authorities: session.authorities },
+    return exportPorts({ id: String(session.adminId), epoch, name, nameIdentity: session.operatorIdentity, authorities: session.authorities },
       () => { setAccess(null); setRevision(value => value + 1); },
       options => setAccess(current => current?.key === key ? { ...current, options } : current),
       total => setAccess(current => current?.key === key && current.mineTotal !== total ? { ...current, mineTotal: total } : current),
       maskingOptions);
-  }, [authorized, canRequest, epoch, key, name, accessReady, maskingOptions]);
+  }, [authorized, canRequest, epoch, key, name, session?.operatorIdentity, accessReady, maskingOptions]);
   return useMemo(() => {
     if (!authorized || !canRequest) return null;
     if (!operations || !access) return undefined;
@@ -507,7 +513,7 @@ function exportPorts(operator: Operator, invalidateAccess: () => void, updateOpt
   };
   const submittedTask = (task: ExportTask, masking: Pick<ExportSubmitted, "maskingConflict" | "maskingFallback">): ExportSubmitted => {
     const { type, taskId, state, rows, canDownload, mine, decidedBy, decidedAt, decidedAtRaw, failure, scopeLost, masking: actual } = task;
-    const result = { type, taskId, state, rows, canDownload, mine, decidedBy, decidedAt, decidedAtRaw, failure, scopeLost, masking: actual, ...masking };
+    const result = { type, taskId, state, rows, canDownload, mine, requesterIdentity: task.requesterIdentity, reviewerIdentity: task.reviewerIdentity, decidedBy, decidedAt, decidedAtRaw, failure, scopeLost, masking: actual, ...masking };
     return masking.maskingConflict ? { ...result, ...EXPORT_TASK_MASKING_CONFLICT } : result;
   };
   const parseBatch = (value: unknown, masked?: boolean): { requestId: string; rows: ExportSubmitted[] } => {
@@ -681,7 +687,7 @@ function exportPorts(operator: Operator, invalidateAccess: () => void, updateOpt
       const preview = !restoration && month && scope && types.length
         ? await requestPreview({ month, scope, types: selected, masked: recoveredMasked ?? masked }, previewSignal) : undefined;
       return {
-        ...exportDialogCatalog(options, choices, operator.name), month, scope,
+        ...exportDialogCatalog(options, choices, operator), month, scope,
         asOf: preview?.window ? businessStamp(Date.parse(preview.window.asOf)) : "—",
         items: preview?.items ?? uncheckedItems(restoration ? types : []),
         selected: draft ? selected : selected.filter(type => preview?.items.some(item => item.type === type && !["empty", "stale", "unavailable"].includes(item.check.state))),

@@ -1,3 +1,4 @@
+import { parseAdminIdentity, type AdminIdentity } from "./admin-identity";
 import { isIdempotencyOutcomeOpen, outcomeStaysUnknown } from "@/lib/admin/outcome-classification";
 import { formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
 import { currentAdminOperator } from "@/lib/admin/current-operator";
@@ -237,10 +238,10 @@ export type K1Cluster = {
   nodes: K1Node[];
   edges: K1Edge[];
   reviewNote?: string;
-  pendingApproval?: { action?: string; submittedBy?: string; submittedAt?: string };
+  pendingApproval?: { action?: string; submittedBy?: string; submittedByIdentity?: AdminIdentity | null; submittedAt?: string };
   version: number;
 };
-export type K1WhitelistRow = { cidr: string; note: string; operator: string; expireText: string; active: boolean };
+export type K1WhitelistRow = { cidr: string; note: string; operator: string; operatorIdentity?: AdminIdentity | null; expireText: string; active: boolean };
 export type K1ProtectedEntry = CustomerPhoneFields & {
   entryNo: string;
   userId: number;
@@ -306,7 +307,7 @@ export type K2Row = {
   version: number;
   clusterStatus?: string;
   clusterVersion?: number;
-  pendingApproval?: { action: string | null; submittedBy: string | null; submittedAt: string | null } | null;
+  pendingApproval?: { action: string | null; submittedBy: string | null; submittedByIdentity?: AdminIdentity | null; submittedAt: string | null } | null;
 };
 export type K2ViewGroup = { key: string; label: string; sub: string; head: string[]; note: string; rows: K2Row[] };
 export type K2Stat = { key: string; name: string; value: string; sub: string; tone: string };
@@ -452,7 +453,9 @@ export type K4Model = K4Config & {
   scoreMappings: K4ScoreMappings;
   reason: string;
   createdBy: string;
+  createdByIdentity?: AdminIdentity | null;
   publishedBy: string | null;
+  publishedByIdentity?: AdminIdentity | null;
   createdAt: string;
   publishedAt: string | null;
 };
@@ -491,6 +494,7 @@ export type K4Override = {
   overrideScore: number;
   reason: string;
   operator: string;
+  operatorIdentity?: AdminIdentity | null;
   timeText: string;
   active: boolean;
 } & (
@@ -541,6 +545,7 @@ export type K4ScoreHistory = {
   contributions: K4Contribution[];
   reason: string;
   operator: string;
+  operatorIdentity?: AdminIdentity | null;
   createdAt: string;
 };
 export type K4ScoredUser = {
@@ -969,6 +974,7 @@ function normalizeK1(raw: unknown): MultiAccountOverview {
       pendingApproval: pending && {
         action: pending.action == null ? undefined : requiredK1String(pending.action, `${path}.pendingApproval.action`),
         submittedBy: pending.submittedBy == null ? undefined : requiredK1String(pending.submittedBy, `${path}.pendingApproval.submittedBy`),
+        submittedByIdentity: parseAdminIdentity(pending.submittedByIdentity),
         submittedAt: pending.submittedAt == null ? undefined : requiredK1LocalIsoDateTime(pending.submittedAt, `${path}.pendingApproval.submittedAt`),
       },
       version: requiredK1Integer(row.version, `${path}.version`),
@@ -979,6 +985,7 @@ function normalizeK1(raw: unknown): MultiAccountOverview {
     cidr: requiredK1String(row.cidr, `${path}.cidr`),
     note: requiredK1String(row.note, `${path}.note`, true),
     operator: requiredK1String(row.operator, `${path}.operator`),
+    operatorIdentity: parseAdminIdentity(row.operatorIdentity),
     expireText: requiredK1String(row.expireText, `${path}.expireText`),
     active: requiredK1Boolean(row.active, `${path}.active`),
   }));
@@ -1181,6 +1188,7 @@ function normalizeK2(raw: unknown): ArbitrageOverview {
           pendingApproval = {
             action: pending.action === null ? null : requiredK2String(pending.action, `${rowPath}.pendingApproval.action`),
             submittedBy: pending.submittedBy === null ? null : requiredK2String(pending.submittedBy, `${rowPath}.pendingApproval.submittedBy`),
+            submittedByIdentity: parseAdminIdentity(pending.submittedByIdentity),
             submittedAt: pending.submittedAt === null ? null : requiredK2String(pending.submittedAt, `${rowPath}.pendingApproval.submittedAt`),
           };
         }
@@ -1561,7 +1569,9 @@ function normalizeK4Model(value: unknown, path: string, expectedState?: K4ModelS
     autoEscalateScore,
     reason: requiredK4String(model.reason, `${path}.reason`),
     createdBy: requiredK4String(model.createdBy, `${path}.createdBy`),
+    createdByIdentity: parseAdminIdentity(model.createdByIdentity),
     publishedBy: nullableK4String(model.publishedBy, `${path}.publishedBy`),
+    publishedByIdentity: parseAdminIdentity(model.publishedByIdentity),
     createdAt: requiredK4String(model.createdAt, `${path}.createdAt`),
     publishedAt: nullableK4String(model.publishedAt, `${path}.publishedAt`),
   };
@@ -1574,6 +1584,7 @@ function normalizeK4Override(row: unknown, path: string): K4Override {
     overrideScore: requiredK4Integer(data.overrideScore, `${path}.overrideScore`, 0, 100),
     reason: requiredK4String(data.reason, `${path}.reason`),
     operator: requiredK4String(data.operator, `${path}.operator`),
+    operatorIdentity: parseAdminIdentity(data.operatorIdentity),
     timeText: requiredK4String(data.timeText, `${path}.timeText`),
     active: requiredK4Boolean(data.active, `${path}.active`),
   };
@@ -1828,6 +1839,7 @@ export function normalizeK4User(raw: unknown): K4User {
       contributions: normalizeK4Contributions(row.contributions, `scoreUser.history[${index}].contributions`, historyModelScore),
       reason: requiredK4String(row.reason, `scoreUser.history[${index}].reason`),
       operator: requiredK4String(row.operator, `scoreUser.history[${index}].operator`),
+      operatorIdentity: parseAdminIdentity(row.operatorIdentity),
       createdAt: requiredK4String(row.createdAt, `scoreUser.history[${index}].createdAt`),
     };
   });

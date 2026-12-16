@@ -603,7 +603,12 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
   const [readAt, setReadAt] = useState("");
   const [earningsReadAt, setEarningsReadAt] = useState("");
   const [loadedKey, setLoadedKey] = useState("");
-  const [pending, setPending] = useState<K1PendingCommand[]>([]);
+  const [savedPending, setPending] = useState<K1PendingCommand[]>([]);
+  const operatorIdentity = useAdminAuth(state => state.session?.operatorIdentity);
+  const pending = useMemo(() => savedPending.map(record => ({
+    ...record,
+    operatorIdentity: ownerId !== undefined && record.commandOwnerId === ownerId ? operatorIdentity : undefined,
+  })), [savedPending, ownerId, operatorIdentity]);
   const [retrying, setRetrying] = useState("");
   const [checking, setChecking] = useState("");
   const [pendingNotes, setPendingNotes] = useState<Record<string, string>>({});
@@ -921,7 +926,7 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
       || !session.authorities.some(code => code === "platform_a2_proposal_create" || code === "platform_a2_write")) throw new Error("K1_MAKER_FORBIDDEN");
     return session;
   };
-  const retainApproval = (record: K1PendingCommand) => {
+  const retainApproval = ({ operatorIdentity: _displayOnly, ...record }: K1PendingCommand & { operatorIdentity?: typeof operatorIdentity }) => {
     pendingCommands.remember(record.fingerprint, record.commandKey, record);
     syncPending();
     if (!pendingCommands.isDurablyStored(record.fingerprint, record.commandKey)) throw new Error("浏览器存不下完整原请求，本次没有发送。请保留原记录并查询原操作。");

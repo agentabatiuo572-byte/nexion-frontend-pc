@@ -5,6 +5,7 @@ import { ListChecks } from "lucide-react";
 import { ListBand, Conclusion, InlineRetry, Drawer, Decision, Button, Table, Th, Tr, Td } from "@/app/components/rd";
 import { focusFrame } from "@/app/components/rd/block-state";
 import { SupportAvatar, advisorAvatarPath } from "./support-avatar";
+import type { MSupportAgent } from "@/lib/admin/m-client";
 import type { SessionConvo } from "./data";
 import type { MCtx } from "./types";
 
@@ -25,7 +26,7 @@ export function availableSupportRoster(ctx: MCtx) {
   const ready = ctx.pget("I.support.agentsAvailable") === "1";
   const failure = ctx.pget("I.support.agentsError");
   const state = ready ? "ready" : failure === "permission" ? "permission" : failure && failure !== "none" ? "error" : "loading";
-  const rows = ready ? parse<{ adminId: number; name: string; enabled?: boolean; status?: string; assignedUserCount?: number; avatarAssetId?: string; avatarVersion?: number }>(ctx.pget("I.support.agents"))
+  const rows = ready ? parse<MSupportAgent>(ctx.pget("I.support.agents"))
     .filter(row => row.enabled !== false && row.status !== "disabled") : [];
   return { state, rows, failure };
 }

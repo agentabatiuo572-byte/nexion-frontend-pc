@@ -400,6 +400,7 @@ export function M6Leaderboard() {
       if (JSON.stringify(next.row.extra) !== JSON.stringify(sourceRow.extra)) supportContractMalformed("leaderboard.detailExtraMismatch");
       // B259：同一版同一位客服，列表和详情的登录账号必须一致（都没有也算一致）。
       if (next.row.account !== sourceRow.account) supportContractMalformed("leaderboard.detailAccountMismatch");
+      if (next.row.nameIdentity?.alias !== sourceRow.nameIdentity?.alias) supportContractMalformed("leaderboard.detailAliasMismatch");
       if (!controller.signal.aborted && sequence === detailSequence.current) setDetail({ version, agentId, data: next });
     }).catch(cause => {
       if (controller.signal.aborted || sequence !== detailSequence.current) return;

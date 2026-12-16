@@ -1,3 +1,4 @@
+import { parseProfilePeople, type ProfilePeople } from "./m-support-read-contract";
 import { GIFT_CLAIMS_PAGE_SIZE, parseGiftAttempts, parseGiftClaims } from "./m-support-gift-codes.ts";
 import { PERFORMANCE_VERSION, legacyPerformanceSelectorError, profilePerformance, type ProfilePerformance } from "./support-performance-contract";
 import { supportClient, supportRequest, SupportClientError, parseSupportFundLeaves, parseOptionalDepositSplit, type SupportCustomerDetail, supportObject as obj, parseSupportId as id, parseSupportCount as count, parseSupportPage as page, supportJson as json, supportQuery as query, parseSupportTime as time, supportWireId } from "./m-support-client.ts";
@@ -8,7 +9,7 @@ import { businessOffsetMinutes } from "./business-time.ts";
 import { parseCustomerPhoneFields, type CustomerPhoneFields } from "./customer-phone.ts";
 export type SupportGroup = { status: "READY" | "UNKNOWN" | "FORBIDDEN" | "ERROR"; data: Record<string, unknown> | null; evaluatedAt: string };
 export type SupportFinanceFieldStatus = SupportGroup["status"] | "PARTIAL";
-export type SupportProfile = Record<"finance" | "devices" | "risk" | "annotations" | "service", SupportGroup> & {
+export type SupportProfile = Record<"finance" | "devices" | "risk" | "annotations" | "service", SupportGroup> & Pick<ProfilePeople, "annotations" | "service"> & {
   identity: Omit<SupportGroup, "data"> & { data: (Record<string, unknown> & CustomerPhoneFields & { inviter?: SupportInvitationInviterDetail; robot?: boolean }) | null };
   statistics: Omit<SupportGroup, "data"> & { data: SupportCustomerStatistics | null };
   actions: Record<string, { allowed: boolean }>;
@@ -47,7 +48,9 @@ export function parseSupportGroup(v: unknown): SupportGroup {
 }
 export function parseSupportProfile(v: unknown, projection?: ProfilePerformance): SupportProfile {
   const root = obj(v, "detail");
-  const r = obj(root.profile, "profile");
+  return supportProfile(root, parseProfilePeople(obj(root.profile, "profile")), projection);
+}
+function supportProfile(root: Record<string, unknown>, r: ProfilePeople, projection?: ProfilePerformance): SupportProfile {
   const customerRecord = root.customer && typeof root.customer === "object" && !Array.isArray(root.customer)
     ? (root.customer as Record<string, unknown>)
     : null;
@@ -229,7 +232,7 @@ const customer = (customerId: string) => `/support-workbench/customers/${id(cust
 export const supportEnhancements = {
   customerDetail: async (customerId: string): Promise<SupportCustomerDetailWithProfile> => {
     const { profile, performance, ...detail } = await supportClient.performanceCustomerDetail(customerId);
-    return profile === undefined ? detail : { ...detail, profile: parseSupportProfile({ profile }, performance) };
+    return profile === undefined ? detail : { ...detail, profile: supportProfile({ profile }, profile, performance) };
   },
   profile: (customerId: string, signal?: AbortSignal) => supportRequest(`${customer(customerId)}/360`, value => parseSupportProfile(value), { signal }),
   async performanceProfile(customerId: string, signal?: AbortSignal) {

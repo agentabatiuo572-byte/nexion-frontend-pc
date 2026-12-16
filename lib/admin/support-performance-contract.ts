@@ -1,3 +1,5 @@
+import { parseAdminIdentity } from "./admin-identity";
+
 export const PERFORMANCE_VERSION = "NET_INFLOW_V1";
 export const PERFORMANCE_EXPORT_SUMMARY = "service_performance_export_summary";
 export const PERFORMANCE_EXPORT_DETAIL = "service_performance_export_detail";
@@ -196,6 +198,7 @@ export function performanceEvents(value: unknown, expected: { pageNum: number; p
     const row = performanceObject(value);
     return {
       id: performanceText(row.eventId), at: performanceInstant(row.effectiveAt),
+      agentIdentity: parseAdminIdentity(row.agentIdentity),
       customer: row.maskedNickname === null ? null : performanceText(row.maskedNickname),
       customerNo: row.customerNo === null ? null : performanceText(row.customerNo),
       kind: performanceEnum(row.kind, ["INFLOW", "WITHDRAWAL", "CORRECTION", "DEVICE_PURCHASE", "REFUND", "MANUAL_CREDIT", "REWARD"]),

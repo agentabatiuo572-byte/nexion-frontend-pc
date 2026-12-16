@@ -21,7 +21,7 @@ import "./m-support-workbench.css";
 import { ROBOT_WRITE_BLOCKED, RobotNamed } from "../c7/robot-badge";
 
 type TransferPayload = Parameters<typeof supportClient.transfer>[0];
-type TransferRecord = { fingerprint: string; commandKey: string; createdAt: number; expiresAt: number; actorId: number; payload: TransferPayload; customerName?: string; fromName?: string; targetName?: string };
+type TransferRecord = { fingerprint: string; commandKey: string; createdAt: number; expiresAt: number; actorId: number; payload: TransferPayload; customerName?: string; fromName?: string; fromNameIdentity?: SupportCustomerDetail["agentIdentity"]; targetName?: string; targetNameIdentity?: SupportAgentCandidate["nameIdentity"] };
 // Records from before this file existed have no names; the same storage key keeps them recoverable.
 export const transferCommands = createPendingMutationStore<TransferRecord>({ storageKey: "nexion-admin-m-transfer-v1", retainExpiredRecords: true, isValidRecord: (row) => Boolean(Number.isSafeInteger(row.actorId) && row.payload && Array.isArray(row.payload.customers)) });
 const actorStamp = () => { const auth = useAdminAuth.getState(); return adminShellSessionKey(auth.session, auth.authEpoch); };
@@ -253,7 +253,7 @@ export function CustomerTransferDialog({ customerId, mode, onClose, onDone, onOp
       || transferCommands.list().some(row => row.payload.customers.some(item => item.id === customerId))) return;
     const payload: TransferPayload = { targetAgentAdminId: chosen.adminId, customers: [{ id: detail.customerId, expectedAssignmentId: detail.assignmentId, expectedVersion: detail.assignmentVersion }], reason: trimmed };
     const fingerprint = `bound-transfer:${detail.customerId}:${detail.assignmentId}:${detail.assignmentVersion}`, commandKey = crypto.randomUUID();
-    transferCommands.remember(fingerprint, commandKey, { actorId: adminId, payload, customerName: detail.displayName || detail.customerNo, fromName: detail.agentName, targetName: chosen.name });
+    transferCommands.remember(fingerprint, commandKey, { actorId: adminId, payload, customerName: detail.displayName || detail.customerNo, fromName: detail.agentName, fromNameIdentity: detail.agentIdentity, targetName: chosen.name, targetNameIdentity: chosen.nameIdentity });
     if (!transferCommands.isDurablyStored(fingerprint, commandKey)) { transferCommands.forget(fingerprint, commandKey); setError("浏览器存不下这次操作，没有提交转绑；请允许浏览器保存网站数据后重试。"); return; }
     await send(transferCommands.list().find((row) => row.commandKey === commandKey)!);
   }
