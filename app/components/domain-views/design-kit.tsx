@@ -970,7 +970,7 @@ export type BusinessFormSpec =
   // 通用多字段配置:一个「调整」按钮 → 一个弹窗里编辑 N 个带标签的值(各值独立 backend-replaceable,
   // 配合 EOp "param-multi" + McSpec.paramKeys 把每字段写到自己的 param key)。
   // ascending=true 时校验 number 字段严格递增(如 分段月界 早末<中末<总月数)。
-  | { kind: "multi-field"; title?: string; hint?: string; /** 跨字段校验。传 field 时写在那一项下面，不传写在表单最后。 */ feedback?: (value: BusinessFormValue) => { message: string; invalid: boolean; field?: string; /** 写在那一项下，不等失焦或点提交（App 可见文字含中文）。 */ live?: boolean }; amplifies?: (value: BusinessFormValue) => boolean; ascending?: boolean; /** 传函数时由调用方判断是否有改动。 */ requireAnyChange?: boolean | ((value: BusinessFormValue) => boolean); reasonMax?: number; onFieldChange?: (key: string, next: BusinessFormValue) => BusinessFormValue; fields: { key: string; label: string; current?: string; placeholder?: string; inputKind?: "number" | "text" | "select" | "multi-select" | "date" | "datetime-local" | "asset-upload" | "checkbox"; options?: string[]; mustChoose?: boolean; /** 二选一、三选一的 select：改版页面画成分段，选项常显，不收进下拉。 */ segments?: boolean; optionLabels?: Record<string, string>; /** 仅普通下拉支持，分段控件不支持。禁用的选项照常列出但置灰，原因写进 optionLabels。 */ disabledOptions?: string[]; /** 单选下拉改成搜索选择（CP-58），选项超过一屏时用；只在 RdPage 里生效，占位用 placeholder，empty 是没有匹配时的话。 */ searchSelect?: { empty: string }; searchable?: boolean; showDiff?: boolean; required?: boolean; requiredWhenAddedTo?: string; visibleWhen?: BusinessFieldCondition; hiddenWhen?: BusinessFieldCondition; min?: number; max?: number; step?: number; minLength?: number; maxLength?: number; pattern?: string; patternMessage?: string; help?: string; /** 这一项是什么、怎么填：收进字段名旁的提示图标（DP-06），只在 RdPage 里显示。 */ explain?: ReactNode; warning?: (value: BusinessFormValue) => string | undefined; uploadPurpose?: "vietqr-receipt"; uploadDomain?: string; uploadUsage?: string; uploadOperator?: string; uploadTarget?: H4UploadTarget; accept?: string; wide?: boolean; warnAbove?: number; warnText?: string }[] }
+  | { kind: "multi-field"; title?: string; hint?: string; /** 跨字段校验。传 field 时写在那一项下面，不传写在表单最后。 */ feedback?: (value: BusinessFormValue) => { message: string; invalid: boolean; field?: string; /** 写在那一项下，不等失焦或点提交（App 可见文字含中文）。 */ live?: boolean }; amplifies?: (value: BusinessFormValue) => boolean; ascending?: boolean; /** 传函数时由调用方判断是否有改动。 */ requireAnyChange?: boolean | ((value: BusinessFormValue) => boolean); /** 没改动时按钮提示里写的话（OP-18）；不传写「至少一个字段须发生变化」。 */ unchangedMessage?: string; reasonMax?: number; onFieldChange?: (key: string, next: BusinessFormValue) => BusinessFormValue; fields: { key: string; label: string; current?: string; placeholder?: string; inputKind?: "number" | "text" | "select" | "multi-select" | "date" | "datetime-local" | "asset-upload" | "checkbox"; options?: string[]; mustChoose?: boolean; /** 二选一、三选一的 select：改版页面画成分段，选项常显，不收进下拉。 */ segments?: boolean; optionLabels?: Record<string, string>; /** 仅普通下拉支持，分段控件不支持。禁用的选项照常列出但置灰，原因写进 optionLabels。 */ disabledOptions?: string[]; /** 单选下拉改成搜索选择（CP-58），选项超过一屏时用；只在 RdPage 里生效，占位用 placeholder，empty 是没有匹配时的话。 */ searchSelect?: { empty: string }; searchable?: boolean; showDiff?: boolean; required?: boolean; requiredWhenAddedTo?: string; visibleWhen?: BusinessFieldCondition; hiddenWhen?: BusinessFieldCondition; min?: number; max?: number; step?: number; minLength?: number; maxLength?: number; pattern?: string; patternMessage?: string; help?: string; /** 这一项是什么、怎么填：收进字段名旁的提示图标（DP-06），只在 RdPage 里显示。 */ explain?: ReactNode; warning?: (value: BusinessFormValue) => string | undefined; uploadPurpose?: "vietqr-receipt"; uploadDomain?: string; uploadUsage?: string; uploadOperator?: string; uploadTarget?: H4UploadTarget; accept?: string; wide?: boolean; warnAbove?: number; warnText?: string }[] }
   | { kind: "weekly-task-edit"; subject?: string; currentCond?: string; currentReward?: string; currentStatus?: string; statusOptions?: string[]; currentCompletionType?: string; currentCompletionEvent?: string; completionTypeOptions?: string[] }
   | { kind: "monthly-task-edit"; subject?: string; currentTheme?: string; currentAge?: string; currentReward?: string; currentGoals?: string; currentStatus?: string; statusOptions?: string[] }
   | { kind: "voucher-config"; subject?: string; applicableSkuOptions?: string[]; applicableSkuLabels?: Record<string, string>; currentName?: string; currentType?: string; typeLocked?: boolean; currentAmountUSD?: string; currentPercent?: string; currentMinPurchaseUSD?: string; currentMaxDiscountUSD?: string; currentIssuanceLimit?: string; currentApplicableSkus?: string; currentAudience?: string; currentStartDate?: string; currentEndDate?: string; currentClaimSurfaces?: string; currentPopupEnabled?: string; currentPopupCadenceEnabled?: string; currentPopupDelayMs?: string; currentPopupCooldownHours?: string; currentPopupMaxPerSession?: string; currentStackWithTrial?: string; currentStackWithOthers?: string; currentSplittable?: string; currentStatus?: string }
@@ -1533,6 +1533,8 @@ export function initBusinessForm(spec?: BusinessFormSpec): BusinessFormValue {
 
 const DISCLOSURE_JURISDICTION_CODE = /^[A-Z][A-Z0-9_-]{1,15}$/;
 const DISCLOSURE_JURISDICTION_CODE_HELP = "以字母开头，2–16 位字母、数字、下划线或短横线";
+/** multi-field 两项都没改时，按钮提示里默认写的话（OP-18）。 */
+const NO_CHANGE_MISSING = "至少一个字段须发生变化";
 
 function missingBusinessFields(spec: BusinessFormSpec | undefined, state: BusinessFormValue): string[] {
   if (!spec) return [];
@@ -1826,7 +1828,7 @@ function missingBusinessFields(spec: BusinessFormSpec | undefined, state: Busine
         ? spec.requireAnyChange(state)
         : spec.fields.filter(isVisible).some((field) =>
           normalize(field, state[field.key]) !== normalize(field, field.current));
-      if (!changed) missing.push("至少一个字段须发生变化");
+      if (!changed) missing.push(spec.unchangedMessage ?? NO_CHANGE_MISSING);
     }
     const nums = spec.fields.filter((f) => isVisible(f) && f.inputKind === "number").map((f) => ({ f, n: Number(state[f.key]) }));
     const hasInvalidNumber = nums.some(({ n }) => !Number.isFinite(n));
@@ -4211,7 +4213,9 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
   const shownInFields = surface && activeBusinessForm?.kind === "multi-field" ? [...Object.values(multiFieldIssues(activeBusinessForm, businessValue)), ...(formFeedback?.invalid ? [formFeedback.message] : []), ...failedUploadFields.map((f) => f.label)]
     : surface && activeBusinessForm?.kind === "disclosure-jurisdiction" ? [appVisibleTextError(businessValue.name, "适用范围名称") ?? "", ...(activeBusinessForm.mode === "create" ? [DISCLOSURE_JURISDICTION_CODE_HELP] : [])] : [];
   // 点过提交后理由下面「请检查以下内容」只列框里别处没写的。自己画的表单不列：哪一句画在哪里只有页面知道，没交回的原文留在按钮提示。
-  const listedMissing = surface && inlineApproval?.renderForm ? [] : businessMissing.filter((message) => !shownInFields.includes(message));
+  const unchangedMessage = activeBusinessForm?.kind === "multi-field" && activeBusinessForm.requireAnyChange ? activeBusinessForm.unchangedMessage ?? NO_CHANGE_MISSING : undefined;
+  // 没改动不算填错，只写在按钮提示里（OP-18、VS-103）。
+  const listedMissing = surface && inlineApproval?.renderForm ? [] : businessMissing.filter((message) => !shownInFields.includes(message) && !(surface && message === unchangedMessage));
   const submittedValue = spec?.submitEditValue
     ? newVal
     : businessNewValue(activeBusinessForm, businessValue) ?? newVal;
