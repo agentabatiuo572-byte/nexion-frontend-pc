@@ -1221,6 +1221,12 @@ export default function DualLedgerPage() {
               title: "覆盖率阈值",
               hint: "红线可设 80%–150%，健康线可设 100%–200%，健康线须高于红线。",
               requireAnyChange: true,
+              feedback: (value) => {
+                const red = Number(value.redlinePct);
+                const healthy = Number(value.healthyPct);
+                const order = !!value.redlinePct?.trim() && !!value.healthyPct?.trim() && red >= 80 && red <= 150 && healthy >= 100 && healthy <= 200 && healthy <= red;
+                return { message: order ? "健康线要高于红线。" : "", invalid: order, field: "healthyPct" };
+              },
               fields: [
                 { key: "redlinePct", label: "红线 (%)", current: String(mc.baseline.redlinePct), inputKind: "number", min: 80, max: 150, step: 0.1, required: true, showDiff: true },
                 { key: "healthyPct", label: "健康线 (%)", current: String(mc.baseline.healthyPct), inputKind: "number", min: 100, max: 200, step: 0.1, required: true, showDiff: true },

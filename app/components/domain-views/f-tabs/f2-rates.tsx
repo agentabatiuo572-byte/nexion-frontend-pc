@@ -495,7 +495,7 @@ function f2CoolingEditor(ctx: FViewCtx): F2Confirm {
     action: "购买与其他奖励冷却期调整", title: "调整购买与其他奖励的冷却期", briefKind: "config", amplify: true,
     effect: effectTag,
     edit: { kind: "number", current: coolingDays, unit: "天", min: 0, max: 90, step: 1, hint: "0–90 的整数",
-      ...(coolingDays !== "" ? { amplifiesWhen: "decrease" as const } : {}) },
+      ...(coolingDays !== "" ? { amplifiesWhen: "decrease" as const, disallowCurrent: true } : {}) },
     facts: <Facts>
       {coolingRaw && coolingDays === "" ? <Fact k="现在存的值" tone="danger">{coolingRaw}（不是 0–90 的整数）</Fact>
         : !coolingRaw && <><Fact k="现在">未配置</Fact><Fact k="没配时">{SETTLEMENT_FALLBACK["F.cooldown"].replace(/^没配[^，]*时，/, "")}</Fact></>}
