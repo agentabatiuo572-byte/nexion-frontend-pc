@@ -128,11 +128,14 @@ const commands = createPendingMutationStore<WebsiteCommand>({
 });
 export const pendingWebsiteCommands = () => commands.list();
 
+export function hasWebsiteConfig(config?: WebsiteDynamicConfig): config is WebsiteDynamicConfig {
+  return !!config?.clock && !!config.stats && Array.isArray(config.enabledLocales) && !!config.skuOverrides
+    && !!config.brandHistory && !!config.announcement && !!config.faqs && !!config.seo;
+}
+
 function isOverview(data: WebsiteOverviewResponse) {
-  const config = data?.config;
   return Number.isSafeInteger(data?.version) && data.version > 0 && Array.isArray(data.revisions)
-    && Array.isArray(data.synced?.e1ActiveSkus) && !!data.synced.h9Stats && !!config?.clock && !!config.stats
-    && Array.isArray(config.enabledLocales) && !!config.skuOverrides && !!config.brandHistory && !!config.announcement && !!config.faqs && !!config.seo;
+    && Array.isArray(data.synced?.e1ActiveSkus) && !!data.synced.h9Stats && hasWebsiteConfig(data.config);
 }
 
 /** 写前落盘；只有可读的拒绝或有效成功回包才能结清。上传只存文件指纹，不重发二进制。 */
