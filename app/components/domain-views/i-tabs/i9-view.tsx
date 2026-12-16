@@ -1184,7 +1184,7 @@ export function I9View({
               })}
 
               <p className="i9-rcv-note">
-                确认前，这{pendingRecords.length === 1 ? "套" : `${pendingRecords.length} 套`}模板的开关和编辑先锁住；暂未查到原操作时，才能按原操作重试。
+                确认前，这{pendingRecords.length === 1 ? "套" : ` ${pendingRecords.length} 套`}模板的开关和编辑先锁住；暂未查到原操作时，才能按原操作重试。
               </p>
             </Panel>
           )}
