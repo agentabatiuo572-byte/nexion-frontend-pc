@@ -11,7 +11,7 @@ export type FundCommandOrigin = Omit<ECommandLocator, "commandKey"> & {
     | "content_i4_read" | "content_i5_read" | "content_i7_read" | "growth_h4_read" | "growth_h9_read";
 };
 export type FundCommandRecord = PendingMutationRecord & { commandOrigin?: FundCommandOrigin };
-export type FundInvestigationOutcome = { receipt: ECommandInvestigation | null } | { error: string };
+export type FundInvestigationOutcome = { receipt: ECommandInvestigation | null } | { error: string; backendMessage?: string };
 /** D1 原样重试只接受本条命令最近一次明确查无的结果。无出处的旧记录沿用原恢复能力。 */
 export function d1RetryQueryBlock(record?: FundCommandRecord, missingCommandKey?: string) {
   return record?.commandOrigin && record.commandKey !== missingCommandKey ? "先查询原操作，查不到再重试" : undefined;
@@ -50,7 +50,10 @@ export async function checkFundCommand(record: FundCommandRecord, evidence?: ECo
   // Persistence is an untrusted boundary; malformed legacy metadata cannot bind another command.
   if (typeof origin.originalAdminId !== "string" || !/^[1-9]\d*$/.test(origin.originalAdminId) || !["POST", "PUT", "PATCH", "DELETE"].includes(origin.originalMethod)
     || typeof origin.originalPath !== "string" || !origin.originalPath.startsWith("/api/admin/")) throw new Error(formatAdminApiError("INVESTIGATION_ORIGINAL_LOCATOR_INVALID", "INVESTIGATION_RECEIPT_UNREADABLE"));
-  if (evidence ? !access.canSubmit : !access.canRead) throw new Error(formatAdminApiError("COMMAND_INVESTIGATION_FORBIDDEN", "COMMAND_INVESTIGATION_FORBIDDEN"));
+  if (evidence ? !access.canSubmit : !access.canRead) {
+    const backendMessage = "COMMAND_INVESTIGATION_FORBIDDEN";
+    throw Object.assign(new Error(formatAdminApiError(backendMessage, backendMessage)), { backendMessage });
+  }
   const locator = { ...origin, commandKey: record.commandKey };
   const receiptOptions = origin.bankOperator ? { ...options, bankOperator: origin.bankOperator } : options;
   if (evidence) return investigateECommand(record, locator, evidence, origin.readAuthority, receiptOptions);

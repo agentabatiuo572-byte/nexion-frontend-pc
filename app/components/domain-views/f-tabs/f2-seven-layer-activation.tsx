@@ -12,6 +12,7 @@ import Link from "next/link";
 import { CircleCheck, CircleHelp, Clock3, Hourglass, PauseCircle, Power, PowerOff, TriangleAlert } from "lucide-react";
 import { BlockState, Button, Explain, Notice, Panel, StatusTag, ListTime } from "@/app/components/rd";
 import { displayAdminError } from "@/lib/admin/error-messages";
+import { f1QueryLine } from "./f-recovery-state";
 import { announcePermissionDenied, isPermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { a2ActionText } from "@/lib/admin/operator-copy";
 import { Change, Fact, Facts, LAYERS, f2Ranked, f2StaleTitle, layerRate, num, type F2Confirm } from "./f2-shared";
@@ -226,9 +227,15 @@ export function F2RecoveryNotice({ ctx, recovering, setRecovering, drafts }: { c
           : `这个账号现在不能按原操作重试：需要「${permLabel(f2ProposalAuthority(attempt.fingerprint))}」和「${permName("platform_a2_proposal_create")}」权限，请联系超级管理员开通。原操作仍待核对。` });
         return;
       }
-      const text = cause instanceof Error && cause.name.endsWith("OutcomeUncertainError") ? displayAdminError("F2_PROPOSAL_OUTCOME_UNKNOWN") : displayAdminError(cause);
-      if (!query) setError({ query, text });
-      else note(cause instanceof Error && cause.message === "F2_PROPOSAL_STATUS_UNAVAILABLE" ? { tone: "warn", text: F_PROPOSAL_CREATED_LINE } : { tone: "danger", text: `查询没有成功：${text}` });
+      if (!query) {
+        const text = cause instanceof Error && cause.name.endsWith("OutcomeUncertainError") ? displayAdminError("F2_PROPOSAL_OUTCOME_UNKNOWN") : displayAdminError(cause);
+        setError({ query, text });
+      } else if (cause instanceof Error && cause.message === "F2_PROPOSAL_STATUS_UNAVAILABLE") {
+        note({ tone: "warn", text: F_PROPOSAL_CREATED_LINE });
+      } else {
+        const line = f1QueryLine(cause);
+        note({ tone: line.tone ?? "danger", text: line.text });
+      }
     } finally { setRecovering(false); setActive(null); }
   }
   const open = attempts.filter((attempt) => attempt.ticket?.status !== "pending").length;
