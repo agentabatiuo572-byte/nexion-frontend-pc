@@ -207,7 +207,7 @@ function AudienceFields({ label, value, onChange, catalog, readOnly, firstPurcha
     const sponsorText = audience.sponsor === 'ANY' ? '不限邀请关系' : audience.sponsor === 'REQUIRED' ? '须有直接邀请人' : audience.sponsor === 'ABSENT' ? '没有直接邀请人' : '未配置';
     const neverPurchasedText = audience.neverPurchased === undefined ? '未配置' : audience.neverPurchased ? '仅从未有效购机' : '不额外排除历史购机';
     const marketsText = audience.markets?.length ? audience.markets.map(id => text(catalog.markets.find(m => m.id === id)?.name) || id).join('、') : '不限市场';
-    // 补充条件与政策一项一行，不拼成一句（VS-109）；没配的写「未配置」。页面摘要和只读对话框用同一份，名称和写法一样（DT-14）。
+    // 补充条件与政策一项一行，不拼成一句（VS-109）；没配的写「未配置」。只读和可编辑的页面摘要用同一份，名称和写法和设置对话框的字段一样（DT-14）。
     const extraRows: Array<[string, ReactNode]> = [
         ['邀请关系', sponsorText],
         ['历史购机排除', neverPurchasedText],
@@ -231,10 +231,8 @@ function AudienceFields({ label, value, onChange, catalog, readOnly, firstPurcha
                     ['复购 / 召回购机间隔', dayRangeText(audience.lastValidPurchaseAge)],
                 ]}/>
             </div>
-            <div className="h4-value-action"><Summary rows={[['补充条件与政策', <Summary rows={extraRows}/>]]}/><Button aria-haspopup="dialog" onClick={() => setExtraOpen(true)}>查看补充条件与政策</Button></div>
-            {extraOpen && <Dialog title="补充条件与政策" sub={label} icon={SlidersHorizontal} wide onClose={() => setExtraOpen(false)} footer={<Button onClick={() => setExtraOpen(false)}>关闭</Button>}>
-                <Summary rows={extraRows}/>
-            </Dialog>}
+            {/* 只读时摘要已经一项一行写全，不再放打开同样内容的「查看」对话框（DT-12）。 */}
+            <div className="h4-value-action"><Summary rows={[['补充条件与政策', <Summary rows={extraRows}/>]]}/></div>
         </>;
     }
     return <><fieldset disabled={readOnly} className={primary?'':'form-section'}>{!primary&&<legend>{label}</legend>}<div className="grid2"><Field label="参与人群 *"><select value={audience.purchaseHistory||''} onChange={e=>patch({purchaseHistory:(e.target.value||undefined) as DraftAudience['purchaseHistory']})}><option value="">未配置</option><option value="ANY">全部账户</option><option value="NEVER_PAID">首次合格购机</option><option value="HAS_VALID_PURCHASE">复购账户</option></select></Field><Field label="设备条件 *"><select value={audience.devicePresence||''} onChange={e=>patch({devicePresence:(e.target.value||undefined) as DraftAudience['devicePresence']})}><option value="">未配置</option><option value="ANY">不限持有情况</option><option value="NONE">当前无符合条件的设备</option><option value="HAS_QUALIFYING_DEVICE">持有符合条件的设备</option></select></Field><Field label="条件组合 *"><select value="ALL" onChange={()=>undefined}><option value="ALL">同时满足以上条件</option></select></Field><Field label="等级选择方式"><select value={rankMode} onChange={e=>{setRankMode(e.target.value);if(e.target.value==='all')patch({rankIds:[]});}}><option value="set" disabled={!catalog.ranks.length}>选择等级集合</option><option value="range" disabled={!catalog.ranks.length}>选择等级区间</option><option value="all">全部现有等级</option></select></Field></div>
