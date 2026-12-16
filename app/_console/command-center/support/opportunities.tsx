@@ -289,13 +289,13 @@ export function SupportOpportunities({
     } else {
       const growthGridTemplate = [
         "minmax(160px, 1fr)",
-        ...(showAdvisorColumn ? ["minmax(116px, clamp(116px, 100% - 874px, 210px))"] : []),
-        "110px",
-        "110px",
-        "128px",
-        "110px",
+        ...(showAdvisorColumn ? ["minmax(96px, clamp(96px, 100% - 876px, 210px))"] : []),
         "104px",
-        "112px",
+        "104px",
+        "126px",
+        "134px",
+        "102px",
+        "136px",
       ].join(" ");
       panelBody = (
         <div className="sh-table-wrap">
@@ -389,13 +389,13 @@ export function SupportOpportunities({
     } else {
       const teamGridTemplate = [
         "minmax(160px, 1fr)",
-        ...(showAdvisorColumn ? ["minmax(132px, clamp(132px, 100% - 860px, 210px))"] : []),
-        "112px",
-        "130px",
+        ...(showAdvisorColumn ? ["minmax(132px, clamp(132px, 100% - 840px, 210px))"] : []),
+        "104px",
+        "126px",
         "134px",
         "68px",
-        "104px",
-        "112px",
+        "102px",
+        "136px",
       ].join(" ");
       panelBody = (
         <div className="sh-table-wrap">
