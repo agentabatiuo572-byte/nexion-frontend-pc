@@ -112,7 +112,7 @@ export function usePersonalProfile(scope: SupportHomeScope, session: SupportHome
     row.cancelKey ? "取消头像草稿" : "准备本人头像", "请在更换本人头像时核对原图片。", true);
   if (invite.pending) add(invite.pending, invite.pending.label, inviteCode.pendingMessage ?? "核对前不能分享邀请码。", true, undefined, !!invite.terminal || !!invite.pending.receiptAccountPending);
   for (const row of maintenanceCommands.list()) if (row.actorId === actor) add(row,
-    row.payload.enabled ? "恢复主动维护" : "暂停主动维护", `客户 ${m1CustomerCode(row.payload.customerId)} · 原客户和理由已保留。`);
+    row.payload.enabled ? "恢复主动维护" : "暂停主动维护", `客户 ${m1CustomerCode(row.payload.customerId)} · 原客户和理由已保留。`, false, row.payload.customerId);
   for (const row of pendingPaymentReleases(actor)) if (row.portKey.startsWith("support:")) add(row,
     "支付安全", `客户 ${m1CustomerCode(row.userId)} · 请先核对原操作。`, false, row.userId);
   for (const row of bulkPendingSummaries(actor)) add(row, row.title, "请在「我的客户」中核对群发原操作。");

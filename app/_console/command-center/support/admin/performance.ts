@@ -49,7 +49,7 @@ function person(row: LeaderboardPage["rows"][number]): AdminSupportPersonRow {
     rank: row.rank, tied: row.isTied,
     performanceUsdt: row.performance.amount.value, performanceUnavailableReason: perfNote(amount),
     pendingAudit: amount.state === "partial",
-    firstDepositCount: row.firstPayment.value === null ? null : Number(row.firstPayment.value),
+    firstDepositCount: row.firstPayment.coverage === "complete" && row.firstPayment.value !== null ? Number(row.firstPayment.value) : null,
     firstDepositUnavailableReason: row.firstPayment.reason,
   };
 }
