@@ -1066,7 +1066,7 @@ function SessionBusyDialog({ customer, hold, onRead, onClose }: { customer: stri
 
 // A return visit can start a fresh period read using only the last calendar bounds.
 // Neither the authorized scope nor the statistics survive a page change.
-let overviewMonth: { epoch: number; adminId: number; window: SupportAnalyticsMonth } | undefined;
+let overviewCalendar: { epoch: number; adminId: number; months: readonly SupportAnalyticsMonth[] } | undefined;
 type EntryPeriod = { query: string; controller: AbortController; read: Promise<PromiseSettledResult<SupportAnalyticsResponse>[]> };
 
 export function M1AnalyticsWorkbench(props: { permission: Permission; ctx: MCtx }) {
@@ -1319,8 +1319,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     void calendar.then(({ months, generation }) => {
       if (controller.signal.aborted) return;
       if (adminId && scope?.scopeSummary.mode === "ALL" && generation === "READY") {
-        const current = months.find(row => row.month === analyticsBusinessMonth());
-        if (current) overviewMonth = { epoch: useAdminAuth.getState().authEpoch, adminId, window: current };
+        overviewCalendar = { epoch: useAdminAuth.getState().authEpoch, adminId, months };
       }
       setMonthCalendar(months); setCalendarGeneration(generation);
       if (months[0]) setQueryState(previous => months.some(month => month.month === previous.month) ? previous : changeAnalyticsQuery(previous, { month: months[0].month }));
@@ -1339,18 +1338,19 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     setPendingPager(null);
     const controller = new AbortController(); scopeControllerRef.current = controller; entryStatistics.current = null; if (!targetedRefresh.current) setScope(null); targetedRefresh.current = false; setScopeError(""); setScopeDenied(false); setData(null); setProfileId(null);
     const params = new URLSearchParams(window.location.search);
+    const entryMonth = params.get("month") ?? analyticsBusinessMonth();
     const overviewTab = entryReadMode === "ALL" && params.get("view") === "data"
       && params.get("dataset") === "OVERVIEW" && params.get("basis") === "PERIOD_EVENT"
       && params.get("currency") === "USDT" && !params.has("groupId") && !params.has("agentId")
-      && params.get("month") === analyticsBusinessMonth();
+      && params.getAll("month").length === 1;
     entryCalendar.current = !scopeRetry && (!window.location.search || overviewTab) && !managementReturnQuery.current
       && readModes?.length && (entryReadMode === "ALL" || entryReadMode === "PERSONAL")
       ? Promise.allSettled([analytics.months(controller.signal)]) : null;
     let period: EntryPeriod | undefined;
-    if (entryCalendar.current && readModes?.includes("ALL") && overviewMonth
-      && overviewMonth.adminId === adminId && overviewMonth.epoch === useAdminAuth.getState().authEpoch
-      && overviewMonth.window.month === analyticsBusinessMonth()) {
-      const query = analyticsWireQuery({ ...initialAnalyticsQuery("ALL", overviewMonth.window.month), basis: "PERIOD_EVENT" }, [overviewMonth.window]);
+    if (entryCalendar.current && readModes?.includes("ALL") && overviewCalendar
+      && overviewCalendar.adminId === adminId && overviewCalendar.epoch === useAdminAuth.getState().authEpoch
+      && overviewCalendar.months.some(row => row.month === entryMonth)) {
+      const query = analyticsWireQuery({ ...initialAnalyticsQuery("ALL", entryMonth), basis: "PERIOD_EVENT" }, overviewCalendar.months);
       const periodController = new AbortController();
       const signal = AbortSignal.any([controller.signal, periodController.signal]);
       period = { query: JSON.stringify(query), controller: periodController, read: Promise.allSettled([analytics.query({ ...query, signal })]) };
