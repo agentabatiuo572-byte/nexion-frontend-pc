@@ -48,8 +48,9 @@ export function useL7Reads() {
   const [timezone, setTimezone] = useState(() => businessZone().zoneId);
   const currentZone = useRef(timezone);
   const [calendarAttempt, setCalendarAttempt] = useState(0);
-  const [selection, setSelection] = useState(() => defaultSelection(businessDay(0, timezone)));
-  const [draft, setDraft] = useState<DateRange>(selection.query);
+  const [initialSelection] = useState(() => defaultSelection(businessDay(0, timezone)));
+  const [selection, setSelection] = useState<Selection | null>(null);
+  const [draft, setDraft] = useState<DateRange>(initialSelection.query);
   const [dateError, setDateError] = useState<string | null>(null);
   const [body, setBody] = useState<L7BodyState>({ kind: "loading" });
   const [refreshing, setRefreshing] = useState(false);
@@ -162,7 +163,8 @@ export function useL7Reads() {
   }
 
   return {
-    ...selection,
+    ...(selection ?? initialSelection),
+    calendarBlocked: selection ? undefined : body.kind === "error" ? displayAdminReadError("BUSINESS_CALENDAR_UNAVAILABLE") : "正在加载…",
     body, refreshing, dateError, timezone, today: businessDay(0, timezone), draft,
     refresh,
     changeDraft,

@@ -156,6 +156,7 @@ export interface L7ClientDownloadsViewProps {
   title: string;
   summary: string;
   body: L7BodyState;
+  calendarBlocked?: string;
   granularity: L7Granularity;
   appliedFrom: string;
   appliedTo: string;

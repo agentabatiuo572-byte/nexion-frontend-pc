@@ -451,6 +451,7 @@ export function L7ClientDownloadsView(props: L7ClientDownloadsViewProps) {
     title,
     summary,
     body,
+    calendarBlocked,
     granularity,
     appliedFrom,
     appliedTo,
@@ -499,7 +500,7 @@ export function L7ClientDownloadsView(props: L7ClientDownloadsViewProps) {
     if (!draftValidationError) setDateTouched(false);
   }, [draftValidationError]);
   const visibleDateError = (dateTouched ? draftValidationError : null) ?? dateError ?? null;
-  const applyBusy = body.kind === "loading" || Boolean(refreshing);
+  const applyBusy = Boolean(calendarBlocked) || body.kind === "loading" || Boolean(refreshing);
   const isDefaultFilters = granularity === "day" && rangeInfo.isDefault30d && !draftChanged && !draftValidationError && !dateError;
   const expDisabled = exportDisabledReason(body, refreshing, pendingExport);
 
@@ -586,9 +587,9 @@ export function L7ClientDownloadsView(props: L7ClientDownloadsViewProps) {
               value={granularity}
               onChange={onGranularityChange}
               items={[
-                { value: "day", label: L7_GRANULARITY_LABEL.day },
-                { value: "week", label: L7_GRANULARITY_LABEL.week },
-                { value: "month", label: L7_GRANULARITY_LABEL.month },
+                { value: "day", label: L7_GRANULARITY_LABEL.day, disabled: Boolean(calendarBlocked) },
+                { value: "week", label: L7_GRANULARITY_LABEL.week, disabled: Boolean(calendarBlocked) },
+                { value: "month", label: L7_GRANULARITY_LABEL.month, disabled: Boolean(calendarBlocked) },
               ]}
             />
             <div className="l7-date-field">
@@ -597,6 +598,7 @@ export function L7ClientDownloadsView(props: L7ClientDownloadsViewProps) {
                 type="date"
                 aria-label="开始日期"
                 value={draftFrom}
+                readOnly={Boolean(calendarBlocked)}
                 max={today}
                 aria-invalid={visibleDateError ? true : undefined}
                 onChange={(e) => onDraftFromChange(e.target.value)}
@@ -618,6 +620,7 @@ export function L7ClientDownloadsView(props: L7ClientDownloadsViewProps) {
                 type="date"
                 aria-label="结束日期"
                 value={draftTo}
+                readOnly={Boolean(calendarBlocked)}
                 max={today}
                 aria-invalid={visibleDateError ? true : undefined}
                 onChange={(e) => onDraftToChange(e.target.value)}
@@ -637,8 +640,7 @@ export function L7ClientDownloadsView(props: L7ClientDownloadsViewProps) {
               <Button
                 size="sm"
                 variant="primary"
-                disabled={applyBusy}
-                disabledReason={draftValidationError ?? undefined}
+                disabledReason={calendarBlocked ?? draftValidationError ?? (applyBusy ? "正在加载…" : undefined)}
                 onBlockedClick={() => setDateTouched(true)}
                 onClick={() => {
                   if (!draftValidationError) onApplyDate();
@@ -659,7 +661,7 @@ export function L7ClientDownloadsView(props: L7ClientDownloadsViewProps) {
             <Button
               size="sm"
               variant="ghost"
-              disabledReason={isDefaultFilters ? "已经是默认条件（按日、近 30 天）" : undefined}
+              disabledReason={calendarBlocked ?? (isDefaultFilters ? "已经是默认条件（按日、近 30 天）" : undefined)}
               onClick={() => {
                 setDateTouched(false);
                 onClearFilters();
@@ -750,6 +752,7 @@ export function L7ClientDownloads({ ctx, title, summary }: { ctx: LCtx; title: s
       title={title || "客户端与下载统计"}
       summary={summary || "看 H5 和官网的下载点击、App 首次打开，以及各端注册。"}
       body={read.body}
+      calendarBlocked={read.calendarBlocked}
       granularity={read.query.granularity}
       appliedFrom={read.query.from}
       appliedTo={read.query.to}
