@@ -19,7 +19,7 @@ import { rebaseFValues } from "@/lib/admin/f-reconfirmation";
 import { businessStamp, businessZone } from "@/lib/admin/business-time";
 import { OperationConfirmModal, type BusinessFormSpec, type BusinessFormValue } from "../design-kit";
 import {
-  canRetryF1PolicyProposal, f1PolicyRecovery, f1ConditionLabels, equalF1PolicyValue, f1PolicyEdits, f1PolicyHasChange, f1PolicyInitialForm, f1PolicyInputError, f1PolicyNeedsApproval,
+  F1_AMOUNT_UNAVAILABLE, F1_VALUATION_UNAVAILABLE, canRetryF1PolicyProposal, f1PolicyRecovery, f1ConditionLabels, equalF1PolicyValue, f1PolicyEdits, f1PolicyHasChange, f1PolicyInitialForm, f1PolicyInputError, f1PolicyNeedsApproval,
   formatF1ExactAmount, isF1FundReward, pendingF1Policy, submitF1Policy, type F1PolicyDraft, type F1PolicyEditor, type F1ConditionField,
 } from "@/lib/admin/f1-policy-change";
 import type { OpsVRankRewardItem } from "@/lib/admin/platform-types";
@@ -299,9 +299,12 @@ export function F1PolicyConfirm({ editor: requested, ctx, onClose, onPendingChan
         // 同一句只写一处（DT-12）：资金奖励的错误写在金额下，其余写在组尾，按钮提示不再写。
         // 离开这一项或点过提交才画（OP-15）：组尾的按它说的那一项（类型、券、商品、自定义奖品）自己离开算。
         const fund = isF1FundReward(values.rtype);
-        const amountError = fund && check.shows("amount") ? inputError : undefined;
+        // 读不到当前金额或估值是业务阻断，不是金额填错：改过就常显在组尾，不等离开金额框（OP-126）。
+        const changed = JSON.stringify(values) !== JSON.stringify(form);
+        const blocked = changed && (inputError === F1_AMOUNT_UNAVAILABLE || inputError === F1_VALUATION_UNAVAILABLE) ? inputError : undefined;
+        const amountError = fund && !blocked && check.shows("amount") ? inputError : undefined;
         const formKey = values.rtype === "voucher" ? "voucherId" : values.rtype === "sku" ? "skuId" : values.rtype === "custom" ? "custom" : "rtype";
-        const formError = !fund && inputError && JSON.stringify(values) !== JSON.stringify(form) && check.shows(formKey) ? inputError : undefined;
+        const formError = blocked ?? (!fund && inputError && changed && check.shows(formKey) ? inputError : undefined);
         if (amountError || formError) shown((amountError || formError)!);
         return <div className="rd-form-grid" data-cols="2" data-dense="">
           {option("rtype", "奖励类型", Object.keys(typeLabels), typeLabels)}

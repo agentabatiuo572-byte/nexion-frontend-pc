@@ -700,7 +700,8 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
           const dir = direction(value);
           if (toggle || fixedValue !== undefined) return null;
           // 填错了：离开这一项或点过提交后，错误顶替输入框下的范围（OP-15、VS-103），和按钮提示认的是同一句，按钮不再写（DT-12）。
-          const error = value && !valid && check.shows("value") ? valueFormat : undefined;
+          // 空着：离开或点过提交后在输入框下催填，按钮不再列字段名（OP-15、DT-12）。
+          const error = value ? (!valid && check.shows("value") ? valueFormat : undefined) : delay || numeric ? check.empty("value") : undefined;
           if (error) shown(error);
           // 现在值和新值合成一块，范围只写在输入框下面（VS-103）；改后会怎样按填的值代入（OP-146）。
           if (delay) return (

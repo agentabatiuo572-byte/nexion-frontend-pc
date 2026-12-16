@@ -4034,7 +4034,9 @@ export type OperationApproval = {
 };
 
 /** 自己画的业务表单什么时候报错（OP-15、VS-107）：控件的 id 用 id(key)，确认框按 id 记离开过哪一项；shows(key) 是这一项离开过或点过提交，shows() 是整组离开过或点过提交。 */
-export type OwnFormField = { id: (key: string) => string; shows: (key?: string) => boolean };
+export type OwnFormField = { id: (key: string) => string; shows: (key?: string) => boolean;
+  /** 必填项空着且离开过这一项或点过提交时，返回字段下写的话（不传 message 写「请填写…」），并把缺项里的裸字段名记为已标出（DT-12）；其他情况返回 undefined。每次画表单每项只调一次。 */
+  empty: (key: string, message?: string) => string | undefined };
 
 export type InlineOperationApproval = {
   resolve: (value: BusinessFormValue, editValue: string) => OperationApproval | undefined;
@@ -4240,6 +4242,12 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
   const ownForm = activeBusinessForm && inlineApproval?.renderForm ? inlineApproval.renderForm(businessValue, setBusinessValue, formLocked, !!approval, (message) => { ownFormErrors.push(message); }, {
     id: (key) => `${ownFormId}-${key}`,
     shows: (key) => attempted || (key === undefined ? businessLeft.form : !!businessLeft.fields[key]),
+    empty: (key, message) => {
+      const field = activeBusinessForm?.kind === "multi-field" ? activeBusinessForm.fields.find((f) => f.key === key) : undefined;
+      if (!field || field.required === false || (businessValue[key] ?? "").trim() || !(attempted || businessLeft.fields[key])) return undefined;
+      ownFormErrors.push(businessFieldName(field.label));
+      return message ?? multiFieldEmptyError(field);
+    },
   }) : undefined;
   const onOwnFormBlur = (event: FocusEvent<HTMLFieldSetElement>) => {
     if (focusMovesInsideListbox(event)) return;

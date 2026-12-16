@@ -1073,8 +1073,10 @@ export default function DualLedgerPage() {
   const thresholdErrors = (value: BusinessFormValue) => {
     const red = value.redlinePct?.trim() ? Number(value.redlinePct) : Number.NaN;
     const healthy = value.healthyPct?.trim() ? Number(value.healthyPct) : Number.NaN;
-    const redBad = value.redlinePct?.trim() && (!Number.isFinite(red) || red < 80 || red > 150) ? "红线要填 80–150，最多一位小数。" : undefined;
-    const healthyBad = value.healthyPct?.trim() && (!Number.isFinite(healthy) || healthy < 100 || healthy > 200) ? "健康线要填 100–200，最多一位小数。" : undefined;
+    // 步长 0.1：最多一位小数（末尾补的 0 不算），和共用表单的步长校验一致（OP-15）。
+    const oneDecimal = (raw: string) => /^\d+(?:\.\d0*)?$/.test(raw.trim());
+    const redBad = value.redlinePct?.trim() && (!Number.isFinite(red) || red < 80 || red > 150 || !oneDecimal(value.redlinePct)) ? "红线要填 80–150，最多一位小数。" : undefined;
+    const healthyBad = value.healthyPct?.trim() && (!Number.isFinite(healthy) || healthy < 100 || healthy > 200 || !oneDecimal(value.healthyPct)) ? "健康线要填 100–200，最多一位小数。" : undefined;
     const order = !redBad && !healthyBad && Number.isFinite(red) && Number.isFinite(healthy) && healthy <= red ? "健康线要高于红线。" : undefined;
     return { red, healthy, redBad, healthyBad, healthyError: healthyBad ?? order };
   };
@@ -1087,12 +1089,15 @@ export default function DualLedgerPage() {
     const healthyShown = check.shows("healthyPct") ? healthyError : undefined;
     if (redShown) shown(redShown);
     if (healthyShown) shown(healthyShown);
+    // 空着：离开这一项或点过提交后在字段下催填，按钮不再列字段名（OP-15、DT-12）。
+    const redError = redShown ?? check.empty("redlinePct", "请填写红线");
+    const healthyFieldError = healthyShown ?? check.empty("healthyPct", "请填写健康线");
     const redChanged = Number.isFinite(red) && !redBad && round2(red) !== thresholdBaseline.redlinePct;
     const healthyChanged = Number.isFinite(healthy) && !healthyBad && round2(healthy) !== thresholdBaseline.healthyPct;
     const lowering = redChanged && round2(red) < thresholdBaseline.redlinePct;
     return (
       <div className="rd-stack">
-        <DiffField id={check.id("redlinePct")} before={pointsText(thresholdBaseline.redlinePct)} beforeLabel={factWhen} unit="%" label="红线" hint="80–150，步长 0.1" error={redShown}
+        <DiffField id={check.id("redlinePct")} before={pointsText(thresholdBaseline.redlinePct)} beforeLabel={factWhen} unit="%" label="红线" hint="80–150，步长 0.1" error={redError}
           explain="覆盖率低于红线时，提现审核不能放行，会让平台多付钱的调整也会被拒。"
           state={redChanged ? (lowering
             ? <StatusTag tone="warn">放宽 · 批准后生效</StatusTag>
@@ -1102,7 +1107,7 @@ export default function DualLedgerPage() {
             : `红线从 ${fmtConfigPct(thresholdBaseline.redlinePct)} 提到 ${fmtConfigPct(round2(red))}：覆盖率低于 ${fmtConfigPct(round2(red))} 就停止放行提现，比现在更早触发。`) : undefined}>
           {(control) => <NumberInput {...control} aria-label="红线 (%)" unit="%" min={80} max={150} step={0.1} disabled={locked || !canConfigureThresholds} value={value.redlinePct ?? ""} onChange={(event) => onChange({ ...value, redlinePct: event.target.value })} />}
         </DiffField>
-        <DiffField id={check.id("healthyPct")} size="body" before={pointsText(thresholdBaseline.healthyPct)} beforeLabel={factWhen} unit="%" label="健康线" hint="100–200，步长 0.1，要高于红线" error={healthyShown}
+        <DiffField id={check.id("healthyPct")} size="body" before={pointsText(thresholdBaseline.healthyPct)} beforeLabel={factWhen} unit="%" label="健康线" hint="100–200，步长 0.1，要高于红线" error={healthyFieldError}
           explain="覆盖率低于健康线算警戒。已确认的告警要等系统读到覆盖率回到健康线以上才会清掉。"
           state={healthyChanged ? <StatusTag tone="progress">{approval ? "批准后生效" : "立即生效"}</StatusTag> : undefined}
           note={healthyChanged ? `健康线从 ${fmtConfigPct(thresholdBaseline.healthyPct)} 改到 ${fmtConfigPct(round2(healthy))}：覆盖率低于 ${fmtConfigPct(round2(healthy))} 就提示警戒，回到它以上才算恢复。` : undefined}>
