@@ -2217,11 +2217,13 @@ export function BusinessFormBlock({ spec, value, attempted = false, onChange, on
                 onUploadStateChange(f.key, undefined);
               }).catch((error) => {
                 const rejected = error instanceof Error && "rejected" in error && error.rejected === true;
-                assetFiles.current[f.key] = { file, unknown: key ? !!originalKey || !rejected : isOutcomeUnknownError(error), key };
+                const unknown = key ? !!originalKey || !rejected : isOutcomeUnknownError(error);
+                assetFiles.current[f.key] = { file, unknown, key };
                 onUploadStateChange(f.key, "failed");
                 setAssetErrors((current) => ({
                   ...current,
-                  [f.key]: displayAdminError(error),
+                  // D1 上传没有查询入口，结果未知只能按原号重发（OP-95）；不沿用通用提示里的「先刷新」「先核对」。
+                  [f.key]: unknown && key ? "请保留这个窗口。按原操作重试会用原号重发同一张图片，有效期内不会重复保存。" : displayAdminError(error),
                 }));
               }).finally(() => {
                 setAssetUploading((current) => ({ ...current, [f.key]: false }));
