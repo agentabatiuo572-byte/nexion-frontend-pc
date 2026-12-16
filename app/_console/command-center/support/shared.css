@@ -374,7 +374,7 @@
 }
 
 .sh-an-display {
-  flex: 0 1000 auto;
+  flex: 0 100000 auto;
   min-width: 1.1em;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1338,6 +1338,13 @@
 
 .sh-ftab.sh-grid-tab .sh-cust {
   width: 100%;
+}
+
+.sh-cell-clip {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .sh-ftab th {

@@ -139,6 +139,7 @@ export function ManagedGroupPerformance({
   onPeriodChange,
   asOf,
   publishDelayNotice,
+  groupPublishDelayNotice,
   provisional = false,
   total,
   totalHidden = false,
@@ -163,6 +164,9 @@ export function ManagedGroupPerformance({
 }: ManagedGroupPerformanceProps) {
   const periodLabel = PERIOD_LABEL[period];
   const asOfText = formatManagedTime(asOf, "asof");
+  const publishDelayTitle = publishDelayNotice
+    ? [publishDelayNotice, groupPublishDelayNotice].filter(Boolean).join("；")
+    : undefined;
 
   const handlePeriodKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (!onPeriodChange) return;
@@ -202,8 +206,8 @@ export function ManagedGroupPerformance({
       <span className="sh-hd-sub">负责组的业绩榜</span>
       {status !== "loading" && status !== "upgrading" && (publishDelayNotice || asOfText) && (
         <div className="sh-hd-end">
-          {publishDelayNotice && (
-            <span className="sh-sup-warnchip" title={publishDelayNotice}>
+          {publishDelayTitle && (
+            <span className="sh-sup-warnchip" title={publishDelayTitle}>
               <AlertTriangle size={12} aria-hidden />
               <span>当前显示上次发布的榜单</span>
             </span>
@@ -418,6 +422,18 @@ export function ManagedGroupPerformance({
   const memberScale = computeBarScale(topMembers.map((m) => m.netUsdt));
   const showRankChange = period === "month";
   const anyMemberClickable = topMembers.some((m) => Boolean(m.href || m.onClick));
+  const memberFixedWidth = showRankChange ? 726 : 640;
+  const memberGridTemplate = [
+    "68px",
+    ...(showRankChange ? ["86px"] : []),
+    "minmax(160px, 1fr)",
+    `minmax(64px, clamp(64px, 100% - ${memberFixedWidth + 300}px, 190px))`,
+    "132px",
+    "136px",
+    "136px",
+    "84px",
+    "84px",
+  ].join(" ");
 
   return (
     <section
@@ -557,21 +573,7 @@ export function ManagedGroupPerformance({
           <div className="sh-table-wrap">
             <table className="sh-ftab sh-sup-gtab sh-grid-tab">
               <thead>
-                <tr
-                  style={{
-                    gridTemplateColumns: [
-                      "68px",
-                      ...(showRankChange ? ["86px"] : []),
-                      "minmax(160px, 1fr)",
-                      "minmax(64px, 190px)",
-                      "132px",
-                      "136px",
-                      "136px",
-                      "84px",
-                      "84px",
-                    ].join(" "),
-                  }}
-                >
+                <tr style={{ gridTemplateColumns: memberGridTemplate }}>
                   <th data-align="center">名次</th>
                   {showRankChange && <th>较昨天</th>}
                   <th>组员</th>
@@ -662,19 +664,7 @@ export function ManagedGroupPerformance({
                   return (
                     <tr
                       key={member.id}
-                      style={{
-                        gridTemplateColumns: [
-                          "68px",
-                          ...(showRankChange ? ["86px"] : []),
-                          "minmax(160px, 1fr)",
-                          "minmax(64px, 190px)",
-                          "132px",
-                          "136px",
-                          "136px",
-                          "84px",
-                          "84px",
-                        ].join(" "),
-                      }}
+                      style={{ gridTemplateColumns: memberGridTemplate }}
                       data-interactive={isInteractive ? "" : undefined}
                       onClick={(event) => handleRowClickForward(event, member.href, member.onClick)}
                     >

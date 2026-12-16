@@ -354,8 +354,10 @@ export interface ManagedGroupPerformanceProps {
   period: ManagedPerfPeriod;
   onPeriodChange?: (period: ManagedPerfPeriod) => void;
   asOf?: string | null;
-  /** 榜单发布延迟/更新失败标记提示（PRD §3.4 / §6）。 */
+  /** 主榜发布延迟/更新失败标记提示（PRD §3.4 / §6）；有值时卡头显示「当前显示上次发布的榜单」胶囊。 */
   publishDelayNotice?: string | null;
+  /** 各组子榜存在发布延迟/更新失败时的补充提示；仅部分组延迟时不显示主榜胶囊，由组行旁标签说明。 */
+  groupPublishDelayNotice?: string | null;
   /** 整榜名次未定（暂定）：不写组合计和各组合计，组员名次全写「—」（悬停「名次未定」）。 */
   provisional?: boolean;
   total?: ManagedPerfTotalData | null;

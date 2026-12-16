@@ -196,7 +196,8 @@ export function useManagedPerformance(scope: SupportHomeScope, groups: ManagedGr
   const props: ManagedGroupPerformanceProps = {
     status: board.cause instanceof LeaderboardUpgrading ? "upgrading" : page?.total === 0 && !data?.provisional ? "empty" : board.status,
     period, onPeriodChange, asOf: page && businessListTime(page.asOf, page.businessZone).short,
-    publishDelayNotice: [delay, groupDelay].filter(Boolean).join("；") || undefined,
+    publishDelayNotice: delay,
+    groupPublishDelayNotice: groupDelay,
     provisional: data?.provisional, total: data?.total, totalHidden: !!data?.error,
     totalHiddenReason: homeFailureDetail("业绩榜有一页加载失败，按榜相加会少算；各组和组员照常", data?.error),
     onRetryTotal: board.onRetry, retryingTotal: board.retrying,
