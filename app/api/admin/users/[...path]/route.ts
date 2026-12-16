@@ -1,3 +1,5 @@
+import { promisify } from "node:util";
+import { gzip } from "node:zlib";
 import { preserveUserFundAmounts } from "@/lib/admin/user-latest-funds-contract";
 import { cookies } from "next/headers";
 import { phoneUserRoute } from "@/lib/admin/phone-replacement-routes";
@@ -5,6 +7,7 @@ import { paymentPasswordRoute } from "@/lib/admin/payment-password-routes";
 import { ADMIN_TOKEN_COOKIE, requirePasswordChangeCleared } from "@/lib/admin/require-password-change-cleared";
 import { readMaskedCustomerPhone } from "@/lib/admin/customer-phone";
 
+const gzipJson = promisify(gzip);
 const BACKEND_BASE_URL = process.env.NEXION_BACKEND_URL || "http://127.0.0.1:8110";
 const IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
 const ACTIVE_SUMMARY_PATH = "/api/admin/users/active-summary";
@@ -283,6 +286,7 @@ async function proxy(request: Request, context: RouteContext) {
   const hasBody = request.method !== "GET" && request.method !== "HEAD";
   try {
     const requestBody = hasBody ? (isRobotRoute ? await request.arrayBuffer() : await request.text()) : undefined;
+    const started = performance.now();
     const upstream = await fetch(targetUrl, {
       method: request.method,
       headers,
@@ -307,6 +311,7 @@ async function proxy(request: Request, context: RouteContext) {
     const outcome = upstream.headers.get("X-Nexion-Upstream-Outcome");
     if (outcome) responseHeaders.set("X-Nexion-Upstream-Outcome", outcome);
     const body = await upstream.arrayBuffer();
+    const upstreamMs = performance.now() - started;
     if (
       !isRobotRoute && upstream.ok &&
       responseHeaders.get("Content-Type")?.includes("application/json") &&
@@ -319,6 +324,20 @@ async function proxy(request: Request, context: RouteContext) {
           : request.method === "GET" && (targetPath === "/api/admin/users/profiles" || targetPath === "/api/admin/users/team-stats/profiles")
             ? text.replace(/("(?:walletUsdt|walletNex)"\s*:\s*)(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(?=\s*[,}])/g, '$1"$2"') : text;
         const sanitized = sanitizePhoneMasked(JSON.parse(exact));
+        // Only compress successful C1 team reads, after masking and money normalization.
+        if (request.method === "GET" && (
+          targetPath === "/api/admin/users/team-stats/profiles" ||
+          /^\/api\/admin\/users\/profiles\/[Uu]?\d+\/(?:team-members|360\/team-stats)$/.test(targetPath)
+        )) {
+          responseHeaders.append("Vary", "Accept-Encoding");
+          const encodings = request.headers.get("Accept-Encoding") ?? "";
+          if (/(?:^|,)\s*gzip\s*(?:;\s*q=1(?:\.0{0,3})?\s*)?(?:,|$)/i.test(encodings)) {
+            const compressed = await gzipJson(JSON.stringify(sanitized), { level: 1 });
+            responseHeaders.set("Server-Timing", `upstream;dur=${upstreamMs.toFixed(1)}, transform;dur=${(performance.now() - started - upstreamMs).toFixed(1)}`);
+            responseHeaders.set("Content-Encoding", "gzip");
+            return new Response(new Uint8Array(compressed), { status: upstream.status, headers: responseHeaders });
+          }
+        }
         return new Response(JSON.stringify(sanitized), {
           status: upstream.status,
           headers: responseHeaders,
