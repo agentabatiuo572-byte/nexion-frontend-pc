@@ -1909,6 +1909,7 @@ export async function fetchInbox(query: InboxQuery, signal?: AbortSignal, previo
         owner, agentName: owner, ownerAgentId: str(row.ownerAgentId), ownerUnbound: row.ownerAgentId === null,
         ownerAdminId: row.ownerAgentId == null ? null : supportWireId(row.ownerAgentId, "history.owner"),
         customer: row.customerNickname?.trim() || "用户 U-" + customerId.padStart(5, "0"), unread: row.unreadCount!,
+        robot: row.robot === true, previewId: row.robot ? undefined : row.id, lastPublicMessageId: row.lastPublicMessageId,
         status: conversationStatus(row.status), lastTs: asTs(row.lastMessageAt, asTs(row.updatedAt)),
         archived: row.archived === true, messages: [], pendingReplyCount: row.pendingReplyCount,
         pendingReplySince: row.pendingReplySince ? parseBusinessTime(row.pendingReplySince) : null });

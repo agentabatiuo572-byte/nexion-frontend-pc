@@ -319,6 +319,14 @@ export type SupportAnalyticsResponse = Metadata & { team?: TeamContext } & (
   { view: "FINANCE"; records: SupportAnalyticsFinanceRow[] } |
   { view: "DEVICES"; records: SupportAnalyticsDeviceRow[] }
 );
+function groupPeriod(value: unknown, window: PerformanceWindow) {
+  if (value == null) return undefined;
+  const totals = privatePerformance(value, window.sourceVersion);
+  if (window.basis !== "PERIOD_EVENT" || !samePerformanceWindow(totals.window, window, false)) malformed("groupPeriod");
+  const counts = object(performanceObject(value).counts, "boundAtCutoff newlyBound withInflow withWithdrawal firstPayment negativePerformance");
+  const first = performanceMeasured(object(counts.firstPayment, "value observed status reasons"), performanceInteger);
+  return { ...totals, first };
+}
 function metadata(r: Record<string, unknown>, versioned = false) {
   const generation = versioned ? performanceGeneration(r) : "LEGACY";
   const source = generation === "READY" && r.performanceWindow != null ? performanceText(r.sourceVersion) : undefined;
@@ -337,7 +345,7 @@ function metadata(r: Record<string, unknown>, versioned = false) {
       const group = object(value, "groupId name total current period personnel");
       const currentRaw = object(group.current, "lifetimeBasis status ownLifetime firstConfirmed firstNone firstUnknown devices activity performance");
       const period = object(group.period, "status firstCandidates currencies firstSources performance");
-      return [id(group.groupId), { current: projection(currentRaw.performance), period: projection(period.performance) }] as const;
+      return [id(group.groupId), { current: projection(currentRaw.performance), period: groupPeriod(period.performance, window) }] as const;
     });
     const attribution = scopeRaw.performanceAttribution == null ? undefined : object(scopeRaw.performanceAttribution, "unassigned unknown");
     return {

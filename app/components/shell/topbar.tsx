@@ -241,9 +241,9 @@ function SearchBox({ domains, showHome }: { domains: NavDomain[]; showHome: bool
   );
 }
 
-// 客服中心快捷入口（M-24）：未读消息数进会话台，待办客户数进工作台，两个数字分开显示。
+// 客服中心快捷入口（M-24）：未读消息数进会话台，待办客户数进客服版首页或原工作台，两个数字分开显示。
 // 未读来自客服页已加载的会话（不在客服页时不显示）；待办来自 M1 TODO 分页的服务端 total，按客户去重。
-function SupportInboxPill({ pending, sessionsReachable }: { pending: SupportPendingCount; sessionsReachable: boolean }) {
+function SupportInboxPill({ pending, pendingHref, sessionsReachable }: { pending: SupportPendingCount; pendingHref: string; sessionsReachable: boolean }) {
   const unread = useSupportUnreadTotal();
   const openOverview = () => {
     const { authEpoch, session } = useAdminAuth.getState();
@@ -268,7 +268,7 @@ function SupportInboxPill({ pending, sessionsReachable }: { pending: SupportPend
         {unread > 0 && <span className="admin-topbar-support-count rd-top-count font-mono-tabular inline-flex items-center justify-center">{unread}</span>}
       </Link>}
       {pending ? (
-        <Link href="/service/overview" prefetch={true} onNavigate={openOverview} title="待办客户：待回复、待首次联系、待维护" aria-label={pending === "—" ? undefined : `${pending} 位待办客户`} className="rd-top-link hidden md:inline-flex items-center gap-1">
+        <Link href={pendingHref} prefetch={true} onNavigate={pendingHref === B0_SUPPORT_TODO_PATH ? openOverview : undefined} title="待办客户：待回复、待首次联系、待维护" aria-label={pending === "—" ? undefined : `${pending} 位待办客户`} className="rd-top-link hidden md:inline-flex items-center gap-1">
           待办 <span className="rd-top-count font-mono-tabular" data-unknown={pending === "—" ? "" : undefined}>{pending}</span>
         </Link>
       ) : null}
@@ -292,17 +292,18 @@ export function TopBar({
   const supportOnly = role === "support";
   const session = useAdminAuth((s) => s.session);
   const adminId = session?.adminId;
-  const blocks = b0Blocks(authorities, role, canAccessResolvedPath(domains, B0_SUPPORT_TODO_PATH), session?.supportReadModes, session?.supportScopedReader);
+  const workbenchReachable = canAccessResolvedPath(domains, B0_SUPPORT_TODO_PATH);
+  const blocks = b0Blocks(authorities, role, workbenchReachable, session?.supportReadModes, session?.supportScopedReader);
   const canReadBDomain = B_DASHBOARD_READ_AUTHORITIES.every((authority) => authorities.includes(authority));
   const coverageDestinationName = findByPath(COVERAGE_PATH, domains)?.l2.name;
   const sessionsReachable = canAccessResolvedPath(domains, "/service/sessions");
-  const pending = canAccessResolvedPath(domains, "/service/overview") ? servicePending : undefined;
+  const pending = blocks.supportHome || workbenchReachable ? servicePending : undefined;
   // Fetch only the authorized route shell while the toolbar still awaits the task count.
   const router = useRouter();
   const warmOverview = servicePending === undefined && session?.supportReadModes?.includes("ALL")
-    && authorities.includes("service_m1_read") && canAccessResolvedPath(domains, "/service/overview");
+    && authorities.includes("service_m1_read") && workbenchReachable;
   useEffect(() => {
-    if (warmOverview && location.pathname !== "/service/overview") router.prefetch("/service/overview");
+    if (warmOverview && location.pathname !== B0_SUPPORT_TODO_PATH) router.prefetch(B0_SUPPORT_TODO_PATH);
   }, [router, warmOverview]);
   return (
     <header
@@ -317,7 +318,7 @@ export function TopBar({
         {!supportOnly && canReadBDomain && <CoveragePill enabled destinationName={coverageDestinationName} />}
         <span className="admin-topbar-clock hidden xl:block"><UtcClock /></span>
         <ThemeToggle adminId={adminId} />
-        {sessionsReachable || pending ? <SupportInboxPill pending={pending} sessionsReachable={sessionsReachable} /> : null}
+        {sessionsReachable || pending ? <SupportInboxPill pending={pending} pendingHref={blocks.supportHome ? "/" : B0_SUPPORT_TODO_PATH} sessionsReachable={sessionsReachable} /> : null}
         {!supportOnly && <NotificationBell />}
         <RoleSwitcher role={role} operator={operator} />
       </div>

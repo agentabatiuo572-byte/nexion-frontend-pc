@@ -9,7 +9,7 @@ import { useRouter } from "next/navigation";
 import { Activity, ArrowRight, ChevronLeft, ChevronRight, CircleHelp, Clock3, Headset, ListChecks, MessageSquare, Moon, RefreshCw, Search, ShieldCheck, TriangleAlert, Users, UserRoundPlus, X } from "lucide-react";
 import { amountDisplay, fmtNum } from "@/lib/format";
 import { LIST_FUND_FIELD_LABEL, fundReasonText, type ListFundPath, type SupportListFunds } from "@/lib/admin/support-funds";
-import { createPendingMutationStore, type PendingMutationRecord } from "@/lib/admin/pending-mutation-store";
+import { maintenanceCommands, type MaintenancePayload, type MaintenanceRecord } from "@/lib/admin/support-maintenance-commands";
 import { businessZone, formatBusinessTimeCompact, parseBusinessTime } from "@/lib/admin/business-time";
 import { fetchMRecentAdvisorConversations, type MSupportAgent } from "@/lib/admin/m-client";
 import { adminShellSessionKey } from "@/lib/admin/shell-authorities";
@@ -18,6 +18,8 @@ import { supportEnhancements, type SupportCustomerDetailWithProfile } from "@/li
 import { useReasonRule } from "@/lib/admin/use-reason-rule";
 import { visibleReasonLength } from "@/lib/admin/a2-client";
 import { useReach } from "@/lib/nav/use-reach";
+import { consumeSupportHomeM1Entry, isSupportHomeM1Entry } from "@/lib/nav/support-home";
+import { useM1CustomerColumns } from "./m1-customer-columns";
 import { forgetDrawerSource } from "@/lib/nav/team-drawer-trip";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { SupportSeatRoleModal } from "./m1-overview";
@@ -40,7 +42,7 @@ import { ROBOT_WRITE_BLOCKED, RobotAdminLink, RobotBadge, RobotNamed } from "../
 import { RecoveryPanel, recoveryTitle } from "../recovery-panel";
 import { PaymentSecurityBlock, type PaymentSecurityState } from "@/app/components/payment-security/payment-security-block";
 import { PaymentSecurityDetail, type PaymentSecurityFrame } from "@/app/components/payment-security/payment-security-card";
-import { ListTime, BlockState, Button, Cell, Change, Check, ColumnPicker, Conclusion, Drawer, Explain, Facts, Fact, Field, FilterBar, FilterField, Fold, Input, JudgmentPoints, ListBand, Modal, Notice, PageTabs, Panel, useTabIds, Pager, Select, StatusTag, Table, TableLoading, TableMessage, Th, Td, Tr, Textarea, Timeline, useTableColumns, type StateTone } from "@/app/components/rd";
+import { ListTime, BlockState, Button, Cell, Change, Check, ColumnPicker, Conclusion, Drawer, Explain, Facts, Fact, Field, FilterBar, FilterField, Fold, Input, JudgmentPoints, ListBand, Modal, Notice, PageTabs, Panel, useTabIds, Pager, Select, StatusTag, Table, TableLoading, TableMessage, Th, Td, Tr, Textarea, Timeline, type StateTone } from "@/app/components/rd";
 import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
 import { paymentSecurityPorts } from "@/lib/admin/payment-password-client";
 import { COUNTS_FAILED_REASON, CountsFacts, InviterCell, InviterValue, useCountsRetryFocus, type CountsView } from "@/app/components/invitation/invitation-view";
@@ -58,7 +60,6 @@ type Permission = "agent" | "supervisor" | "superadmin";
 export type PersonalWorkbenchView = "dashboard" | "customers";
 const PAGE_SIZES = [10, 20, 50, 100];
 const PERSONAL_COLUMNS_ID = "m1-personal-customers-v1";
-const PERSONAL_EXTRA_TEAM_COLS = ["teamAmount", "directTeam", "indirectTeam", "firstSevenTeam", "selfPayment"] as const;
 const metricDefs = [
   { key: "boundCustomers", label: "绑定客户", filter: "ALL", icon: Users, hint: "当前归属的客户" },
   { key: "windowActiveCustomers", label: "活跃客户", filter: "WINDOW_ACTIVE", icon: Activity, hint: "按活跃统计天数算" },
@@ -184,9 +185,7 @@ function FundCell({ funds, name, onOpen }: { funds: SupportListFunds | undefined
     <span id={reasonsId} className="rd-sr-only">{[...allReasons, `打开${name}的资金明细`].join(" ")}</span>
   </Tooltip.Provider>;
 }
-type MaintenancePayload = { customerId: string; assignmentId: string; enabled: boolean; reason: string; expectedVersion: number };
-type MaintenanceRecord = PendingMutationRecord & { actorId: number; payload: MaintenancePayload };
-export const maintenanceCommands = createPendingMutationStore<MaintenanceRecord>({ storageKey: "nexion-admin-m-maintenance-v1", ttlMs: Math.floor(Number.MAX_SAFE_INTEGER / 2), retainExpiredRecords: true, isValidRecord: (row) => Boolean(Number.isSafeInteger(row.actorId) && row.payload?.customerId && row.payload.assignmentId && row.payload.reason) });
+export { maintenanceCommands };
 const actorStamp = () => { const auth = useAdminAuth.getState(); return adminShellSessionKey(auth.session, auth.authEpoch); };
 
 function formatTime(value: string | null | undefined): string {
@@ -257,22 +256,29 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
   const [recent, setRecent] = useState<Awaited<ReturnType<typeof fetchMRecentAdvisorConversations>> | null>(null);
   const [recentError, setRecentError] = useState<string | null>(null);
   const [recentRefresh, setRecentRefresh] = useState(0);
-  const [filter, setFilter] = useState<SupportCustomerFilter>(() => { if (typeof window === "undefined" || !active || view !== "customers") return "TODO"; const value = new URLSearchParams(window.location.search).get("filter"); return filters.find(x => x.value === value)?.value ?? "TODO"; });
+  const [entry] = useState(() => {
+    const params = new URLSearchParams(typeof window !== "undefined" && active && view === "customers" ? window.location.search : "");
+    return ["my-customers", "mine"].includes(params.get("view") ?? "") ? params : new URLSearchParams();
+  });
+  const fromOverview = isSupportHomeM1Entry(entry);
+  const [filter, setFilter] = useState<SupportCustomerFilter>(() => {
+    const values = entry.getAll("filter");
+    return values.length === 1 ? filters.find(x => x.value === values[0])?.value ?? "TODO" : "TODO";
+  });
   const [page, setPage] = useState(() => {
-    if (typeof window === "undefined" || !active || view !== "customers") return 1;
-    const value = new URLSearchParams(window.location.search).get("page");
+    if (fromOverview) return 1;
+    const value = entry.get("page");
     const number = Number(value);
     return value && /^[1-9]\d*$/.test(value) && Number.isSafeInteger(number) ? number : 1;
   });
   const [pageSize, setPageSize] = useState(() => {
-    const size = typeof window === "undefined" || !active || view !== "customers" ? null : new URLSearchParams(window.location.search).get("pageSize");
+    const size = entry.get("pageSize");
     return PAGE_SIZES.find(value => String(value) === size) ?? PAGE_SIZES[0];
   });
   const personalSearchKey = `nexion-m1-personal-keyword:${adminId}`;
   const [keyword, setKeyword] = useState(() => {
     try {
-      const params = new URLSearchParams(window.location.search);
-      if (params.get("view") === "my-customers" && params.get("entry") === "overview") return "";
+      if (fromOverview) return "";
       return teamList.returnedKeyword.current ?? sessionStorage.getItem(personalSearchKey) ?? "";
     } catch { return ""; }
   });
@@ -323,8 +329,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
   const [knownInvites, setKnownInvites] = useState<boolean | null>(null);
   const [freshNow, setFreshNow] = useState(() => Date.now());
   const [teamOrder, setTeamOrder] = useState<SupportTeamOrder>(() =>
-    typeof window !== "undefined" && active && view === "customers" && teamList.allowed
-      ? readTeamOrder(new URLSearchParams(window.location.search), "personal") : {});
+    !fromOverview && teamList.allowed ? readTeamOrder(entry, "personal") : {});
   function changeTeamOrder(order: SupportTeamOrder) {
     setTeamOrder(order.teamSort && order.teamSort !== "DEFAULT" ? order : {});
     setPage(1);
@@ -408,19 +413,9 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
   }, [authEpoch]);
 
   useEffect(() => {
-    const url = new URL(window.location.href);
-    const freshTodo = url.searchParams.get("view") === "my-customers" && url.searchParams.get("entry") === "overview";
-    if (freshTodo) {
-      url.searchParams.delete("entry");
-      window.history.replaceState(null, "", url);
-    }
-    try {
-      if (freshTodo) sessionStorage.removeItem(personalSearchKey);
-    } catch { /* Search still works without memory. */ }
-  }, [personalSearchKey]);
-  useEffect(() => {
     if (!active || view !== "customers") return;
     const url = new URL(window.location.href);
+    consumeSupportHomeM1Entry(url.searchParams);
     url.searchParams.set("filter", filter);
     url.searchParams.set("page", String(page));
     url.searchParams.set("pageSize", String(pageSize));
@@ -518,7 +513,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
     return () => { controller.abort(); if (snapshotController.current === controller) snapshotController.current = null; };
   }, [authEpoch, view, page, pageSize, keyword, activeFilter, rowsRefresh, active, withFunds, onInvitationProjection, teamOrder]);
   useEffect(() => {
-    if (!adminId) { setRecent(null); return; }
+    if (!adminId || view !== "dashboard") { setRecent(null); return; }
     const controller = new AbortController();
     recentController.current = controller;
     setRecent(null); setRecentError(null);
@@ -526,7 +521,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
       .then((next) => { if (!controller.signal.aborted) setRecent(next); })
       .catch(() => { if (!controller.signal.aborted) setRecentError("最近会话暂无法同步，请稍后重试。"); });
     return () => { controller.abort(); if (recentController.current === controller) recentController.current = null; };
-  }, [adminId, authEpoch, recentRefresh]);
+  }, [adminId, authEpoch, recentRefresh, view]);
 
   const invalidateScope = ctx.invalidateScope;
   const invalidateCustomerOnDenied = useCallback((customerId: string, error: unknown) => {
@@ -787,7 +782,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
   const showInviteCounts = isTeamLegacy
     ? (listRecords.length > 0 ? listRecords.some(row => row.invitationCounts !== undefined) : (knownInvites ?? false))
     : true;
-  const personalColumns = useTableColumns(PERSONAL_COLUMNS_ID, [
+  const { columns: personalColumns, controls: customerPresets } = useM1CustomerColumns(PERSONAL_COLUMNS_ID, [
     { key: "customer", label: "客户", locked: "第一列不能关" },
     { key: "status", label: "状态", locked: "状态列不能关" },
     ...(showInviter ? [{ key: "inviter", label: "邀请人", locked: "邀请人列不能关" }] : []),
@@ -800,17 +795,13 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
     { key: "funds", label: "资金", locked: "资金列不能关" },
     { key: "login", label: "上次登录", locked: "上次登录列不能关" },
     { key: "action", label: "操作", locked: "操作列不能关" },
-  ]);
+  ], isTeamShell, teamControlsDisabled, fromOverview ? entry.get("preset") : null);
   const teamAmountVisible = isTeamShell && personalColumns.isVisible("teamAmount");
   const directTeamVisible = isTeamShell && personalColumns.isVisible("directTeam");
   const indirectTeamVisible = isTeamShell && personalColumns.isVisible("indirectTeam");
   const firstSevenTeamVisible = isTeamShell && personalColumns.isVisible("firstSevenTeam");
   const selfPaymentVisible = isTeamShell && personalColumns.isVisible("selfPayment");
   const teamExtraCount = Number(teamAmountVisible) + Number(directTeamVisible) + Number(indirectTeamVisible) + Number(firstSevenTeamVisible) + Number(selfPaymentVisible);
-  const personalPickerColumns = {
-    ...personalColumns,
-    all: personalColumns.all.filter(col => !PERSONAL_EXTRA_TEAM_COLS.includes(col.key as (typeof PERSONAL_EXTRA_TEAM_COLS)[number]) || isTeamShell),
-  };
   const personalColumnCount = 5 + Number(showInviter) + Number(showInviteCounts) + teamExtraCount;
   const activeTeamSort = teamOrder.teamSort ?? "DEFAULT";
   const activeTeamDirection = teamOrder.teamDirection ?? "DESC";
@@ -949,27 +940,28 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
       explain={isTeamShell || isTeamNoStats ? "按当前邀请关系统计，和奖励结算记录不一定一致。直接邀请为第 1 层，间接邀请为第 2 层及以下全部；团队订单额为累计有效付款净额（USDT）。" : undefined}
       actions={<>
         {isTeamShell && (
-          <>
-            <TeamSortControls
-              sort={activeTeamSort}
-              direction={activeTeamDirection}
-              disabled={teamControlsDisabled}
-              label="我的客户排序"
-              directionLabels={personalDirLabels}
-              onSortChange={next => changeTeamOrder(next === "DEFAULT" ? {} : { teamSort: next, teamDirection: teamOrder.teamSort ? (teamOrder.teamDirection ?? "DESC") : "DESC" })}
-              onDirectionToggle={() => {
-                if (activeTeamSort !== "DEFAULT") changeTeamOrder({ teamSort: activeTeamSort, teamDirection: activeTeamDirection === "DESC" ? "ASC" : "DESC" });
-              }}
-            />
-            <ColumnPicker
-              columns={personalPickerColumns}
-              title="显示更多列"
-              sub="按账号记住你的选择。"
-              groupHints={{ 团队: "只显示，不能点" }}
-              showLockedAsNote
-              disabled={teamControlsDisabled}
-            />
-          </>
+          <TeamSortControls
+            sort={activeTeamSort}
+            direction={activeTeamDirection}
+            disabled={teamControlsDisabled}
+            label="我的客户排序"
+            directionLabels={personalDirLabels}
+            onSortChange={next => changeTeamOrder(next === "DEFAULT" ? {} : { teamSort: next, teamDirection: teamOrder.teamSort ? (teamOrder.teamDirection ?? "DESC") : "DESC" })}
+            onDirectionToggle={() => {
+              if (activeTeamSort !== "DEFAULT") changeTeamOrder({ teamSort: activeTeamSort, teamDirection: activeTeamDirection === "DESC" ? "ASC" : "DESC" });
+            }}
+          />
+        )}
+        {customerPresets}
+        {isTeamShell && (
+          <ColumnPicker
+            columns={personalColumns}
+            title="显示更多列"
+            sub="按账号记住你的选择。"
+            groupHints={{ 团队: "只显示，不能点" }}
+            showLockedAsNote
+            disabled={teamControlsDisabled}
+          />
         )}
         {canBulk && <Button onClick={() => setBulkOpen(true)}>圈选群发</Button>}
       </>}

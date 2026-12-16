@@ -11,12 +11,13 @@ import { OperationConfirmModal, useToast, type OperatorBriefKind } from "@/app/c
 import type { ActionConfirmReq } from "@/app/components/domain-views/k-tabs/types";
 import { SelfAvatarEditor } from "@/app/components/domain-views/m-tabs/self-avatar-editor";
 
-export default function ShellSelfAvatar({ name, onClose }: { name: string; onClose: () => void }) {
+type AvatarHostProps = { name: string; onClose: () => void };
+
+export function useSelfAvatarHost({ name, onClose, returnLabel }: AvatarHostProps & { returnLabel?: string }) {
   const [, toast] = useToast();
   const [confirm, setConfirm] = useState<(ActionConfirmReq & { briefKind: OperatorBriefKind }) | null>(null);
-  return createPortal(
-    <RdPage className="shell-self-avatar">
-      <SelfAvatarEditor name={name} launch onClosed={onClose} onChanged={() => undefined}
+  return <>
+      <SelfAvatarEditor name={name} returnLabel={returnLabel} launch onClosed={onClose} onChanged={() => undefined}
         ctx={{ toast, openActionConfirm: setConfirm,
           closeActionConfirm: request => setConfirm(current => current === request ? null : current),
           refreshContent: async () => undefined }} />
@@ -30,7 +31,10 @@ export default function ShellSelfAvatar({ name, onClose }: { name: string; onClo
           const succeeded = await current.run(reason);
           if (succeeded !== false) setConfirm((open) => open === current ? null : open);
         }} />}
-    </RdPage>,
-    document.body,
-  );
+  </>;
+}
+
+export default function ShellSelfAvatar(props: AvatarHostProps) {
+  const editor = useSelfAvatarHost(props);
+  return createPortal(<RdPage className="shell-self-avatar">{editor}</RdPage>, document.body);
 }

@@ -291,6 +291,8 @@ export interface TableColumns {
   all: readonly TableColumn[];
   extraSelected: number;
   isVisible: (key: string) => boolean;
+  custom: boolean;
+  setVisible: (keys: readonly string[]) => void;
   toggle: (key: string) => void;
   reset: () => void;
 }
@@ -300,31 +302,40 @@ function storageKey(adminId: number | undefined, tableId: string) {
 }
 
 function defaultHidden(columns: readonly TableColumn[]) {
-  return columns.filter((column) => column.extra).map((column) => column.key);
+  return columns.filter((column) => column.extra && !column.locked).map((column) => column.key);
 }
 
-function readHidden(key: string, columns: readonly TableColumn[]): string[] {
+function presetHidden(columns: readonly TableColumn[], visible: readonly string[]) {
+  return columns.filter(column => !column.locked && !visible.includes(column.key)).map(column => column.key);
+}
+
+function readSelection(key: string, columns: readonly TableColumn[]) {
   try {
     const saved: unknown = JSON.parse(window.localStorage.getItem(key) ?? "null");
-    if (!Array.isArray(saved)) return defaultHidden(columns);
-    const known = new Set(columns.filter((column) => !column.locked).map((column) => column.key));
-    const hidden = saved.filter((item): item is string => typeof item === "string" && known.has(item));
-    return hidden.length === saved.length ? hidden : defaultHidden(columns);
-  } catch {
-    return defaultHidden(columns);
-  }
+    // 原数组是手动勾选的隐藏列。整组选择另存可见列，手动选到同一组也仍是「自定义」。
+    const preset = saved && typeof saved === "object" && "preset" in saved ? saved.preset : undefined;
+    const keys = preset ?? saved;
+    const known = new Set(columns.filter(column => !column.locked).map(column => column.key));
+    if (Array.isArray(keys) && keys.every(item => typeof item === "string" && known.has(item))) {
+      return { hidden: preset ? presetHidden(columns, keys) : keys, custom: !preset };
+    }
+  } catch { /* 没有可用的本地记忆。 */ }
+  return { hidden: defaultHidden(columns), custom: false };
 }
 
-export function useTableColumns(tableId: string, columns: readonly TableColumn[]): TableColumns {
+/** temporaryVisible 只在进入这张表时替代记忆；手动调列、选组合或恢复默认才改记忆。 */
+export function useTableColumns(tableId: string, columns: readonly TableColumn[], temporaryVisible?: readonly string[]): TableColumns {
   const adminId = useAdminAuth((state) => state.session?.adminId);
   const key = storageKey(adminId, tableId);
-  const [hidden, setHidden] = useState<string[]>(() => defaultHidden(columns));
+  const [{ hidden, custom }, setSelection] = useState(() => ({ hidden: defaultHidden(columns), custom: false }));
   // columns 由调用方每次新建，这里只在账号或表格变化时重读。
-  useEffect(() => setHidden(readHidden(key, columns)), [key]);
-  const save = useCallback((next: string[]) => {
-    setHidden(next);
+  useEffect(() => setSelection(temporaryVisible
+    ? { hidden: presetHidden(columns, temporaryVisible), custom: false }
+    : readSelection(key, columns)), [key]);
+  const save = useCallback((next: string[], preset?: readonly string[]) => {
+    setSelection({ hidden: next, custom: !preset });
     try {
-      window.localStorage.setItem(key, JSON.stringify(next));
+      window.localStorage.setItem(key, JSON.stringify(preset ? { preset } : next));
     } catch {
       // 存不下时本次会话仍按用户选择显示，下次回到默认列。
     }
@@ -333,16 +344,25 @@ export function useTableColumns(tableId: string, columns: readonly TableColumn[]
     all: columns,
     extraSelected: columns.filter((column) => column.extra && !hidden.includes(column.key)).length,
     isVisible: (column: string) => !hidden.includes(column),
-    toggle: (column: string) => save(hidden.includes(column) ? hidden.filter((item) => item !== column) : [...hidden, column]),
+    custom,
+    setVisible: (keys: readonly string[]) => {
+      const visible = columns.filter(column => !column.locked && keys.includes(column.key)).map(column => column.key);
+      save(presetHidden(columns, visible), visible);
+    },
+    toggle: (column: string) => {
+      if (columns.some(item => item.key === column && !item.locked)) {
+        save(hidden.includes(column) ? hidden.filter(item => item !== column) : [...hidden, column]);
+      }
+    },
     reset: () => {
-      setHidden(defaultHidden(columns));
+      setSelection({ hidden: defaultHidden(columns), custom: false });
       try {
         window.localStorage.removeItem(key);
       } catch {
         // 同上，只影响下次打开。
       }
     },
-  }), [columns, hidden, key, save]);
+  }), [columns, hidden, custom, key, save]);
 }
 
 /** 「显示更多列 · 已选 {n}」，没选时只写「显示更多列」。Esc 收起回到按钮。 */

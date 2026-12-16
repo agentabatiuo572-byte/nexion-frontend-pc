@@ -1508,7 +1508,6 @@ const PAGE_GUIDES: Record<string, StandardPageGuideContent> = {
   M1: {
     purpose: "先处理客户待办，再核对分配、分组和维护记录。",
     tasks: [
-      { title: "处理本人待办", steps: ["从四格待办打开对应客户名单", "点客户卡的回复或联系维护，到专属会话继续处理", "需要核对客户时，点姓名打开资料"] },
       { title: "跟进待办客户（超管、主管）", steps: ["打开「待跟进」页签，待回复的排在前面", "按待办原因筛，或在「更多筛选」里选负责组、客服", "点「发起会话」去回复，或点「查看资料」核对客户"] },
       { title: "分配与交接客户", steps: ["主管在待分配选择明确客户，或从专属会话正式转绑", "核对原归属、目标和完整名单，填写理由", "结果未知时先查询原操作，不要另发一次"] },
       { title: "看一位客户的提现和充值", steps: ["在「我的客户」点这位客户的资金格", "在「资金」里先看提现中，再切到「提现」「充值」", "点一行展开看手续费、到账和完成时间"] },
@@ -1862,6 +1861,15 @@ export function getB0PageGuide(blocks: B0Blocks, access: B0PollingSources & {
   withdrawalPage: boolean;
   allStockLinks: boolean;
   kpi: boolean;
+  support?: {
+    m1Read?: boolean;
+    m3Read?: boolean;
+    m3Write?: boolean;
+    m6?: boolean;
+    dual?: boolean;
+    adminCard?: boolean;
+    adminPending?: boolean;
+  };
 }): PageGuideContent {
   const base = PAGE_GUIDES.B0;
   const [pending, business, fund] = base.tasks;
@@ -1880,8 +1888,7 @@ export function getB0PageGuide(blocks: B0Blocks, access: B0PollingSources & {
     ...(allStock ? [business.steps[2]] : showStock ? ["「当前存量」是加载时的数，不随时段变，只列你有权限看的几项"] : []),
   ];
   const fundSteps = fund.steps.filter((_, index) => [blocks.fund, canMentionCsv, access.exportFunds][index]);
-  const tasks = [
-    ...(pendingSteps.length ? [{ ...pending, steps: pendingSteps }] : []),
+  const extraOpsTasks = [
     ...(businessSteps.length ? [{ ...business, title: showBusiness ? business.title : "看当前存量", steps: businessSteps }] : []),
     ...(fundSteps.length ? [{
       ...fund,
@@ -1893,11 +1900,123 @@ export function getB0PageGuide(blocks: B0Blocks, access: B0PollingSources & {
   const redlineText = redline.text
     .replace(access.withdrawalPage ? "" : "；提现放行会重新核对覆盖率，低于红线不能放行", "")
     .replace(access.switchPage ? "" : "手动关停或恢复业务，到「紧急停用开关」按权限处理。", "");
-  const terms = [
+  const opsTerms = [
     ...(blocks.netDeposits ? [blocks.netFlow ? net : { ...net, text: net.text.split("。")[0] + "。" }] : []),
     ...(blocks.withdrawals && access.withdrawalPage ? [processing] : []),
     ...(blocks.fund ? [coverage, { ...redline, text: redlineText }] : []),
     ...(blocks.fund && blocks.coverDays ? [coverDays] : []),
+  ];
+
+  const extraOpsMore = [
+    ...(blocks.funnel ? [B0_MORE.funnel] : []),
+    ...(blocks.devices ? [B0_MORE.devices] : []),
+    ...(showBusiness ? [B0_MORE.periods] : []),
+    ...(blocks.newUsers && !hasOtherBusinessMetrics ? [B0_MORE.registrationTrend] : []),
+    ...(canMentionCsv ? [B0_MORE.exportCsv] : []),
+    ...(access.exportFunds ? [B0_MORE.exportFunds, B0_MORE.exportRecord, B0_MORE.retry, B0_MORE.expired] : []),
+  ].join("");
+
+  const keep = base.keep?.filter((phrase) => phrase === B0_RESERVE_FLOW_GUIDE ? blocks.netDeposits && blocks.netFlow : access.exportFunds);
+
+  if (blocks.supportHome === "PERSONAL") {
+    const m1Read = access.support?.m1Read ?? true;
+    const m3Read = access.support?.m3Read ?? false;
+    const m3Write = access.support?.m3Write ?? false;
+    const m6 = access.support?.m6 ?? false;
+    const todoSteps = [
+      "在「待处理」顶部按「全部」「待回复」「首次待联系」「待维护」切换名单",
+      ...(m3Write
+        ? ["点「回复」「联系维护」或「发起会话」进「专属会话」处理；严重超时点顶部红条「去回复最久的一位」"]
+        : m3Read
+          ? ["点「查看会话」进「专属会话」查看记录"]
+          : []),
+      "需要核对客户时，点姓名或「资料」打开客户速览",
+    ];
+    const perfSteps = [
+      ...(m6 ? ["在「我的业绩」切「今天」「本周」「本月」「上月」；点「查看业绩榜」看全员排名"] : []),
+      ...(m1Read ? ["在「我的客户」切「服务」「资金」「裂变」列组合，点「查看全部」进「客服工作台」"] : []),
+    ];
+    const cardSteps = [
+      ...(m1Read ? ["在「维护进展」切「概况」「逐日」，点数字或柱子查看明细"] : []),
+      "在「我的名片」复制邀请码、链接或二维码，或点「更换本人头像」",
+    ];
+    return {
+      ...base,
+      purpose: "每天先看名次业绩、客户裂变和待处理，决定下一步联系谁。",
+      tasks: [
+        ...(m1Read || m3Read ? [{ title: "处理本人待办", steps: todoSteps }] : []),
+        ...(perfSteps.length ? [{ title: "看名次、业绩与裂变", steps: perfSteps }] : []),
+        { title: "看维护进展与个人名片", steps: cardSteps },
+        ...extraOpsTasks,
+      ],
+      terms: [
+        { name: "待办客户", text: "同一客户只算一次；待回复、首次待联系、待维护会重叠，不能相加。" },
+        { name: "业绩额", text: "客户入金减客户提现，按业绩榜最近一次发布算，可以是负数。" },
+        { name: "当前存量", text: "「我的客户网络」上半部分是加载时的存量，不随下方近 7/30 天切换。" },
+        { name: "客户速览", text: "点客户姓名或「资料」打开的只读抽屉，可再进完整档案或团队分析。" },
+        { name: "结果未知", text: "提交后没收到明确结果；先点「查询原操作」核对，查清前不要重复提交。" },
+        ...opsTerms,
+      ],
+      more: `待处理、等待轴、最近会话在会话变化时自动更新，另每 30 秒刷新；其余内容打开页面和点「刷新」时加载。每部分写各自的数据截至或加载时间，统计超过 2 分钟会提示更新延迟。页内时间按业务时区显示，顶栏时钟固定为 UTC。${extraOpsMore}`,
+      keep,
+    };
+  }
+
+  if (blocks.supportHome === "MANAGED") {
+    const m1Read = access.support?.m1Read ?? false;
+    const m3Read = access.support?.m3Read ?? false;
+    const m6 = access.support?.m6 ?? false;
+    const dual = access.support?.dual ?? false;
+    const watchSteps = [
+      "有无人接待或严重超时时先看顶部红条；点「去分配」（无分配权时点「查看」）处理未分配客户",
+      "点红条「查看」或「现在」里的「其中严重超时」展开名单，点「打开会话」（只读时点「查看会话」）",
+      ...(dual ? ["本人有客户待回复时，点「切到我本人」或页头「我本人」切回个人视角"] : []),
+    ];
+    const perfSteps = [
+      ...(m1Read ? ["在页头「负责组」下拉切全部负责组或单组"] : []),
+      ...(m6 ? ["在「组业绩」切时段看组合计、各组合计和组员名次，点一行进「业绩榜」"] : []),
+      ...(m1Read ? ["在「组员接待」按最久等待看每位组员的待回复、首次待联系和待维护，点一行进「待跟进」"] : []),
+    ];
+    const netSteps = m1Read
+      ? [
+          "在「组客户网络」点各项进「客户」表对应筛选",
+          "在「客户」预览切「服务」「裂变」列组合，点客户姓名打开客户速览",
+        ]
+      : [];
+    return {
+      ...base,
+      purpose: "先看组业绩和客户裂变，再盯紧无人接待和组内超时情况。",
+      tasks: [
+        ...(m3Read ? [{ title: "盯紧无人接待与超时", steps: watchSteps }] : []),
+        ...(perfSteps.length ? [{ title: "看组业绩与组员接待", steps: perfSteps }] : []),
+        ...(netSteps.length ? [{ title: "查组客户网络与名单", steps: netSteps }] : []),
+        ...extraOpsTasks,
+      ],
+      terms: [
+        { name: "无人接待", text: "已发消息但还没分给专属客服的客户；选单组时暂未开放。" },
+        { name: "待分配", text: "待分配池里的全部客户，含还没发消息的，和「无人接待」不是一个数。" },
+        { name: "组合计", text: "按负责组业绩榜全部榜上客服相加，整榜暂定或翻页失败时不写。" },
+        { name: "可接待专属客服", text: "所选组有效组员中当前可接待的人数，不含停用账号。" },
+        { name: "客户速览", text: "只读抽屉；资金行只对你本人当前绑定的客户显示，别人名下不显示。" },
+        ...opsTerms,
+      ],
+      more: `顶部超时提醒、「现在」和「组员接待」的待回复在会话变化时自动更新，另每 30 秒刷新；组业绩、客户网络和名单打开页面和点「刷新」时加载。没有负责组时不会改看全员数据。页内时间按业务时区显示，顶栏时钟固定为 UTC。${extraOpsMore}`,
+      keep,
+    };
+  }
+
+  const adminSupportSteps = access.support?.adminCard || access.support?.adminPending
+    ? [
+        ...(access.support?.adminPending ? ["有「无人接待超时」「严重超时未回复」时，在「待处理」点对应行进「专属会话」或「待跟进」处理"] : []),
+        ...(access.support?.m6 ? ["在下方「客服」卡看本月各组与待分组客服业绩（全平台无有效组时按个人前 9 排），点「查看全部」进「业绩榜」"] : []),
+        ...(access.support?.adminCard ? ["点「客服」卡标题旁问号可核对客户统计与业绩榜两种口径差异"] : []),
+      ]
+    : [];
+
+  const tasks = [
+    ...(pendingSteps.length ? [{ ...pending, steps: pendingSteps }] : []),
+    ...extraOpsTasks,
+    ...(adminSupportSteps.length ? [{ title: "看全平台客服情况", steps: adminSupportSteps }] : []),
   ];
 
   const refreshCards = [
@@ -1905,6 +2024,14 @@ export function getB0PageGuide(blocks: B0Blocks, access: B0PollingSources & {
     ...(showsB0Flow(blocks) ? [B0_REFRESH_CARDS.flow] : []),
     ...(access.kpi ? [B0_REFRESH_CARDS.kpi] : []),
   ];
+  const adminSupportRefresh = [
+    access.support?.adminPending ? "「待处理」里的无人接待超时和严重超时未回复随会话变化自动更新，另每 30 秒刷新" : "",
+    access.support?.adminCard ? "「客服」卡打开页面和点「刷新」时加载" : "",
+  ].filter(Boolean).join("；");
+  const adminSupportMore = [
+    adminSupportRefresh ? `${adminSupportRefresh}。` : "",
+    access.support?.adminCard ? "待分组客服指业绩榜全员本月榜上没有所属组的客服，保留全员榜原名次与并列。" : "",
+  ].join("");
   const more = [
     B0_MORE.readTime,
     B0_MORE.refresh(access.supportPolling, access.j1Polling, refreshCards),
@@ -1915,11 +2042,11 @@ export function getB0PageGuide(blocks: B0Blocks, access: B0PollingSources & {
     ...(blocks.newUsers && !hasOtherBusinessMetrics ? [B0_MORE.registrationTrend] : []),
     ...(canMentionCsv ? [B0_MORE.exportCsv] : []),
     ...(access.exportFunds ? [B0_MORE.exportFunds, B0_MORE.exportRecord, B0_MORE.retry, B0_MORE.expired] : []),
+    ...(adminSupportMore ? [adminSupportMore] : []),
   ].join("");
 
   return {
-    ...base, tasks, terms, more,
-    keep: base.keep?.filter((phrase) => phrase === B0_RESERVE_FLOW_GUIDE ? blocks.netDeposits && blocks.netFlow : access.exportFunds),
+    ...base, tasks, terms: opsTerms, more, keep,
   };
 }
 

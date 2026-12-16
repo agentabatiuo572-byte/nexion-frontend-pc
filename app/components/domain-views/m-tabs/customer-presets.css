@@ -1,0 +1,112 @@
+/* 列组合按钮（M1「我的客户」与管理「客户」表共用）
+ * 对齐定稿画板 support-home-v3.html 的 .seg 样式与 DESIGN-CORE v3.1 双主题令牌。
+ * 仅使用 --rd-* 令牌，不写原始 hex 色值。
+ */
+
+.m1-presets {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--rd-space-2);
+  min-width: 0;
+}
+
+.m1-presets-label {
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+  font-weight: var(--rd-weight-medium);
+  color: var(--rd-ink-3);
+  white-space: nowrap;
+}
+
+.m1-presets-track {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--rd-seg-track);
+  max-width: 100%;
+}
+
+.m1-preset-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: calc(var(--rd-control-h) - 6px);
+  padding: 0 11px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--rd-ink-2);
+  font: inherit;
+  font-size: var(--rd-text-note);
+  line-height: var(--rd-lh-note);
+  font-weight: var(--rd-weight-medium);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.m1-preset-btn:focus-visible {
+  outline: 2px solid var(--rd-focus);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .m1-preset-btn:not(:disabled):not([aria-pressed="true"]):hover {
+    color: var(--rd-ink);
+  }
+}
+
+.m1-preset-btn[aria-pressed="true"] {
+  background: var(--rd-seg-active-bg);
+  color: var(--rd-seg-active-fg);
+  font-weight: var(--rd-weight-semibold);
+  box-shadow: var(--rd-seg-shadow);
+}
+
+.m1-preset-btn:disabled {
+  cursor: not-allowed;
+  color: var(--rd-ink-2);
+}
+
+.m1-preset-btn[aria-pressed="true"]:disabled {
+  box-shadow: none;
+  color: var(--rd-ink-2);
+}
+
+.m1-preset-soon {
+  display: inline-flex;
+  align-items: center;
+  height: 19px;
+  padding: 0 7px;
+  border-radius: var(--rd-r-pill);
+  background: var(--rd-surface);
+  color: var(--rd-ink-2);
+  font-size: var(--rd-text-axis);
+  line-height: 1;
+  font-weight: var(--rd-weight-semibold);
+  white-space: nowrap;
+}
+
+.m1-presets-custom {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: calc(var(--rd-control-h) - 6px);
+  padding: 0 10px;
+  border-radius: var(--rd-r-pill);
+  background: var(--rd-role-3-bg);
+  color: var(--rd-role-3);
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
+  font-weight: var(--rd-weight-semibold);
+  white-space: nowrap;
+}
+
+.m1-presets-custom > svg {
+  flex: none;
+}

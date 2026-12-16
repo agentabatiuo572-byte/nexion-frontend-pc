@@ -11,6 +11,8 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { todoSessionReturnHref } from "@/lib/admin/support-todo-route";
+import { supportHomeReturnHref } from "@/lib/nav/support-home";
+import { useCanSeeHome } from "@/app/components/shell/console-menu";
 import { canAccessResolvedPath, resolveVisibleDomains } from "@/lib/nav/console-nav";
 import { DomainModuleLoading } from "./domain-module-state";
 import "./m-domain.css";
@@ -155,6 +157,7 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
   const session = useAdminAuth((state) => state.session);
   const search = useSearchParams();
   const fromList = tab === "M3" ? search.get("from") : null;
+  const canSeeHome = useCanSeeHome();
   // Join the link's transition. A cancelled navigation releases the pause automatically.
   const [openingWorkbench, setOpeningWorkbench] = useOptimistic(false);
   useLayoutEffect(() => {
@@ -162,7 +165,7 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
     const leaving = (event: MouseEvent) => {
       if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       const link = event.target instanceof Element ? event.target.closest("a") : null;
-      if (link?.origin === location.origin && link.pathname === "/service/overview" && !link.target) {
+      if (link?.origin === location.origin && (link.pathname === "/service/overview" || link.pathname === "/") && !link.target) {
         startTransition(() => setOpeningWorkbench(true));
       }
     };
@@ -194,15 +197,18 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
       if (lastScopeNotice?.page === tab && window.location.pathname !== path) lastScopeNotice = null;
     };
   }, [tab]);
-  const [alertMinutes, setAlertMinutes] = useState(5);
-  const supervisesSupport = Boolean(session?.supportReadModes?.some((mode) => mode === "MANAGED" || mode === "ALL")) || session?.role === "superadmin" || session?.role === "super";
+  const [alertMinutes, setAlertMinutes] = useState<number>();
+  const supervisesSupport = canReadScopedSupport(session, "service_m3_read")
+    && Boolean(session?.supportReadModes?.some((mode) => mode === "MANAGED" || mode === "ALL"));
   useEffect(() => {
     if (!supervisesSupport) return;
     const controller = new AbortController();
-    supportUnboundPolicyClient.read(controller.signal).then((policy) => setAlertMinutes(policy.alertMinutes)).catch(() => {});
+    supportUnboundPolicyClient.read(controller.signal).then((policy) => setAlertMinutes(policy.alertMinutes)).catch(() => {
+      if (!controller.signal.aborted) setAlertMinutes(undefined);
+    });
     return () => controller.abort();
   }, [supervisesSupport, authEpoch]);
-  useSupportInboxAlerts(mData?.conversationsAvailable ? mData.conversations : null, session?.adminId ?? 0, supervisesSupport, alertMinutes);
+  useSupportInboxAlerts(mData?.conversationsAvailable ? mData.conversations : null, session?.adminId ?? 0, supervisesSupport, alertMinutes ?? null);
   const [mLoading, setMLoading] = useState(true);
   const [mError, setMError] = useState<string | null>(null);
   const [uiParams, setUiParams] = useState<Record<string, string>>({});
@@ -947,11 +953,14 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
   }, [tab, mergedParams]);
   // M-44: only a live figure earns header space; the fixed descriptive tags repeated the page summary.
   const right = liveCount ? <span className="f-live"><span className="dot" />{liveCount}</span> : null;
-  const canReturnToTodo = fromList === "todo" && session && session.supportReadModes?.some(mode => mode === "ALL" || mode === "MANAGED")
+  const home = fromList === "overview" && canSeeHome && supportHomeReturnHref(search.get("returnTo"));
+  const canReturnToManagement = (fromList === "todo" || fromList === "customers") && session?.authorities.includes("service_m1_read")
+    && session.supportReadModes?.some(mode => mode === "ALL" || mode === "MANAGED")
     && canAccessResolvedPath(resolveVisibleDomains(session), "/service/overview");
-  const backToList = fromList === "customers"
+  const backToList = home ? <Link className="m-back-link" href={home}>‹ 返回今日概览</Link>
+    : !canReturnToManagement ? undefined : fromList === "customers"
     ? <Link className="m-back-link" href="/service/overview?view=customers&restore=customers">‹ 返回负责组客户</Link>
-    : canReturnToTodo ? <Link className="m-back-link" href={todoSessionReturnHref(search.get("returnTo"))}>‹ 返回待跟进</Link> : undefined;
+    : <Link className="m-back-link" href={todoSessionReturnHref(search.get("returnTo"))}>‹ 返回待跟进</Link>;
   // 这三条提醒说的是整页的数据，放在专属会话的页头下面。
   const shownOperationNotice = operationNotice?.adminId === session?.adminId ? operationNotice?.text : "";
   const sessionsReachable = session?.authorities.includes("service_m3_read")

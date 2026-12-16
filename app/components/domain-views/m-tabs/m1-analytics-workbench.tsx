@@ -9,7 +9,8 @@ import { nexGridBrandText } from "@/lib/admin/brand-copy";
 
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
-import { ArrowDown, ArrowUp, BarChart3, Calendar, Check, ChevronDown, Coins, Lock, Users, RefreshCw } from "lucide-react";
+import Link from "next/link";
+import { ArrowLeft, ArrowDown, ArrowUp, BarChart3, Calendar, Check, ChevronDown, Coins, Lock, Users, RefreshCw } from "lucide-react";
 import * as Popover from "@radix-ui/react-popover";
 import { DomainModuleLoading } from "../domain-module-state";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -18,14 +19,17 @@ import { PERFORMANCE_EXPORT_DETAIL, PERFORMANCE_EXPORT_SUMMARY, sameCoveredPerfo
 import { isSupportScopeDenial, isSupportSessionExpired, SupportClientError, supportClient, supportCustomerNotFound, SUPPORT_SESSION_ROLE_LABEL, type SupportSessionHold, type SupportTeamOrder } from "@/lib/admin/m-support-client";
 import { formatBusinessTimeCompact, parseBusinessTime } from "@/lib/admin/business-time";
 import { todoListHref, todoSessionsHref } from "@/lib/admin/support-todo-route";
+import { useCanSeeHome } from "@/app/components/shell/console-menu";
+import { consumeSupportHomeM1Entry, isSupportHomeM1Entry, supportHomeHref, supportHomeReturnHref } from "@/lib/nav/support-home";
 import { ServicePendingCount } from "@/app/components/shell/use-service-badges";
 import { adminShellSessionKey } from "@/lib/admin/shell-authorities";
 import { useAdminAuth } from "@/lib/store/admin-auth";
-import { businessZone, businessZoneText } from "@/lib/admin/business-time";
-import { ListTime, Button, BlockState, Cell, ColumnPicker, Drawer, Explain, Fact, Facts, FilterBar, FilterField, Fold, Input, ListBand, Modal, Notice, PageHeader, PageTabs, Panel, Select, Segments, StatusTag, Table, TableLoading, TableMessage, Th, Tr, Td, useTabIds, useTableColumns, type ListBandItem, type TableColumn, type TableColumns } from "@/app/components/rd";
+import { businessZone } from "@/lib/admin/business-time";
+import { ListTime, Button, BlockState, Cell, ColumnPicker, Drawer, Explain, Fact, Facts, FilterBar, FilterField, Fold, Input, ListBand, Modal, Notice, PageHeader, PageTabs, Panel, Select, Segments, StatusTag, Table, TableLoading, TableMessage, Th, Tr, Td, useTabIds, type ListBandItem, type TableColumn, type TableColumns } from "@/app/components/rd";
 import { canAccessResolvedPath, resolveVisibleDomains } from "@/lib/nav/console-nav";
 import { HDSelect, type HDOption } from "./hd-ui";
-import { M1PersonalWorkbench, SupportSeatRolesButton, maintenanceCommands, type PersonalWorkbenchView } from "./m1-personal-workbench";
+import { M1PersonalWorkbench, SupportSeatRolesButton, maintenanceCommands } from "./m1-personal-workbench";
+import { useM1CustomerColumns } from "./m1-customer-columns";
 import { M1StatisticDetails, fundAmount, fundLabels, type FundMetric, type StatisticSource } from "./m1-statistic-details";
 import { M1LiveService } from "./m1-live-service";
 import { M1TodoTab, type TodoHoldError, type TodoSessionTarget } from "./m1-todo-tab";
@@ -40,14 +44,15 @@ import { SupportBulkComposer, hasBulkPending } from "./support-bulk-composer";
 import { SelfAvatarEditor } from "./self-avatar-editor";
 import { SupportAvatar } from "./support-avatar";
 import { compactSupportBoardValue } from "./support-leaderboard";
-import { AnalyticsFreshness } from "./analytics-freshness";
+import { AnalyticsFreshness, useAnalyticsDelayed } from "./analytics-freshness";
 import type { MCtx } from "./types";
 import "./m1-analytics-workbench.css";
 import { amountDisplay, fmtNum } from "@/lib/format";
 import { PERF_UNAVAILABLE_VALUE, perfNote, perfText, type AnalyticsPerf, type PerfValue } from "./perf-view";
 import { analyticsPerf, boardTotals, eventsPerf } from "./perf-wiring";
 import { NO_EXPORT_GROUP_REASON, UPGRADING_EXPORT_REASON, usePerformanceExportPorts } from "./perf-export-ports";
-import { AnalyticsReadDenied, PerfEventsDrawer, PeriodPerfPanel } from "./m1-performance";
+import { AnalyticsReadDenied, PerfEventsDrawer } from "./m1-performance";
+import { MergedPeriodPerfPanel, type MergedPeriodPerfPanelProps } from "./period-perf-merged";
 import { PerfExportDialog } from "./perf-export";
 import { PerfExportRecords } from "./perf-export-records";
 import { InviterCell } from "@/app/components/invitation/invitation-view";
@@ -72,13 +77,13 @@ const M1GroupManagement = dynamic(() => import("./m1-group-management").then(m =
 const M3CustomerProfile = dynamic(() => import("./m3-customer-profile").then(m => m.M3CustomerProfile), { loading: DomainModuleLoading });
 
 type Permission = "agent" | "supervisor" | "superadmin";
-/** M-41: one tab row per role. Agents: home / my-customers / my-data; supervisors and the super admin: data / customers / pool / team (+ mine for a supervisor with a seat). */
-type M1Tab = "home" | "my-customers" | "my-data" | "data" | "todo" | "customers" | "pool" | "team" | "mine" | "exports";
+/** 本人工作台已移至今日概览；兼任保留管理版的本人区。 */
+type M1Tab = "my-customers" | "my-data" | "data" | "todo" | "customers" | "pool" | "team" | "mine" | "exports";
 type Section = "personal" | "stats" | "todo" | "pool" | "team" | "mine" | "exports";
-const TAB_LABEL: Record<M1Tab, string> = { home: "工作台", "my-customers": "我的客户", "my-data": "我的数据", data: "数据", todo: "待跟进", customers: "客户", pool: "待分配", team: "客服与分组", mine: "我的客户", exports: "导出记录" };
+const TAB_LABEL: Record<M1Tab, string> = { "my-customers": "我的客户", "my-data": "我的数据", data: "数据", todo: "待跟进", customers: "客户", pool: "待分配", team: "客服与分组", mine: "我的客户", exports: "导出记录" };
 // 「导出记录」只在服务端允许读取至少一个导出视图时出现。
 function roleTabs(personal: boolean, canMine: boolean, withExports = false): M1Tab[] {
-  const tabs: M1Tab[] = personal ? ["home", "my-customers", "my-data"] : ["data", "todo", "pool", "customers", "team", ...(canMine ? ["mine" as const] : [])];
+  const tabs: M1Tab[] = personal ? ["my-customers", "my-data"] : ["data", "todo", "pool", "customers", "team", ...(canMine ? ["mine" as const] : [])];
   return withExports ? [...tabs, "exports"] : tabs;
 }
 function entryTab(personal: boolean, canMine: boolean, wanted: string | null): M1Tab {
@@ -229,9 +234,14 @@ function Numeric({ value, observed, label, kind = "count", onClick, unavailable 
   const quiet = (content === "—" ? " sa-quiet sa-dash" : /^0(\.0+)?$/.test(content) ? " sa-quiet" : "") + (cat ? catClass(cat, content) : "");
   return <span className="sa-number-wrap">{onClick ? <button type="button" className={`rd-link sa-number sa-link${quiet}`} title={explanation} aria-label={`${label}：${explanation}；查看明细`} onClick={onClick}>{content}</button> : <span className={`sa-number${quiet}`} tabIndex={0} title={explanation} aria-label={`${label}：${explanation}`}>{content}</span>}</span>;
 }
-function CountValue({ count, coverage = [], label, onClick }: { count: Count; coverage?: Count["status"][]; label: string; onClick?: () => void }) {
-  const statuses = [count.status, ...coverage], unavailable = statuses.some(status => status === "FAILED" || status === "UNAVAILABLE");
-  return <Numeric value={count.confirmed === null || !statuses.every(status => status === "AVAILABLE") ? null : String(count.confirmed)} observed={count.observed === null ? null : String(count.observed)} label={label} onClick={onClick} unavailable={unavailable} />;
+function coveredCount(count: Count, coverage: Count["status"][] = []) {
+  const statuses = [count.status, ...coverage];
+  return { confirmed: statuses.every(status => status === "AVAILABLE") ? count.confirmed : null, observed: count.observed,
+    unavailable: statuses.some(status => status === "FAILED" || status === "UNAVAILABLE") };
+}
+function CountValue({ count, coverage, label, onClick }: { count: Count; coverage?: Count["status"][]; label: string; onClick?: () => void }) {
+  const { confirmed, observed, unavailable } = coveredCount(count, coverage);
+  return <Numeric value={confirmed === null ? null : String(confirmed)} observed={observed === null ? null : String(observed)} label={label} onClick={onClick} unavailable={unavailable} />;
 }
 /** 这里的钱都是往来的钱（充值、购机、首充），列表类别色青（VS-17）；plain：抽屉里的事实按内容色（VS-14）。 */
 function MoneyValue({ money, label, onClick, places, plain = false }: { money?: Money; label: string; onClick?: () => void; places?: number; plain?: boolean }) { return <Numeric value={money?.confirmed ?? null} observed={money?.observed ?? null} label={label} kind="amount" onClick={onClick} places={places} cat={plain ? undefined : "flow"} />; }
@@ -1064,6 +1074,13 @@ function SessionBusyDialog({ customer, hold, onRead, onClose }: { customer: stri
   </Modal>;
 }
 
+/** 两份统计各按自己的截至时间计时，到线只更新业绩区。 */
+function PersonalPeriodPanel(props: MergedPeriodPerfPanelProps) {
+  const periodDelayed = useAnalyticsDelayed(props.asOf);
+  const currentDelayed = useAnalyticsDelayed(props.current?.asOf);
+  return <MergedPeriodPerfPanel {...props} delayed={periodDelayed || currentDelayed} />;
+}
+
 // A return visit can start a fresh period read using only the last calendar bounds.
 // Neither the authorized scope nor the statistics survive a page change.
 let overviewCalendar: { epoch: number; adminId: number; months: readonly SupportAnalyticsMonth[] } | undefined;
@@ -1158,6 +1175,9 @@ function AnalyticsPagination({ data, page, pageSize, sizes, loading = false, onP
 function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permission; ctx: MCtx }) {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const canSeeHome = useCanSeeHome();
+  const home = canSeeHome && supportHomeReturnHref(searchParams.get("returnTo"));
+  const fromOverview = isSupportHomeM1Entry(searchParams);
   useLayoutEffect(claimDrawerSource, []);
   const [, setRecoveryRevision] = useState(0);
   const [bulkRecovery, setBulkRecovery] = useState(false);
@@ -1192,7 +1212,6 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
   const pager = data ? paginationFor(data) : pendingPager?.view === queryState.view ? pendingPager : null;
   const restoreExports = useRef(searchParams.get("view") === "exports");
   const [section, setSection] = useState<Section>(() => canManageTodo && searchParams.get("view") === "todo" ? "todo" : "stats");
-  const [personalView, setPersonalView] = useState<PersonalWorkbenchView>("dashboard");
   const todoActive = canManageTodo && section === "todo";
   const lastDataView = useRef<SupportAnalyticsView>("OVERVIEW");
   const [profileId, setProfileId] = useState<string | null>(null);
@@ -1233,7 +1252,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
   const operatorName = useAdminAuth(state => state.session?.operator || state.session?.username || "本人账号");
   // 「返回负责组客户」 from M3 brings back the list view, filters and page saved when 发起会话 was clicked.
   const [savedSession] = useState(() => {
-    if (typeof window === "undefined" || todoActive || searchParams.get("restore") !== "customers") return null;
+    if (typeof window === "undefined" || todoActive || fromOverview || searchParams.get("restore") !== "customers") return null;
     let saved: { adminId?: number; query?: AnalyticsQueryState; teamVersion?: string } | null = null;
     try { saved = JSON.parse(sessionStorage.getItem(SESSION_RETURN_KEY) ?? "null"); } catch { return null; }
     if (saved?.adminId !== adminId || saved?.query?.view !== "CUSTOMERS") return null;
@@ -1286,7 +1305,9 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     { key: "status", label: "服务状态 / 最近活动", locked: "服务状态列不能关" },
     { key: "actions", label: "操作", locked: "操作列不能关" },
   ], [isPersonal, custShowInviter, custShowInviteCounts, isCustomerTeamLegacy]);
-  const customerColumns = useTableColumns("m1-analytics-customers-v1", customerColumnDefs);
+  const { columns: customerColumns, controls: customerPresets } = useM1CustomerColumns(
+    "m1-analytics-customers-v1", customerColumnDefs, isCustomerTeamShell && custShowInviteCounts, teamControlsDisabled,
+    fromOverview && searchParams.get("view") === "customers" ? searchParams.get("preset") : null);
   useEffect(() => {
     if (!isCustomerStatistics || !isCustomerTeamPublished) return;
     const id = window.setInterval(() => setFreshNow(Date.now()), 15_000);
@@ -1323,7 +1344,8 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
   }, [periodDetail, personalPeriod, monthCalendar, data, fundMetric, queryState, statisticsCalendar]);
   // A session hint only chooses the requested projection. The response still resolves current authority.
   const entryReadMode = readModes?.includes("ALL") ? "ALL" : readModes?.includes("MANAGED") ? "MANAGED" : readModes?.includes("PERSONAL") ? "PERSONAL" : "ALL";
-  const needsCalendar = Boolean(scope && !noScopedContent && !todoActive && (isPersonal || queryState.basis === "PERIOD_EVENT"));
+  const showPersonalPeriod = isPersonal && showStatistics;
+  const needsCalendar = isPersonal ? showPersonalPeriod : Boolean(scope && !noScopedContent && !todoActive && queryState.basis === "PERIOD_EVENT");
   // Only overlap the default entry reads. Apply the calendar after the current scope is confirmed.
   const entryCalendar = useRef<Promise<PromiseSettledResult<Awaited<ReturnType<typeof analytics.months>>>[]> | null>(null);
   useEffect(() => { if (queryState.view !== "CUSTOMERS") lastDataView.current = queryState.view; }, [queryState.view]);
@@ -1336,16 +1358,20 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
   useEffect(() => {
     const controller = new AbortController();
     setPersonalPeriod(null); setPersonalPeriodError("");
-    if (scope?.scopeSummary.mode !== "PERSONAL" || !monthCalendar?.some(month => month.month === queryState.month)) return () => controller.abort();
+    if (!showPersonalPeriod || !scope || !monthCalendar?.some(month => month.month === queryState.month)) return () => controller.abort();
     void analytics.query({ view: "OVERVIEW", basis: "PERIOD_EVENT", ...analyticsMonthWindow(queryState.month, monthCalendar), currency: queryState.currency ?? "USDT", pageSize: 1, signal: controller.signal }, scope.generation)
-      .then(next => { if (!controller.signal.aborted && next.scopeSummary.mode === "PERSONAL") setPersonalPeriod(next); })
+      .then(next => {
+        if (controller.signal.aborted) return;
+        if (next.scopeSummary.mode !== "PERSONAL") { setScope(null); setScopeRetry(n => n + 1); return; }
+        setPersonalPeriod(next);
+      })
       .catch(cause => {
         if (controller.signal.aborted || isSupportSessionExpired(cause)) return;
         if (cause instanceof SupportClientError && analyticsResponseStatus(cause) === 403) { setScope(null); setScopeDenied(true); }
         else setPersonalPeriodError(analyticsErrorText(cause));
       });
     return () => controller.abort();
-  }, [scope, queryState.month, queryState.currency, monthCalendar, personalPeriodRetry]);
+  }, [showPersonalPeriod, scope, queryState.month, queryState.currency, monthCalendar, personalPeriodRetry]);
   useEffect(() => {
     const controller = new AbortController();
     setMonthCalendar(null); setCalendarGeneration(undefined); setCalendarError(""); setCalendarDenied(false);
@@ -1393,7 +1419,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       && params.get("currency") === "USDT" && !params.has("groupId") && !params.has("agentId")
       && params.getAll("month").length === 1;
     entryCalendar.current = !scopeRetry && (!window.location.search || overviewTab) && !managementReturnQuery.current
-      && readModes?.length && (entryReadMode === "ALL" || entryReadMode === "PERSONAL")
+      && readModes?.length && entryReadMode === "ALL"
       ? early?.calendar ?? Promise.allSettled([analytics.months(controller.signal)]) : null;
     let period = early?.period;
     if (entryCalendar.current && readModes?.includes("ALL") && overviewCalendar
@@ -1433,7 +1459,12 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
         setQueryState(nextQuery);
         return;
       }
+      const freshEntry = !remembered && isSupportHomeM1Entry(params);
       const analyticsEntry = ["my-data", "customers", "data"].includes(params.get("view") ?? "");
+      if (freshEntry) {
+        setKeyword("");
+        for (const key of ["page", "expectedVersion", "sortKey", "direction", "teamSort", "teamDirection"]) params.delete(key);
+      }
       if (remembered && remembered === sessionReturn && teamList.allowed
         && typeof savedSession?.teamVersion === "string" && savedSession.teamVersion.trim()) {
         teamList.version.current = savedSession.teamVersion;
@@ -1446,6 +1477,10 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       const lostGroupId = requestedGroup && groupId === undefined && (!remembered || remembered === sessionReturn) ? String(requestedGroup) : undefined;
       const restored: AnalyticsQueryState = remembered ? { ...changeAnalyticsQuery(remembered, { groupId, view: next.scopeSummary.mode === "PERSONAL" && ["OVERVIEW", "AGENTS"].includes(remembered.view) ? "CUSTOMERS" : remembered.view }), agentId: groupId === remembered.groupId ? remembered.agentId : undefined } : { ...initialAnalyticsQuery(next.scopeSummary.mode), ...(agentId === undefined ? {} : { view: "CUSTOMERS" as const, category: "BOUND" as const }) };
       if (!remembered) {
+        if (freshEntry && params.get("view") === "customers" && !personal) {
+          restored.view = "CUSTOMERS";
+          restored.category = "BOUND";
+        }
         if (next.generation !== "LEGACY" && restored.view === "OVERVIEW" && agentId === undefined) restored.basis = "PERIOD_EVENT";
         const fields = { dataset: ["OVERVIEW", "AGENTS", "CUSTOMERS", "FINANCE", "DEVICES", "ACTIVITY"], basis: BASIS_OPTIONS.map(x => x.value), currency: ["USDT", "UVT"], category: ["ALL", "BOUND", "PENDING", "ANOMALY"], firstState: FIRST_OPTIONS.map(x => x.value), filter: PERSONAL_FILTER_OPTIONS.map(x => x.value) };
         const changes: Partial<AnalyticsQueryState> = {};
@@ -1462,7 +1497,12 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
         Object.assign(restored, changeAnalyticsQuery(restored, changes));
         if (!lostGroupId) restored.agentId = agentId;
         if (params.get("view") === "customers" && !personal) restored.view = "CUSTOMERS";
-        try { const savedKeyword = sessionStorage.getItem(`nexion-m1-keyword:${adminId}`); if (savedKeyword && savedKeyword.length <= 200) { restored.keyword = savedKeyword; setKeyword(savedKeyword); } } catch { /* Search remains usable without memory. */ }
+        if (!freshEntry) {
+          try {
+            const savedKeyword = sessionStorage.getItem(`nexion-m1-keyword:${adminId}`);
+            if (savedKeyword && savedKeyword.length <= 200) { restored.keyword = savedKeyword; setKeyword(savedKeyword); }
+          } catch { /* Search remains usable without memory. */ }
+        }
       }
       // 切视角时重置排序，恢复时按该视角实际提供的选项重新配对。
       const sortKey = remembered ? remembered.sortKey : params.get("sortKey");
@@ -1503,7 +1543,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
           restored.expectedVersion = sameQuery ? validVersion : undefined;
         }
       }
-      if (!remembered && !lostGroupId) {
+      if (!remembered && !lostGroupId && !freshEntry) {
         if (["mine", "my-customers"].includes(params.get("view") ?? "")) personalTeam.restore();
         else if (analyticsEntry && restored.view === "CUSTOMERS") {
           const originalKeyword = teamList.restore();
@@ -1528,7 +1568,6 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       else if (!remembered) {
         const tab = entryTab(personal, next.scopeSummary.mode === "MANAGED" && Boolean(readModes?.includes("PERSONAL")), params.get("view"));
         setSection(personal ? tab === "my-data" ? "stats" : tab === "exports" ? "exports" : "personal" : tab === "data" || tab === "customers" ? "stats" : tab as Section);
-        if (personal || tab === "mine") setPersonalView(tab === "my-customers" || tab === "mine" ? "customers" : "dashboard");
       } else setSection(current => current === "exports" || personal === (current === "personal") || current === "stats" ? current : personal ? "personal" : "stats");
       if (scopeRetry > 0 && next.scopeSummary.mode === "MANAGED" && next.scopeSummary.groups.length === 0 && !readModes?.includes("PERSONAL")) {
         setExportScopeRevision(revision => revision + 1);
@@ -1539,11 +1578,13 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       if (controller.signal.aborted || isSupportSessionExpired(cause)) return;
       period?.controller.abort();
       setScope(null);
+      // 兼任的本人名单独立读取，不依赖负责组的客户统计可用。
+      if (canMine && new URLSearchParams(window.location.search).get("view") === "mine") setSection("mine");
       if (cause instanceof SupportClientError && analyticsResponseStatus(cause) === 403) setScopeDenied(true);
       else setScopeError(analyticsErrorText(cause));
     });
     return () => controller.abort();
-  }, [scopeRetry, entryReadMode, noStatisticsMode, canManageTodo]);
+  }, [scopeRetry, entryReadMode, noStatisticsMode, canManageTodo, canMine]);
   useEffect(() => {
     const invalidate = (event: Event) => {
       if (todoActive) { clearSessionFeedback(); setTodoRevision(n => n + 1); }
@@ -1747,7 +1788,11 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     setPendingPager(retainPage ? (data ? paginationFor(data) : pendingPager) : null);
     setAgentDrawerStatus(null);
     controllerRef.current?.abort(); generation.current++; setData(null); setProfileId(null); setFundMetric(null); setError("");
-    if (changes.month !== undefined || changes.currency !== undefined) closeEvents();
+    if ((changes.month !== undefined && changes.month !== queryState.month) || (changes.currency !== undefined && changes.currency !== queryState.currency)) {
+      closeEvents();
+      setPeriodDetail(null);
+      setPersonalPeriod(null);
+    }
     const basis = scope?.generation !== "LEGACY" && changes.basis === undefined
       ? changes.view === "OVERVIEW" ? "PERIOD_EVENT" : changes.view === "AGENTS" ? "CURRENT_CUSTOMER_HISTORY" : undefined : undefined;
     setQueryState(previous => changeAnalyticsQuery(previous, basis ? { ...changes, basis } : changes));
@@ -1846,11 +1891,14 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     // Paging keeps the signed query; all other edits use the reset reducer.
     setQueryState(next);
   }
+  const currentTab: M1Tab = section === "exports" ? "exports" : isPersonal
+    ? section === "stats" ? "my-data" : "my-customers"
+    : section === "stats" ? queryState.view === "CUSTOMERS" ? "customers" : "data" : section === "personal" ? "data" : section;
   useEffect(() => {
     if (!scope || noScopedContent || todoActive) return;
     const url = new URL(window.location.href);
-    const tab = section === "exports" ? "exports" : isPersonal ? section === "stats" ? "my-data" : personalView === "customers" ? "my-customers" : "home" : section === "stats" ? queryState.view === "CUSTOMERS" ? "customers" : "data" : section;
-    if (!restoreExports.current) url.searchParams.set("view", tab);
+    consumeSupportHomeM1Entry(url.searchParams);
+    if (!restoreExports.current) url.searchParams.set("view", currentTab);
     const paging = section === "stats" && queryState.view !== "OVERVIEW"
       ? { page: queryState.pageNum, pageSize: queryState.pageSize ?? ANALYTICS_SIZES[0], expectedVersion: queryState.expectedVersion }
       : { expectedVersion: undefined };
@@ -1862,12 +1910,12 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     }
     teamList.replaceQuery(url, queryState.keyword);
     try { sessionStorage.setItem(`nexion-m1-keyword:${adminId}`, queryState.keyword ?? ""); } catch { /* Search remains usable without memory. */ }
-  }, [scope, noScopedContent, section, todoActive, personalView, isPersonal, queryState, unavailableGroupId, adminId, exportsPorts]);
+  }, [scope, noScopedContent, section, todoActive, currentTab, queryState, unavailableGroupId, adminId, exportsPorts]);
   useLayoutEffect(() => {
     if ((!scope && !canManageTodo) || !pendingTabFocus.current) return;
     document.getElementById(tabIds.tab(pendingTabFocus.current))?.focus();
     pendingTabFocus.current = null;
-  }, [section, personalView, queryState.view, scope, canManageTodo, tabIds]);
+  }, [section, queryState.view, scope, canManageTodo, tabIds]);
   /** 首读失败「重试」读到之后焦点落在页面标题（两种外框里都是同一个 h1），不掉到页面上（BUG-710 N01）。 */
   const workbenchRef = useRef<HTMLElement>(null);
   const workbenchTitle = useMemo(() => ({ get current() { return workbenchRef.current?.querySelector<HTMLElement>("h1") ?? null; } }), []);
@@ -1911,7 +1959,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     else if (noStatisticsMode) setExportScopeRevision(revision => revision + 1);
     else refreshScope();
   };
-  const header = <><PageHeader pageId="M1" align="summary" guideId={todoActive && !noScopedContent ? undefined : guideId} readOnly={pageReadOnly} title="客服工作台" summary={exportsOnly && !todoActive ? "查看和下载你提交的业绩导出。" : noScopedContent ? "设置负责组后，这里显示组里的客服和客户。" : "先处理客户待办，再核对分配和维护进展。"} actions={<>
+  const header = <><PageHeader pageId="M1" back={home ? <Link href={home} prefetch={false}><ArrowLeft size={14} aria-hidden /> 返回今日概览</Link> : undefined} align="summary" guideId={todoActive && !noScopedContent ? undefined : guideId} readOnly={pageReadOnly} title="客服工作台" summary={exportsOnly && !todoActive ? "查看和下载你提交的业绩导出。" : noScopedContent ? "设置负责组后，这里显示组里的客服和客户。" : "先处理客户待办，再核对分配和维护进展。"} actions={<>
     {(todoActive || exportsOnly || (!noScopedContent && !exportAccessPending)) && <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={ctx.liveSourceRefreshing.conversations || ctx.liveSourceRefreshing.roster || !!exportsOnly && !todoActive && exportRecordsRefreshing} onClick={refreshWorkbench}>刷新</Button>}
     {!statisticsUnavailable && exportDisabledReason && <span className="rd-toolbar-note">{exportDisabledReason}</span>}
     {!statisticsUnavailable && (canOpenExport || exportDisabledReason) && <Button disabledReason={exportDisabledReason} onClick={() => setExportOpen(true)}>导出业绩</Button>}
@@ -1926,9 +1974,6 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     onClose={() => setExportOpen(false)} onRecords={() => { setExportOpen(false); openTab("exports"); }} />;
   const currency = queryState.currency ?? "USDT";
   const tabs = roleTabs(isPersonal, canMine, Boolean(exportsPorts?.persona.canReadMine)).filter(tab => tab !== "todo" || canManageTodo);
-  const currentTab: M1Tab = section === "exports" ? "exports" : isPersonal
-    ? section === "stats" ? "my-data" : personalView === "customers" ? "my-customers" : "home"
-    : section === "stats" ? queryState.view === "CUSTOMERS" ? "customers" : "data" : section === "personal" ? "data" : section;
   function openTab(tab: M1Tab) {
     setPendingPager(null);
     setAgentDrawerStatus(null);
@@ -1939,18 +1984,18 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     restoreExports.current = false;
     closeEvents();
     if (tab === "todo" && todoActive) return;
-    if (tab === "todo") window.history.replaceState(null, "", todoListHref());
-    else {
-      const url = new URL(todoActive ? "/service/overview" : window.location.href, window.location.origin);
+    const url = new URL(tab === "todo" ? todoListHref() : todoActive ? "/service/overview" : window.location.href, window.location.origin);
+    if (home) url.searchParams.set("returnTo", home);
+    if (tab !== "todo") {
       if (url.searchParams.get("view") !== tab) {
         for (const key of ["page", "pageSize", "expectedVersion", "agentId", "filter", "teamSort", "teamDirection"]) url.searchParams.delete(key);
       }
       url.searchParams.set("view", tab);
-      window.history.replaceState(null, "", url);
     }
+    window.history.replaceState(null, "", url);
     if (tab === "exports") { setSection("exports"); return; }
-    if (tab === "home" || tab === "my-customers") { setSection("personal"); setPersonalView(tab === "home" ? "dashboard" : "customers"); return; }
-    if (tab === "mine") { setSection("mine"); setPersonalView("customers"); return; }
+    if (tab === "my-customers") { setSection("personal"); return; }
+    if (tab === "mine") { setSection("mine"); return; }
     if (tab === "todo" || tab === "pool" || tab === "team") { clearSessionFeedback(); setSection(tab); return; }
     setSection("stats");
     if (tab === "customers" && queryState.view !== "CUSTOMERS") change({ view: "CUSTOMERS" });
@@ -1971,6 +2016,9 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
   const avatarReview = avatarEligible ? selfAvatarCommands.list().find(r => r.actorId === adminId) : undefined;
   const avatarPreparationUnknown = avatarEligible && avatarDrafts.list().some(r => r.actorId === adminId && r.scope === "self" && (!r.asset || r.cancelKey));
   const inviteSaved = inviteReview && "acknowledged" in inviteReview && inviteReview.acknowledged;
+  const avatarSaved = Boolean(avatarReview?.acknowledged) && !avatarPreparationUnknown;
+  const reviewMyCard = canMine ? () => openTab("mine")
+    : canSeeHome && readModes?.length === 1 && readModes[0] === "PERSONAL" ? () => router.push(`${supportHomeHref({})}#sh-my-card`) : undefined;
   const unresolvedPayments = pendingPaymentReleases(adminId ?? 0).filter(r => r.portKey.startsWith("support:"));
   const unresolvedBulk = hasBulkPending(adminId ?? 0);
   const hasUnknown = maintenanceInBar || unresolvedPool || unresolvedGroups || (inviteReview && !inviteSaved)
@@ -1981,8 +2029,10 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       {maintenanceInBar && <Button size="sm" onClick={() => openTab(isPersonal ? "my-customers" : "mine")}>核对维护原操作</Button>}
       {unresolvedPool && <Button size="sm" onClick={() => openTab("pool")}>核对分配原操作</Button>}
       {unresolvedGroups && <Button size="sm" onClick={() => openTab("team")}>核对分组原操作</Button>}
-      {inviteReview && <Button size="sm" onClick={() => openTab(isPersonal ? "home" : "mine")}>{inviteSaved ? "查看邀请码" : "核对邀请码原操作"}</Button>}
-      {(avatarReview || avatarPreparationUnknown) && <SelfAvatarEditor name={operatorName} ctx={ctx} onChanged={() => setRecoveryRevision(n => n + 1)} />}
+      {inviteReview && reviewMyCard && <Button size="sm" onClick={reviewMyCard}>{inviteSaved ? "查看邀请码" : "核对邀请码原操作"}</Button>}
+      {(avatarReview || avatarPreparationUnknown) && (reviewMyCard
+        ? <Button size="sm" className="avatar-control-button" onClick={reviewMyCard}>{avatarSaved ? "核对头像保存结果" : "核对头像原操作"}</Button>
+        : <SelfAvatarEditor name={operatorName} ctx={ctx} onChanged={() => setRecoveryRevision(n => n + 1)} />)}
       {unresolvedBulk && <Button size="sm" onClick={() => setBulkRecovery(true)}>核对群发原操作</Button>}
       {unresolvedPayments.map(row => <Button size="sm" key={row.commandKey} onClick={() => setProfileId(row.userId)}>{unresolvedPayments.length > 1 ? `核对支付安全原操作 · 用户 ${row.userId}` : "核对支付安全原操作"}</Button>)}
     </>}>{hasUnknown && "原内容和理由已保留；超过 24 小时只能查询，不能再重试。"}</Notice>;
@@ -2019,7 +2069,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       onOpenAnalysis={data?.view === "CUSTOMERS" ? tripId => teamList.remember(data.team, data.queryVersion, { tripId, keyword: queryState.keyword }) : undefined}
     />
   </>;
-  const ownWorkbench = <M1PersonalWorkbench teamList={personalTeam} onInvitationProjection={setInvitationProjection} permission="supervisor" ctx={ctx} view={personalView} onViewChange={setPersonalView} onTransfer={setTransferCustomer} transferRevision={transferRevision} />;
+  const ownWorkbench = <M1PersonalWorkbench teamList={personalTeam} onInvitationProjection={setInvitationProjection} permission="supervisor" ctx={ctx} view="customers" onViewChange={() => setSection("mine")} onTransfer={setTransferCustomer} transferRevision={transferRevision} />;
   if (todoActive && adminId !== undefined) return <section ref={workbenchRef} className="sa-workbench" {...tabIds.panel("todo")}>
     {header}
     <M1LiveService ctx={ctx} sessionsReachable={sessionsReachable} />
@@ -2060,7 +2110,11 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
 
   const mode = scope.scopeSummary.mode;
   const leadPermission: Permission = mode === "ALL" ? "superadmin" : "supervisor";
-  const personalFinancial = personalPeriod?.scopeSummary.financial;
+  const firstSources = personalPeriod?.scopeSummary.financial.firstSources.find(row => row.currency === currency);
+  const initialGroupId = queryState.groupId === undefined ? undefined : String(queryState.groupId);
+  // 首页单组入口失权时也交给目标页原有的范围核对，不回退到全部组。
+  const homeGroup = home && (unavailableGroupId ?? initialGroupId);
+  const homeGroupId = homeGroup && /^[1-9]\d*$/.test(homeGroup) && Number.isSafeInteger(Number(homeGroup)) ? Number(homeGroup) : undefined;
   const selectedGroup = queryState.groupId === undefined ? undefined : scope.scopeSummary.groups.find(g => g.groupId === String(queryState.groupId));
   const groups = scope.scopeSummary.groups;
   const defaultBasis = queryState.view === "DEVICES" ? "CURRENT_ASSET"
@@ -2126,26 +2180,12 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     {header}
     {!isPersonal && <M1LiveService ctx={ctx} sessionsReachable={sessionsReachable} />}
     {recoveryNotice}
-    {!(isPersonal && currentTab === "home") && navigation}
+    {navigation}
     {transferNotes}
-{isPersonal && <div hidden={section === "stats" || section === "exports"}><M1PersonalWorkbench teamList={personalTeam} onInvitationProjection={setInvitationProjection} permission="agent" ctx={ctx} view={personalView} active={section !== "stats" && section !== "exports"} onViewChange={next => { setSection("personal"); setPersonalView(next); }}
-  onBrowseCustomers={filter => { if (queryState.view === "CUSTOMERS" && queryState.basis === "CURRENT_CUSTOMER_HISTORY" && queryState.filter === filter) { setSection("stats"); return; } drill({ view: "CUSTOMERS", category: "BOUND", basis: "CURRENT_CUSTOMER_HISTORY", filter, firstState: "ALL", keyword: undefined }); }}
-  navigation={currentTab === "home" ? navigation : undefined} primarySummary={<section className="sa-personal-summary" aria-label="本人客户与期间业绩">
-    <div className="sa-personal-head"><h3>期间业绩</h3><Explain label="期间业绩的说明" content={<>{queryState.month} · {nexGridBrandText(currency)} · {businessZoneText()}；绑定与活跃按当前客户统计，首充和净贡献按所选自然月统计。</>} /><div className="sa-personal-period-controls"><AnalyticsSelect label="业绩自然月" value={queryState.month} options={monthOptions} onChange={month => change({ month })} /><AnalyticsSelect label="业绩币种" value={currency} options={[{ value: "USDT", label: "USDT" }, { value: "UVT", label: "UVT" }]} onChange={value => { if (value === "USDT" || value === "UVT") change({ currency: value }); }} /></div></div>
-    <p className="sa-personal-asof"><AnalyticsFreshness asOf={scope.asOf} label="客户统计" onRefresh={() => refreshScope()} />{personalPeriod && <AnalyticsFreshness asOf={personalPeriod.asOf} label="期间业绩" onRefresh={() => refreshScope()} />}</p>
-    {/* 月份目录读不到时写错误卡：哪块读不到、原因、重试（ST-34、ST-35，BUG-650）。 */}
-    {!monthCalendar && (calendarDenied ? <AnalyticsReadDenied compact /> : calendarError ? <BlockState state="error" compact title="业绩月份加载失败" detail={calendarError} onRetry={() => setCalendarRetry(n => n + 1)} retryLabel="重试" />
-      : <p className="sa-state" role="status">正在加载业绩月份…</p>)}
-    {personalPeriodError && <p className="sa-state" role="alert">{personalPeriodError}<Button type="button" onClick={() => refreshScope()}>重新加载业绩</Button></p>}
-    <div className="sa-personal-primary-metrics" data-secondary="">
-      <div><span>当前本人绑定</span><Numeric value={scope.scopeSummary.bound === null ? null : String(scope.scopeSummary.bound)} label="当前本人绑定客户" onClick={() => drill({ view: "CUSTOMERS", category: "BOUND", basis: "CURRENT_CUSTOMER_HISTORY", filter: "ALL", firstState: "ALL" })} /></div>
-      <div><span>{scopeCurrent.activity.window.days ? `近 ${scopeCurrent.activity.window.days} 天活跃` : "当前统计期活跃"}</span><CountValue count={scopeCurrent.activity.active} coverage={[scopeCurrent.activity.status, scopeCurrent.activity.window.status]} label="当前统计期活跃客户" onClick={() => drill({ view: "ACTIVITY", category: "BOUND", basis: "CURRENT_ASSET", filter: "WINDOW_ACTIVE" })} /></div>
-      <div><span>期间首充（含付费购机）</span><CountValue count={personalFinancial?.firstCandidates ?? { observed: null, confirmed: null, status: "UNKNOWN" }} label="期间首充客户" onClick={() => drill({ view: "CUSTOMERS", basis: "PERIOD_EVENT", firstState: "CONFIRMED", filter: "ALL" })} /></div>
-    </div>
-    <div className="sa-personal-first-sources" aria-label="期间首充金额来源">{(["deposits", "purchases"] as const).map(source => <div key={source}><span>{source === "deposits" ? "充值首充" : "付费购机首充"} / {nexGridBrandText(currency)}</span><MoneyValue money={personalFinancial?.firstSources.find(row => row.currency === currency)?.[source]} label={source === "deposits" ? `充值首充金额 ${nexGridBrandText(currency)}` : `付费购机首充金额 ${nexGridBrandText(currency)}`} onClick={() => setPeriodDetail(source === "deposits" ? "FIRST_DEPOSITS" : "FIRST_PURCHASES")} /></div>)}</div>
-  </section>} /></div>}
-    {!isPersonal && section === "pool" && <M1SupervisorPool permission={leadPermission} toast={ctx.toast} />}
-    {!isPersonal && section === "team" && <M1GroupManagement mode={mode} initialGroupId={queryState.groupId === undefined ? undefined : String(queryState.groupId)} actions={<SupportSeatRolesButton permission={leadPermission} ctx={ctx} />} onChanged={() => { teamChanged.current = true; controllerRef.current?.abort(); generation.current++; setData(null); setProfileId(null); }} onViewCustomers={(groupId, category) => {
+    {isPersonal && <div hidden={section !== "personal"}><M1PersonalWorkbench teamList={personalTeam} onInvitationProjection={setInvitationProjection}
+      permission="agent" ctx={ctx} view="customers" active={section === "personal"} onViewChange={() => setSection("personal")} /></div>}
+    {!isPersonal && section === "pool" && <M1SupervisorPool permission={leadPermission} toast={ctx.toast} initialGroupId={homeGroupId} />}
+    {!isPersonal && section === "team" && <M1GroupManagement mode={mode} initialGroupId={initialGroupId ?? homeGroupId?.toString()} actions={<SupportSeatRolesButton permission={leadPermission} ctx={ctx} />} onChanged={() => { teamChanged.current = true; controllerRef.current?.abort(); generation.current++; setData(null); setProfileId(null); }} onViewCustomers={(groupId, category) => {
       managementCustomerGroup.current = groupId;
       managementReturnQuery.current = changeAnalyticsQuery(queryState, { groupId, view: "CUSTOMERS", basis: "CURRENT_CUSTOMER_HISTORY", category, agentId: undefined, keyword: undefined, firstState: "ALL", filter: "ALL" });
       setKeyword(""); setSection("stats"); setScope(null); setScopeRetry(n => n + 1);
@@ -2153,12 +2193,20 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     {!isPersonal && section === "mine" && ownWorkbench}
     {section === "exports" && !!exportsPorts?.persona.canReadMine && <PerfExportRecords ports={exportsPorts} />}
     {exportDialog}
-    {isPersonal && showStatistics && <PeriodPerfPanel perf={perf.period} month={monthCalendar?.length ? queryState.month : ""} asOf={personalPeriod?.asOf}
+    {showPersonalPeriod && <PersonalPeriodPanel perf={perf.period} month={monthCalendar?.length ? queryState.month : ""} asOf={personalPeriod?.asOf}
+      monthOptions={monthOptions} onMonthChange={month => change({ month })}
+      currency={currency} onCurrencyChange={currency => change({ currency })}
+      onRefresh={() => refreshScope()}
+      current={{ bound: { confirmed: scope.scopeSummary.bound }, activityWindowDays: scopeCurrent.activity.window.days, asOf: scope.asOf,
+        active: coveredCount(scopeCurrent.activity.active, [scopeCurrent.activity.status, scopeCurrent.activity.window.status]) }}
+      firstSources={{ deposits: firstSources?.deposits, purchases: firstSources?.purchases }} onOpenFirstSource={setPeriodDetail}
+      onDrillBound={() => drill({ view: "CUSTOMERS", category: "BOUND", basis: "CURRENT_CUSTOMER_HISTORY", filter: "ALL", firstState: "ALL" })}
+      onDrillActive={() => drill({ view: "ACTIVITY", category: "BOUND", basis: "CURRENT_ASSET", filter: "WINDOW_ACTIVE" })}
+      onDrillFirstCharge={() => drill({ view: "CUSTOMERS", basis: "PERIOD_EVENT", firstState: "CONFIRMED", filter: "ALL" })}
       status={!monthCalendar ? calendarDenied ? "denied" : calendarError ? { title: "业绩月份加载失败", error: calendarError, onRetry: () => setCalendarRetry(value => value + 1) } : "loading"
         : personalPeriodError ? { error: personalPeriodError, onRetry: () => setPersonalPeriodRetry(value => value + 1) }
         : !personalPeriod && monthCalendar.some(entry => entry.month === queryState.month) ? "loading" : undefined}
       detail={{ loading: eventsOpen && !events, error: eventError || undefined }}
-      monthControl={<span className="m1-group-scope"><span aria-hidden="true">月份</span><Select aria-label="业绩月份" value={monthCalendar?.length ? queryState.month : ""} disabled={!monthCalendar?.length} onChange={month => change({ month })} options={(monthCalendar ?? []).map(({ month }) => ({ value: month, label: month }))} placeholder="加载后可选" /></span>}
       onDetail={personalPeriod?.performance?.period ? openEvents : undefined} />}
     {eventsOpen && events && <PerfEventsDrawer events={eventsPerf(events)} page={events.pageNum} pageSize={events.pageSize}
       total={events.total} observedTotal={events.observedTotal} canContinue={events.canContinue && events.version !== null}
@@ -2182,6 +2230,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
           disabled={isCustomerTeamShell ? teamControlsDisabled : loading}
           onChange={change}
         />
+        {!isPersonal && customerPresets}
         {isCustomerTeamShell && (
           <ColumnPicker
             columns={customerColumns}
@@ -2351,10 +2400,10 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
           <div className={`sa-metrics ${queryState.view === "OVERVIEW" ? "sa-metrics-overview" : ""}`} aria-label="所选范围汇总">
           {!isPersonal && <div><span>专属客服</span><CountValue count={personnel.serviceAccounts} label="专属客服" onClick={() => change({ view: "AGENTS" })} /></div>}
           {mode === "ALL" && <><div><span>主管</span><CountValue count={personnel.supervisors} label="主管账号；客服列表保留兼任标识" onClick={() => change({ view: "AGENTS" })} /></div><div><span>负责组</span><CountValue count={personnel.groups} label="负责组" onClick={() => change({ view: "OVERVIEW" })} /></div></>}
-          {!(queryState.view === "OVERVIEW" && queryState.basis !== "CURRENT_ASSET") && <div><span>已绑定客户</span><Numeric value={data.scopeSummary.bound === null ? null : String(data.scopeSummary.bound)} label="当前绑定客户" onClick={() => change({ view: "CUSTOMERS", category: "BOUND", firstState: "ALL", filter: "ALL" })} /></div>}
+          {!isPersonal && !(queryState.view === "OVERVIEW" && queryState.basis !== "CURRENT_ASSET") && <div><span>已绑定客户</span><Numeric value={data.scopeSummary.bound === null ? null : String(data.scopeSummary.bound)} label="当前绑定客户" onClick={() => change({ view: "CUSTOMERS", category: "BOUND", firstState: "ALL", filter: "ALL" })} /></div>}
           <div><span>已首充客户 · 当前</span><CountValue count={current.firstConfirmed} label="当前客户已首充" onClick={() => change({ view: "CUSTOMERS", basis: "CURRENT_CUSTOMER_HISTORY", firstState: "CONFIRMED" })} /></div>
           <div><span>持有设备 · 当前</span><CountValue count={current.devices.held} label="当前持有设备" onClick={() => change({ view: "DEVICES", basis: "CURRENT_ASSET" })} /></div>
-          <div><span>当前统计期活跃 · 当前</span><CountValue count={current.activity.active} coverage={[current.activity.status, current.activity.window.status]} label="当前统计期活跃" onClick={() => change({ view: "ACTIVITY", filter: "WINDOW_ACTIVE" })} /></div>
+          {!isPersonal && <div><span>当前统计期活跃 · 当前</span><CountValue count={current.activity.active} coverage={[current.activity.status, current.activity.window.status]} label="当前统计期活跃" onClick={() => change({ view: "ACTIVITY", filter: "WINDOW_ACTIVE" })} /></div>}
           {/* 按当前设备不查历史资金（B80），旧口径格不出，免得看着像读取失败。 */}
           {!legacyInFold && queryState.basis !== "CURRENT_ASSET" && legacyFunds}
         </div>

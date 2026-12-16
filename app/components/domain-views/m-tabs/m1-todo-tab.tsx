@@ -8,6 +8,7 @@ import { displayAdminReadError, supportContractReadError } from "@/lib/admin/err
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
 import { isOverviewTodoEntry, readTodoLocation, SUPPORT_TODO_PATH, todoListHref, type TodoListLocation } from "@/lib/admin/support-todo-route";
 import { overviewEntryState, useOverviewEntry } from "@/lib/nav/use-overview-entry";
+import { isSupportHomeM1Entry } from "@/lib/nav/support-home";
 import { inviterView } from "@/app/components/invitation/wiring";
 import { allAgents } from "./m1-customer-transfer";
 import { m1CustomerCode } from "./m1-customer-code";
@@ -69,10 +70,14 @@ export function M1TodoTab({ adminId, mode, groups, revision, conversationSnapsho
 }) {
   const keywordKey = "nexion-m1-todo-keyword:" + adminId;
   const searchParams = useSearchParams();
-  const fromOverview = useOverviewEntry(SUPPORT_TODO_PATH, "entry", isOverviewTodoEntry(searchParams));
+  const todoEntry = searchParams.get("view") === "todo";
+  const fromOverview = useOverviewEntry(SUPPORT_TODO_PATH, isOverviewTodoEntry(searchParams) ? "entry" : "from",
+    todoEntry && isSupportHomeM1Entry(searchParams));
   const [entry] = useState(() => {
-    // Switching tabs in place starts with the default todo query.
-    const params = new URLSearchParams(searchParams.get("view") === "todo" ? searchParams.toString() : "");
+    // 原地切页签时不沿用上一张表的条件，只保留首页回程。
+    const params = new URLSearchParams(todoEntry ? searchParams.toString() : "");
+    const returnTo = searchParams.get("returnTo");
+    if (!todoEntry && returnTo) params.set("returnTo", returnTo);
     return { fromOverview, query: initialQuery(keywordKey, params, fromOverview) };
   });
   const [query, setQuery] = useState(entry.query);
@@ -103,11 +108,16 @@ export function M1TodoTab({ adminId, mode, groups, revision, conversationSnapsho
   }, []);
 
   useEffect(() => {
-    if (entry.fromOverview && query === entry.query) return;
+    if (entry.fromOverview && query === entry.query) {
+      if (query.returnTo) {
+        try { sessionStorage.removeItem(keywordKey); } catch { /* 无会话存储仍按入口条件查询。 */ }
+      }
+      return;
+    }
     const source = query.keyword ? null : overviewEntryState(SUPPORT_TODO_PATH);
     const gift = readGiftPage(new URLSearchParams(window.location.search));
     window.history.replaceState(source, "", todoListHref(query, false, gift));
-  }, [entry, query]);
+  }, [entry, query, keywordKey]);
 
   useEffect(() => {
     const controller = new AbortController();
