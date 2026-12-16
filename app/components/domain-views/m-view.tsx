@@ -165,7 +165,7 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
     const leaving = (event: MouseEvent) => {
       if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       const link = event.target instanceof Element ? event.target.closest("a") : null;
-      if (link?.origin === location.origin && link.pathname === "/service/overview" && !link.target) {
+      if (link?.origin === location.origin && (link.pathname === "/service/overview" || link.pathname === "/") && !link.target) {
         startTransition(() => setOpeningWorkbench(true));
       }
     };
