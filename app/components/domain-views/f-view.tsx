@@ -1079,6 +1079,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
     try {
       const ticket = await sendF5Proposal(owner, slot, spec, snapshot, events);
       setF5ApprovalRows(rows => [...rows.filter(row => row.id !== ticket.id), ticket]);
+      setToast(submittedText(ticket));
     } finally { setF5Proposals(listF5Proposals(owner)); }
   };
 
@@ -2145,9 +2146,6 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
             } else {
               throw new Error(`F_BACKEND_ROUTE_MISSING:${mc.paramKey}`);
             }
-            // dispose 一律走 A2 propose:此刻只是入了待执行队列,还没落库。原文案「已生效」
-            // 会把冻结这种抢时间的动作误报成完成(票在队列里等执行期间冷却可能到期解锁)。
-            if (tab === "F5") setToast(mc.name + " 已提交，等待确认");
           } else {
             throw new Error("F_CONFIRM_SHAPE_UNKNOWN:" + (mc.op || mc.name)); // 未知确认形状必须响亮失败,禁静默假成功
           }
