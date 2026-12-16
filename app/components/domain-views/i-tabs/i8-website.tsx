@@ -14,6 +14,7 @@ import {
   type WebsiteOverviewResponse,
   type WebsiteSkuOverride,
 } from "@/lib/admin/i8-website-client";
+import { displayAdminReadError } from "@/lib/admin/error-messages";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { amountDisplay } from "@/lib/format";
 
@@ -104,7 +105,7 @@ export function I8Website() {
         setExpandedSku((prev) => prev ?? data.synced.e1ActiveSkus[0].skuId);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "官网配置读取失败，请稍后重试");
+      setError(displayAdminReadError(err));
     } finally {
       setLoading(false);
     }

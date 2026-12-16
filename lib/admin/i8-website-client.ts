@@ -1,5 +1,7 @@
 "use client";
 
+import { guardedFetch } from "@/lib/admin/error-messages";
+
 export const WEBSITE_LOCALES = ["en", "vi", "zh", "es", "pt", "fr", "de", "ja", "ko"] as const;
 export type WebsiteLocale = (typeof WEBSITE_LOCALES)[number];
 
@@ -126,7 +128,7 @@ async function parseJson<T>(response: Response): Promise<T> {
 }
 
 export async function fetchWebsiteOverview(): Promise<WebsiteOverviewResponse> {
-  const res = await fetch("/api/admin/content/website/overview", {
+  const res = await guardedFetch("/api/admin/content/website/overview", {
     method: "GET",
     cache: "no-store",
   });
@@ -137,7 +139,7 @@ export async function saveWebsiteConfig(
   config: WebsiteDynamicConfig,
   reason: string,
 ): Promise<WebsiteOverviewResponse> {
-  const res = await fetch("/api/admin/content/website/config", {
+  const res = await guardedFetch("/api/admin/content/website/config", {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ config, reason }),
@@ -149,7 +151,7 @@ export async function rollbackWebsiteConfig(
   targetVersion: number,
   reason: string,
 ): Promise<WebsiteOverviewResponse> {
-  const res = await fetch("/api/admin/content/website/rollback", {
+  const res = await guardedFetch("/api/admin/content/website/rollback", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ targetVersion, reason }),
@@ -166,7 +168,7 @@ export async function uploadWebsiteSkuImage(
   const form = new FormData();
   form.append("file", file);
   const qs = new URLSearchParams({ skuId, locale, slot });
-  const res = await fetch(`/api/admin/content/website/media?${qs.toString()}`, {
+  const res = await guardedFetch(`/api/admin/content/website/media?${qs.toString()}`, {
     method: "POST",
     headers: { "Idempotency-Key": `i8-sku-${skuId}-${locale}-${slot}-${Date.now()}` },
     body: form,
