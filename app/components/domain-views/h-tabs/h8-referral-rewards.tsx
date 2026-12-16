@@ -78,6 +78,9 @@ const DELAY_PARAMS = [
   { key: "inviter.delayHours", label: H8_REWARD_DELAY_LABELS["inviter.delayHours"], unit: "小时", kind: "delay" },
 ] as const;
 const ENABLED_LABELS: Record<string, string> = { false: "已停用", true: "已启用" };
+/** 到账时效、基础额填得格式不对时的话：字段校验和框里「请核对改后的值」认的是同一件事（DT-12）。 */
+const DELAY_FORMAT = "请输入 0–72 的整数小时。";
+const AMOUNT_FORMAT = "请输入非负金额，最多六位小数。";
 const AUTO_SETTLE_LABELS: Record<string, string> = { false: "关", true: "开" };
 const POLICY_PARAMS = [ENABLED_PARAM, AUTO_SETTLE_PARAM, ...PARAMS, ...DELAY_PARAMS] as const;
 type H8Param = (typeof POLICY_PARAMS)[number];
@@ -656,8 +659,8 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
       businessForm: { kind: "multi-field", amplifies: delay ? form => direction(storedValue(form)) === "loosen" : undefined, fields: toggle || fixedValue !== undefined ? [] : [{
         key: "value", label: delay ? param.label : numeric ? `${param.label}基础额` : "发放模式", required: true,
         current: originalValue ?? (numeric || delay ? "" : rawCurrent), inputKind: numeric || delay ? "text" : "select",
-        ...(delay ? { pattern: H8_REWARD_DELAY_PATTERN.source, patternMessage: "请输入 0–72 的整数小时。" }
-          : numeric ? { pattern: "^(?:0|[1-9]\\d{0,11})(?:\\.\\d{1,6})?$", patternMessage: "请输入非负金额，最多六位小数。" }
+        ...(delay ? { pattern: H8_REWARD_DELAY_PATTERN.source, patternMessage: DELAY_FORMAT }
+          : numeric ? { pattern: "^(?:0|[1-9]\\d{0,11})(?:\\.\\d{1,6})?$", patternMessage: AMOUNT_FORMAT }
           : { options: ["risk_bucket", "direct"], optionLabels: LOCK_MODE_LABELS }),
       }] },
       inlineApproval: {
@@ -681,12 +684,14 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
               ? "改后的实际发放超出允许范围，请核对基础额和当月加成。" : undefined,
           };
         },
-        renderForm: (form, onChange, locked) => {
+        renderForm: (form, onChange, locked, _approval, shown) => {
           const value = storedValue(form);
           const valid = !!value && h8RewardParamValid(param.key, value);
           const reference = numeric && valid ? h8EffectiveRewardReference(value, multiplier) : null;
           const dir = direction(value);
           if (toggle || fixedValue !== undefined) return null;
+          // 填得不对时框里「请核对改后的值」已写明原因，按钮提示不再写一遍格式句（DT-12）。
+          if (value && !valid && (delay || numeric)) shown(delay ? DELAY_FORMAT : AMOUNT_FORMAT);
           // 现在值和新值合成一块，范围只写在输入框下面（VS-103）；改后会怎样按填的值代入（OP-146）。
           if (delay) return (
             <DiffField before={rawCurrent} unit="小时" label="改后"

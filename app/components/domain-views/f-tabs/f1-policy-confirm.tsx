@@ -264,7 +264,7 @@ export function F1PolicyConfirm({ editor: requested, ctx, onClose, onPendingChan
         </div>,
       } : undefined,
       recover: (reason, values) => submit(reason, values, "lookup"),
-      renderForm: (values, change, locked) => {
+      renderForm: (values, change, locked, _approval, shown) => {
         if (remove && opening.pending) return <Notice tone="warn" title="原请求结果未知">内容和理由已锁定。先查询原操作；明确查不到后，才可以按原操作重试。</Notice>;
         const changeField = (key: string, value: string) => change({ ...values, [key]: value });
         const inputError = f1PolicyInputError(editor, values, ctx.voucherOptions, ctx.skuOptions);
@@ -278,12 +278,15 @@ export function F1PolicyConfirm({ editor: requested, ctx, onClose, onPendingChan
         </Field>;
         if (isCondition) {
           const changed = (values.value ?? "").trim() !== "" && (values.value ?? "").trim() !== (editor.row[editor.field!] ?? "");
+          const conditionError = (values.value ?? "").trim() !== "" ? inputError : undefined;
+          // 字段下写着的，按钮提示不再写一遍（DT-12）。
+          if (conditionError) shown(conditionError);
           const state = baselineReady && changed && !inputError ? loosen
             ? <StatusTag tone="warn" icon={LockOpen}>放宽</StatusTag>
             : <StatusTag tone="neutral" icon={Lock}>收紧</StatusTag> : undefined;
           return <>
             <DiffField before={currentLabel} unit={baselineReady ? UNIT[condition] : undefined} hint={editor.field === "legRank" ? "选比这一级低的等级，或者「未设置」" : RANGE[editor.field!]}
-              state={state} error={(values.value ?? "").trim() !== "" ? inputError : undefined}
+              state={state} error={conditionError}
               note={editor.field === "legCount" || editor.field === "legRank" ? "人数为 0 时不看这一项；大于 0 时还要设好最低等级，否则判不满足。" : undefined}>
               {(control) => editor.field === "legRank"
                 ? <Select {...control} aria-label={DISPLAY[condition] ?? fieldLabel} value={values.value ?? ""} disabled={locked} onChange={(value) => changeField("value", value)}
@@ -293,10 +296,14 @@ export function F1PolicyConfirm({ editor: requested, ctx, onClose, onPendingChan
           </>;
         }
         if (remove) return null;
+        // 同一句只写一处（DT-12）：金额下写着的，组尾不再写，按钮提示也不再写。
+        const amountError = isF1FundReward(values.rtype) && (values.amount ?? "").trim() !== "" ? inputError : undefined;
+        const formError = !amountError && inputError && JSON.stringify(values) !== JSON.stringify(form) ? inputError : undefined;
+        if (amountError || formError) shown((amountError || formError)!);
         return <div className="rd-form-grid" data-cols="2" data-dense="">
           {option("rtype", "奖励类型", Object.keys(typeLabels), typeLabels)}
           {isF1FundReward(values.rtype) && <Field label={values.rtype === "usdt" ? "金额" : "数量"} required help={`${values.rtype === "usdt" ? "USDT" : "UVT"}，大于 0，最多 6 位小数`}
-            error={(values.amount ?? "").trim() !== "" ? inputError : undefined}>
+            error={amountError}>
             <Input inputMode="decimal" value={values.amount ?? ""} disabled={locked} onChange={(event) => changeField("amount", event.target.value)} />
           </Field>}
           {values.rtype === "voucher" && option("voucherId", "券", ctx.voucherOptions, ctx.voucherLabels)}
@@ -304,7 +311,7 @@ export function F1PolicyConfirm({ editor: requested, ctx, onClose, onPendingChan
           {values.rtype === "custom" && <Field label="自定义奖品" required hint="写奖品名">
             <Input disabled={locked} value={values.custom ?? ""} onChange={(event) => changeField("custom", event.target.value)} />
           </Field>}
-          {inputError && JSON.stringify(values) !== JSON.stringify(form) && <p className="rd-form-error f1-form-wide" role="alert">{inputError}</p>}
+          {formError && <p className="rd-form-error f1-form-wide" role="alert">{formError}</p>}
         </div>;
       },
     }}

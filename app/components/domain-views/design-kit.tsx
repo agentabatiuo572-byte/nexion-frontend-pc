@@ -4008,7 +4008,9 @@ export type OperationApproval = {
 
 export type InlineOperationApproval = {
   resolve: (value: BusinessFormValue, editValue: string) => OperationApproval | undefined;
-  renderForm?: (value: BusinessFormValue, onChange: (value: BusinessFormValue) => void, locked: boolean, approval: boolean) => ReactNode;
+  /** 页面自己画业务表单。shown：框里这次实际写着的校验句（字段下、组下，或审批提示已写明的同一件事），每句调一次，要和业务表单校验（feedback、字段的范围或格式）写的一字不差；
+   * 确认框只把交回的从按钮提示里去掉，没交回的照旧写在按钮提示（DT-12）。 */
+  renderForm?: (value: BusinessFormValue, onChange: (value: BusinessFormValue) => void, locked: boolean, approval: boolean, shown: (message: string) => void) => ReactNode;
   recover: (reason: string, value: BusinessFormValue, editValue: string) => Promise<boolean>;
   recoverLabel?: string;
   readbackNote?: string;
@@ -4202,9 +4204,13 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
   // 已经写在字段下的不再列一遍。
   // 图片上传失败时，BusinessFormBlock 画的字段下已写着失败原因（格式、大小或接口报错）；inlineApproval 自己画表单时这里不知道，不算。
   const failedUploadFields = activeBusinessForm?.kind === "multi-field" && !inlineApproval?.renderForm ? multiFieldShownFields(activeBusinessForm, businessValue).filter((f) => f.inputKind === "asset-upload" && uploadStates[f.key] === "failed") : [];
+  // 自己画表单的页面边画边交回框里写着的校验句（DT-12）：只有交回的算已显示，没交回的照旧写在按钮提示。
+  const ownFormErrors: string[] = [];
+  const ownForm = activeBusinessForm && inlineApproval?.renderForm ? inlineApproval.renderForm(businessValue, setBusinessValue, formLocked, !!approval, (message) => { ownFormErrors.push(message); }) : undefined;
   const shownInFields = surface && activeBusinessForm?.kind === "multi-field" ? [...Object.values(multiFieldIssues(activeBusinessForm, businessValue)), ...(formFeedback?.invalid ? [formFeedback.message] : []), ...failedUploadFields.map((f) => f.label)]
     : surface && activeBusinessForm?.kind === "disclosure-jurisdiction" ? [appVisibleTextError(businessValue.name, "适用范围名称") ?? "", ...(activeBusinessForm.mode === "create" ? [DISCLOSURE_JURISDICTION_CODE_HELP] : [])] : [];
-  const listedMissing = businessMissing.filter((message) => !shownInFields.includes(message));
+  // 点过提交后理由下面「请检查以下内容」只列框里别处没写的。自己画的表单不列：哪一句画在哪里只有页面知道，没交回的原文留在按钮提示。
+  const listedMissing = surface && inlineApproval?.renderForm ? [] : businessMissing.filter((message) => !shownInFields.includes(message));
   const submittedValue = spec?.submitEditValue
     ? newVal
     : businessNewValue(activeBusinessForm, businessValue) ?? newVal;
@@ -4251,6 +4257,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
       appVisibleTextError(businessValue.name, "适用范围名称"),
       blockForm.mode === "create" && (attempted || businessLeft.fields.code) ? DISCLOSURE_JURISDICTION_CODE_HELP : undefined,
     ] : []),
+    ...ownFormErrors,
     ...(surface && attempted ? listedMissing.slice(0, 4) : []),
   ].filter((message): message is string => !!message);
   const reasonShown = !reasonOk && showReasonError;
@@ -4617,7 +4624,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
       {surface && content}
       {activeBusinessForm && (
         <fieldset disabled={formLocked} style={{ border: 0, padding: 0, marginInline: 0, minWidth: 0 }}>
-        {inlineApproval?.renderForm ? inlineApproval.renderForm(businessValue, setBusinessValue, formLocked, !!approval) : (
+        {inlineApproval?.renderForm ? ownForm : (
           <BusinessFormBlock spec={activeBusinessForm} value={businessValue} attempted={attempted} leftState={businessLeftState} onChange={setBusinessValue} onSelectionChange={(next) => void handleBusinessSelectionChange(next)} onUploadStateChange={(key, state) => setUploadStates((current) => ({ ...current, [key]: state }))} />
         )}
         </fieldset>

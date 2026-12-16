@@ -197,10 +197,12 @@ export function F1BenefitConfirm({ editor: requested, field, ctx, onPendingChang
       resolve: () => undefined,
       recover: () => submit("lookup"),
       retry: async () => { await submit("retry-original"); },
-      renderForm: (values, change, locked) => {
+      renderForm: (values, change, locked, _approval, shown) => {
         const text = values.value ?? "";
         const up = direction(text);
         const error = text.trim() ? inputError(field, text) ?? (up === 0 ? "新值和现在一样，改了才能保存。" : undefined) : undefined;
+        // 字段下写着的，按钮提示不再写一遍（DT-12）。
+        if (error) shown(error);
         return <DiffField before={current} unit={unitOf(field)}
           hint={isRate(field) ? "填 0–100，最多 2 位小数" : "填不小于 0 的数，最多 6 位小数"}
           state={up === 1 ? <StatusTag tone="warn" icon={LockOpen}>调高</StatusTag> : up === -1 ? <StatusTag tone="neutral" icon={Lock}>调低</StatusTag> : undefined}
