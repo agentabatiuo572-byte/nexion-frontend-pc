@@ -25,6 +25,7 @@ import { mRecoveryView } from "@/lib/admin/m-recovery-copy";
 import { advisorAssignmentObject, sharedWriteBody } from "@/lib/admin/m-shared-write-recovery";
 import { recoveryNext } from "@/lib/admin/recovery-next";
 import { compactSupportBoardValue } from "./support-leaderboard";
+import { advisorAccountShown } from "@/lib/admin/support-advisor-contract";
 import { rebaseRecoverySet } from "@/lib/admin/abe-recovery-access";
 import { joinRead } from "@/lib/admin/join-read";
 import { displayAdminError, displayAdminReadError, formatAdminApiError } from "@/lib/admin/error-messages";
@@ -870,7 +871,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
   const pane = (key: M5Tab, children: ReactNode) => <div {...ids.panel(key)} hidden={tab !== key} className="rd-tab-pane m5-pane">{children}</div>;
   const rosterColumns = canManageSupportSeats ? 7 : 6;
   const publishedTotal = scriptCount.published + templateCount.published, draftTotal = scriptCount.draft + templateCount.draft, archivedTotal = scriptCount.archived + templateCount.archived;
-  const agentsOpen = supportAgents.filter((agent) => agent.enabled).length, agentsBusy = supportAgents.filter((agent) => agent.busy).length, agentsTotal = supportAgents.length;
+  const agentsOpen = supportAgents.filter((agent) => agent.enabled).length, agentsBusy = supportAgents.filter((agent) => agent.enabled && agent.busy).length, agentsTotal = supportAgents.length;
   const readReady = !!templateSnapshot && !templateBusy
     && (!(hasM1ReadAuthority && (showSeatProfiles || showSeatOperations)) || (agentPageAvailable && agentsListed && !rosterBusy))
     && (!readManagementScope || !!confirmedScope);
@@ -906,17 +907,18 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
                   : agentTotal === 0 ? <TableMessage columns={rosterColumns} role="status">还没有客服。先在平台管理员里给账号分配客服角色。</TableMessage>
                     : visibleSupportAgents.map((agent) => {
                       const assignments = visibleAdvisorAssignments.filter((row) => row.agentAdminId === agent.adminId && row.status === "ACTIVE");
-                      // 第二行只写和别人不同的：主管写身份，有邮箱写邮箱；人人都是的「专属客服」和空邮箱的「—」不写（TX-40）。悬停整格看全部。
+                      // 第二行先写完整登录账号（ST-04 写到人的例外：不截断、不靠悬停），再写和别人不同的：主管写身份，有邮箱写邮箱；
+                      // 人人都是的「专属客服」和空邮箱的「—」不写（TX-40）。名字和第二行放不下时省略，悬停和聚焦这一格看全部。
                       const seatBlock = seatBlockFor(agent);
                       const seatNote = [seatLabel(agent.position), agent.email].filter((text) => text && text !== "专属客服").join(" · ");
+                      const account = advisorAccountShown(agent.name, agent.agentAccount);
                       return <Tr key={agent.id}>
                         <Td sticky="start">
                           <div className="m5-agent">
                             <SupportAvatar name={agent.name || "客服"} path={agent.avatarAssetId ? advisorAvatarPath(agent.adminId) : undefined} version={agent.avatarVersion} size={32} />
-                            <div className="m5-agent-text" title={`${agent.name || "名称未同步"} · ${seatLabel(agent.position)}${agent.email ? ` · ${agent.email}` : ""} · 账号 #${agent.adminId}`}>
-                              <span className="m5-agent-name">{agent.name || "名称未同步"}</span>
-                              {seatNote && <span className="rd-note" data-proof="m5-seat-position-label">{seatNote}</span>}
-                            </div>
+                            <Cell main={agent.name || "名称未同步"}
+                              sub={account || seatNote ? <>{account && <span className="m5-agent-account">{account}</span>}{seatNote && <span className="rd-cell-clip" data-proof="m5-seat-position-label">{seatNote}</span>}</> : undefined}
+                              title={[agent.name || "名称未同步", account, seatLabel(agent.position), agent.email, `账号 #${agent.adminId}`].filter(Boolean).join(" · ")} />
                           </div>
                         </Td>
                         <Td>

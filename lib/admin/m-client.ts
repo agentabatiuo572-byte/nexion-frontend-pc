@@ -465,6 +465,8 @@ export type MSupportAgent = {
   adminId: number;
   name: string;
   email: string;
+  /** 登录账号（用户名）。名册接口还没返回时为空（后端待办 B309），页面只在有值时显示。 */
+  agentAccount?: string;
   adminRole: string;
   status: string;
   seatType: "MANAGER" | "DEDICATED" | "GENERAL";
@@ -1565,6 +1567,7 @@ function adaptSupportAgent(row: Record<string, unknown>): MSupportAgent {
     assignedUserCount: parseSupportCount(row.assignedUserCount, "assignedUserCount"),
     avatarAssetId: typeof row.avatarAssetId === "string" ? row.avatarAssetId : undefined,
     avatarVersion: typeof row.avatarVersion === "number" ? row.avatarVersion : undefined,
+    agentAccount: typeof row.agentAccount === "string" && row.agentAccount.trim() ? row.agentAccount.trim() : undefined,
     version: num(row.version, 1),
     updatedAt: str(row.updatedAt, ""),
   };
