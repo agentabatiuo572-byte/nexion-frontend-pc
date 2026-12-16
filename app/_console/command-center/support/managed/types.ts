@@ -309,6 +309,9 @@ export interface ManagedPerfTotalData {
 export interface ManagedPerfGroupRow {
   groupId: string;
   groupName: string;
+  /** 每个单组榜有独立的发布时间与延迟标记。 */
+  asOf?: string;
+  delay?: string;
   /** 某组业绩榜没读全时，整行写「这个组这次不写：业绩榜有一页加载失败」。 */
   incomplete?: boolean;
   incompleteMessage?: string;

@@ -103,14 +103,14 @@ export function ManagedHeaderControls({ viewSwitch, groupScope, className }: Man
         groupScope.selectedGroupId !== null
           ? groupScope.groups.find((g) => g.id === groupScope.selectedGroupId) ?? null
           : null;
-      const allowAll = groupScope.allowAll !== false && (groupScope.groups.length > 1 || selectedGroup === null);
+      const allowAll = groupScope.allowAll ?? (groupScope.groups.length > 1 || selectedGroup === null);
       const activeLabel = selectedGroup ? selectedGroup.name : (groupScope.allLabel ?? "全部负责组");
       const activeSub =
         selectedGroup === null
           ? (groupScope.allSubLabel ??
             (groupScope.groups.length > 0 ? groupScope.groups.map((g) => g.name).join("、") : undefined))
           : undefined;
-      const canSwitch = Boolean(groupScope.onSelectGroup && (groupScope.groups.length > 1 || allowAll));
+      const canSwitch = Boolean(groupScope.onSelectGroup && (groupScope.groups.length > 1 || !selectedGroup || allowAll));
 
       const selectAndClose = (nextId: string | null) => {
         setScopeOpen(false);
