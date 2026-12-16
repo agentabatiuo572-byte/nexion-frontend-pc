@@ -531,7 +531,8 @@ export function M6Leaderboard() {
   /** 当前绑定客户不分时间段，沿用日变化。 */
   const showMovement = !rangeAvailable || board === "customers" || range.preset === "thisMonth";
   /** 「清除筛选」可用：时间段不是「本月」（点过的「本月」也算默认）、范围不是全员榜、币种不是 USDT，或有已提交的搜索。当前绑定客户页签上时间段置灰，不算条件（ST-22）。 */
-  const filtered = board !== "customers" && filterRange.preset !== "thisMonth" || query.scope !== "all" || query.currency !== "USDT" || !!query.keyword;
+  const periodFiltered = rangeAvailable ? filterRange.preset !== "thisMonth" : !!currentQuery.month && currentQuery.month !== today.slice(0, 7);
+  const filtered = board !== "customers" && periodFiltered || query.scope !== "all" || query.currency !== "USDT" || !!query.keyword;
   const clearFilters = () => {
     closeDetail(); setNotice(undefined); setKeyword("");
     if (board !== "customers") {
@@ -568,9 +569,11 @@ export function M6Leaderboard() {
   const scopeSelect = scopeStale ? [] : options?.scopeOptions ?? [];
   /** 已有数据时加载中照常显示分页器，页码不变、按钮禁用；读取失败、0 条时不显示（ST-13、CP-36）。加载中只沿用上一屏真的显示过的分页：读取失败、升级中、业绩额暂不可用时没有分页可留；组授权失效后旧组的人数也不再用（M6 §7）。 */
   const shownPager = useRef<{ identity: string; data: LeaderboardPage } | undefined>(undefined);
-  if (data) shownPager.current = !perfMissing && data.matched > 0 ? { identity, data } : undefined;
-  else if (error || scopeStale) shownPager.current = undefined;
-  const pagerData = data ?? (shownPager.current?.identity === identity ? shownPager.current.data : undefined);
+  useLayoutEffect(() => {
+    if (data) shownPager.current = !perfMissing && data.matched > 0 ? { identity, data } : undefined;
+    else if (error || scopeStale) shownPager.current = undefined;
+  }, [data, identity, perfMissing, error, scopeStale]);
+  const pagerData = data ?? (reading && !scopeStale && shownPager.current?.identity === identity ? shownPager.current.data : undefined);
   const pages = pagerData ? Math.max(1, Math.ceil(pagerData.matched / pagerData.pageSize)) : 1;
   const emptyText = !data ? undefined : query.keyword
     ? <span className="m6-empty">{provisional ? "参榜名单待核，" : ""}没有匹配「{query.keyword}」的客服。{data?.generation === "LEGACY" ? "按显示名或完整的客服账号编号查找。" : "按客服显示名查找。"}<button type="button" className="rd-link" disabled={rereading} onClick={clearSearch}>清除搜索</button></span>
@@ -628,7 +631,7 @@ export function M6Leaderboard() {
             groups={[{ label: "榜单范围", options: scopeSelect.map(option => ({ value: option.scope, label: option.scope === "ownGroup" ? `${scopeLabels.ownGroup}（${option.groups[0]?.name ?? "本组"}）` : option.scope === "managedGroups" ? `${scopeLabels.managedGroups}（全部负责组）` : scopeLabels[option.scope] })) },
               ...(managedOption ? [{ label: "负责的单个组", options: managedOption.groups.map(group => ({ value: scopeValue("managedGroups", group.id), label: group.name })) }] : [])]} /></span></FilterField>
         </FilterBar>
-        : <FilterBar sort={<span className="m6-board-line">{BOARD_DEFINITION[board].line}<Explain label={`${BOARD_LABEL[board]}怎么算`} rows={BOARD_DEFINITION[board].rows} /></span>}>
+        : <FilterBar onClear={clearFilters} canClear={filtered} sort={<span className="m6-board-line">{BOARD_DEFINITION[board].line}<Explain label={`${BOARD_LABEL[board]}怎么算`} rows={BOARD_DEFINITION[board].rows} /></span>}>
           <FilterField label="月份">{board === "customers"
             ? <Select aria-label="月份" disabled value="now" onChange={() => undefined} options={[{ value: "now", label: "不分月份" }]} />
             : <Select aria-label="月份" disabled={!options?.selectableMonths.length} value={options ? currentQuery.month : ""} onChange={value => changeQuery({ ...currentQuery, month: value })} options={(options?.selectableMonths ?? []).map(value => ({ value, label: value }))} placeholder="加载后可选" />}</FilterField>
