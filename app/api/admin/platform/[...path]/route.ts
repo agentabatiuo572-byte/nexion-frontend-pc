@@ -107,7 +107,7 @@ function backendPath(parts: string[]) {
   if (parts.length === 2 && parts[0] === "accounts" && isNonEmpty(parts[1])) {
     return `/api/admin/platform/accounts/${encodeURIComponent(parts[1])}`;
   }
-  if (parts.length === 3 && parts[0] === "accounts" && isNonEmpty(parts[1]) && (parts[2] === "role" || parts[2] === "status")) {
+  if (parts.length === 3 && parts[0] === "accounts" && isNonEmpty(parts[1]) && (parts[2] === "role" || parts[2] === "status" || parts[2] === "alias")) {
     return `/api/admin/platform/accounts/${encodeURIComponent(parts[1])}/${parts[2]}`;
   }
   if (parts.length === 3 && parts[0] === "accounts" && isNonEmpty(parts[1]) && parts[2] === "profile") {

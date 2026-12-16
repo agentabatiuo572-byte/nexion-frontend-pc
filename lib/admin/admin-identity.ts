@@ -38,3 +38,9 @@ export function adminIdentityFromParts(displayName: string, account: string, ali
   if (alias === undefined) return undefined;
   return { account, displayName, alias: adminAlias(alias) };
 }
+
+/** 旧回包只有名字，新增 username 和 alias 的账号对象。 */
+export function adminAccountIdentity(displayName: string, username: unknown, alias: unknown): AdminIdentity | undefined {
+  if (username === undefined && alias === undefined) return undefined;
+  return adminIdentityFromParts(displayName, text(username), alias);
+}
