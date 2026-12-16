@@ -1,3 +1,6 @@
+import type { AdminIdentity } from "@/lib/admin/admin-identity";
+import type { ProfilePeople } from "@/lib/admin/m-support-read-contract";
+import type { SupportSessionHolder } from "@/lib/admin/m-support-client";
 import type { CustomerPhoneFields } from "@/lib/admin/customer-phone";
 // 客服中心域 M 数据模型。运行态业务数据由后端 content 接口提供;I.support.*/I.session.* 仅作为视图适配键。
 
@@ -141,7 +144,7 @@ export type SessionReplyTpl = { id: string; type: "advisor" | "support"; text: s
 
 /* ============ 主动发起会话(融合:设计稿身份+撰写+预览 ⊕ v3 单人/固定档/自定义圈选)============ */
 // 一个后台客服账号可挂的客服 / 顾问身份;发起会话时从后端坐席列表派生。
-export type InitiateIdentity = { id: string; name: string; type: "support" | "advisor"; label: string };
+export type InitiateIdentity = { id: string; name: string; nameIdentity?: AdminIdentity | null; type: "support" | "advisor"; label: string };
 // 自定义圈选字段 × 运算符 × 值,多条件「且」组合;运行态字段由后端接口返回。
 export type SegField = { id: string; label: string; ops: string[]; vals?: string[]; unit?: string };
 export type SegCond = { field: string; op: string; value: string };
@@ -150,11 +153,11 @@ export type SegCond = { field: string; op: string; value: string };
 export type SessionStatus = "open" | "resolved" | "closed" | "transferred";
 /** 坐席消息回执:sent=已送达用户未读,read=用户已读(仅 sender==="agent" 有意义;镜像前端 ConvMessageStatus) */
 export type SessionMsgStatus = "sent" | "read";
-export type SessionMsg = { id?: number; sourceConversationNo?: string; sourceCreatedAt?: string; ts: number; sender: "user" | "agent"; sourceSenderType?: "USER" | "AGENT" | "SYSTEM" | "INTERNAL"; senderId?: number; authorConfidence?: "VERIFIED" | "UNKNOWN"; senderAvatar?: { assetId: string; version: number }; agentName?: string; status?: SessionMsgStatus; text: string; ctaHref?: string; kind?: "TEXT" | "IMAGE" | "SKU" | "LINK" | "AGENT_SWITCH"; senderRole?: "ADVISOR" | "SUPERVISOR" | "ADMIN"; skuId?: string; skuName?: string; linkTarget?: { type: "HOME" | "WALLET" | "SUPPORT"; params: Record<string, never> }; targetAvailability?: "AVAILABLE" | "UNAVAILABLE"; attachmentId?: string; intent?: "SERVICE" | "MAINTENANCE"; clientMessageId?: string; /** 强提醒消息由会话读回确认 */ strongReminder?: boolean; replyTargets?: Array<{ conversationNo: string; throughMessageId: number }>; origin?: "WELCOME" };
+export type SessionMsg = { id?: number; sourceConversationNo?: string; sourceCreatedAt?: string; ts: number; sender: "user" | "agent"; sourceSenderType?: "USER" | "AGENT" | "SYSTEM" | "INTERNAL"; senderId?: number; senderIdentity?: AdminIdentity | null; authorConfidence?: "VERIFIED" | "UNKNOWN"; senderAvatar?: { assetId: string; version: number }; agentName?: string; status?: SessionMsgStatus; text: string; ctaHref?: string; kind?: "TEXT" | "IMAGE" | "SKU" | "LINK" | "AGENT_SWITCH"; senderRole?: "ADVISOR" | "SUPERVISOR" | "ADMIN"; skuId?: string; skuName?: string; linkTarget?: { type: "HOME" | "WALLET" | "SUPPORT"; params: Record<string, never> }; targetAvailability?: "AVAILABLE" | "UNAVAILABLE"; attachmentId?: string; intent?: "SERVICE" | "MAINTENANCE"; clientMessageId?: string; /** 强提醒消息由会话读回确认 */ strongReminder?: boolean; replyTargets?: Array<{ conversationNo: string; throughMessageId: number }>; origin?: "WELCOME" };
 
 /* 完整客户档案(设计稿 CustomerProfile 合并）—— 坐席接待时一眼看清价值 / 风险。只读快照,
  * 客户侧真实账户操作回 C/D 域;systemTags 派生只读,customTags / notes 持久化于后端(nx_customer_tag / nx_customer_note)。 */
-export type CustomerNote = { id: string; ts: number; author: string; text: string };
+export type CustomerNote = { id: string; ts: number; author: string; authorIdentity?: AdminIdentity | null; text: string };
 export type CustomerLedgerEntry = { label: string; when: string; amount: string; up?: boolean; pending?: boolean };
 export type CustomerProfile = CustomerPhoneFields & {
   uid: string;
@@ -176,6 +179,7 @@ export type CustomerProfile = CustomerPhoneFields & {
   lastActive: string;
   ledger: CustomerLedgerEntry[];
   notes?: CustomerNote[];
+  groups?: ProfilePeople;
   robot?: boolean;
 };
 
@@ -205,8 +209,10 @@ export function transferTargetLabel(t: TransferTarget): string {
 export type ConversationWriteState = {
   threadOwnerAgentId: string | null;
   threadOwnerAgentName: string | null;
+  threadOwnerAgentIdentity?: AdminIdentity | null;
   currentAssignmentAgentId: string | null;
   currentAssignmentAgentName: string | null;
+  currentAssignmentAgentIdentity?: AdminIdentity | null;
   writableConversationNo: string | null;
   // Current-thread identity only; existing account/permission checks still apply.
   canReply: boolean;
@@ -225,6 +231,7 @@ export type SessionConvo = {
   lastTs: number;      // 镜像前端 lastTs
   status: SessionStatus; // 后台坐席态
   ownerAgentId?: string; // 后台分配坐席的唯一身份，用于排除自转交
+  ownerAgentIdentity?: AdminIdentity | null;
   ownerUnbound?: boolean; // 后端明确返回 ownerAgentId=null，缺字段不视为待分配
   customerId?: string;
   customerAvatarRef?: string | null; // Set only when the customer uploaded an avatar; otherwise no request is made.
@@ -245,7 +252,7 @@ export type SessionConvo = {
   origin?: "user" | "support" | "advisor"; // 未采集发起来源时保留未知，不由接待身份推断。
   batchInfo?: { audienceDesc: string; identity: string; script: string }; // 人群群发会话上下文(无单一客户档案,右栏显批次信息)
   transfer?: SessionTransfer; // 跨坐席转交态;存在即「转入待处理」(挂目标坐席 B/队列/备勤池,待接收/退回)
-  holder?: { adminId: number; name: string; role: "ADVISOR" | "SUPERVISOR" | "ADMIN" } | null; // B15 当前接待人;undefined = 后端尚未下发
+  holder?: SupportSessionHolder | null; // B15 当前接待人;undefined = 后端尚未下发
   robot?: boolean;
 };
 

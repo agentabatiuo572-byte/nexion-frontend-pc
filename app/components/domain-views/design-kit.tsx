@@ -6,6 +6,7 @@
  * 适配:Modal/Drawer 补 ESC+聚焦+点遮罩关闭(a11y 铁律);OperationConfirmModal 负责高敏操作确认 + 理由留痕;
  * 跨域跳转用 next/navigation。导航/外壳仍沿用本项目 shell。
  */
+import type { AdminIdentity } from "@/lib/admin/admin-identity";
 import { businessZone } from "@/lib/admin/business-time";
 import { Fragment, isValidElement, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type CSSProperties, type FocusEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useRouter } from "next/navigation";
@@ -526,6 +527,7 @@ export interface ThreadMessage {
   system?: boolean; // 系统消息(居中 pill)
   role?: "support" | "advisor" | "user"; // 角色标签 + 配色
   senderName?: string; // 显示名(覆盖 agentName / "User")
+  senderIdentity?: AdminIdentity | null;
   vlevel?: string; // 用户 VIP chip
   scriptTag?: string; // 话术标记
   cta?: ThreadCta; // 富 CTA(产品卡 / 链接)

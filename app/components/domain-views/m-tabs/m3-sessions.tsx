@@ -7,6 +7,7 @@
  * 例行坐席操作(回复/转交/改状态/推送/归档/标签/备注)直接执行 + 自动 A2 审计;
  * 主动发起会话 / 转工单走真实后端写链。续聊恢复后刷新仍回上次会话。
  */
+import type { SupportTransferTarget } from "@/lib/admin/m-support-read-contract";
 import { customerPhoneDisplay, parseCustomerPhoneFields } from "@/lib/admin/customer-phone";
 import { useCustomerPhoneAccess } from "@/lib/admin/customer-phone-access";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -212,7 +213,7 @@ export function M3Sessions({ ctx }: { ctx: MCtx }) {
   const advisorScripts = useMemo(() => parseParamArray<AdvisorScript>(pget(SCRIPT_LIST_KEY), []), [ctx.params, pget]);
   const replyTemplates = useMemo(() => parseParamArray<SessionReplyTpl>(pget(REPLY_TEMPLATE_LIST_KEY), []), [ctx.params, pget]);
   const supportAgents = useMemo(() => parseParamArray<MSupportAgent>(pget(AGENT_LIST_KEY), []), [ctx.params, pget]);
-  const transferTargets = useMemo(() => parseParamArray<Record<string, unknown>>(pget(TRANSFER_TARGETS_KEY), []), [ctx.params, pget]);
+  const transferTargets = useMemo(() => parseParamArray<SupportTransferTarget>(pget(TRANSFER_TARGETS_KEY), []), [ctx.params, pget]);
   // 发起身份:锁定当前登录客服的坐席身份(adminId 匹配)。登录者是坐席 → 只能以自己身份发起;
   // 登录者无坐席记录(如 superadmin 主管) → fallback 列全部启用坐席,支持代发。
   const currentAdminId = useAdminAuth((s) => s.session?.adminId);
@@ -223,6 +224,7 @@ export function M3Sessions({ ctx }: { ctx: MCtx }) {
         id: textOf(target.targetId),
         adminId: Number(target.targetId),
         name: textOf(target.targetName),
+        nameIdentity: target.targetNameIdentity,
         serviceTypes: (Array.isArray(target.serviceTypes) ? target.serviceTypes : ["support"]) as Array<"support" | "advisor">,
       }));
     const mine = enabled.filter((agent) => agent.adminId === currentAdminId);
@@ -231,6 +233,7 @@ export function M3Sessions({ ctx }: { ctx: MCtx }) {
       agent.serviceTypes.map((type) => ({
         id: `${agent.id}:${type}`,
         name: agent.name,
+        nameIdentity: agent.nameIdentity,
         type,
         label: type === "advisor" ? "专属客服" : "普通客服",
       })),
@@ -239,7 +242,7 @@ export function M3Sessions({ ctx }: { ctx: MCtx }) {
   const transferAgents = useMemo(
     () => transferTargets
       .filter((target) => textOf(target.targetType).toLowerCase() === "agent")
-      .map((target) => ({ id: textOf(target.targetId), name: textOf(target.targetName), position: textOf(target.position) })),
+      .map((target) => ({ id: textOf(target.targetId), name: textOf(target.targetName), nameIdentity: target.targetNameIdentity, position: textOf(target.position) })),
     [transferTargets],
   );
   const transferQueues = useMemo(() => {
@@ -821,6 +824,7 @@ export function M3Sessions({ ctx }: { ctx: MCtx }) {
       system: isSystem,
       role,
       agentName: m.agentName,
+      senderIdentity: m.senderIdentity,
       senderName: isAgent ? m.agentName : selected?.profile?.nickname ?? selected?.customer ?? "用户",
       vlevel: !isAgent ? selected?.profile?.vlevel : undefined,
       body: (m).text,

@@ -4,6 +4,7 @@
  * 客服工作台「待跟进」名单的界面（超管、主管；design-plan 板 4，画板 4-sa、4-sv、4-ix）。
  * 只管样子：数据、筛选条件、翻页和动作都由挂载处（m1-todo-tab.tsx）传进来，这里不发请求。
  */
+import type { AdminIdentity } from "@/lib/admin/admin-identity";
 import type { ReactNode } from "react";
 import { Clock3, Hourglass, Info, MessageSquare, UserRound, Users } from "lucide-react";
 import { ListTime, BlockState, Button, Cell, Drawer, Explain, FilterBar, FilterField, Input, Notice, Pager, Panel, Segments, Select, StatusTag, Table, TableLoading, Td, Th, Tr } from "@/app/components/rd";
@@ -23,6 +24,7 @@ export type TodoRow = {
   name: string;
   avatarPath?: string;
   agentName: string | null;
+  agentIdentity?: AdminIdentity | null;
   /** 专属客服的登录账号（B200），接在名字后面弱化写；后端没给时 null，只写名字。 */
   agentAccount: string | null;
   /** 邀请人：名单每行都带，没读到时 undefined，格子写「—」。 */
@@ -46,8 +48,8 @@ export type TodoListRead =
   | { state: "unconfigured" }
   | { state: "ready"; rows: TodoRow[]; total: number; evaluatedAt: string };
 /** 副标题里的范围：超管全部客服、主管负责组 N 个，或已选的组、客服。 */
-export type TodoScope = { kind: "all" } | { kind: "managed"; groups: number | null } | { kind: "group"; name: string } | { kind: "agent"; name: string };
-type TodoOption = { value: string; label: string };
+export type TodoScope = { kind: "all" } | { kind: "managed"; groups: number | null } | { kind: "group"; name: string } | { kind: "agent"; name: string; nameIdentity?: AdminIdentity | null };
+type TodoOption = { value: string; label: string; nameIdentity?: AdminIdentity | null };
 export type TodoOptions = TodoOption[] | { unavailable: string };
 /** 行和抽屉里的动作。reply：有回复权（发起会话）；read：只有会话页查看权（查看会话记录）；none：只给查看资料。 */
 export type TodoAccess = "reply" | "read" | "none";

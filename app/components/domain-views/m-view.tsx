@@ -527,6 +527,7 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
       conversations: previous.conversations.map(row => row.id === no && row.customerId === updated.customerId
         && row.ownerAdminId === updated.ownerAdminId && row.assignmentId === original.assignmentId && row.version < updated.version
         ? { ...row, detailReady: false, version: updated.version, lastTs: updated.lastTs, lastHumanTs: updated.lastHumanTs, lastPublicMessageId: updated.lastPublicMessageId,
+          ownerAgentIdentity: updated.ownerAgentIdentity,
           lastPreview: updated.lastPreview, previewId: undefined, lastMessageKind: updated.lastMessageKind, unread: updated.unread,
           pendingReplyCount: updated.pendingReplyCount, pendingReplySince: updated.pendingReplySince, status: updated.status, robot: Boolean(updated.robot || row.robot) }
         : row),
@@ -1821,6 +1822,7 @@ function SessionDock({ ctx, hidden, onScopeInvalidated, snapshotRevision }: { sn
       role: isAgent ? (conv.type === "advisor" ? "advisor" : "support") : "user",
       agentName: m.agentName,
       senderName: isAgent ? m.agentName : customer,
+      senderIdentity: m.senderIdentity,
       body: m.kind === "AGENT_SWITCH" ? agentSwitchText(m.agentName, m.senderRole) : m.kind === "IMAGE" ? "[图片]" : m.text,
       cta: m.kind === "IMAGE" ? { kind: "link", label: "打开完整会话查看图片", onClick: () => window.location.assign(`/service/sessions?conversationNo=${encodeURIComponent(conv.id)}`) } : undefined,
       ctaHref: m.ctaHref,

@@ -4,7 +4,8 @@ import { parseTeamContext, parseTeamRow, type TeamContext, type TeamRow } from "
 import { missingSupportTeamRoute, supportTeamParams, SupportClientError, supportRequest, type SupportTeamQuery } from "./m-support-client.ts";
 import { parseBusinessTime } from "./business-time.ts";
 import { parseInvitationCountReason, parseInvitationInviter } from "./invitation-read-contract.ts";
-import { supportContractMalformed } from "./m-support-read-contract.ts";
+import { adminAccountIdentity } from "./admin-identity";
+import { strictSupportIdentity, supportContractMalformed } from "./m-support-read-contract.ts";
 
 const ACQUISITIONS = ["PAID_PURCHASE", GIFT_CODE_TRIAL, "UNKNOWN"] as const;
 const VIEWS = ["OVERVIEW", "AGENTS", "CUSTOMERS", "FINANCE", "DEVICES", "ACTIVITY"] as const;
@@ -222,7 +223,7 @@ function customer(value: unknown, published: boolean) {
   const r = object(value, "customerId customerNo nickname avatar level customTags systemTags systemTagsStatus profileRef registeredAt assignedAt category placement handoverRequired owner first lifetime lifetimeStatus invitations devices activity task funds inviter performance" + (published ? " teamStatus teamStats" : ""));
   const customerId = id(r.customerId), profileRef = text(r.profileRef), avatarRef = nullableText(r.avatar);
   if (profileRef !== `/api/admin/content/support-workbench/customers/${customerId}` || avatarRef !== null && avatarRef !== `${profileRef}/avatar`) malformed("profileRef");
-  const o = object(r.owner, "agentId groupId agentName advisorAvatar advisorAvatarRef");
+  const o = object(r.owner, "agentId groupId agentName agentIdentity advisorAvatar advisorAvatarRef");
   const agentId = nullableId(o.agentId), advisorAvatarRef = nullableText(o.advisorAvatarRef);
   if (advisorAvatarRef !== null && advisorAvatarRef !== `/api/admin/content/support-agents/${agentId}/avatar?customerId=${customerId}`) malformed("advisorAvatarRef");
   const t = object(r.task, "status enabled due waitingReply firstContact nextDueAt waitingSinceAt");
@@ -240,27 +241,29 @@ function customer(value: unknown, published: boolean) {
   return {
     ...(published ? parseTeamRow(r) : {}),
     ...(inviter === undefined ? {} : { inviter }),
-    customerId, customerNo: nullableText(r.customerNo), nickname: nullableText(r.nickname), avatar: avatarRef, level: nullableText(r.level), customTags: array(r.customTags, text), systemTags: array(r.systemTags, text), systemTagsStatus: enumeration(r.systemTagsStatus, ["PARTIAL"]), profileRef, registeredAt: nullableInstant(r.registeredAt), assignedAt: nullableInstant(r.assignedAt), category: enumeration(r.category, ["BOUND", "PENDING", "ANOMALY"]), placement: enumeration(r.placement, ["GROUPED", "UNGROUPED", "GROUP_QUEUE", "GLOBAL_QUEUE", "UNKNOWN"]), handoverRequired: boolean(r.handoverRequired), owner: { agentId, groupId: nullableId(o.groupId), agentName: nullableText(o.agentName), advisorAvatar: avatar(o.advisorAvatar), advisorAvatarRef }, ...parseSupportCustomerStatistics({ first: r.first, lifetime: r.lifetime, lifetimeStatus: r.lifetimeStatus, invitations: r.invitations, activity: r.activity }), devices: devices(r.devices), task, funds: funds(r.funds),
+    customerId, customerNo: nullableText(r.customerNo), nickname: nullableText(r.nickname), avatar: avatarRef, level: nullableText(r.level), customTags: array(r.customTags, text), systemTags: array(r.systemTags, text), systemTagsStatus: enumeration(r.systemTagsStatus, ["PARTIAL"]), profileRef, registeredAt: nullableInstant(r.registeredAt), assignedAt: nullableInstant(r.assignedAt), category: enumeration(r.category, ["BOUND", "PENDING", "ANOMALY"]), placement: enumeration(r.placement, ["GROUPED", "UNGROUPED", "GROUP_QUEUE", "GLOBAL_QUEUE", "UNKNOWN"]), handoverRequired: boolean(r.handoverRequired), owner: { agentId, groupId: nullableId(o.groupId), agentName: nullableText(o.agentName), agentIdentity: strictSupportIdentity(o.agentIdentity), advisorAvatar: avatar(o.advisorAvatar), advisorAvatarRef }, ...parseSupportCustomerStatistics({ first: r.first, lifetime: r.lifetime, lifetimeStatus: r.lifetimeStatus, invitations: r.invitations, activity: r.activity }), devices: devices(r.devices), task, funds: funds(r.funds),
   };
 }
 function agent(value: unknown) {
-  const r = object(value, "accountId displayName avatar avatarRef account current funds period");
+  const r = object(value, "accountId displayName username alias avatar avatarRef account current funds period");
   const a = object(r.account, "serviceAccount supervisorAccount serviceCategoryStatus supervisorCategoryStatus accountState serviceQualification supervisorQualification receptionEligibility memberState groupId handoverRequired status");
   const accountId = id(r.accountId), avatarRef = nullableText(r.avatarRef);
   if (avatarRef !== null && avatarRef !== `/api/admin/content/support-agents/${accountId}/avatar`) malformed("agentAvatarRef");
-  return { accountId, displayName: nullableText(r.displayName), avatar: avatar(r.avatar), avatarRef, account: { serviceAccount: boolean(a.serviceAccount), supervisorAccount: boolean(a.supervisorAccount), serviceCategoryStatus: enumeration(a.serviceCategoryStatus, STATUS), supervisorCategoryStatus: enumeration(a.supervisorCategoryStatus, STATUS), accountState: enumeration(a.accountState, ["ENABLED", "DISABLED", "UNKNOWN"]), serviceQualification: enumeration(a.serviceQualification, ["ENABLED", "DISABLED", "REMOVED", "UNKNOWN"]), supervisorQualification: enumeration(a.supervisorQualification, ["ENABLED", "DISABLED", "REMOVED", "UNKNOWN"]), receptionEligibility: enumeration(a.receptionEligibility, ["ENABLED", "DISABLED", "UNKNOWN"]), memberState: enumeration(a.memberState, ["GROUPED", "UNGROUPED", "UNKNOWN"]), groupId: nullableId(a.groupId), handoverRequired: boolean(a.handoverRequired), status: enumeration(a.status, STATUS) }, current: current(r.current), funds: funds(r.funds) };
+  const displayName = nullableText(r.displayName);
+  return { accountId, displayName, displayNameIdentity: adminAccountIdentity(displayName ?? "", r.username, r.alias), avatar: avatar(r.avatar), avatarRef, account: { serviceAccount: boolean(a.serviceAccount), supervisorAccount: boolean(a.supervisorAccount), serviceCategoryStatus: enumeration(a.serviceCategoryStatus, STATUS), supervisorCategoryStatus: enumeration(a.supervisorCategoryStatus, STATUS), accountState: enumeration(a.accountState, ["ENABLED", "DISABLED", "UNKNOWN"]), serviceQualification: enumeration(a.serviceQualification, ["ENABLED", "DISABLED", "REMOVED", "UNKNOWN"]), supervisorQualification: enumeration(a.supervisorQualification, ["ENABLED", "DISABLED", "REMOVED", "UNKNOWN"]), receptionEligibility: enumeration(a.receptionEligibility, ["ENABLED", "DISABLED", "UNKNOWN"]), memberState: enumeration(a.memberState, ["GROUPED", "UNGROUPED", "UNKNOWN"]), groupId: nullableId(a.groupId), handoverRequired: boolean(a.handoverRequired), status: enumeration(a.status, STATUS) }, current: current(r.current), funds: funds(r.funds) };
 }
 function financeRow(value: unknown) {
   const r = object(value, "customerId customerNo nickname kind currency amount succeededAt orderNo historyStatus");
   return { customerId: id(r.customerId), customerNo: nullableText(r.customerNo), nickname: nullableText(r.nickname), kind: enumeration(r.kind, KINDS), currency: enumeration(r.currency, CURRENCIES), amount: decimal(r.amount), succeededAt: nullableInstant(r.succeededAt), orderNo: nullableText(r.orderNo), historyStatus: enumeration(r.historyStatus, ["READY", "UNKNOWN"]) };
 }
 function detailRow(value: unknown, view: SupportAnalyticsDetailView) {
-  const r = object(value, "id customerId customerNo nickname kind currency amount succeededAt agentId groupId agentDisplayName" + (view === "NET_CONTRIBUTIONS" ? "" : " channel"));
+  const r = object(value, "id customerId customerNo nickname kind currency amount succeededAt agentId groupId agentDisplayName agentIdentity" + (view === "NET_CONTRIBUTIONS" ? "" : " channel"));
   const amount = decimal(r.amount);
   if (amount === null) malformed("detail.amount");
   return { id: text(r.id), customerId: id(r.customerId), customerNo: nullableText(r.customerNo), nickname: nullableText(r.nickname),
     kind: enumeration(r.kind, ["NET_CONTRIBUTION", "DEPOSIT", "DEVICE_PURCHASE"]), currency: enumeration(r.currency, CURRENCIES),
     amount, succeededAt: instant(r.succeededAt), agentId: nullableId(r.agentId), groupId: nullableId(r.groupId),
+    agentIdentity: strictSupportIdentity(r.agentIdentity),
     agentDisplayName: r.agentDisplayName === undefined ? null : nullableText(r.agentDisplayName) };
 }
 function detailSummary(value: unknown) {

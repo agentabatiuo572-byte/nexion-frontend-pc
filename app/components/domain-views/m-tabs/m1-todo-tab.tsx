@@ -25,6 +25,7 @@ function todoRowOf(row: SupportCustomer): TodoRow {
     name: operatorNicknameText(row.displayName || "") || code,
     avatarPath: row.customerAvatarRef ?? undefined,
     agentName: row.agentName ?? null,
+    agentIdentity: row.agentIdentity,
     agentAccount: row.agentAccount ?? null,
     inviter: inviterView(row.inviter),
     waitingReply: row.waitingReply,
@@ -115,7 +116,7 @@ export function M1TodoTab({ adminId, mode, groups, revision, conversationSnapsho
     setAgentDirectory(undefined);
     void allAgents(query.groupId ? Number(query.groupId) : undefined, signal)
       .then(rows => {
-        if (!signal.aborted) setAgentDirectory({ groupId: query.groupId, options: rows.map(row => ({ value: String(row.adminId), label: row.name })) });
+        if (!signal.aborted) setAgentDirectory({ groupId: query.groupId, options: rows.map(row => ({ value: String(row.adminId), label: row.name, nameIdentity: row.nameIdentity })) });
       })
       .catch(cause => {
         if (!signal.aborted && !isSupportSessionExpired(cause)) setAgentDirectory({ groupId: query.groupId, options: { unavailable: displayAdminReadError(cause) } });
@@ -177,8 +178,9 @@ export function M1TodoTab({ adminId, mode, groups, revision, conversationSnapsho
   const change = (next: Partial<Query>) => apply({ ...query, ...next, page: 1 });
   const agents = agentDirectory?.groupId === query.groupId ? agentDirectory.options : { unavailable: "" };
   const groupName = Array.isArray(groups) ? groups.find(option => option.value === query.groupId)?.label : undefined;
-  const agentName = Array.isArray(agents) ? agents.find(option => option.value === query.agentId)?.label : undefined;
-  const scope: TodoScope = query.agentId ? { kind: "agent", name: agentName ?? "账号 " + query.agentId }
+  const selectedAgent = Array.isArray(agents) ? agents.find(option => option.value === query.agentId) : undefined;
+  const agentName = selectedAgent?.label;
+  const scope: TodoScope = query.agentId ? { kind: "agent", nameIdentity: selectedAgent?.nameIdentity, name: agentName ?? "账号 " + query.agentId }
     : query.groupId ? { kind: "group", name: groupName ?? "组名未同步" }
     : mode === "ALL" ? { kind: "all" } : { kind: "managed", groups: Array.isArray(groups) ? groups.length : null };
   const chips = [

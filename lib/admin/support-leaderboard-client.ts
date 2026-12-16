@@ -1,3 +1,4 @@
+import { adminIdentityFromParts } from "./admin-identity";
 import { PERFORMANCE_VERSION, legacyPerformanceSelectorError, performanceDecimal, performanceGeneration, performanceInteger, performanceMeasured, performanceTotals, performanceObject, type PerformanceTotals } from "./support-performance-contract";
 import { MContentReadError, supportContractMalformed } from "./m-support-read-contract";
 import { parseSupportApiEnvelope, readSupportResponseText, SupportClientError, supportRequest } from "./m-support-client.ts";
@@ -132,7 +133,7 @@ function leaderboardExtra(value: unknown, board: LeaderboardMetadata["board"], r
 }
 export type LeaderboardExtra = NonNullable<ReturnType<typeof leaderboardExtra>>;
 function row(value: unknown, meta: LeaderboardMetadata): SupportBoardRow & { performance?: PerformanceTotals; extra?: LeaderboardExtra } {
-  const r = object(value, "agentId name agentAccount avatarUrl groupName qualification rank isTied rankMetricCoverage firstPayment customers amount movement canViewCustomers performance");
+  const r = object(value, "agentId name agentAccount alias avatarUrl groupName qualification rank isTied rankMetricCoverage firstPayment customers amount movement canViewCustomers performance");
   const qualification = enumeration(r.qualification, ["ACTIVE", "DISABLED", "REMOVED", "HANDOVER_REQUIRED", "UNKNOWN"] as const);
   const projection = meta.generation === "READY" ? performanceTotals(r.performance) : undefined;
   if (projection && (meta.currency !== "USDT" || performanceObject(r.performance).month !== meta.referenceMonth)) invalid("performanceMonth");
@@ -168,7 +169,7 @@ function row(value: unknown, meta: LeaderboardMetadata): SupportBoardRow & { per
   const avatarUrl = r.avatarUrl === null ? undefined : text(r.avatarUrl);
   // B259：客服登录账号，后端上线前不带这个字段；带了就必须是非空字符串。
   const account = r.agentAccount === undefined || r.agentAccount === null ? undefined : text(r.agentAccount).trim() || invalid("agentAccount");
-  return { performance: projection, extra: projection ? leaderboardExtra(r.performance, meta.board, rank) : undefined, id: agentId, name, account, groupName: text(r.groupName), avatarUrl, qualification, rank, isTied: tied, rankStatus: confirmed ? "confirmed" : main.coverage === "unavailable" ? "unavailable" : "provisional", amount, firstPayment, customers, movement, unavailableReason: confirmed ? undefined : "名次未确定", canViewCustomers: bool(r.canViewCustomers) };
+  return { performance: projection, extra: projection ? leaderboardExtra(r.performance, meta.board, rank) : undefined, id: agentId, name, account, nameIdentity: adminIdentityFromParts(name, account ?? "", r.alias), groupName: text(r.groupName), avatarUrl, qualification, rank, isTied: tied, rankStatus: confirmed ? "confirmed" : main.coverage === "unavailable" ? "unavailable" : "provisional", amount, firstPayment, customers, movement, unavailableReason: confirmed ? undefined : "名次未确定", canViewCustomers: bool(r.canViewCustomers) };
 }
 export function leaderboardQueryString(input: LeaderboardQuery): string {
   const q = object(input, PARAMETERS), params = new URLSearchParams();

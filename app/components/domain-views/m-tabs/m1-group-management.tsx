@@ -34,7 +34,7 @@ type Intent = GroupPendingRecord["intent"];
 const INVITE_REVOKED = { code: null, link: null, version: null, issuedAt: null };
 /** 查到原操作结果（成功或没生效）、但成员资料没读到：两种结果下都成立，提示用警示色。 */
 const INVITE_READBACK_FAILED = "已查到原操作的结果，但成员资料没刷新出来，请刷新核对。";
-type InviteRow = { adminId: string; name: string; accountStatus: number | null; inviteCode?: { code: string | null; version: number | null } | null };
+type InviteRow = { adminId: string; name: string; nameIdentity?: SupportGroupMember["nameIdentity"]; accountStatus: number | null; inviteCode?: { code: string | null; version: number | null } | null };
 type Draft = { actorStamp: string; kind: "CREATE" | "RENAME" | "STATUS" | "OWNER" | "MEMBER"; name: string; ownerId: string; targetGroupId: string; status: "ENABLED" | "DISABLED" | "ARCHIVED"; reason: string; member?: SupportGroupMember; source?: SupportGroup; target?: SupportGroup; group?: SupportGroup; stale?: boolean };
 
 /** Root supplies server-resolved mode; role names never manufacture group scope. */
@@ -159,7 +159,7 @@ export function M1GroupManagement({ mode, initialGroupId, actions, onChanged, on
     void supportGroupClient.candidates({ pageNum: unassignedPage, pageSize: unassignedSize.pageSize }, controller.signal).then(async result => {
       // Each agent is read on its own: unreadable or unconfirmed membership stays listed; only agents confirmed in a group are left out.
       const members = await Promise.all(result.records.map(c => supportGroupClient.member(c.adminId, controller.signal).catch(() => null)));
-      const listed = result.records.flatMap((c, i) => { const m = members[i]; return m?.currentMember.state === "AVAILABLE" && m.currentMember.groupId !== null ? [] : [{ adminId: c.adminId, name: m?.name ?? c.name, accountStatus: m?.accountStatus ?? null, membership: !m ? "FAILED" as const : m.currentMember.state === "UNKNOWN" ? "UNKNOWN" as const : "UNASSIGNED" as const }]; });
+      const listed = result.records.flatMap((c, i) => { const m = members[i]; return m?.currentMember.state === "AVAILABLE" && m.currentMember.groupId !== null ? [] : [{ adminId: c.adminId, name: m?.name ?? c.name, nameIdentity: m ? m.nameIdentity : c.nameIdentity, accountStatus: m?.accountStatus ?? null, membership: !m ? "FAILED" as const : m.currentMember.state === "UNKNOWN" ? "UNKNOWN" as const : "UNASSIGNED" as const }]; });
       // One unreadable code shows on its own row instead of failing the list.
       const codes = await Promise.all(listed.map(row => supportGroupClient.inviteCode(row.adminId, controller.signal).catch(() => null)));
       if (controller.signal.aborted || authStamp() !== identity) return;
@@ -198,7 +198,7 @@ export function M1GroupManagement({ mode, initialGroupId, actions, onChanged, on
     if (!session || !inviteRevoke || !inviteMember || !inviteTarget?.code || invitePending || inviteBusy || !writeAllowed || !!inviteReason.error) return;
     if (inviteTarget.version === null) { setInviteError("这个邀请码的资料不全，暂时不能作废；请刷新资料后再试。"); return; }
     const gen = inviteGen.current, live = () => inviteGen.current === gen && authStamp() === identity;
-    const payload = { expectedVersion: inviteTarget.version, reason: inviteReason.normalized, code: inviteTarget.code, name: inviteMember.name };
+    const payload = { expectedVersion: inviteTarget.version, reason: inviteReason.normalized, code: inviteTarget.code, name: inviteMember.name, nameIdentity: inviteMember.nameIdentity };
     const fingerprint = `invite-code:revoke:${session.adminId}:${inviteMember.adminId}`, commandKey = crypto.randomUUID();
     groupPendingCommands.remember(fingerprint, commandKey, { actorId: session.adminId, intent: { kind: "INVITE_REVOKE", targetId: inviteMember.adminId, payload }, label: `作废邀请码 · ${payload.name}` });
     if (!groupPendingCommands.isDurablyStored(fingerprint, commandKey)) { groupPendingCommands.forget(fingerprint, commandKey); setInviteError("浏览器存不下这次操作，没有提交；请允许浏览器保存网站数据后重试。"); return; }

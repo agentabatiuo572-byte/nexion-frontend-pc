@@ -83,6 +83,7 @@ export function eventsPerf(events: Awaited<ReturnType<typeof performanceEvents>>
     from: events.window.from, to: events.window.to, total: summary(events.totals),
     visible: summary(events.visible), restricted: summary(events.restricted),
     rows: events.rows.map(row => ({
+      agentIdentity: row.agentIdentity,
       id: row.id, at: row.at, customer: row.customer ?? "—", customerNo: row.customerNo ?? "—", kind: EVENT_LABELS[row.kind],
       detail: row.status === "PENDING_REVIEW" ? "待核对" : (row.channel && PERFORMANCE_CHANNEL_LABELS[row.channel]) || "—",
       business: row.business === null ? null : `${amountDisplay(row.business)} ${row.currency ?? ""}`.trim(), delta: row.delta,

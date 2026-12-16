@@ -1,3 +1,4 @@
+import { adminAccountIdentity, adminIdentityFromOptionalParts, adminIdentityFromParts, parseAdminIdentity, type AdminIdentity } from "./admin-identity";
 import { isAdminAuthFailure } from "./auth-session.ts";
 
 export type MTicketAssigneeCandidate = {
@@ -11,10 +12,11 @@ export function supportContractMalformed(field: string): never {
   throw new Error(`SUPPORT_CONTRACT_MALFORMED:${field}`);
 }
 
+export type SupportTransferTarget = Record<string, unknown> & { targetNameIdentity?: AdminIdentity | null };
 export type M1SupportAgentOverviewPayload = {
   agents: Record<string, unknown>[];
   advisorAssignments: Record<string, unknown>[];
-  transferTargets: Record<string, unknown>[];
+  transferTargets: SupportTransferTarget[];
 };
 
 export class MContentReadError extends Error {
@@ -54,6 +56,88 @@ function isNonNegativeSafeInteger(value: unknown): value is number {
 
 function isNonEmptyString(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
+}
+
+// Strict support projections also reject undeclared fields inside a person reference.
+export function strictSupportIdentity(value: unknown) {
+  if (isRecord(value) && Object.keys(value).some(key => !["account", "displayName", "alias"].includes(key))) {
+    supportContractMalformed("identity.unexpectedField");
+  }
+  return parseAdminIdentity(value);
+}
+
+// B309 supplies the login separately from the email; older rosters have neither account nor identity.
+export function supportRosterAccount(name: string, row: Record<string, unknown>) {
+  if (row.agentAccount != null && typeof row.agentAccount !== "string") supportContractMalformed("agentAccount");
+  const agentAccount = row.agentAccount?.trim() || undefined;
+  const identity = adminIdentityFromParts(name, agentAccount ?? "", row.alias);
+  return { agentAccount, nameIdentity: agentAccount ? identity : undefined };
+}
+
+export function supportTransferTarget(row: Record<string, unknown>): SupportTransferTarget {
+  if (row.targetType !== "agent" || row.username === undefined && row.alias === undefined) return row;
+  if (!isNonEmptyString(row.targetName)) supportContractMalformed("targetName");
+  return { ...row, targetNameIdentity: adminAccountIdentity(row.targetName, row.username, row.alias) };
+}
+
+export function customerAgentIdentity(row: Record<string, unknown>) {
+  if (row.agentAlias === undefined) return parseAdminIdentity(row.agentIdentity);
+  if (row.agentIdentity !== undefined) supportContractMalformed("agentIdentity");
+  return adminIdentityFromOptionalParts(row.agentName, row.agentAccount, row.agentAlias);
+}
+
+export type ProfileNote = Record<string, unknown> & { authorIdentity?: AdminIdentity | null };
+export type ProfilePeople = Record<string, unknown> & {
+  service?: { status?: unknown; data?: (Record<string, unknown> & { agentIdentity?: AdminIdentity | null }) | null };
+  annotations?: { status?: unknown; data?: (Record<string, unknown> & { notes?: ProfileNote[] }) | null };
+};
+
+// Both the workbench and conversation detail return these permission-scoped groups.
+export function parseProfilePeople(groups: Record<string, unknown>): ProfilePeople {
+  const { service, annotations } = groups;
+  if (isRecord(service) && service.status === "READY" && isRecord(service.data)) {
+    service.data.agentIdentity = customerAgentIdentity(service.data);
+  }
+  if (isRecord(annotations) && annotations.status === "READY" && isRecord(annotations.data) && Array.isArray(annotations.data.notes)) {
+    for (const note of annotations.data.notes) {
+      if (isRecord(note)) note.authorIdentity = parseAdminIdentity(note.authorIdentity);
+    }
+  }
+  return groups;
+}
+
+// The legacy conversation model does not expose the rest of the profile groups.
+export function conversationProfilePeople(groups: Record<string, unknown>): ProfilePeople | undefined {
+  const { service, annotations } = parseProfilePeople(groups);
+  const agentIdentity = service?.status === "READY" ? service.data?.agentIdentity : undefined;
+  const notes = annotations?.status === "READY" ? annotations.data?.notes : undefined;
+  const authors = Array.isArray(notes) ? notes.flatMap(note => note?.authorIdentity === undefined
+    ? [] : [{ id: note.id, authorIdentity: note.authorIdentity }]) : [];
+  if (agentIdentity === undefined && !authors.length) return undefined;
+  return {
+    ...(agentIdentity !== undefined && { service: { data: { agentIdentity } } }),
+    ...(authors.length > 0 && { annotations: { data: { notes: authors } } }),
+  };
+}
+
+export type SupportWriteEntity = Record<string, unknown> & {
+  ownerAgentIdentity?: AdminIdentity | null;
+  authorIdentity?: AdminIdentity | null;
+  updatedByIdentity?: AdminIdentity | null;
+};
+// Other commands can return scalar JSON. Only entity fields are interpreted here.
+type SupportWriteValue = SupportWriteEntity | string | number | boolean | null;
+export type SupportWriteData = SupportWriteValue | SupportWriteValue[];
+
+/** Successful M3 command bodies, including batch receipts, carry the original entity at the root. */
+export function parseSupportWriteIdentities<T>(data: T): T & (SupportWriteData | undefined) {
+  for (const row of Array.isArray(data) ? data : [data]) {
+    if (!isRecord(row)) continue;
+    if ("ownerAgentIdentity" in row) row.ownerAgentIdentity = parseAdminIdentity(row.ownerAgentIdentity);
+    if ("authorIdentity" in row) row.authorIdentity = parseAdminIdentity(row.authorIdentity);
+    if ("updatedByIdentity" in row) row.updatedByIdentity = parseAdminIdentity(row.updatedByIdentity);
+  }
+  return data as T & (SupportWriteData | undefined);
 }
 
 function isStringArray(value: unknown, allowEmpty: boolean): value is string[] {
@@ -150,7 +234,7 @@ export function parseM1SupportAgentOverview(value: unknown): M1SupportAgentOverv
     || expectedTargetIds.some((id) => !targetIds.includes(id))) {
     return m1OverviewMalformed();
   }
-  return { agents, advisorAssignments: assignments, transferTargets: targets };
+  return { agents, advisorAssignments: assignments, transferTargets: targets.map(supportTransferTarget) };
 }
 
 export function parseMContentApiEnvelope<T>(status: number, text: string, requireData: boolean): T {
@@ -211,6 +295,7 @@ export function classifySupportAgentFailure(error: unknown): Exclude<MSupportAge
   if (error instanceof MContentReadError && (error.status >= 500 || error.apiCode === 500)) return "unavailable";
   if (error instanceof Error && (
     error.message === "M1_SUPPORT_AGENT_OVERVIEW_MALFORMED"
+    || error.message === "ADMIN_IDENTITY_INVALID" || error.message.startsWith("SUPPORT_CONTRACT_MALFORMED:")
     || error.message === "CONTENT_API_MALFORMED_RESPONSE"
   )) return "malformed";
   return "unavailable";
