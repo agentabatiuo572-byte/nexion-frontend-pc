@@ -879,11 +879,10 @@ function multiFieldShownFields(spec: MultiFieldSpec, value: BusinessFormValue) {
   });
 }
 
-/** multi-field 一项字段下现在亮着的错误：离开过这一项或点过提交才报（OP-15、VS-107）。确认框用同一个判断，亮着的不再写进按钮提示（DT-12）。 */
+/** multi-field 一项字段下现在亮着的错误：离开过这一项或点过提交才报（OP-15、VS-107），指向这一项的跨字段校验也按这一项自己离开过算；live 的不等。确认框用同一个判断，亮着的不再写进按钮提示（DT-12）。 */
 function multiFieldShownError(spec: MultiFieldSpec, key: string, issues: Record<string, string>, feedback: ReturnType<NonNullable<MultiFieldSpec["feedback"]>> | undefined, attempted: boolean, left: BusinessFormLeft) {
-  // 指向搜索选择字段的跨字段报错按这一项自己离开过才报：焦点还在框里打字时不提前报；其他字段照旧。
-  const leftFor = spec.fields.some((f) => f.key === key && f.searchSelect) ? !!left.fields[key] : left.form;
-  return (attempted || left.fields[key] ? issues[key] : undefined) ?? (feedback?.invalid && feedback.field === key && (attempted || leftFor || feedback.live) ? feedback.message : undefined);
+  const targeted = feedback?.invalid && feedback.field === key ? feedback.message : undefined;
+  return (attempted || left.fields[key] ? issues[key] || targeted : feedback?.live ? targeted : undefined) || undefined;
 }
 
 /** 每个字段自己填得对不对，字段下和 missingBusinessFields 用同一句，确认框按这句认出它已亮在字段下（DT-12）。跨字段的 feedback 已报错时不再报范围，同一件事只写一处（VS-105）。 */
@@ -1807,8 +1806,8 @@ function missingBusinessFields(spec: BusinessFormSpec | undefined, state: Busine
     const feedback = spec.feedback?.(state);
     if (feedback?.invalid) missing.push(feedback.message);
     const isVisible = (field: (typeof spec.fields)[number]) => businessFieldVisible(field, state);
-    // 搜索选择字段：跨字段校验已对这一项报错（比如「请选择商品」）时不再另列字段名，同一件事只说一次（VS-105）；其他字段照旧。
-    spec.fields.filter((f) => isVisible(f) && f.required !== false && !(f.searchSelect && feedback?.invalid && feedback.field === f.key)).forEach((f) => needs(f.key, f.label));
+    // 跨字段校验已对这一项报错（比如「请选择商品」「请填写名称」）时不再另列字段名，同一件事只说一次（VS-105）。
+    spec.fields.filter((f) => isVisible(f) && f.required !== false && !(feedback?.invalid && feedback.message && feedback.field === f.key)).forEach((f) => needs(f.key, f.label));
     missing.push(...Object.values(multiFieldIssues(spec, state)));
     spec.fields.filter((f) => f.requiredWhenAddedTo).forEach((f) => {
       const target = spec.fields.find((candidate) => candidate.key === f.requiredWhenAddedTo);
@@ -2121,6 +2120,8 @@ export function BusinessFormBlock({ spec, value, attempted = false, onChange, on
       {surface && f.explain && <Explain label={`${f.label}的说明`} content={f.explain} />}
     </>;
     const onFormBlur = (event: FocusEvent<HTMLDivElement>) => {
+      // 打开下拉时焦点进了选项列表，人还在这一项里，不算离开。
+      if (event.relatedTarget instanceof Element && event.relatedTarget.closest('[role="listbox"]')) return;
       setFormLeft(true);
       const key = event.target.id.startsWith(`${formId}-`) ? event.target.id.slice(formId.length + 1) : "";
       if (key) setLeftFields((current) => current[key] ? current : { ...current, [key]: true });
