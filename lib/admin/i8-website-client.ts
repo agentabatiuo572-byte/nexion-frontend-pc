@@ -1,6 +1,6 @@
 "use client";
 
-import { guardedFetch } from "@/lib/admin/error-messages";
+import { guardedFetch, UNMAPPED_ADMIN_ERROR_TEXT } from "@/lib/admin/error-messages";
 
 export const WEBSITE_LOCALES = ["en", "vi", "zh", "es", "pt", "fr", "de", "ja", "ko"] as const;
 export type WebsiteLocale = (typeof WEBSITE_LOCALES)[number];
@@ -122,7 +122,7 @@ interface ApiEnvelope<T> {
 async function parseJson<T>(response: Response): Promise<T> {
   const payload = (await response.json().catch(() => null)) as ApiEnvelope<T> | null;
   if (!response.ok || !payload || payload.code !== 0) {
-    throw new Error(payload?.message || `请求失败（HTTP ${response.status}）`);
+    throw new Error(payload?.message || UNMAPPED_ADMIN_ERROR_TEXT);
   }
   return payload.data;
 }

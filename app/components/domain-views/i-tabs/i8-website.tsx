@@ -14,7 +14,7 @@ import {
   type WebsiteOverviewResponse,
   type WebsiteSkuOverride,
 } from "@/lib/admin/i8-website-client";
-import { displayAdminReadError } from "@/lib/admin/error-messages";
+import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { amountDisplay } from "@/lib/format";
 
@@ -138,7 +138,7 @@ export function I8Website() {
       setPublishReason("");
       setNotice({ kind: "ok", text: `已发布动态配置 v${updated.version}，官网前端 JS 已实时生效，无需重新编译。` });
     } catch (err) {
-      setNotice({ kind: "err", text: err instanceof Error ? err.message : "发布失败，请重试" });
+      setNotice({ kind: "err", text: displayAdminError(err) });
     } finally {
       setSaving(false);
     }
@@ -155,7 +155,7 @@ export function I8Website() {
       applyOverview(updated);
       setNotice({ kind: "ok", text: `已回滚至 v${targetVersion} 快照（新版本号 v${updated.version}），官网已实时生效。` });
     } catch (err) {
-      setNotice({ kind: "err", text: err instanceof Error ? err.message : "回滚失败" });
+      setNotice({ kind: "err", text: displayAdminError(err) });
     } finally {
       setSaving(false);
     }
@@ -195,7 +195,7 @@ export function I8Website() {
       });
       setNotice({ kind: "ok", text: `已上传 ${activeLocale.toUpperCase()} ${slot === "std" ? "标准图" : "宽幅图"}，点击右上角“保存并即时生效”后推送到官网。` });
     } catch (err) {
-      setNotice({ kind: "err", text: err instanceof Error ? err.message : "图片上传失败" });
+      setNotice({ kind: "err", text: displayAdminError(err) });
     } finally {
       setUploadingKey(null);
     }
