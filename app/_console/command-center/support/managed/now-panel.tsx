@@ -278,6 +278,18 @@ export function ManagedNowPanel({
           )}
         </div>
       )}
+      {pendingAssign?.status === "error" && <SupportInlineNote tone="warn" message="待分配加载失败"
+        onRetry={pendingAssign.onRetry} retrying={pendingAssign.retrying} />}
+      {pendingFollow?.status === "error" && <SupportInlineNote tone="warn" message="待跟进加载失败"
+        onRetry={pendingFollow.onRetry} retrying={pendingFollow.retrying} />}
+      {receivableStaff?.status === "error" && <SupportInlineNote tone="warn" message="接待名册加载失败"
+        onRetry={receivableStaff.onRetry} retrying={receivableStaff.retrying} />}
+      {unassignedCount === 0 && unassigned?.thresholdError && <SupportInlineNote tone="warn"
+        message={unassigned.thresholdError.message ?? "提醒时长加载失败"} onRetry={unassigned.thresholdError.onRetry}
+        retrying={unassigned.thresholdError.retrying} />}
+      {groupReplyCount === 0 && groupReply?.policyError && <SupportInlineNote tone="warn"
+        message={groupReply.policyError.message ?? "超时策略加载失败"} onRetry={groupReply.policyError.onRetry}
+        retrying={groupReply.policyError.retrying} />}
       {staleNotice && (
         <SupportInlineNote
           tone="warn"
@@ -290,7 +302,8 @@ export function ManagedNowPanel({
   );
 
   // ── 零等待自然收口条（sup-zero：无人接待与组内待回复都确证为 0） ──
-  if (!sessionError && isUnassignedEmpty && isGroupReplyEmpty) {
+  const ledgerLoading = [pendingAssign, pendingFollow, receivableStaff].some(item => item?.status === "loading");
+  if (!sessionError && isUnassignedEmpty && isGroupReplyEmpty && !ledgerLoading) {
     const calmChips: ReactNode[] = [];
     if (pendingAssign) {
       calmChips.push(

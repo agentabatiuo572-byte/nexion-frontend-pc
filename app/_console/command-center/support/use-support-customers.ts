@@ -74,12 +74,12 @@ function personalRow(row: SupportCustomer, team: boolean, listTime?: ListTime): 
     ...previewFunds(row.funds), ...(team && previewTeam(row, counts?.status === "AVAILABLE" ? counts : undefined)) };
 }
 
-function managedRow(row: SupportAnalyticsCustomer, team: boolean): SupportCustomerPreviewRow {
+function managedRow(row: SupportAnalyticsCustomer, team: boolean, listTime?: ListTime): SupportCustomerPreviewRow {
   const task = row.task.status === "COMPLETE" ? row.task : undefined;
   const counts = supportCountsView(row.invitations);
   return { customer: homeCustomer(row.customerId, row.nickname, row.avatar, row.customerNo),
     advisor: row.owner.agentName ? { name: row.owner.agentName } : null,
-    lastLoginAt: row.activity.lastEffectiveAt ? businessListTime(row.activity.lastEffectiveAt).short : null, lastLoginReason: "没有活动时间",
+    lastLoginAt: row.activity.lastEffectiveAt ? listTime?.(row.activity.lastEffectiveAt) ?? businessListTime(row.activity.lastEffectiveAt).short : null, lastLoginReason: "没有活动时间",
     maintenanceStatus: task?.enabled === false ? "stopped" : !task?.enabled || task.due == null ? null : task.due ? "due" : "normal",
     maintenanceReason: task ? "未配置或未同步" : "任务资料待加载",
     // 统计期未活跃不是沉睡，不能把 INACTIVE 改写成 DORMANT。
@@ -124,7 +124,7 @@ async function readPreview(scope: HomeCustomerScope, team: boolean, signal: Abor
       (scope.groupId !== undefined && row.owner.groupId !== String(scope.groupId))) || (!result.records.length && result.total !== 0)) {
     supportContractMalformed("home.managedCustomers");
   }
-  return { rows: result.records.map(row => managedRow(row, team && result.team?.mode !== "NO_ACCESS")),
+  return { rows: result.records.map(row => managedRow(row, team && result.team?.mode !== "NO_ACCESS", listTime)),
     asOf: result.asOf, team: result.team, fundsError: false };
 }
 

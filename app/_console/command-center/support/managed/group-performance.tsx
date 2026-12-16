@@ -455,7 +455,7 @@ export function ManagedGroupPerformance({
               </thead>
               <tbody>
                 {sortedGroups.map((group) => {
-                  const isIncomplete = Boolean(group.incomplete || group.netUsdt === null);
+                  const isIncomplete = Boolean(group.incomplete);
                   if (isIncomplete) {
                     const msg = group.incompleteMessage ?? "这个组这次不写：业绩榜有一页加载失败";
                     return (
@@ -503,22 +503,22 @@ export function ManagedGroupPerformance({
                       data-interactive={isInteractive ? "" : undefined}
                       onClick={(event) => handleRowClickForward(event, group.href, group.onClick)}
                     >
-                      <td>{nameEl}</td>
+                      <td title={group.asOf ? [group.groupName, `截至 ${group.asOf}`, group.delay].filter(Boolean).join(" · ") : undefined}>{nameEl}</td>
                       <td>
                         <NetPerfBar raw={group.netUsdt} scale={groupScale} />
                       </td>
                       <td data-align="right">
-                        <SupportMoney raw={group.netUsdt} bare />
+                        <SupportMoney raw={group.netUsdt} bare unavailableReason="部分组员的业绩额还未确认" />
                       </td>
                       <td data-align="right">
-                        <SupportMoney raw={group.depositUsdt} bare />
+                        <SupportMoney raw={group.depositUsdt} bare unavailableReason="部分组员的客户入金还未确认" />
                       </td>
                       <td data-align="right">
-                        <SupportMoney raw={group.withdrawUsdt} bare />
+                        <SupportMoney raw={group.withdrawUsdt} bare unavailableReason="部分组员的客户提现还未确认" />
                       </td>
                       <td data-align="right">
                         {group.firstChargeCount === null ? (
-                          <span className="sh-nil">—</span>
+                          <span className="sh-nil" title="部分组员的首充人数还未确认">—</span>
                         ) : (
                           `${fmtNum(group.firstChargeCount)} 人`
                         )}
@@ -660,24 +660,24 @@ export function ManagedGroupPerformance({
                         <NetPerfBar raw={member.netUsdt} scale={memberScale} />
                       </td>
                       <td data-align="right">
-                        <SupportMoney raw={member.netUsdt} bare />
+                        <SupportMoney raw={member.netUsdt} bare unavailableReason="业绩额还未确认" />
                       </td>
                       <td data-align="right">
-                        <SupportMoney raw={member.depositUsdt} bare />
+                        <SupportMoney raw={member.depositUsdt} bare unavailableReason="客户入金还未确认" />
                       </td>
                       <td data-align="right">
-                        <SupportMoney raw={member.withdrawUsdt} bare />
+                        <SupportMoney raw={member.withdrawUsdt} bare unavailableReason="客户提现还未确认" />
                       </td>
                       <td data-align="right">
                         {member.firstChargeCount === null ? (
-                          <span className="sh-nil">—</span>
+                          <span className="sh-nil" title="首充人数还未确认">—</span>
                         ) : (
                           `${fmtNum(member.firstChargeCount)} 人`
                         )}
                       </td>
                       <td data-align="right">
                         {member.newBindingsCount === null ? (
-                          <span className="sh-nil">—</span>
+                          <span className="sh-nil" title="新增绑定还未确认">—</span>
                         ) : (
                           `${fmtNum(member.newBindingsCount)} 位`
                         )}
