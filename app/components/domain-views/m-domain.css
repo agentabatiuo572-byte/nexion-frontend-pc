@@ -746,16 +746,16 @@
 .m5-page .m5-roster { min-width: 1120px; }
 .m5-page .m5-roster th.m5-col-agent { width: 206px; min-width: 184px; }
 .m5-page .m5-roster th.m5-col-state { width: 128px; }
-.m5-page .m5-roster th.m5-col-served { min-width: 240px; }
+.m5-page .m5-roster th.m5-col-served { min-width: 228px; }
 .m5-page .m5-roster th.m5-col-cap { width: 108px; }
-.m5-page .m5-roster th.m5-col-tags { width: 124px; }
+.m5-page .m5-roster th.m5-col-tags { width: 136px; }
 .m5-page .m5-roster th.m5-col-im { width: 214px; }
 .m5-page .m5-roster th.m5-col-op { width: 128px; }
 /* BUG-1027 第 3 条：存在不可点接待设置行时为常显原因留宽，1440 宽下每行保持不超过两行（OP-126、ST-04）。 */
 .m5-page .m5-roster[data-has-reason] th.m5-col-agent { width: 184px; }
 .m5-page .m5-roster[data-has-reason] th.m5-col-state { width: 118px; }
-.m5-page .m5-roster[data-has-reason] th.m5-col-served { min-width: 196px; }
-.m5-page .m5-roster[data-has-reason] th.m5-col-tags { width: 96px; }
+.m5-page .m5-roster[data-has-reason] th.m5-col-served { min-width: 176px; }
+.m5-page .m5-roster[data-has-reason] th.m5-col-tags { width: 108px; }
 .m5-page .m5-roster[data-has-reason] th.m5-col-im { width: 158px; }
 .m5-page .m5-roster[data-has-reason] th.m5-col-op { width: 312px; }
 .m5-page .m5-op-wrap { display: inline-flex; align-items: center; justify-content: flex-end; gap: var(--rd-space-2); max-width: 100%; }
@@ -783,10 +783,15 @@
 .m5-page .m5-more { font-size: var(--rd-text-aux); color: var(--rd-text-3); }
 .m5-page .m5-chip { display: inline-flex; align-items: center; gap: var(--rd-space-1); max-width: 100%; height: 22px; padding: 0 var(--rd-space-2); border-radius: var(--rd-radius-tag); background: var(--rd-panel-inner); color: var(--rd-text-2); font-size: var(--rd-text-aux); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .m5-page .m5-chip [data-mono] { color: var(--rd-text-3); }
+/* 标签格一行（ST-04）：标签排成一行，放不下的整颗不显示、末尾写省略号，悬停和聚焦看全部标签。 */
+.m5-page .m5-roster .rd-cell-main > .m5-chip { vertical-align: middle; }
+.m5-page .m5-roster .rd-cell-main > .m5-chip + .m5-chip { margin-left: var(--rd-space-1); }
 @media (max-width: 1500px) { .m5-page .m5-served .m5-chip [data-mono] { display: none; } }
 .m5-page .m5-served-count, .m5-page .m5-cap { font-variant-numeric: tabular-nums; color: var(--rd-text); }
 .m5-page .m5-served-count[data-empty], .m5-page .m5-cap[data-empty] { color: var(--rd-text-3); }
 .m5-page .m5-roster td:first-child { min-width: 184px; }
+/* 服务客户、标签是一格两行和一行省略（ST-04）：不让不换行的名单撑宽这一列，列宽按表头给的走，剩下的宽度给服务客户。 */
+.m5-page .m5-roster td > .rd-cell { width: 0; min-width: 100%; }
 .m5-im-cell { display: grid; gap: 1px; min-width: 0; max-width: 214px; }
 .m5-im-tool { font-size: var(--rd-text-body); line-height: 20px; font-weight: var(--rd-weight-semibold); color: var(--rd-ink); white-space: nowrap; }
 .m5-im-link { display: block; font-family: var(--rd-font-mono); font-size: var(--rd-text-aux); line-height: 19px; color: var(--rd-ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
