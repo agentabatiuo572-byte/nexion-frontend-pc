@@ -204,8 +204,8 @@ export function F1BenefitConfirm({ editor: requested, field, ctx, onPendingChang
         // 离开这一项或点过提交才画（OP-15）；字段下写着的，按钮提示不再写一遍（DT-12）。
         const shownError = check.shows("value") ? error : undefined;
         if (shownError) shown(shownError);
-        // 空着：离开或点过提交后在字段下催填，按钮不再列字段名。
-        const fieldError = shownError ?? check.empty("value");
+        // 空着：离开或点过提交后在字段下用范围句催填（错误顶替了范围，VS-103），按钮不再列字段名。
+        const fieldError = shownError ?? check.empty("value", inputError(field, ""));
         return <DiffField id={check.id("value")} before={current} unit={unitOf(field)}
           hint={isRate(field) ? "填 0–100，最多 2 位小数" : "填不小于 0 的数，最多 6 位小数"}
           state={up === 1 ? <StatusTag tone="warn" icon={LockOpen}>调高</StatusTag> : up === -1 ? <StatusTag tone="neutral" icon={Lock}>调低</StatusTag> : undefined}

@@ -1089,9 +1089,9 @@ export default function DualLedgerPage() {
     const healthyShown = check.shows("healthyPct") ? healthyError : undefined;
     if (redShown) shown(redShown);
     if (healthyShown) shown(healthyShown);
-    // 空着：离开这一项或点过提交后在字段下催填，按钮不再列字段名（OP-15、DT-12）。
-    const redError = redShown ?? check.empty("redlinePct", "请填写红线");
-    const healthyFieldError = healthyShown ?? check.empty("healthyPct", "请填写健康线");
+    // 空着：离开这一项或点过提交后在字段下用范围句催填（错误顶替了范围，范围要写全，VS-103），按钮不再列字段名（OP-15、DT-12）。
+    const redError = redShown ?? check.empty("redlinePct", "红线要填 80–150，最多一位小数。");
+    const healthyFieldError = healthyShown ?? check.empty("healthyPct", "健康线要填 100–200，最多一位小数。");
     const redChanged = Number.isFinite(red) && !redBad && round2(red) !== thresholdBaseline.redlinePct;
     const healthyChanged = Number.isFinite(healthy) && !healthyBad && round2(healthy) !== thresholdBaseline.healthyPct;
     const lowering = redChanged && round2(red) < thresholdBaseline.redlinePct;
