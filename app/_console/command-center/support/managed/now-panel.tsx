@@ -653,7 +653,7 @@ export function ManagedNowPanel({
         timeText: formatManagedTime(pendingAssign.timeLabel, "read"),
         valueEl:
           pendingAssign.status === "loading" ? (
-            <span className="sh-asof">加载中…</span>
+            <span className="sh-asof">正在加载…</span>
           ) : (
             <SupportCount
               value={pendingAssign.status === "error" ? null : pendingAssign.count}
@@ -678,7 +678,7 @@ export function ManagedNowPanel({
         timeText: formatManagedTime(pendingFollow.timeLabel, "asof"),
         valueEl:
           pendingFollow.status === "loading" ? (
-            <span className="sh-asof">加载中…</span>
+            <span className="sh-asof">正在加载…</span>
           ) : (
             <SupportCount
               value={pendingFollow.status === "error" ? null : pendingFollow.count}
@@ -702,7 +702,7 @@ export function ManagedNowPanel({
         timeText: formatManagedTime(receivableStaff.readAt, "read"),
         valueEl:
           receivableStaff.status === "loading" ? (
-            <span className="sh-asof">加载中…</span>
+            <span className="sh-asof">正在加载…</span>
           ) : receivableStaff.status === "error" ||
             receivableStaff.available === null ||
             receivableStaff.total === null ? (

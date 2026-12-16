@@ -29,7 +29,7 @@ export function ManagedDualMeCard({
   imStatus = "ready",
   imTool,
   imLink,
-  imEmptyHint = "暂未填写外部联系方式",
+  imEmptyHint = "客户点重要消息弹窗的按钮时，打不开你的 IM。请找超级管理员在「服务规则与话术 › 客服接待」填写。",
   imErrorDetail = "外部联系方式加载失败",
   onRetryIm,
   retryingIm,

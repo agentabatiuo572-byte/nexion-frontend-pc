@@ -458,6 +458,13 @@ function PreviewSample({ stateName, todosCount }: { stateName: string; todosCoun
                   && homeMetricHref("exchange", reach) && homeMetricHref("referral", reach) && homeMetricHref("promotion", reach)),
                 ...polling,
                 kpi: blocks.kpi && !kpiBlock.denied,
+                support: isAdminSupportState(stateName) ? {
+                  m1Read: true,
+                  m3Read: stateName !== "admin-no-m3",
+                  m6: true,
+                  adminCard: true,
+                  adminPending: stateName !== "admin-no-m3",
+                } : undefined,
               })}
               actions={canExport && (
                 <>

@@ -296,7 +296,7 @@ export function ManagedSeatWall({
                 <span>
                   最久等待：
                   <b className="sh-sup-wait" data-tone="warn">
-                    过提醒 {fmtNum(timeoutPolicy.remindMinutes)} 分
+                    到提醒 {fmtNum(timeoutPolicy.remindMinutes)} 分
                   </b>
                 </span>
                 <b className="sh-sup-wait" data-tone="danger">

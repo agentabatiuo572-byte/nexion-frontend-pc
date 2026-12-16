@@ -1,7 +1,9 @@
 "use client";
 
 import "./personal.css";
+import { useSyncExternalStore } from "react";
 import { AlertTriangle, Loader2, Trophy } from "lucide-react";
+import { businessZone, subscribeBusinessZone } from "@/lib/admin/business-time";
 import { fmtNum } from "@/lib/format";
 import {
   SupportBlockMessage,
@@ -41,6 +43,7 @@ export function PersonalRankCard({
   boardTag = "业绩额 · 全员",
   asOf,
   publishedAt,
+  timeZoneLabel,
   publishStatus = "fresh",
   publishDetail,
   provisional = false,
@@ -68,9 +71,11 @@ export function PersonalRankCard({
   unavailableDetail,
   className,
 }: PersonalRankCardProps) {
+  const zone = useSyncExternalStore(subscribeBusinessZone, businessZone, businessZone);
+  const resolvedZoneLabel = timeZoneLabel ?? zone.label;
   const showAsOf = status !== "loading" && status !== "upgrading" && Boolean(asOf);
   const publishHover = publishedAt
-    ? `名次按业绩榜最近一次发布算，系统定时发布新的一版；这一版 ${publishedAt} 发布（北京时间）`
+    ? `名次按业绩榜最近一次发布算，系统定时发布新的一版；这一版 ${publishedAt} 发布（${resolvedZoneLabel}）`
     : "名次按业绩榜最近一次发布算，系统定时发布新的一版";
 
   const showDelay =
@@ -96,7 +101,7 @@ export function PersonalRankCard({
           </span>
         )}
         {showAsOf && (
-          <span className="sh-asof shp-asof-tip" title={publishHover}>
+          <span className="sh-asof shp-asof-tip" title={publishHover} tabIndex={0}>
             截至 {asOf}
           </span>
         )}

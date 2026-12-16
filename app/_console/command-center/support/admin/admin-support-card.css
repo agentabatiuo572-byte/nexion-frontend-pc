@@ -110,7 +110,7 @@
   background: var(--rd-border);
 }
 
-@media (max-width: 1200px) {
+@media (max-width: 1360px) {
   .adm-svc-grid {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--rd-space-5);

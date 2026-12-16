@@ -170,7 +170,7 @@ function NewAdvisorInviteBox({ inviteCode }: { inviteCode: PersonalInviteCodeDat
       <div className="shp-invite" data-compact="">
         <div className="shp-invite-meta">
           <span className="shp-invite-k">我的邀请码</span>
-          <span className="shp-invite-url">生成后可以复制邀请码、链接或二维码发给新用户</span>
+          <span className="shp-invite-url">生成后可以复制邀请码、链接或二维码发给新客户</span>
         </div>
         {inviteCode.onGenerate && (
           <button
@@ -182,7 +182,7 @@ function NewAdvisorInviteBox({ inviteCode }: { inviteCode: PersonalInviteCodeDat
             onClick={inviteCode.onGenerate}
           >
             {inviteCode.generating && <Loader2 size={12} className="rd-spin" aria-hidden />}
-            <span>{inviteCode.generating ? "正在生成…" : "生成邀请码"}</span>
+            <span>{inviteCode.generating ? "生成中…" : "生成邀请码"}</span>
           </button>
         )}
       </div>
@@ -572,7 +572,7 @@ export function PersonalTodoPanel({
                 ) : (
                   <span className="sh-cust-name">{customer.name}</span>
                 )}
-                <span className="sh-code">{customer.code}</span>
+                <span className="sh-code" title={customer.code}>{customer.code}</span>
                 {preview && (
                   <span className="shp-trow-pv" data-user-content="" title={preview}>
                     {preview}
@@ -654,7 +654,7 @@ function TodoNotices({ timeoutPolicyError, staleNotice, reconnectNotice }:
       {staleNotice && (
         <SupportInlineNote
           tone="warn"
-          message={`待办没有更新，显示的是 ${staleNotice.readAt} 的数据`}
+          message={`自动刷新失败，下面是 ${staleNotice.readAt} 的数据`}
           onRetry={staleNotice.onRetry}
           retrying={staleNotice.retrying}
         />

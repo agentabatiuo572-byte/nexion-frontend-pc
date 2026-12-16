@@ -17,7 +17,7 @@ import { isSupportSelfAccountMismatch } from "@/lib/admin/support-self-contract"
 import { checkSupportSelfSession, reportSupportSelfReadMismatch, SELF_READ_SESSION_CHANGED } from "@/lib/admin/support-self-session";
 import { supportHomeM1Href } from "@/lib/nav/support-home";
 import type { SupportHomeEntryProps } from "../home-context";
-import { useSupportRead, type SupportHomeScope } from "../use-support-read";
+import { homeFailureDetail, useSupportRead, type SupportHomeScope } from "../use-support-read";
 import type { PersonalInviteCodeData, PersonalProfileCardProps, PersonalRecoveryItem } from "./types";
 
 function useInviteProps(model: ReturnType<typeof useSelfInviteCode>): PersonalInviteCodeData {
@@ -103,7 +103,7 @@ export function usePersonalProfile(scope: SupportHomeScope, session: SupportHome
     const href = !inCard && supportHomeM1Href(scope.state, scope.reach, { view: "customers", customerId });
     recovery.push({ id: record.commandKey, commandKey: record.commandKey, submittedAt: businessListTime(record.createdAt),
       title, detail, tagLabel: known ? "待核对" : undefined, actionKind: "link",
-      action: inCard ? { label: "去我的名片核对", onClick: locateCard } : href ? { label: "去我的客户核对", href } : undefined });
+      action: inCard ? { label: "去「我的名片」核对", onClick: locateCard } : href ? { label: "去「我的客户」核对", href } : undefined });
   };
   const saved = selfAvatarCommands.list().find(row => row.actorId === actor);
   const drafts = avatarDrafts.list().filter(row => row.actorId === actor && row.scope === "self" && (!row.asset || row.cancelKey));
@@ -115,7 +115,7 @@ export function usePersonalProfile(scope: SupportHomeScope, session: SupportHome
     row.payload.enabled ? "恢复主动维护" : "暂停主动维护", `客户 ${m1CustomerCode(row.payload.customerId)} · 原客户和理由已保留。`);
   for (const row of pendingPaymentReleases(actor)) if (row.portKey.startsWith("support:")) add(row,
     "支付安全", `客户 ${m1CustomerCode(row.userId)} · 请先核对原操作。`, false, row.userId);
-  for (const row of bulkPendingSummaries(actor)) add(row, row.title, "请在我的客户中核对群发原操作。");
+  for (const row of bulkPendingSummaries(actor)) add(row, row.title, "请在「我的客户」中核对群发原操作。");
 
   const { avatar, im } = read.data ?? {};
   const name = session.operator || session.username;
@@ -128,7 +128,8 @@ export function usePersonalProfile(scope: SupportHomeScope, session: SupportHome
     avatarRecovery: saved || drafts.length ? { message: saved?.acknowledged ? "头像已保存，请刷新核对。" : "上次头像操作结果未知，请先核对。",
       action: { ...avatarAction, label: saved ? "核对保存结果" : "核对头像草稿" } } : undefined,
     im: { status: !read.data ? read.status : !im ? "error" : im.imTool ? "ready" : "empty",
-      errorMessage: read.errorDetail, retrying: read.retrying, onRetry: read.onRetry,
+      emptyHint: scope.dual ? "客户点重要消息弹窗的按钮时，打不开你的 IM。请找超级管理员在「服务规则与话术 › 客服接待」填写。" : undefined,
+      errorMessage: homeFailureDetail("IM 工具和链接加载失败", read.errorDetail), retrying: read.retrying, onRetry: read.onRetry,
       toolLabel: im?.imTool ? imToolLabel(im.imTool) : undefined, link: im?.imLink ?? undefined,
       onCopyLink: im?.imLink ? async () => {
         try { await navigator.clipboard.writeText(im.imLink!); setImCopyFailed(false); return true; }

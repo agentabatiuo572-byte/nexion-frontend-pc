@@ -34,7 +34,7 @@ function AdminPerfMoney({
 }) {
   if (raw === null || raw === undefined || raw.trim() === "") {
     return (
-      <span className="adm-num" data-size="row" data-zero="" title={unavailableReason ?? "暂无数据"}>
+      <span className="adm-num" data-size="row" data-zero="" title={unavailableReason}>
         <span className="adm-num-i">—</span>
       </span>
     );
@@ -88,7 +88,7 @@ function AdminCount({
 }) {
   if (value === null || value === undefined || !Number.isFinite(value)) {
     return (
-      <span className="adm-num" data-size={size} data-zero="" title={unavailableReason ?? "暂无数据"}>
+      <span className="adm-num" data-size={size} data-zero="" title={unavailableReason}>
         <span className="adm-num-i">—</span>
       </span>
     );
@@ -327,20 +327,25 @@ function AdminGroupsSubBlock({ groups }: { groups: AdminSupportGroupsSection }) 
 function AdminPeopleSubBlock({
   people,
   label,
+  hasGroups,
   note,
   maxRows,
 }: {
   people: AdminSupportPeopleSection;
   label: string;
+  hasGroups: boolean;
   note?: string;
   maxRows: number;
 }) {
+  const showCap = people.status === "ready" && people.rows.length >= maxRows;
   const asOfText =
     people.status === "loading"
       ? "业绩榜 · 全员 · 正在加载…"
       : people.status === "error"
         ? "业绩榜 · 全员 · 截至 —"
-        : `业绩榜 · 全员 · ${people.asOf ?? "截至 —"}`;
+        : showCap
+          ? `业绩榜 · 全员 · 前 ${maxRows} 位 · ${people.asOf ?? "截至 —"}`
+          : `业绩榜 · 全员 · ${people.asOf ?? "截至 —"}`;
 
   const subHeader = (
     <div className="adm-perf-sub">
@@ -405,7 +410,9 @@ function AdminPeopleSubBlock({
       <div className="adm-perf-blk">
         {subHeader}
         {note && <span className="adm-perf-note">{note}</span>}
-        <span className="adm-empty-line">{people.emptyText ?? `本月榜单里暂无${label}`}</span>
+        <span className="adm-empty-line">
+          {people.emptyText ?? (hasGroups ? `本月榜单里暂无${label}` : "本月榜单里暂无参榜客服")}
+        </span>
       </div>
     );
   }
@@ -468,12 +475,13 @@ function AdminPerformancePartition({ performance }: { performance: AdminSupportP
         {performance.hasGroups ? (
           <>
             {performance.groups && <AdminGroupsSubBlock groups={performance.groups} />}
-            <AdminPeopleSubBlock people={performance.people} label="待分组客服" maxRows={5} />
+            <AdminPeopleSubBlock people={performance.people} label="待分组客服" hasGroups maxRows={5} />
           </>
         ) : (
           <AdminPeopleSubBlock
             people={performance.people}
             label="客服个人排行"
+            hasGroups={false}
             note="全平台还没有客服组，所有客服都按个人排"
             maxRows={9}
           />
@@ -737,7 +745,10 @@ export function AdminSupportCard({
   const explainContent = (
     <>
       <p>
-        <b>本月业绩</b>：各组按客户统计口径算；待分组客服的个人排行来自业绩榜（业绩额 · 全员 · 本月），两种口径的数可能不同。
+        <b>本月业绩</b>：
+        {performance?.hasGroups === false
+          ? "来自业绩榜（业绩额 · 全员 · 本月），按个人展示前 9 位。"
+          : "各组按客户统计口径算；待分组客服的个人排行来自业绩榜（业绩额 · 全员 · 本月），两种口径的数可能不同。"}
       </p>
       <p>
         <b>新增绑定</b>：{bindsExplainParts.join("；")}。

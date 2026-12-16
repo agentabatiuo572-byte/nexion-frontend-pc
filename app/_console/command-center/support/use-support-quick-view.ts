@@ -72,7 +72,7 @@ function devices(row: Record<string, unknown>) {
 }
 
 function funds(summary: SupportFundSummary | null): SupportQuickViewFundsData {
-  if (!summary) throw new Error("这里暂时看不到资金");
+  if (!summary) throw new Error("资金加载失败，其他行照常");
   const row = summary.currencies.find(item => item.currency === "USDT");
   if (!summary.evaluatedAt || !row) throw new Error(fundReasonText("READ_FAILED"));
   const { count, principal, unknownCount } = row.unfinished;
@@ -88,7 +88,7 @@ function funds(summary: SupportFundSummary | null): SupportQuickViewFundsData {
 
 // 已下单并不证明还能付款，B312 前不出 pendingPayment。
 function orders({ orders, commerce }: User360Detail, listTime?: ListTime): SupportQuickViewOrdersData {
-  if (commerce?.sourceStatus !== "READY" || !Array.isArray(orders?.records)) throw new Error("订单加载失败");
+  if (commerce?.sourceStatus !== "READY" || !Array.isArray(orders?.records)) throw new Error("订单加载失败，其他行照常");
   if (!orders.records.length) return { recentOrder: null };
   const latest = orders.records[0];
   if (!latest || typeof latest.skuName !== "string" || typeof latest.state !== "string" || typeof latest.orderedAt !== "string"
@@ -102,11 +102,11 @@ function orders({ orders, commerce }: User360Detail, listTime?: ListTime): Suppo
 }
 
 function teamData(team?: DetailTeam): SupportQuickViewTeamData {
-  if (team?.mode === "RELATION_ERROR") throw new Error("邀请关系数据有异常，团队数暂不显示；请联系值班人员核对。");
+  if (team?.mode === "RELATION_ERROR") throw new Error("邀请关系数据有误，团队数暂不显示；请联系值班人员核对。");
   if (team?.mode === "NO_STATS" && team.counts.status === "AVAILABLE") {
     return { directCount: team.counts.direct, indirectCount: team.counts.indirect, totalCount: null, paidCount: null, orderAmountUsdt: null };
   }
-  if (team?.mode !== "READY") throw new Error("团队统计暂不可用");
+  if (team?.mode !== "READY") throw new Error("团队统计暂不可用，其他行照常，请稍后重试");
   const view = teamStatsView(team.stats);
   return { directCount: view.direct.count.value, indirectCount: view.indirect.count.value, totalCount: view.total.count.value,
     paidCount: view.total.paidCount.value, orderAmountUsdt: view.total.amountUsdt.value };

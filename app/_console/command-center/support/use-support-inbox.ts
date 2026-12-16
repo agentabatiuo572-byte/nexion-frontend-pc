@@ -8,6 +8,7 @@ import { fetchInbox, fetchMConversationTimeoutPolicy, readInboxPreviews, type Co
 import type { SupportCustomer } from "@/lib/admin/m-support-client";
 import { supportContractMalformed } from "@/lib/admin/m-support-read-contract";
 import { missingHomeData } from "@/lib/admin/support-home-client";
+import { fmtNum } from "@/lib/format";
 import { supportHomeSessionHref } from "@/lib/nav/support-home";
 import type { SupportBannerSegment, SupportConclusionBannerProps, SupportWaitLaneProps } from "./types";
 import { useSupportRead, type SupportHomeScope } from "./use-support-read";
@@ -60,21 +61,21 @@ function conclusion(scope: SupportHomeScope, options: InboxOptions, failed: bool
   if (personal) {
     if (!severe?.length || !policy) return null;
     const href = supportHomeSessionHref(state, reach, { conversationNo: severe[0].conversationNo });
-    return { tone: "danger", headline: `${severe.length} 位客户等回复已达 ${policy.closeMinutes} 分钟`,
+    return { tone: "danger", headline: `${fmtNum(severe.length)} 位客户等回复已达 ${policy.closeMinutes} 分钟`,
       sub: "按本人范围的全部会话算，一位客户只算一次",
       action: href ? { href, label: write ? "去回复最久的一位" : "查看会话" } : undefined };
   }
   const segments: SupportBannerSegment[] = [];
   if (unassignedOverdue?.length) {
     const href = supportHomeSessionHref(state, reach, { tab: "unassigned" });
-    segments.push({ id: "unassigned", text: `无人接待已达到 ${options.alertMinutes} 分钟提醒`,
+    segments.push({ id: "unassigned", text: `无人接待已达 ${options.alertMinutes} 分钟提醒`,
       action: href ? { href, label: scope.assign ? "去分配" : "查看" } : undefined });
   }
-  if (severe?.length) segments.push({ id: "severe", text: "组内有客户等回复已严重超时",
+  if (severe?.length) segments.push({ id: "severe", text: policy ? `组内有客户等回复已达 ${policy.closeMinutes} 分钟` : "组内有客户等回复已严重超时",
     action: { label: options.severeOpen ? "收起" : "查看", expanded: !!options.severeOpen, onClick: options.onToggleSevere } });
   if (self?.some(row => row.tone === "danger")) segments.push({ id: "self", text: "你本人也有客户严重超时",
     action: { label: write ? "去回复" : "查看", onClick: options.onSelf } });
-  return segments.length ? { tone: "danger", segments, sub: "人数看下面的「现在」" } : null;
+  return segments.length ? { tone: "danger", segments, sub: "负责组会话按客户去重 · 人数见下方「现在」", subTitle: "按负责组的全部会话算，一位客户只算一次；人数看下面的「现在」" } : null;
 }
 
 export function useSupportInbox(scope: SupportHomeScope, options: InboxOptions = {}) {
@@ -113,7 +114,7 @@ export function useSupportInbox(scope: SupportHomeScope, options: InboxOptions =
     marks: policy ? [{ minutes: policy.warnMinutes, label: "提醒", tone: "warn" },
       { minutes: policy.closeMinutes, label: "严重超时", tone: "danger" }] : [] } : null;
   const unassignedLane: SupportWaitLaneProps | null = unassigned ? { waits: unassigned.map(row => row.minutes), plain: !unassignedOverdue,
-    marks: unassignedOverdue ? [{ minutes: alertMinutes!, label: "无人接待提醒", tone: "danger" }] : [] } : null;
+    marks: unassignedOverdue ? [{ minutes: alertMinutes!, label: "提醒", tone: "danger" }] : [] } : null;
   const banner = conclusion(scope, options, !!errorDetail, onRetry, severe, self, unassignedOverdue, policy);
 
   // 焦点行和回复动作都以 B116 的最新待回号为准，不跟随横幅的最早号。

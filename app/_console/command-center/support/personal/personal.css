@@ -27,9 +27,16 @@
   padding-bottom: 1px;
 }
 
-.shp-asof-tip:hover {
+.shp-asof-tip:hover,
+.shp-asof-tip:focus-visible {
   color: var(--rd-ink-2);
   border-bottom-color: var(--rd-ink-3);
+}
+
+.shp-asof-tip:focus-visible {
+  outline: 2px solid var(--rd-focus);
+  outline-offset: 2px;
+  border-radius: 3px;
 }
 
 .shp-warnchip {
@@ -134,14 +141,23 @@
 
 .shp-recov-tech {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--rd-space-3);
+  gap: var(--rd-space-2) var(--rd-space-3);
   padding-top: var(--rd-space-2);
   border-top: 1px solid var(--rd-amber-border);
   font-size: var(--rd-text-axis);
   line-height: var(--rd-lh-axis);
   color: var(--rd-ink-2);
+}
+
+.shp-recov-tech-err {
+  flex: 1 0 100%;
+  color: var(--rd-rose);
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
+  font-weight: 500;
 }
 
 .shp-recov-tech-val {

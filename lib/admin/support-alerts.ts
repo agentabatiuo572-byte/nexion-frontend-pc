@@ -109,7 +109,7 @@ export function useSupportInboxAlerts(conversations: readonly AlertConversation[
     const priorOverdue = previous.overdue;
     if (!overdue || !priorOverdue) return;
     const late = [...overdue].filter((id) => !priorOverdue.has(id));
-    if (late.length) supportAlert("有客户等待分配超时", `${late.length} 位客户等待超过 ${alertMinutes} 分钟仍未分配专属客服`, "unassigned-overdue");
+    if (late.length) supportAlert("有客户等待分配超时", `${late.length} 位客户等待已达 ${alertMinutes} 分钟仍未分配专属客服`, "unassigned-overdue");
   }, [conversations, adminId, supervisor, alertMinutes, readAt, epoch]);
   // The page owns the title, not the session's top-bar count.
   useEffect(() => {

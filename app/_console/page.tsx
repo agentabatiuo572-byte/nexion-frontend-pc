@@ -419,6 +419,15 @@ function OperationsOverview({ home, extension }: { home: SupportHomeContext; ext
       && homeMetricHref("exchange", reach) && homeMetricHref("referral", reach) && homeMetricHref("promotion", reach)),
     ...polling,
     kpi: blocks.kpi && !kpis.denied,
+    support: {
+      m1Read: session.authorities.includes("service_m1_read"),
+      m3Read: session.authorities.includes("service_m3_read"),
+      m3Write: session.authorities.includes("service_m3_read") && session.authorities.includes("service_m3_write"),
+      m6: reach("/service/leaderboard"),
+      dual: Boolean(session.supportReadModes?.includes("PERSONAL") && session.supportReadModes?.includes("MANAGED")),
+      adminCard: Boolean(extension?.card),
+      adminPending: Boolean(extension?.polling),
+    },
   });
   const header = (
     <PageHeader

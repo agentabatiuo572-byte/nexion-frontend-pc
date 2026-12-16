@@ -190,13 +190,13 @@ export function useManagedPerformance(scope: SupportHomeScope, groups: ManagedGr
     })));
   if (!key || !href || isSupportScopeDenial(board.cause)) return null;
   const page = data?.first;
-  const delay = page?.refreshFailed ? "当前显示上次发布的榜单。最新一版没有发布成功。"
-    : page?.stale ? "当前显示上次发布的榜单。最新一版发布延迟。" : undefined;
-  const groupDelay = parts.data?.some(row => row.delay) ? "部分组的榜单发布延迟或更新失败，详情见组名。" : undefined;
+  const delay = page?.refreshFailed ? "最新一版没有发布成功"
+    : page?.stale ? "最新一版发布延迟" : undefined;
+  const groupDelay = parts.data?.some(row => row.delay) ? "部分组的榜单发布延迟或更新失败" : undefined;
   const props: ManagedGroupPerformanceProps = {
     status: board.cause instanceof LeaderboardUpgrading ? "upgrading" : page?.total === 0 && !data?.provisional ? "empty" : board.status,
     period, onPeriodChange, asOf: page && businessListTime(page.asOf, page.businessZone).short,
-    publishDelayNotice: [delay, groupDelay].filter(Boolean).join(" "),
+    publishDelayNotice: [delay, groupDelay].filter(Boolean).join("；") || undefined,
     provisional: data?.provisional, total: data?.total, totalHidden: !!data?.error,
     totalHiddenReason: homeFailureDetail("业绩榜有一页加载失败，按榜相加会少算；各组和组员照常", data?.error),
     onRetryTotal: board.onRetry, retryingTotal: board.retrying,
