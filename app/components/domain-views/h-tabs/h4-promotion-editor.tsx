@@ -246,8 +246,10 @@ function editablePromotionDraft(draft: Draft, required: readonly OperatingLangua
     return { ...draft, title: draft.title == null ? draft.title : mapped.title, terms: draft.terms == null ? draft.terms : mapped.terms };
 }
 
-export default function PromotionEditor({ activity: requestedActivity, catalog, can, onSaved, onBack, onReview, step, onStep, onDiscardNavigation }: {
+export default function PromotionEditor({ activity: requestedActivity, catalog, can, onSaved, onBack, onReview, step, onStep, onDiscardNavigation, pageReadOnly }: {
     activity: Promotion;
+    /** 页头已写明整页只读和所需权限（DT-12：同一个原因只说一次），编辑区只补版本锁原因。 */
+    pageReadOnly?: boolean;
     catalog: Catalog;
     can: (v: string) => boolean;
     onSaved: (nextStep?: number) => Promise<Promotion | undefined>;
@@ -399,7 +401,8 @@ export default function PromotionEditor({ activity: requestedActivity, catalog, 
     const policySummary='所需政策已批准 '+approvedCount+' / 5'+(approvedCount<5?' · 缺项不可提交审核':'');
 
     return <><PromotionSteps step={step ?? 0} onStep={moveStep} disabled={saving || bannerUploading}/><EditorSummary draft={draft} preview={preview} catalog={catalog} onPreview={() => moveStep(1)}/>
-    {!canEdit && <Notice title="当前为只读">你只能查看；修改需要「{permName('growth_promotion_edit')}」权限。{stateLockReason ? `${stateLockReason}。` : ''}</Notice>}
+    {!canEdit && !pageReadOnly && <Notice title="当前为只读">你只能查看；修改需要「{permName('growth_promotion_edit')}」权限。{stateLockReason ? `${stateLockReason}。` : ''}</Notice>}
+    {!canEdit && pageReadOnly && stateLockReason && <Notice title="当前不能编辑">{stateLockReason}。</Notice>}
     {canEdit && stateLocked && <Notice title={activityClosed ? `当前活动${labelState(activity.state)}，不能编辑` : `当前版本（v${version.version}）不能编辑`} kind="warn">{activityClosed ? '活动已结束或归档，配置只能查看。' : version.state === 'PENDING_APPROVAL' ? '当前候选版本正在等待审核，只有草稿版本可以编辑；如需修改，请先撤回审核。' : version.state === 'APPROVED' ? '当前候选版本已批准，不能直接修改；发布后可准备新版本。' : `当前候选版本为「${labelState(version.state)}」，只有草稿版本可以编辑。`}</Notice>}
     {step === 0 && <><Card title="活动信息" body>{readOnly ? <>
         <Summary rows={[
