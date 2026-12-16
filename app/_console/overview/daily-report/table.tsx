@@ -55,7 +55,7 @@ function NetBar({ value, scale, partial }: { value: string; scale: { zero: numbe
   return (
     <span className="dr-nb" aria-hidden>
       <i className="dr-nb-axis" style={{ left: `${scale.zero}%` }} />
-      {v !== 0 && <i className="dr-nb-bar" data-sign={v > 0 ? "pos" : "neg"} data-partial={partial ? "" : undefined}
+      {v !== 0 && <i className="dr-nb-bar" data-sign={v > 0 ? "pos" : "neg"} data-partial={partial ? "" : undefined} data-soft-flat={partial ? undefined : ""}
         style={v > 0 ? { left: `${scale.zero}%`, width: `max(4px, ${width}%)` } : { right: `${100 - scale.zero}%`, width: `max(4px, ${width}%)` }} />}
     </span>
   );

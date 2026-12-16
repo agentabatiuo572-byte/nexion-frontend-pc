@@ -168,7 +168,7 @@ function LayerRow({
             {row.amountUsdt === undefined ? (
               <span className="ta-hatch" />
             ) : amtW ? (
-              <i style={{ width: amtW }} />
+              <i data-soft-flat="" style={{ width: amtW }} />
             ) : null}
           </span>
           <span className="ta-amt ta-num">

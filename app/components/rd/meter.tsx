@@ -24,7 +24,7 @@ import type { StateTone } from "./tone";
 export function InlineMeter({ value, text, tone }: { value: number; text: string; tone: StateTone }) {
   return (
     <span className="rd-inline-meter" data-tone={tone}>
-      <span className="rd-inline-meter-track" aria-hidden><span style={{ width: `${Math.min(100, Math.max(0, value * 100))}%` }} /></span>
+      <span className="rd-inline-meter-track" aria-hidden><span data-soft-flat="" style={{ width: `${Math.min(100, Math.max(0, value * 100))}%` }} /></span>
       <span className="rd-inline-meter-text">{text}</span>
     </span>
   );
@@ -57,7 +57,7 @@ export function ThresholdMeter({ label, rows, marks }: {
         <div key={row.key} className="rd-meter-row">
           <span className="rd-meter-label">{row.label}</span>
           <span className="rd-meter-track">
-            {row.value > 0 && <span className="rd-meter-bar" data-tone={row.tone} style={{ width: `${ratio(row.value)}%` }} />}
+            {row.value > 0 && <span className="rd-meter-bar" data-tone={row.tone} data-soft-flat="" style={{ width: `${ratio(row.value)}%` }} />}
             {marks.map((mark) => <i key={mark.key} className="rd-meter-mark" data-tone={mark.tone} style={{ left: `${ratio(mark.value)}%` }} />)}
           </span>
           <span className="rd-meter-text">{row.text}</span>

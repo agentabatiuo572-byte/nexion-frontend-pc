@@ -427,7 +427,7 @@ export function BarList({ label, rows, slot = 1, max }: {
         <li key={row.key}>
           <span className="rd-barlist-label">{row.label}</span>
           <span className="rd-barlist-track" aria-hidden>
-            {row.value !== null && row.value > 0 && top > 0 && <span className="rd-barlist-bar" data-slot={slot} style={{ width: `${(row.value / top) * 100}%` }} />}
+            {row.value !== null && row.value > 0 && top > 0 && <span className="rd-barlist-bar" data-slot={slot} data-soft-flat="" style={{ width: `${(row.value / top) * 100}%` }} />}
           </span>
           <span className="rd-barlist-text">{row.text}</span>
         </li>

@@ -183,7 +183,7 @@ export function ChartsPreview() {
             <PageHeader
               title="共用图表与进度条样张"
               summary={state === "core"
-                ? "常规主态：11 个共用组件与 4 处页面覆写（浅色/深色淡渐变、细轨道、多色相与选中态）"
+                ? "常规主态：11 个共用组件与 4 处页面覆写（柱与分段淡渐变、单条淡实色、细轨道与多色相）"
                 : state === "edge"
                   ? "边界与告警态：超红线、警戒危险、零值空心点、极小非零段、单类收口与非选中降色"
                   : "页面自画图：按现有导出引入 F3、H3、I2、L2、L3、L7 六页组件（B6 见 /dev-preview/daily-report）"}
@@ -302,7 +302,7 @@ function CoreSpecimens() {
       </Panel>
 
       {/* 3. BarList */}
-      <Panel title="BarList · 排序横条" sub="8→4px · 透明轨道 + 左淡右深渐变（B3 保留轨道）">
+      <Panel title="BarList · 排序横条" sub="8→4px · 无轨道 + 淡实色（含 B3 翠绿）">
         <div className="cp-stack">
           <div className="cp-case">
             <div className="cp-cap"><b>应付款分项（slot 2 青）与角色分布（slot 3 紫）</b><span>L3 / A6 / J2 / K4 用法</span></div>
@@ -399,7 +399,7 @@ function CoreSpecimens() {
       </Panel>
 
       {/* 5. ThresholdMeter & InlineMeter */}
-      <Panel title="ThresholdMeter · InlineMeter" sub="8→5px / 6→4px · 阈值线与状态文字保持实色">
+      <Panel title="ThresholdMeter · InlineMeter" sub="8→5px / 6→4px · 单条淡实色 · 阈值线与状态文字保持实色">
         <div className="cp-stack">
           <div className="cp-case">
             <div className="cp-cap"><b>兑付覆盖率（正常达标 ok）</b><span>B1 / L3 / J1 用法</span></div>
@@ -463,7 +463,7 @@ function CoreSpecimens() {
       </Panel>
 
       {/* 7. RatioBar */}
-      <Panel title="RatioBar · 比例条" sub="8→5px / compact 6→4px · 淡轨道 · 含 B4 覆写">
+      <Panel title="RatioBar · 比例条" sub="8→5px / compact 6→4px · 单条淡实色 + 淡轨道 · 含 B4 覆写">
         <div className="cp-stack">
           <div className="cp-case">
             <div className="cp-cap"><b>全色相对照（role-1/2/3/4/other + 状态色）</b><span>E1 / F2 / G1 / H4 / I6 / K4 用法</span></div>
@@ -501,7 +501,7 @@ function CoreSpecimens() {
       <Panel title="ScaleBar · 刻度条与分界色带" sub="区间/色带 8→6px · 轴、刻度、目标线、值点不变">
         <div className="cp-stack">
           <div className="cp-case">
-            <div className="cp-cap"><b>已到账对预估区间（2px 渐变填充 + 6px 区间带）</b><span>E5 用法 · role-2</span></div>
+            <div className="cp-cap"><b>已到账对预估区间（2px 实色读数线 + 6px 区间带）</b><span>E5 用法 · role-2</span></div>
             <div className="cp-scale-row">
               <ScaleBar
                 quiet
@@ -630,7 +630,7 @@ function EdgeSpecimens() {
   return (
     <div className="cp-grid">
       {/* 1. ThresholdMeter 超红线 / 警戒 / 零值 */}
-      <Panel title="ThresholdMeter · 超红线与零值" sub="warn / danger 走规则 2 起点更稳 · 0 不画条">
+      <Panel title="ThresholdMeter · 超红线与零值" sub="单条淡实色（danger 用 --rd-rose-bar 混底）· 0 不画条">
         <div className="cp-stack">
           <div className="cp-case">
             <div className="cp-cap"><b>覆盖率跌破红线（danger）与警戒（warn）</b><span>B1 / B5 / J1 异常态</span></div>
@@ -769,7 +769,7 @@ function EdgeSpecimens() {
       </Panel>
 
       {/* 5. RatioBar & InlineMeter 告警与零值 */}
-      <Panel title="RatioBar · InlineMeter · 告警、零值与满段" sub="0 只画淡轨道 · warn/danger 规则 2">
+      <Panel title="RatioBar · InlineMeter · 告警、零值与满段" sub="0 只画淡轨道 · 单条淡实色（danger 用 --rd-rose-bar）">
         <div className="cp-stack">
           <div className="cp-case">
             <div className="cp-cap"><b>RatioBar 边界态（0% / 极小 / 警示 / 危险 / 满段 / 暂停）</b><span>F4 / G2 / H4 / K2 用法</span></div>
@@ -1020,10 +1020,10 @@ function PagesSpecimens() {
       </Panel>
 
       {/* 5. L3 财务到期条 */}
-      <Panel title="L3 · DueBars & MaturityGroups（到期分项与四段堆叠）" sub="12→6px · 淡轨道 + 分段/单条渐变 · slot 2/3/1">
+      <Panel title="L3 · DueBars & MaturityGroups（到期分项与四段堆叠）" sub="12→6px · 淡轨道 · 单条淡实色 / 分段淡渐变 · slot 2/3/1">
         <div className="l3-page cp-stack">
           <div className="cp-case">
-            <div className="cp-cap"><b>DueBars · 按类别到期金额</b><span>Rule 1 单条渐变</span></div>
+            <div className="cp-cap"><b>DueBars · 按类别到期金额</b><span>单条淡实色（65% 混轨道底）</span></div>
             <DueBars parts={L3_PARTS} values={[88500, 237500, 113200]} digits={0} explain={L3_EXPLAIN} />
           </div>
           <div className="cp-case">

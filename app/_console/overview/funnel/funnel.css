@@ -104,12 +104,12 @@
 .b3-page .b3-chart-bay .rd-chart-line path { stroke: var(--rd-emerald-bar); }
 .b3-page .b3-chart-bay .rd-chart-dot { background: var(--rd-emerald-bar); }
 
-/* 首购渠道：标签列按内容留宽（1024 宽零截断），条使用翠绿 */
+/* 首购渠道：标签列按内容留宽（1024 宽零截断），无轨道、翠绿淡实色（VS-46） */
+.b3-page .b3-channels { --rd-gfx-surface: var(--rd-surface-subtle); }
 .b3-page .b3-channels .rd-barlist { grid-template-columns: max-content minmax(64px, 1fr) max-content; column-gap: var(--rd-space-3); }
 .b3-page .b3-channels .rd-barlist li { grid-column: 1 / -1; grid-template-columns: subgrid; }
 .b3-page .b3-channels .rd-barlist-label { overflow: visible; text-overflow: clip; white-space: nowrap; }
-.b3-page .b3-channels .rd-barlist-track { background: var(--rd-surface); }
-.b3-page .b3-channels .rd-barlist-bar { --rd-hue: var(--rd-emerald-bar); --rd-soft-end: var(--rd-soft-to); }
+.b3-page .b3-channels .rd-barlist-bar { --rd-hue: var(--rd-emerald-bar); }
 
 /* 单结论与部分受保护文字列表（B3-03/04、B3-V07） */
 .b3-page .b3-single-note { margin: 0; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); color: var(--rd-ink-2); }
