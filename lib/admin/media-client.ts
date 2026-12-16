@@ -104,7 +104,8 @@ export async function uploadD1VietQrReceiptEvidence(file: File, key = d1ReceiptE
     throw Object.assign(new Error(formatAdminApiError(
       result?.message,
       `VIETQR_RECEIPT_EVIDENCE_UPLOAD_FAILED_${response.status}`,
-    )), { rejected: isDeterministicRejection(response.status, result?.code) && !isIdempotencyOutcomeOpen(result?.message) });
+    )), { rejected: !!result && response.status !== 408 && response.headers.get("X-Nexion-Upstream-Outcome") !== "unknown"
+      && isDeterministicRejection(response.status, result.code) && !isIdempotencyOutcomeOpen(result.message) });
   }
   return result.data as UploadedAsset;
 }

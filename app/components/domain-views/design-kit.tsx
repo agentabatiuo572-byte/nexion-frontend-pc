@@ -25,6 +25,7 @@ import { APP_VISIBLE_TEXT_HINT, appVisibleTextError } from "@/lib/admin/content-
 import { fetchA2ReasonPolicy, isA2OutcomeUncertainError, visibleReasonLength, type A2ReasonPolicy } from "@/lib/admin/a2-client";
 import type { H4UploadTarget } from "@/lib/admin/h4-mutations";
 import { d1ReceiptEvidenceKey, uploadAdminMedia, uploadD1VietQrReceiptEvidence } from "@/lib/admin/media-client";
+import { isOutcomeUnknownError } from "@/lib/admin/outcome-classification";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { isOptionalTrustLinkField, validateTrustSectionTrilingualFields } from "@/lib/admin/trust-section-validation";
 import { isL5KpiExport, l5KpiRange, L5_KPI_WINDOWS, l5BusinessToday } from "./l-tabs/l5-kpi-range";
@@ -2003,8 +2004,9 @@ export function BusinessFormBlock({ spec, value, attempted = false, onChange, on
   const [assetErrors, setAssetErrors] = useState<Record<string, string>>({});
   const assetInputs = useRef<Record<string, HTMLInputElement | null>>({});
   // 上传请求失败的那张图留着，写出文件名；服务端明确拒绝的才给用同一文件重传（OP-113），结果未知的不重传（OP-94）。
-  // 上传没成的那张图：rejected 是服务端明确拒绝；否则结果未知，D1 留着原号（key）只能按原操作重试（OP-91、OP-94、OP-113）。
-  const assetFiles = useRef<Record<string, { file: File; rejected: boolean; key?: string }>>({});
+  // 上传没成的那张图。unknown：请求已发出、结果未知，D1 留着原号（key）只能按原操作重试，原号重试被拒也不算查明（OP-91～94）；
+  // 其余是明确拒绝或没发出，可以用同一文件重新上传（OP-113）。
+  const assetFiles = useRef<Record<string, { file: File; unknown: boolean; key?: string }>>({});
   const latestValueRef = useRef(value);
   useEffect(() => { latestValueRef.current = value; }, [value]);
   const set = (key: string, v: string) => {
@@ -2214,7 +2216,8 @@ export function BusinessFormBlock({ spec, value, attempted = false, onChange, on
                 setAssetNames((current) => ({ ...current, [f.key]: file.name }));
                 onUploadStateChange(f.key, undefined);
               }).catch((error) => {
-                assetFiles.current[f.key] = { file, rejected: error instanceof Error && "rejected" in error && error.rejected === true, key };
+                const rejected = error instanceof Error && "rejected" in error && error.rejected === true;
+                assetFiles.current[f.key] = { file, unknown: key ? !!originalKey || !rejected : isOutcomeUnknownError(error), key };
                 onUploadStateChange(f.key, "failed");
                 setAssetErrors((current) => ({
                   ...current,
@@ -2235,7 +2238,7 @@ export function BusinessFormBlock({ spec, value, attempted = false, onChange, on
                   aria-label={f.label}
                   required={f.required !== false}
                   aria-required={f.required !== false}
-                  disabled={assetUploading[f.key] || !!assetErrors[f.key] && assetFiles.current[f.key]?.rejected === false}
+                  disabled={assetUploading[f.key] || !!assetErrors[f.key] && assetFiles.current[f.key]?.unknown}
                   ref={(input) => { assetInputs.current[f.key] = input; }}
                   onChange={(event) => {
                     const file = event.target.files?.[0];
@@ -2255,21 +2258,21 @@ export function BusinessFormBlock({ spec, value, attempted = false, onChange, on
                   }}
                 />
                 <div className="rd-form-help">
-                  {assetUploading[f.key] ? "正在上传并校验图片…" : assetErrors[f.key] && assetFiles.current[f.key] ? `${assetFiles.current[f.key].rejected ? "没有上传成功" : "上传结果待确认"}：${assetFiles.current[f.key].file.name}` : assetNames[f.key] ? `已上传：${assetNames[f.key]}` : (f.help ?? "请上传清晰的银行回单截图")}
+                  {assetUploading[f.key] ? "正在上传并校验图片…" : assetErrors[f.key] && assetFiles.current[f.key] ? `${assetFiles.current[f.key].unknown ? "上传结果待确认" : "没有上传成功"}：${assetFiles.current[f.key].file.name}` : assetNames[f.key] ? `已上传：${assetNames[f.key]}` : (f.help ?? "请上传清晰的银行回单截图")}
                 </div>
                 {assetErrors[f.key] && <div role="alert" className="rd-form-error">{assetErrors[f.key]}</div>}
                 {!assetErrors[f.key] && !assetUploading[f.key] && error && <div role="alert" className="rd-form-error">{error}</div>}
                 {!assetUploading[f.key] && (value[f.key] || assetNames[f.key] || assetErrors[f.key]) && (
                   <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--rd-space-2)" }}>
-                    {assetErrors[f.key] && assetFiles.current[f.key]?.rejected && <RdButton size="sm" onClick={(event) => {
+                    {assetErrors[f.key] && assetFiles.current[f.key]?.unknown === false && <RdButton size="sm" onClick={(event) => {
                       event.preventDefault();
                       uploadAsset(assetFiles.current[f.key].file);
                     }}>重新上传这张图片</RdButton>}
-                    {assetErrors[f.key] && assetFiles.current[f.key]?.rejected === false && assetFiles.current[f.key].key && <RdButton size="sm" onClick={(event) => {
+                    {assetErrors[f.key] && assetFiles.current[f.key]?.unknown && assetFiles.current[f.key].key && <RdButton size="sm" onClick={(event) => {
                       event.preventDefault();
                       uploadAsset(assetFiles.current[f.key].file, assetFiles.current[f.key].key);
                     }}>按原操作重试</RdButton>}
-                    {!(assetErrors[f.key] && assetFiles.current[f.key]?.rejected === false) && <RdButton size="sm" onClick={(event) => {
+                    {!(assetErrors[f.key] && assetFiles.current[f.key]?.unknown) && <RdButton size="sm" onClick={(event) => {
                       event.preventDefault();
                       set(f.key, "");
                       setAssetNames((current) => ({ ...current, [f.key]: "" }));
