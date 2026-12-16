@@ -1,5 +1,5 @@
 import { promisify } from "node:util";
-import { gzip } from "node:zlib";
+import { brotliCompress, constants, gzip } from "node:zlib";
 import { preserveUserFundAmounts } from "@/lib/admin/user-latest-funds-contract";
 import { cookies } from "next/headers";
 import { phoneUserRoute } from "@/lib/admin/phone-replacement-routes";
@@ -7,6 +7,7 @@ import { paymentPasswordRoute } from "@/lib/admin/payment-password-routes";
 import { ADMIN_TOKEN_COOKIE, requirePasswordChangeCleared } from "@/lib/admin/require-password-change-cleared";
 import { readMaskedCustomerPhone } from "@/lib/admin/customer-phone";
 
+const brotliJson = promisify(brotliCompress);
 const gzipJson = promisify(gzip);
 const BACKEND_BASE_URL = process.env.NEXION_BACKEND_URL || "http://127.0.0.1:8110";
 const IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
@@ -331,10 +332,14 @@ async function proxy(request: Request, context: RouteContext) {
         )) {
           responseHeaders.append("Vary", "Accept-Encoding");
           const encodings = request.headers.get("Accept-Encoding") ?? "";
-          if (/(?:^|,)\s*gzip\s*(?:;\s*q=1(?:\.0{0,3})?\s*)?(?:,|$)/i.test(encodings)) {
-            const compressed = await gzipJson(JSON.stringify(sanitized), { level: 1 });
+          const useBr = detail360 && /(?:^|,)\s*br\s*(?:;\s*q=1(?:\.0{0,3})?\s*)?(?:,|$)/i.test(encodings);
+          if (useBr || /(?:^|,)\s*gzip\s*(?:;\s*q=1(?:\.0{0,3})?\s*)?(?:,|$)/i.test(encodings)) {
+            const json = JSON.stringify(sanitized);
+            const compressed = useBr
+              ? await brotliJson(json, { params: { [constants.BROTLI_PARAM_QUALITY]: 4 } })
+              : await gzipJson(json, { level: detail360 ? 6 : 1 });
             responseHeaders.set("Server-Timing", `upstream;dur=${upstreamMs.toFixed(1)}, transform;dur=${(performance.now() - started - upstreamMs).toFixed(1)}`);
-            responseHeaders.set("Content-Encoding", "gzip");
+            responseHeaders.set("Content-Encoding", useBr ? "br" : "gzip");
             return new Response(new Uint8Array(compressed), { status: upstream.status, headers: responseHeaders });
           }
         }
