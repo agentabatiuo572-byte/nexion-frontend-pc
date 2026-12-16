@@ -4,6 +4,9 @@ import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import {
   WEBSITE_LOCALES,
   fetchWebsiteOverview,
+  pendingWebsiteCommands,
+  queryWebsiteUpload,
+  type WebsiteCommand,
   rollbackWebsiteConfig,
   saveWebsiteConfig,
   uploadWebsiteSkuImage,
@@ -17,6 +20,10 @@ import {
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { amountDisplay } from "@/lib/format";
+import { isOutcomeUnknownError } from "@/lib/admin/outcome-classification";
+import { Button, Change, Fact, Facts, StatusTag } from "@/app/components/rd";
+import { FundRecoveryPanel, type FundRecoveryRow } from "../fund-command-check";
+import type { ActionConfirmReq } from "./types";
 
 type TabId = "sync" | "skus" | "history" | "announcement" | "faq" | "revisions";
 
@@ -68,10 +75,14 @@ function toConsolePreviewUrl(url: string): string {
     : url;
 }
 
-export function I8Website() {
-  const canWrite = useAdminAuth((s) =>
-    (s.session?.authorities ?? []).includes("content_i8_write"),
-  );
+export function I8Website({ openActionConfirm }: { openActionConfirm: (request: ActionConfirmReq) => void }) {
+  const session = useAdminAuth(s => s.session);
+  const hasWrite = !!session?.authorities.includes("content_i8_write");
+  const canReadAudit = !!session?.authorities.includes("platform_a2_read");
+  const [pending, setPending] = useState(pendingWebsiteCommands);
+  const [checking, setChecking] = useState<string>();
+  const [results, setResults] = useState<Record<string, string>>({});
+  const canWrite = hasWrite && !pending.some(record => record.operation.kind !== "upload");
 
   const [overview, setOverview] = useState<WebsiteOverviewResponse | null>(null);
   const [draft, setDraft] = useState<WebsiteDynamicConfig | null>(null);
@@ -84,7 +95,9 @@ export function I8Website() {
   const [activeLocale, setActiveLocale] = useState<WebsiteLocale>("en");
   const [expandedSku, setExpandedSku] = useState<string | null>(null);
   const [uploadingKey, setUploadingKey] = useState<string | null>(null);
-  const [publishReason, setPublishReason] = useState("");
+  const publishBlocked = !canWrite || saving || !!uploadingKey || pending.length > 0;
+  const uploadBlocked = (skuId: string, slot: "std" | "wide") => !canWrite || saving || !!uploadingKey
+    || pending.some(record => record.fingerprint === `${skuId}:${activeLocale}:${slot}`);
   const [dirty, setDirty] = useState(false);
   const [editedStats, setEditedStats] = useState({ activeDevices: false, activeJobs: false });
 
@@ -123,83 +136,97 @@ export function I8Website() {
     });
   }, []);
 
-  const handleSave = async () => {
-    if (!draft || !canWrite) return;
-    const reason = publishReason.trim();
-    if (reason.length < 2) {
-      setNotice({ kind: "err", text: "请先填写本次修改原因（至少 2 个字），用于写入操作审计记录。" });
-      return;
-    }
-    setSaving(true);
-    setNotice(null);
-    try {
-      const updated = await saveWebsiteConfig(draft, reason);
-      applyOverview(updated);
-      setPublishReason("");
-      setNotice({ kind: "ok", text: `已发布动态配置 v${updated.version}，官网前端 JS 已实时生效，无需重新编译。` });
-    } catch (err) {
-      setNotice({ kind: "err", text: displayAdminError(err) });
-    } finally {
-      setSaving(false);
-    }
+  const confirmVersion = (targetVersion?: number) => {
+    if (!overview || !draft || publishBlocked) return;
+    const version = overview.version;
+    const target = targetVersion === undefined ? draft : overview.revisions.find(row => row.version === targetVersion)?.snapshot;
+    const action = targetVersion === undefined ? "发布官网配置" : `回滚官网配置到 v${targetVersion}`;
+    openActionConfirm({
+      briefKind: "content", action, detail: "", effect: <StatusTag tone="progress" filled>立即生效</StatusTag>,
+      statedBrief: { impact: "官网访客将看到新版本，无需重新确认。", check: "核对官网版本和启用的语种。" },
+      facts: <Facts>
+        <Fact k="线上版本"><Change from={`v${version}`} to={targetVersion === undefined ? "本次修改" : `v${targetVersion} 快照（生成新版本）`} /></Fact>
+        <Fact k="启用语种"><Change from={overview.config.enabledLocales.join("、")} to={target?.enabledLocales?.join("、") ?? "—"} /></Fact>
+      </Facts>,
+      reasonMin: 8, reasonMax: 200, reasonPlaceholder: "写清版本和发布依据",
+      confirmLabel: targetVersion === undefined ? "确认发布" : "确认回滚",
+      run: async reason => {
+        setSaving(true);
+        setNotice(null);
+        try {
+          const updated = targetVersion === undefined ? await saveWebsiteConfig(version, draft, reason)
+            : await rollbackWebsiteConfig(version, targetVersion, reason);
+          applyOverview(updated);
+          setNotice({ kind: "ok", text: targetVersion === undefined
+            ? `已发布动态配置 v${updated.version}，官网前端 JS 已实时生效，无需重新编译。`
+            : `已回滚至 v${targetVersion} 快照（新版本号 v${updated.version}），官网已实时生效。` });
+        } catch (err) {
+          if (!isOutcomeUnknownError(err)) throw err;
+          setPending(pendingWebsiteCommands());
+        } finally {
+          setSaving(false);
+        }
+      },
+    });
   };
 
-  const handleRollback = async (targetVersion: number) => {
-    if (!canWrite) return;
-    const reason = window.prompt(`确认回滚官网配置到 v${targetVersion}？请输入回滚原因：`, `回滚至 v${targetVersion}`);
-    if (!reason || reason.trim().length < 2) return;
-    setSaving(true);
-    setNotice(null);
-    try {
-      const updated = await rollbackWebsiteConfig(targetVersion, reason.trim());
-      applyOverview(updated);
-      setNotice({ kind: "ok", text: `已回滚至 v${targetVersion} 快照（新版本号 v${updated.version}），官网已实时生效。` });
-    } catch (err) {
-      setNotice({ kind: "err", text: displayAdminError(err) });
-    } finally {
-      setSaving(false);
-    }
+  const applyImage = (skuId: string, locale: WebsiteLocale, slot: "std" | "wide", publicUrl: string) => {
+    updateDraft(prev => {
+      const sku: WebsiteSkuOverride = prev.skuOverrides[skuId] ?? { visible: true };
+      const image = { ...sku.i18n?.[locale], [slot === "std" ? "stdImageUrl" : "wideImageUrl"]: publicUrl };
+      return { ...prev, skuOverrides: { ...prev.skuOverrides, [skuId]: { ...sku, i18n: { ...sku.i18n, [locale]: image } } } };
+    });
+    setNotice({ kind: "ok", text: `已上传 ${locale.toUpperCase()} ${slot === "std" ? "标准图" : "宽幅图"}，点击右上角“保存并即时生效”后推送到官网。` });
   };
 
-  const handleUploadSkuImage = async (
-    skuId: string,
-    slot: "std" | "wide",
-    file: File | null,
-  ) => {
-    if (!file || !canWrite) return;
-    const key = `${skuId}:${activeLocale}:${slot}`;
-    setUploadingKey(key);
+  const handleUploadSkuImage = async (skuId: string, slot: "std" | "wide", file: File | null) => {
+    if (!file || uploadBlocked(skuId, slot)) return;
+    setUploadingKey(`${skuId}:${activeLocale}:${slot}`);
     setNotice(null);
     try {
       const uploaded = await uploadWebsiteSkuImage(file, skuId, activeLocale, slot);
-      updateDraft((prev) => {
-        const curSku: WebsiteSkuOverride = prev.skuOverrides[skuId] ?? { visible: true, i18n: {} };
-        const curI18n = curSku.i18n ?? {};
-        const curLoc = curI18n[activeLocale] ?? {};
-        return {
-          ...prev,
-          skuOverrides: {
-            ...prev.skuOverrides,
-            [skuId]: {
-              ...curSku,
-              i18n: {
-                ...curI18n,
-                [activeLocale]: {
-                  ...curLoc,
-                  ...(slot === "std" ? { stdImageUrl: uploaded.publicUrl } : { wideImageUrl: uploaded.publicUrl }),
-                },
-              },
-            },
-          },
-        };
-      });
-      setNotice({ kind: "ok", text: `已上传 ${activeLocale.toUpperCase()} ${slot === "std" ? "标准图" : "宽幅图"}，点击右上角“保存并即时生效”后推送到官网。` });
+      applyImage(skuId, activeLocale, slot, uploaded.publicUrl);
     } catch (err) {
-      setNotice({ kind: "err", text: displayAdminError(err) });
+      if (isOutcomeUnknownError(err)) setPending(pendingWebsiteCommands());
+      else setNotice({ kind: "err", text: displayAdminError(err) });
     } finally {
       setUploadingKey(null);
     }
   };
+
+  const queryOriginal = async (record: WebsiteCommand) => {
+    const { operation: op, commandKey } = record;
+    const result = (text: string) => setResults(old => ({ ...old, [commandKey]: text }));
+    setChecking(commandKey);
+    try {
+      if (op.kind === "upload") {
+        const uploaded = await queryWebsiteUpload(record);
+        if (!uploaded) return result("暂未查到原操作，结果仍未确认。");
+        setNotice({ kind: "err", text: `${op.name} 已上传，但未能取回图片地址，草稿没有替换这张图。请重新选择图片上传。` });
+        setPending(pendingWebsiteCommands());
+      } else {
+        // OP-95 丙档：版本不带原命令号，只读回线上值，不能据此解锁，也不覆盖原草稿。
+        const current = await fetchWebsiteOverview();
+        setOverview(current);
+        result(`线上版本 v${current.version}，原操作结果仍未确认。请到「操作记录与审批」按对象和提交时间核对。`);
+      }
+    } catch (err) {
+      result(displayAdminReadError(err));
+    } finally { setChecking(undefined); }
+  };
+
+  const recoveryRows: FundRecoveryRow[] = pending.map(record => {
+    const { commandKey, operation: op } = record;
+    const canQuery = op.kind !== "upload" || canReadAudit;
+    return {
+      key: commandKey, createdAt: record.createdAt, canRetry: false, canQuery, expired: false,
+      title: op.kind === "upload" ? `上传 ${op.skuId} · ${op.locale} · ${op.slot === "std" ? "标准图" : "宽幅图"} · ${op.name}`
+        : op.kind === "publish" ? `发布官网配置 · 原版本 v${op.version}` : `回滚官网配置 · v${op.version} → v${op.targetVersion}`,
+      tech: [{ k: "命令号", v: commandKey }], detail: op.kind === "upload" ? undefined : op.reason,
+      status: { tone: "warn", label: "结果未知", line: results[commandKey] ?? (canQuery ? "请先核对原操作，不要重复提交。" : "请由有权限的管理员到「操作记录与审批」核对。") },
+      actions: canQuery && <Button size="sm" loading={checking === commandKey} disabled={!!checking} onClick={() => void queryOriginal(record)}>{op.kind === "upload" ? "查询原操作" : "读取当前内容"}</Button>,
+    };
+  });
 
   if (loading) {
     return (
@@ -214,7 +241,7 @@ export function I8Website() {
       <section className="l-card" style={{ padding: 24, display: "flex", flexDirection: "column", gap: 12 }}>
         <div style={{ color: "var(--v5-danger)", fontSize: 14, fontWeight: 500 }}>官网管理数据加载失败：{error || "未知错误"}</div>
         <div>
-          <button className="l-btn" type="button" onClick={() => void load()}>重新加载</button>
+          <button className="l-btn" type="button" onClick={() => void load()}>重试</button>
         </div>
       </section>
     );
@@ -321,47 +348,31 @@ export function I8Website() {
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-          <input
-            type="text"
-            value={publishReason}
-            onChange={(e) => setPublishReason(e.target.value)}
-            disabled={!canWrite || saving}
-            placeholder="填写本次变更说明（必填，记入审计）"
-            style={{
-              height: 36,
-              width: 240,
-              borderRadius: 8,
-              border: "none",
-              background: "var(--v5-surface-3)",
-              color: "var(--v5-ink)",
-              padding: "0 12px",
-              fontSize: 13,
-            }}
-          />
-          <button
+          {hasWrite && <button
             type="button"
-            disabled={!canWrite || saving}
-            onClick={() => void handleSave()}
+            disabled={publishBlocked}
+            onClick={() => confirmVersion()}
             style={{
               height: 36,
               padding: "0 16px",
               borderRadius: 8,
               border: "none",
-              cursor: !canWrite || saving ? "not-allowed" : "pointer",
+              cursor: publishBlocked ? "not-allowed" : "pointer",
               background: "var(--v5-brand)",
               color: "var(--v5-on-brand)",
               fontWeight: 600,
               fontSize: 13,
-              opacity: !canWrite || saving ? 0.55 : 1,
+              opacity: publishBlocked ? 0.55 : 1,
             }}
           >
             {saving ? "保存发布中…" : dirty ? "保存并即时生效 *" : "保存并即时生效"}
-          </button>
+          </button>}
           {/* 整页没有写权限时页头右下写一句（ST-39、OP-125、PG-18）；版本记录每行不再写「只读」。 */}
-          {!canWrite && <span style={{ flexBasis: "100%", textAlign: "right", fontSize: 12, color: "var(--v5-ink-3)" }}>你只能查看；修改需要「官网管理」写权限</span>}
+          {!hasWrite && <span style={{ flexBasis: "100%", textAlign: "right", fontSize: 12, color: "var(--v5-ink-3)" }}>你只能查看；修改需要「官网管理」写权限</span>}
         </div>
       </section>
 
+      <FundRecoveryPanel rows={recoveryRows} about={{ label: "结果未知怎么处理", list: "结果未知的操作", content: "官网配置只能读取当前内容，不能据此判断原操作是否成功。图片上传按原操作的命令号核对操作记录。" }} />
       {notice && (
         <div
           role="status"
@@ -808,7 +819,7 @@ export function I8Website() {
                             )}
                           </div>
                           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                            <label
+                            {hasWrite && <label
                               style={{
                                 height: 28,
                                 padding: "0 10px",
@@ -828,12 +839,12 @@ export function I8Website() {
                                 type="file"
                                 accept="image/png,image/webp,image/jpeg"
                                 hidden
-                                disabled={!canWrite}
+                                disabled={uploadBlocked(sku.skuId, "std")}
                                 onChange={(e) => void handleUploadSkuImage(sku.skuId, "std", e.target.files?.[0] ?? null)}
                               />
-                            </label>
-                            {locData.stdImageUrl && canWrite && (
-                              <button
+                            </label>}
+                            {locData.stdImageUrl && hasWrite && (
+                              <button disabled={uploadBlocked(sku.skuId, "std")}
                                 type="button"
                                 onClick={() =>
                                   updateDraft((p) => {
@@ -866,7 +877,7 @@ export function I8Website() {
                             )}
                           </div>
                           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                            <label
+                            {hasWrite && <label
                               style={{
                                 height: 28,
                                 padding: "0 10px",
@@ -886,12 +897,12 @@ export function I8Website() {
                                 type="file"
                                 accept="image/png,image/webp,image/jpeg"
                                 hidden
-                                disabled={!canWrite}
+                                disabled={uploadBlocked(sku.skuId, "wide")}
                                 onChange={(e) => void handleUploadSkuImage(sku.skuId, "wide", e.target.files?.[0] ?? null)}
                               />
-                            </label>
-                            {locData.wideImageUrl && canWrite && (
-                              <button
+                            </label>}
+                            {locData.wideImageUrl && hasWrite && (
+                              <button disabled={uploadBlocked(sku.skuId, "wide")}
                                 type="button"
                                 onClick={() =>
                                   updateDraft((p) => {
@@ -1373,11 +1384,11 @@ export function I8Website() {
                     <td style={{ padding: "10px 12px", fontSize: 13, borderBottom: "1px solid var(--v5-border)" }}>
                       {rev.version === overview.version ? (
                         <span style={{ padding: "2px 8px", borderRadius: 999, fontSize: 12, background: "var(--v5-success-soft)", color: "var(--v5-success)" }}>当前线上版</span>
-                      ) : canWrite ? (
+                      ) : hasWrite ? (
                         <button
                           type="button"
-                          disabled={saving}
-                          onClick={() => void handleRollback(rev.version)}
+                          disabled={publishBlocked}
+                          onClick={() => confirmVersion(rev.version)}
                           style={{ height: 28, padding: "0 10px", borderRadius: 8, border: "none", background: "var(--v5-surface-3)", color: "var(--v5-ink)", fontSize: 12, cursor: "pointer" }}
                         >
                           回滚到此版

@@ -324,7 +324,7 @@ export function IDomainView({ meta }: { meta: DomainViewMeta }) {
   if (tab === "I8") {
     return (
       <RdPage className="idom i8-page">
-        <I8Website key={scopeKey} />
+        <I8Website key={scopeKey} openActionConfirm={setActionConfirm} />
         {overlays}
       </RdPage>
     );
