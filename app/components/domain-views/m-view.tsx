@@ -183,15 +183,18 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
       if (lastScopeNotice?.page === tab && window.location.pathname !== path) lastScopeNotice = null;
     };
   }, [tab]);
-  const [alertMinutes, setAlertMinutes] = useState(5);
-  const supervisesSupport = Boolean(session?.supportReadModes?.some((mode) => mode === "MANAGED" || mode === "ALL")) || session?.role === "superadmin" || session?.role === "super";
+  const [alertMinutes, setAlertMinutes] = useState<number>();
+  const supervisesSupport = canReadScopedSupport(session, "service_m3_read")
+    && Boolean(session?.supportReadModes?.some((mode) => mode === "MANAGED" || mode === "ALL"));
   useEffect(() => {
     if (!supervisesSupport) return;
     const controller = new AbortController();
-    supportUnboundPolicyClient.read(controller.signal).then((policy) => setAlertMinutes(policy.alertMinutes)).catch(() => {});
+    supportUnboundPolicyClient.read(controller.signal).then((policy) => setAlertMinutes(policy.alertMinutes)).catch(() => {
+      if (!controller.signal.aborted) setAlertMinutes(undefined);
+    });
     return () => controller.abort();
   }, [supervisesSupport, authEpoch]);
-  useSupportInboxAlerts(mData?.conversationsAvailable ? mData.conversations : null, session?.adminId ?? 0, supervisesSupport, alertMinutes);
+  useSupportInboxAlerts(mData?.conversationsAvailable ? mData.conversations : null, session?.adminId ?? 0, supervisesSupport, alertMinutes ?? null);
   const [mLoading, setMLoading] = useState(true);
   const [mError, setMError] = useState<string | null>(null);
   const [uiParams, setUiParams] = useState<Record<string, string>>({});

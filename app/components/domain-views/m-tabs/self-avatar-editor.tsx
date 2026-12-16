@@ -42,7 +42,7 @@ function forgetPreparedSelection(record: SelfAvatarPending) {
  * launch：账号菜单里打开时不画自己的按钮，挂上就打开抽屉，关掉后叫 onClosed（顶栏把焦点还给账号按钮）。
  * ctx 只用确认框、提示和刷新三样，客服工作台和顶栏各自给。
  */
-export function SelfAvatarEditor({ name, ctx, onChanged, onSnapshot, onImRead, launch = false, onClosed }: { name: string; ctx: Pick<MCtx, "openActionConfirm" | "closeActionConfirm" | "toast" | "refreshContent">; onChanged: (snapshot: SelfAvatarSnapshot) => void; onSnapshot?: (snapshot: SelfAvatarSnapshot | null) => void; onImRead?: (state: SelfImState, retry?: () => void) => void; launch?: boolean; onClosed?: () => void }) {
+export function SelfAvatarEditor({ name, ctx, onChanged, onSnapshot, onImRead, launch = false, onClosed, returnLabel }: { returnLabel?: string; name: string; ctx: Pick<MCtx, "openActionConfirm" | "closeActionConfirm" | "toast" | "refreshContent">; onChanged: (snapshot: SelfAvatarSnapshot) => void; onSnapshot?: (snapshot: SelfAvatarSnapshot | null) => void; onImRead?: (state: SelfImState, retry?: () => void) => void; launch?: boolean; onClosed?: () => void }) {
   const actorId = useAdminAuth(s => s.session?.adminId), epoch = useAdminAuth(s => s.authEpoch);
   const [open, setOpen] = useState(false), [snapshot, setSnapshot] = useState<SelfAvatarSnapshot | null>(null), [allowed, setAllowed] = useState(false);
   const [gender, setGender] = useState<AvatarGender>("UNSPECIFIED"), [assetId, setAssetId] = useState<string | undefined>(), [blocking, setBlocking] = useState(false);
@@ -288,7 +288,7 @@ export function SelfAvatarEditor({ name, ctx, onChanged, onSnapshot, onImRead, l
     ctx.openActionConfirm(request);
   }
   return <>{!launch && <Button size="sm" className="avatar-control-button" disabled={!actorId || busy} onClick={() => { setOpen(true); void read(); }}>更换本人头像</Button>}
-    {open && <Drawer open title="更换本人头像" sub={name} busy={busy} explain="仅具备有效客服或主管资格的本人可更换，不需要账号管理权限。" onClose={() => { if (!busy) setOpen(false); }} footer={<div className="m1-drawer-actions"><Button type="button" disabled={busy} onClick={() => setOpen(false)}>{launch ? "关闭" : "返回工作台"}</Button><Button type="button" variant="primary" disabledReason={busy ? "正在处理，稍候" : pending?.acknowledged ? "头像已保存，请先刷新核对" : pending ? "原头像保存结果未知，请先查询原操作" : !allowed ? "本人头像资料还没加载到，加载后才能保存" : blocking ? "图片还在准备，准备好才能保存" : !assetId ? "先选一张头像" : undefined} onClick={confirm}>确认保存本人头像</Button></div>}>
+    {open && <Drawer open title="更换本人头像" sub={name} busy={busy} explain="仅具备有效客服或主管资格的本人可更换，不需要账号管理权限。" onClose={() => { if (!busy) setOpen(false); }} footer={<div className="m1-drawer-actions"><Button type="button" disabled={busy} onClick={() => setOpen(false)}>{returnLabel ?? (launch ? "关闭" : "返回工作台")}</Button><Button type="button" variant="primary" disabledReason={busy ? "正在处理，稍候" : pending?.acknowledged ? "头像已保存，请先刷新核对" : pending ? "原头像保存结果未知，请先查询原操作" : !allowed ? "本人头像资料还没加载到，加载后才能保存" : blocking ? "图片还在准备，准备好才能保存" : !assetId ? "先选一张头像" : undefined} onClick={confirm}>确认保存本人头像</Button></div>}>
       <div className="account-avatar-controls m1-avatar-editor">
       {busy && !readError && <p className="rd-note" role="status">正在核对头像资料…</p>}{(error || versionNotice) && <Notice tone={error ? "danger" : "neutral"}>{error || versionNotice}</Notice>}
       {readError && <BlockState state="error" title="本人头像资料加载失败" detail={readError} onRetry={() => void read()} retrying={busy} />}

@@ -7,7 +7,9 @@
  * 每块各自加载、各自报错，一块失败不挡别的块（5.6）。业务处理跳业务页；资金快照导出先登记理由再下载。
  */
 import "./overview/b-domain.css";
+import "./command-center/support/shared.css";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Download, RefreshCw } from "lucide-react";
 import { Button, Fact, Facts, InlineRetry, Notice, PageHeader, RdPage, StatusTag } from "@/app/components/rd";
@@ -33,6 +35,7 @@ import { riskCategoryRows, riskCategoryTitle } from "./overview/risk-radar/categ
 import { fmtNum } from "@/lib/format";
 import { displayAdminReadError } from "@/lib/admin/error-messages";
 import { getB0PageGuide } from "@/lib/admin/page-guides";
+import { readSupportHomeState } from "@/lib/nav/support-home";
 import { useReach } from "@/lib/nav/use-reach";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { OperationConfirmModal, usePendingReplayDeadline } from "@/app/components/domain-views/design-kit";
@@ -48,6 +51,11 @@ import { availableGates, FlowFold, FundFold, FunnelFold, HomeRiskLink, KpiFold, 
 import { riskSummaryRow, type PendingFailure, type PendingRow } from "./command-center/pending";
 import { fundLevel, statusSentence } from "./command-center/status";
 import { useBlock, type Block } from "./command-center/use-block";
+import { SupportExtraOpsSlot } from "./command-center/support/cards-section";
+import { useSupportHomeContext, type SupportHomeContext } from "./command-center/support/home-context";
+import { useAdminHomeExtension, type AdminHomeExtension } from "./command-center/support/admin/extension";
+import { ManagedHomeEntry } from "./command-center/support/managed/entry";
+import { PersonalHomeEntry } from "./command-center/support/personal/entry";
 
 const RESERVE_PAGE = "/overview/dual-ledger";
 const BANK_REVIEW_PAGE = `${B0_BANK_REVIEW_PATH}?tab=bank&bankSettlementStatus=MANUAL_REVIEW`;
@@ -78,14 +86,30 @@ function approvalOwner(row: A2OperationRow): PendingRow["owner"] {
 
 export default function CommandCenter() {
   const session = useAdminAuth((state) => state.session);
+  const params = useSearchParams();
+  const state = useMemo(() => readSupportHomeState(session, params), [session, params]);
+  // One inbox baseline for the entire authorized home, independent of the selected view and group.
+  const home = useSupportHomeContext(session, state);
+  if (!home) return null;
+  return state.mode === "ALL" ? <AdminOverview home={home} /> : <OperationsOverview home={home} />;
+}
+
+function AdminOverview({ home }: { home: SupportHomeContext }) {
+  const extension = useAdminHomeExtension(home);
+  return <OperationsOverview home={home} extension={extension} />;
+}
+
+/** The original overview and the optional A6 area share the same reads, permissions and retries. */
+function OperationsOverview({ home, extension }: { home: SupportHomeContext; extension?: AdminHomeExtension }) {
+  const { session, state, refreshKey } = home;
   const [exportConfirm, setExportConfirm] = useState<{ adminId: number; snapshotJson: string } | null>(null);
-  const canExport = session?.role === "superadmin" && session.authorities.includes("overview_b0_export");
+  const canExport = session.role === "superadmin" && session.authorities.includes("overview_b0_export");
   const pendingExport = session ? pendingB0Export(session.adminId) : undefined;
   usePendingReplayDeadline(pendingExport?.expiresAt);
   const reach = useReach();
-  const blocks = useMemo(() => b0Blocks(session?.authorities ?? [], session?.role ?? "",
-    reach(B0_SUPPORT_TODO_PATH), session?.supportReadModes, session?.supportScopedReader),
-  [session?.authorities, session?.role, session?.supportReadModes, session?.supportScopedReader, reach]);
+  const blocks = useMemo(() => b0Blocks(session.authorities, session.role,
+    reach(B0_SUPPORT_TODO_PATH), session.supportReadModes, session.supportScopedReader, state.view),
+  [session, reach, state.view]);
   const canShowBankReview = blocks.bankManualReview && Boolean(homeMetricHref("deposits", reach));
   const canReadDailyReport = reach(DAILY_REPORT_PATH);
   const dailyReportHref = canReadDailyReport ? DAILY_REPORT_PATH : undefined;
@@ -95,7 +119,6 @@ export default function CommandCenter() {
   const canReadJ1 = blocks.j1 && reach("/emergency/kill-switch");
   const canConfirmCoverage = blocks.fund && reach(RESERVE_PAGE);
 
-  const [refreshKey, setRefreshKey] = useState(0);
   const bDomain = useBDomainDashboard(blocks.fund);
   const canReachRiskRadar = reach(B5_PATH, "overview_b5_read");
   const canReadRiskFeed = blocks.fund && canReachRiskRadar;
@@ -124,7 +147,7 @@ export default function CommandCenter() {
   const loadSupportTodo = useCallback(() => countSupportTodo(sessionKey), [sessionKey]);
   const supportTodo = useBlock(loadSupportTodo, canReadSupportTodo, refreshKey, true);
   const supportPolling = canReadSupportTodo && !supportTodo.denied;
-  const polling = { supportPolling, j1Polling: canReadJ1 };
+  const polling = { supportPolling: supportPolling || !!extension?.polling, j1Polling: canReadJ1 };
   const j1 = useJ1DutyAlerts(canReadJ1);
   // 点「刷新」后紧急开关重读完之前，结论句不写待办件数（轮询时不算，免得每 30 秒闪一次）。
   const [j1Refreshing, setJ1Refreshing] = useState(false);
@@ -199,6 +222,7 @@ export default function CommandCenter() {
     const managesSupport = session?.supportReadModes?.some(mode => mode === "ALL" || mode === "MANAGED");
     rows.push({ key: "support", title: `客服待跟进 ${supportTodo.data} 位`, owner: "客服", href: managesSupport ? SUPPORT_TODO_HOME : PERSONAL_TODO_HOME });
   }
+  const supportRowEnd = supportTodo.error || supportTodo.data ? rows.length : undefined;
   if (devices.error) rows.push({ key: "device", name: "设备数据", reason: devices.error, onRetry: devices.reload });
   else if (devices.data) {
     const deviceRows = [
@@ -218,6 +242,7 @@ export default function CommandCenter() {
     });
   }
 
+  if (extension) rows.splice(supportRowEnd ?? rows.length, 0, ...extension.rows);
   const pendingFailed = rows.flatMap((row) => ("onRetry" in row ? [row.name] : []));
   const pendingRows = rows.length - pendingFailed.length;
   const urgentRows = (riskRow?.tone === "danger" ? 1 : 0) + (!j1.error && backfill?.level === "high" ? 1 : 0);
@@ -226,6 +251,7 @@ export default function CommandCenter() {
     ...(canReadApprovals ? [approvals] : []),
     ...(withdrawHref ? [orphaned, reviewPending] : []),
     ...(supportPolling ? [supportTodo] : []),
+    ...(extension?.reads ?? []),
     ...(blocks.devices ? [devices] : []),
     ...(canReadRiskFeed ? [pendingRisk] : []),
     ...(canShowBankReview ? [topup] : []),
@@ -241,19 +267,20 @@ export default function CommandCenter() {
     || (canReadJ1 && (j1Refreshing || Boolean(j1.error))) || (canConfirmCoverage && (bDomain.loading || Boolean(bDomain.error)));
 
   const businessBlocks = [business, devices, exchangeQueue, referralRewards, promotionRewards];
-  const pageLoading = bDomain.loading || reserve.loading || flows.loading || systemProcessing.loading
+  const extensionReads = extension ? [...extension.reads, ...extension.cardReads] : [];
+  const pageLoading = extensionReads.some(read => read.loading) || bDomain.loading || reserve.loading || flows.loading || systemProcessing.loading
     || topup.loading || businessBlocks.some((block) => block.loading) || pendingLoading
     || yesterday.loading || kpis.loading || redemption.loading;
   const statusLoading = (bDomain.loading && !bDomain.hasData) || pendingLoading
     || [reserve, flows, topup, systemProcessing, ...businessBlocks].some(firstLoad);
   const [readAt, setReadAt] = useState<number | null>(null);
   // 页头时间只在至少一块读到数据时写；全部没读到时只留「刷新」（ST-31）。
-  const anyRead = bDomain.hasData || [reserve, flows, topup, systemProcessing, ...businessBlocks, approvals, reviewPending, orphaned, supportTodo, pendingRisk, yesterday, kpis, redemption].some((block) => block.data !== null);
+  const anyRead = bDomain.hasData || [reserve, flows, topup, systemProcessing, ...businessBlocks, approvals, reviewPending, orphaned, supportTodo, pendingRisk, yesterday, kpis, redemption, ...extensionReads].some((block) => block.data !== null);
   useEffect(() => { if (!pageLoading) setReadAt(anyRead ? Date.now() : null); }, [pageLoading, anyRead]);
   const clock = readAt === null ? null : businessClock(readAt);
   const fundClock = bDomain.readAt === null ? null : businessClock(Date.parse(bDomain.readAt));
   const refresh = () => {
-    setRefreshKey((key) => key + 1);
+    home.refresh();
     if (blocks.fund) void bDomain.reload();
     if (canReadRiskFeed) void pendingRisk.reload();
     if (canReadJ1) {
@@ -381,23 +408,23 @@ export default function CommandCenter() {
     setExportConfirm({ adminId: session.adminId, snapshotJson: pendingExport?.snapshotJson ?? JSON.stringify(snap, null, 2) });
   };
 
-  return (
-    <RdPage className="cc hm-page">
-      <PageHeader
+  const guideContent = getB0PageGuide(blocks, {
+    pending: pendingMode !== "none",
+    openPending: Boolean(rows[0] && !("onRetry" in rows[0]) && rows[0].href),
+    reserveCsv: reach(RESERVE_PAGE) && session.authorities.includes("finance_d3_export"),
+    exportFunds: canExport,
+    switchPage: reach("/emergency/kill-switch"),
+    withdrawalPage: Boolean(withdrawHref),
+    allStockLinks: Boolean(devicesHref && withdrawHref
+      && homeMetricHref("exchange", reach) && homeMetricHref("referral", reach) && homeMetricHref("promotion", reach)),
+    ...polling,
+    kpi: blocks.kpi && !kpis.denied,
+  });
+  const header = (
+    <PageHeader
         pageId="B0"
         title="今日概览"
-        guideContent={getB0PageGuide(blocks, {
-          pending: pendingMode !== "none",
-          openPending: Boolean(rows[0] && !("onRetry" in rows[0]) && rows[0].href),
-          reserveCsv: reach(RESERVE_PAGE) && Boolean(session?.authorities.includes("finance_d3_export")),
-          exportFunds: Boolean(canExport),
-          switchPage: reach("/emergency/kill-switch"),
-          withdrawalPage: Boolean(withdrawHref),
-          allStockLinks: Boolean(devicesHref && withdrawHref
-            && homeMetricHref("exchange", reach) && homeMetricHref("referral", reach) && homeMetricHref("promotion", reach)),
-          ...polling,
-          kpi: blocks.kpi && !kpis.denied,
-        })}
+        guideContent={guideContent}
         actions={canExport && (
           <>
             {/* 不能导出的原因写在按钮旁，不只放悬停（OP-126）。 */}
@@ -416,6 +443,10 @@ export default function CommandCenter() {
           />
         )}
       />
+  );
+  const showFolds = blocks.fund || closedFallback || showsB0Flow(blocks) || blocks.funnel || blocks.newUsers || blocks.kpi;
+  const operations = (
+    <>
       <BDomainWarnings warnings={warnings} />
 
       {showBanner && <HomeStatusBanner sentence={sentence} action={briefAction} reserveFailure={reserveFailure} />}
@@ -475,7 +506,8 @@ export default function CommandCenter() {
         ) : undefined}
       />
 
-      {(blocks.fund || closedFallback || showsB0Flow(blocks) || blocks.funnel || blocks.newUsers || blocks.kpi) && (
+      {extension?.card}
+      {showFolds && (
         <div className="fz" ref={foldsRef}>
           {blocks.fund && (
             <FundFold
@@ -565,6 +597,18 @@ export default function CommandCenter() {
           }}
         />
       )}
-    </RdPage>
+    </>
   );
+
+  if (state.mode === "MANAGED" || state.mode === "PERSONAL") {
+    const Entry = state.mode === "MANAGED" ? ManagedHomeEntry : PersonalHomeEntry;
+    const hasOps = pendingMode !== "none" || showBusiness || showCurrent || showFolds || (canReadDailyReport && !yesterday.denied);
+    return (
+      <RdPage className="sh-page">
+        <Entry {...home} refresh={refresh} guideContent={guideContent} operationsLoading={pageLoading} />
+        {hasOps && <SupportExtraOpsSlot className="cc hm-page">{operations}</SupportExtraOpsSlot>}
+      </RdPage>
+    );
+  }
+  return <RdPage className="cc hm-page">{header}{operations}</RdPage>;
 }

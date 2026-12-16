@@ -5014,7 +5014,8 @@
           "file": "app/components/domain-views/m-view.tsx",
           "positivePatterns": [
             "const generation = mLoadCoordinator\\.current\\.beginConversationSnapshot\\(\\)",
-            "const conversations = await fetchMConversationSnapshot\\(signal, verifySet\\)",
+            "inbox = await fetchInbox\\(query, signal, verifySet \\? mDataRef\\.current\\?\\.inbox : undefined\\)",
+            "const conversations = inbox\\?\\.records \\?\\? await fetchMConversationSnapshot\\(signal, verifySet\\)",
             "if \\(signal\\.aborted\\) return",
             "!mLoadCoordinator\\.current\\.isConversationSnapshotCurrent\\(generation\\) \\|\\| mDataAuthEpoch\\.current !== snapshotAuthEpoch",
             "const generation = mLoadCoordinator\\.current\\.beginFullLoad\\(\\)",
