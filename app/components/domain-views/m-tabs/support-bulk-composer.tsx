@@ -619,7 +619,10 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
   const moneyFields=[["depositMin","累计充值至少"],["depositMax","累计充值至多"],["withdrawalMin","累计提现至少"],["withdrawalMax","累计提现至多"]] as const;
   const uploadPending = uploads.list().find(r => r.actorId === actorId);
   const cancelBlocked=job&&(job.actorId!==actorId?"只有发起人能操作这个批次":!canWrite?"当前账号只能查看":batchReadBlock??(!job.counts.pending?"没有未提交的客户":pending?"先查询原操作":undefined));
-  const retryBlocked=job&&(job.actorId!==actorId?"只有发起人能操作这个批次":!canWrite?"当前账号只能查看":batchReadBlock??(!(job.counts.failed||job.counts.unknown)?"没有失败或结果未知的客户":pending?"先查询原操作":undefined));
+  // 逐客明细分页、可见范围也可能受限：只有读齐全部失败项才能断定不可重试。
+  const noRetryableFailures=job && !job.counts.unknown && recipientPager?.batchId===job.batchId
+    && recipientPager.scope===scopeKey && recipients?.filter(row=>row.state==="FAILED" && !row.retryable).length===job.counts.failed;
+  const retryBlocked=job&&(job.actorId!==actorId?"只有发起人能操作这个批次":!canWrite?"当前账号只能查看":batchReadBlock??(!(job.counts.failed||job.counts.unknown)?"没有失败或结果未知的客户":noRetryableFailures?"没有可重试的客户":pending?"先查询原操作":undefined));
   const mutationBlocked=mutationAction==="cancel"?cancelBlocked:retryBlocked;
   const permissionRefused = pending?.replayRejection === "ADMIN_PERMISSION_DENIED";
   const rejectedCommand = pending?.replayRejection ? pending : null;
