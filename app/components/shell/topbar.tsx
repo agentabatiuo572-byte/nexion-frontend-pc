@@ -247,13 +247,13 @@ function SupportInboxPill({ pending, sessionsReachable }: { pending: SupportPend
   const unread = useSupportUnreadTotal();
   return (
     <span className="admin-topbar-support rd-top-item relative inline-flex items-center gap-2">
-      {sessionsReachable && <Link href="/service/sessions" prefetch={false} title="专属会话 · 未读消息" aria-label={unread > 0 ? `专属会话，${unread} 条未读` : "专属会话"} className="rd-top-link inline-flex items-center gap-1.5">
+      {sessionsReachable && <Link href="/service/sessions" prefetch={true} title="专属会话 · 未读消息" aria-label={unread > 0 ? `专属会话，${unread} 条未读` : "专属会话"} className="rd-top-link inline-flex items-center gap-1.5">
         <Headset size={14} aria-hidden />
         <span className="hidden md:inline">客服</span>
         {unread > 0 && <span className="admin-topbar-support-count rd-top-count font-mono-tabular inline-flex items-center justify-center">{unread}</span>}
       </Link>}
       {pending ? (
-        <Link href="/service/overview" prefetch={false} title="待办客户：待回复、待首次联系、待维护" aria-label={pending === "—" ? undefined : `${pending} 位待办客户`} className="rd-top-link hidden md:inline-flex items-center gap-1">
+        <Link href="/service/overview" prefetch={true} title="待办客户：待回复、待首次联系、待维护" aria-label={pending === "—" ? undefined : `${pending} 位待办客户`} className="rd-top-link hidden md:inline-flex items-center gap-1">
           待办 <span className="rd-top-count font-mono-tabular" data-unknown={pending === "—" ? "" : undefined}>{pending}</span>
         </Link>
       ) : null}

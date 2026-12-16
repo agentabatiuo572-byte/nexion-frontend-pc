@@ -1794,8 +1794,8 @@ export async function sendM5Command(command: M5Command, commandKey: string): Pro
   }
 }
 
-export async function readSupportKnowledge() {
-  const knowledge = assertSupportKnowledgeOverview(await apiRequest<unknown>("/knowledge/overview"));
+export async function readSupportKnowledge(signal?: AbortSignal) {
+  const knowledge = assertSupportKnowledgeOverview(await apiRequest<unknown>("/knowledge/overview", signal ? { signal, priority: "low" } : undefined));
   return { faqs: knowledge.faqs!.map(adaptFaq), faqLastModifiedBy: knowledge.faqLastModifiedBy, sla: knowledge.sla!.map(adaptSla), knowledgeAvailable: true, knowledgeReadAt: Date.now(), knowledgeError: undefined };
 }
 
@@ -1926,11 +1926,11 @@ export async function fetchInbox(query: InboxQuery, signal?: AbortSignal, previo
   return snapshot;
 }
 
-export async function readMContentConversations({ bounded = false, query }: { bounded?: boolean; query?: InboxQuery } = {}): Promise<Pick<MContentData,
+export async function readMContentConversations({ bounded = false, query, signal }: { bounded?: boolean; query?: InboxQuery; signal?: AbortSignal } = {}): Promise<Pick<MContentData,
   "conversations" | "inbox" | "conversationsAvailable" | "conversationsError" | "conversationsDenied" | "conversationsFailure"
 >> {
   // M1 retries include scope checks outside the individual content request timeout.
-  const deadline = bounded ? AbortSignal.timeout(CONTENT_API_TIMEOUT_MS) : undefined;
+  const deadline = bounded ? AbortSignal.timeout(CONTENT_API_TIMEOUT_MS) : signal;
   try {
     const inbox = query ? await fetchInbox(query, deadline) : undefined;
     const conversations = inbox?.records ?? await fetchMConversationSnapshot(deadline, false);
@@ -1951,8 +1951,8 @@ export async function readMContentConversations({ bounded = false, query }: { bo
   }
 }
 
-export async function readSupportTemplates() {
-  const templates = requireSessionTemplateOverview(await apiRequest<unknown>("/session-templates/overview"));
+export async function readSupportTemplates(signal?: AbortSignal) {
+  const templates = requireSessionTemplateOverview(await apiRequest<unknown>("/session-templates/overview", signal ? { signal, priority: "low" } : undefined));
   const scripts = templates.scripts!.map(adaptScript);
   return {
         categories: templates.categories!.map(adaptCategory),
@@ -1981,14 +1981,14 @@ export function canReadScopedSupport(session: AdminSession | null, permission: "
   return Boolean(session?.supportReadModes?.length && session.authorities.includes(permission));
 }
 
-export async function fetchMContentData(onProgress?: (data: MContentData) => void, page?: string, inboxQuery?: InboxQuery): Promise<MContentData> {
+export async function fetchMContentData(onProgress?: (data: MContentData) => void, page?: string, inboxQuery?: InboxQuery, signal?: AbortSignal): Promise<MContentData> {
   const mContentSessionKey = currentMContentSessionKey();
   let snapshot = initialMContentData();
   const { session } = useAdminAuth.getState();
   const authorities = session?.authorities ?? [];
   const canReadConversations = canReadScopedSupport(session, "service_m3_read");
   const publish = (patch: Partial<MContentData>, warning?: string) => {
-    if (!isMContentSessionCurrent(mContentSessionKey)) return;
+    if (signal?.aborted || !isMContentSessionCurrent(mContentSessionKey)) return;
     const loadWarnings = warning && !snapshot.loadWarnings.includes(warning)
       ? [...snapshot.loadWarnings, warning]
       : snapshot.loadWarnings;
@@ -2003,7 +2003,7 @@ export async function fetchMContentData(onProgress?: (data: MContentData) => voi
       publish({ conversations: [], conversationsAvailable: false, conversationsFailure: "permission", transferTargets: [] });
       return;
     }
-    const result = await readMContentConversations({ query: inboxQuery });
+    const result = await readMContentConversations({ query: inboxQuery, signal });
     publish(result, result.conversationsAvailable ? undefined : "会话数据");
   })();
 
@@ -2022,7 +2022,7 @@ export async function fetchMContentData(onProgress?: (data: MContentData) => voi
     // The M3 transfer dialog depends only on the validated support-agent
     // overview.  Start the unrelated load-config read concurrently, but never
     // make a usable transfer target wait for it to settle.
-    const loadConfigTask: Promise<PromiseSettledResult<Record<string, unknown>>> | null = page === "M1" ? null : apiRequest<Record<string, unknown>>("/tickets/load-config")
+    const loadConfigTask: Promise<PromiseSettledResult<Record<string, unknown>>> | null = page === "M1" ? null : apiRequest<Record<string, unknown>>("/tickets/load-config", { signal })
       .then((value) => ({ status: "fulfilled", value }) as const)
       .catch((reason: unknown) => ({ status: "rejected", reason }) as const);
     const roster = await readMContentRoster();
@@ -2067,7 +2067,7 @@ export async function fetchMContentData(onProgress?: (data: MContentData) => voi
       return;
     }
     try {
-      publish(await readSupportKnowledge());
+      publish(await readSupportKnowledge(signal));
     } catch (error) {
       publish({ faqs: [], sla: [], knowledgeAvailable: false, knowledgeError: displayAdminReadError(error) }, "响应时限");
     }
@@ -2079,7 +2079,7 @@ export async function fetchMContentData(onProgress?: (data: MContentData) => voi
       return;
     }
     try {
-      publish(await readSupportTemplates());
+      publish(await readSupportTemplates(signal));
     } catch {
       publish({
         categories: [],
@@ -2096,12 +2096,12 @@ export async function fetchMContentData(onProgress?: (data: MContentData) => voi
   const m3RuntimeTask = (async () => {
     if (!canReadConversations) return;
     try {
-      const transferTargets = await apiRequest<Array<Record<string, unknown>>>("/conversations/transfer-targets");
+      const transferTargets = await apiRequest<Array<Record<string, unknown>>>("/conversations/transfer-targets", { signal });
       if (authorities.includes("service_m5_read")) {
         publish({ transferTargets: Array.isArray(transferTargets) ? transferTargets : [] });
         return;
       }
-      const runtime = await apiRequest<SessionTemplateOverview>("/session-templates/runtime");
+      const runtime = await apiRequest<SessionTemplateOverview>("/session-templates/runtime", { signal });
       publish({
         transferTargets: Array.isArray(transferTargets) ? transferTargets : [],
         workbenchPolicy: { timeoutFallback: bool(runtime.workbenchPolicy?.timeoutFallback, false) ? "on" : "off" },

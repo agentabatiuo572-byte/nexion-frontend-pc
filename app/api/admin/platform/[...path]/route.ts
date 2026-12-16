@@ -1,4 +1,6 @@
 import { cookies } from "next/headers";
+import { gzip } from "node:zlib";
+import { promisify } from "node:util";
 import { ADMIN_TOKEN_COOKIE, requirePasswordChangeCleared } from "@/lib/admin/require-password-change-cleared";
 import { boundedUpload } from "@/lib/admin/support-image-proxy";
 import { avatarProxyRoute, avatarGender, avatarKey, selfAvatarSaveInput } from "@/lib/admin/account-avatar-contract";
@@ -318,6 +320,16 @@ async function proxy(request: Request, context: RouteContext) {
     const exportMasking = upstream.headers.get("X-Export-Masking");
     if (path.join("/") === "audit/exports" && exportMasking) {
       responseHeaders.set("X-Export-Masking", exportMasking);
+    }
+    if (request.method === "GET" && path.join("/") === "audit/overview" && request.headers.get("X-Support-Bell") === "1"
+        && upstream.status === 200 && !upstream.headers.has("Content-Encoding")
+        && /(?:^|,)\s*gzip\s*(?:;\s*q=1(?:\.0{0,3})?\s*)?(?:,|$)/i.test(request.headers.get("Accept-Encoding") ?? "")) {
+      // Preserve the original JSON bytes, including high-precision monetary values.
+      const compressed = await promisify(gzip)(new Uint8Array(await upstream.arrayBuffer()), { level: 1 });
+      responseHeaders.delete("Content-Length");
+      responseHeaders.set("Content-Encoding", "gzip");
+      responseHeaders.set("Vary", "X-Support-Bell, Accept-Encoding");
+      return new Response(new Uint8Array(compressed), { headers: responseHeaders });
     }
     return new Response(await upstream.arrayBuffer(), {
       status: upstream.status,

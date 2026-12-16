@@ -193,6 +193,7 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
   const [mError, setMError] = useState<string | null>(null);
   const [uiParams, setUiParams] = useState<Record<string, string>>({});
   const mLoadCoordinator = useRef(new MDomainLoadCoordinator());
+  const pageReads = useRef<AbortController | null>(null);
   const m1LiveReads = useRef<Partial<Record<M1LiveSource, { pending?: Promise<void>; result?: Partial<MContentData> }>>>({});
   const [liveSourceRefreshing, setLiveSourceRefreshing] = useState<MCtx["liveSourceRefreshing"]>({});
   const mDataAuthEpoch = useRef<number | null>(null);
@@ -210,10 +211,13 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
   const reloadMContent = useCallback(async () => {
     if (currentAuthEpoch.current !== authEpoch) return;
     const generation = mLoadCoordinator.current.beginFullLoad();
+    pageReads.current?.abort();
+    const controller = tab === "M1" || tab === "M3" ? new AbortController() : null;
+    pageReads.current = controller;
     const liveReads: typeof m1LiveReads.current = {};
     m1LiveReads.current = liveReads;
     if (tab === "M1" || tab === "M3") setLiveSourceRefreshing({});
-    const isCurrent = () => currentAuthEpoch.current === authEpoch
+    const isCurrent = () => !controller?.signal.aborted && currentAuthEpoch.current === authEpoch
       && mLoadCoordinator.current.isFullLoadCurrent(generation);
     // A targeted re-read may finish before the remaining full-load tasks.
     // Their progress must not replace a newer result for either M1 source.
@@ -238,7 +242,7 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
       const next = await fetchMContentData((partial) => {
         if (!isCurrent()) return;
         applySnapshot(partial);
-      }, tab, inboxQuery(tab, useAdminAuth.getState().session?.adminId));
+      }, tab, inboxQuery(tab, useAdminAuth.getState().session?.adminId), controller?.signal);
       if (!isCurrent()) return;
       applySnapshot(next);
       setMError(null);
@@ -305,6 +309,7 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
 
   useEffect(() => {
     void reloadMContent();
+    return () => pageReads.current?.abort();
   }, [authEpoch, reloadMContent]);
 
   const invalidateScope = useCallback((conversationNo?: string, customerId?: string, notice?: SupportScopeNotice, changedAssignmentKey?: string,

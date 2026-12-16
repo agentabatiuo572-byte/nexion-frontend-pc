@@ -238,7 +238,9 @@ async function proxy(request: Request, context: RouteContext) {
       return new Response(imageBody, { status: upstream.status, headers: responseHeaders });
     }
     if (request.method === "GET" && upstream.status === 200 && upstreamType.includes("application/json") &&
-        (targetPath === "/api/admin/content/conversations/inbox" || targetPath === "/api/admin/content/support-workbench/analytics")) {
+        ["/api/admin/content/conversations/inbox", "/api/admin/content/conversations/inbox/previews",
+          "/api/admin/content/support-workbench/analytics", "/api/admin/content/support-agents",
+          "/api/admin/content/knowledge/overview"].includes(targetPath)) {
       const bytes = new Uint8Array(await upstream.arrayBuffer());
       const headers = new Headers({ "Content-Type": upstreamType, "Cache-Control": "no-store", Vary: "Accept-Encoding",
         "Server-Timing": `upstream;dur=${(performance.now() - started).toFixed(1)}` });
