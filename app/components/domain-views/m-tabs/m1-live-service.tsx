@@ -51,6 +51,11 @@ export function M1LiveService({ ctx, sessionsReachable, alertMinutes = ctx.unbou
   const loading = !failed && (!conversationsReady && !conversationsDenied || roster.state === "loading" || agentsFailed && rosterRetrying);
   const unknown = conversationsDenied || failed || loading;
   const facts = useMemo(() => {
+    const summary = ctx.pget("I.session.summary");
+    if (summary) {
+      const { waiting, unassigned, oldest } = JSON.parse(summary) as { waiting: number; unassigned: number; oldest: number | null };
+      return { waiting, unassigned, oldest: oldest === null ? null : now - oldest, agents: availableSupportRoster(ctx).rows.length };
+    }
     const convos = parse<SessionConvo>(ctx.pget("I.session.convos")).filter((row) => !row.robot && !row.archived && (row.pendingReplyCount ?? 0) > 0);
     const customers = (rows: SessionConvo[]) => new Set(rows.map((row) => String(row.customerId ?? row.id))).size;
     const waiting = convos.filter((row) => !row.ownerUnbound), unassigned = convos.filter((row) => row.ownerUnbound);

@@ -1,4 +1,6 @@
 import { cookies } from "next/headers";
+import { gzip } from "node:zlib";
+import { promisify } from "node:util";
 import { ADMIN_TOKEN_COOKIE, requirePasswordChangeCleared } from "@/lib/admin/require-password-change-cleared";
 import { boundedUpload } from "@/lib/admin/support-image-proxy";
 import { paymentPasswordSupportRoute } from "@/lib/admin/payment-password-routes";
@@ -6,6 +8,7 @@ import { EXPECTED_ADMIN_ID_HEADER } from "@/lib/admin/support-self-contract";
 
 const BACKEND_BASE_URL = process.env.NEXION_BACKEND_URL || "http://127.0.0.1:8110";
 const IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
+const gzipJson = promisify(gzip);
 const DEFAULT_UPLOAD_TRANSPORT_MAX_BYTES = 32 * 1024 * 1024;
 // 20 MB 的 PDF 加上表单字段与 multipart 边界。
 const TRUST_DOCUMENT_UPLOAD_MAX_BYTES = 21 * 1024 * 1024;
@@ -143,6 +146,7 @@ async function proxy(request: Request, context: RouteContext) {
 
   try {
     request.signal.throwIfAborted();
+    const started = performance.now();
     const upstream = await fetch(`${BACKEND_BASE_URL}${targetPath}${sourceUrl.search}`, {
       method: request.method,
       headers,
@@ -232,6 +236,19 @@ async function proxy(request: Request, context: RouteContext) {
         if (value) responseHeaders.set(name, value);
       }
       return new Response(imageBody, { status: upstream.status, headers: responseHeaders });
+    }
+    if (request.method === "GET" && upstream.status === 200 && upstreamType.includes("application/json") &&
+        (targetPath === "/api/admin/content/conversations/inbox" || targetPath === "/api/admin/content/support-workbench/analytics")) {
+      const bytes = new Uint8Array(await upstream.arrayBuffer());
+      const headers = new Headers({ "Content-Type": upstreamType, "Cache-Control": "no-store", Vary: "Accept-Encoding",
+        "Server-Timing": `upstream;dur=${(performance.now() - started).toFixed(1)}` });
+      const outcome = upstream.headers.get("X-Nexion-Upstream-Outcome");
+      if (outcome) headers.set("X-Nexion-Upstream-Outcome", outcome);
+      if (bytes.length > 2048 && /(?:^|,)\s*gzip\s*(?:;\s*q=1(?:\.0{0,3})?\s*)?(?:,|$)/i.test(request.headers.get("Accept-Encoding") ?? "")) {
+        headers.set("Content-Encoding", "gzip");
+        return new Response(new Uint8Array(await gzipJson(bytes, { level: 1 })), { headers });
+      }
+      return new Response(bytes, { headers });
     }
     return new Response(await upstream.text(), {
       status: upstream.status,

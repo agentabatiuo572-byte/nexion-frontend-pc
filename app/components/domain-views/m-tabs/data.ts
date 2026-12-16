@@ -236,6 +236,7 @@ export type SessionConvo = {
   writeState?: ConversationWriteState | null;
   historyTruncated?: boolean; // Only false confirms a loaded detail covers the complete history.
   lastPreview?: string;
+  previewId?: number; // Text not included in the index. Resolve only for a visible row at this version.
   lastPublicMessageId?: number | null; // Positive = public message exists; zero = empty; missing/null = unknown.
   lastMessageKind?: SessionMsg["kind"];
   customer?: string;   // 接待的终端用户昵称(对话主角;agentName 为坐席)

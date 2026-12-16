@@ -22,6 +22,7 @@ import {
   buildMLegacyParams,
   canReadScopedSupport,
   explicitMContentRejectionCode,
+  fetchInbox,
   fetchMConversationSnapshot,
   fetchMConversationDetail,
   fetchM3CustomerConversations,
@@ -106,6 +107,12 @@ function readDockUi(adminId: number): Record<string, string> {
       .filter((key) => typeof saved[key] === "string")
       .map((key) => [key, saved[key]]));
   } catch { return {}; }
+}
+
+function inboxQuery(tab: string, adminId?: number) {
+  if (tab === "M3") return { summaryOnly: false };
+  if (tab !== "M1" || !adminId) return undefined;
+  return { summaryOnly: true, dock: readDockUi(adminId)[DOCK_LAST_KEY] };
 }
 
 function saveDockUi(adminId: number, params: Record<string, string>) {
@@ -228,7 +235,7 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
       const next = await fetchMContentData((partial) => {
         if (!isCurrent()) return;
         applySnapshot(partial);
-      }, tab);
+      }, tab, inboxQuery(tab, useAdminAuth.getState().session?.adminId));
       if (!isCurrent()) return;
       applySnapshot(next);
       setMError(null);
@@ -253,7 +260,7 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
     const conversationGeneration = source === "conversations" ? mLoadCoordinator.current.beginConversationSnapshot() : undefined;
     const completeRead = async () => {
       try {
-        const result = source === "conversations" ? await readMContentConversations({ bounded: true }) : await readMContentRoster(true);
+        const result = source === "conversations" ? await readMContentConversations({ bounded: true, query: inboxQuery(tab, auth.session?.adminId) }) : await readMContentRoster(true);
         if (reads !== m1LiveReads.current || useAdminAuth.getState().authEpoch !== authEpoch) return;
         if (conversationGeneration && !mLoadCoordinator.current.isConversationSnapshotCurrent(conversationGeneration)) return;
         read.result = result;
@@ -338,6 +345,7 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
     window.dispatchEvent(new CustomEvent("support-scope-invalidated", { detail: { conversationNo, customerId, cleared, changedAssignmentKey } }));
     setMData((previous) => previous ? {
       ...previous,
+      inbox: undefined,
       conversations: previous.conversations.filter((conversation) =>
         conversationNo || customerId
           ? conversation.id !== conversationNo && conversation.customerId !== customerId
@@ -374,7 +382,23 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
     }
     const generation = mLoadCoordinator.current.beginConversationSnapshot();
     const snapshotAuthEpoch = authEpoch;
-    const conversations = await fetchMConversationSnapshot(signal, verifySet);
+    const query = inboxQuery(tab, session?.adminId);
+    let inbox: MContentData["inbox"];
+    if (query) {
+      try {
+        inbox = await fetchInbox(query, signal, verifySet ? mDataRef.current?.inbox : undefined);
+      } catch (cause) {
+        if (!signal.aborted && mLoadCoordinator.current.isConversationSnapshotCurrent(generation)
+            && useAdminAuth.getState().authEpoch === snapshotAuthEpoch && cause instanceof MContentReadError
+            && (cause.status === 403 || cause.apiCode === 403)) {
+          setMData(previous => previous && { ...previous, inbox: undefined, conversations: [],
+            conversationsAvailable: false, conversationsDenied: true, conversationsFailure: "permission" });
+          setConversationSnapshotRevision(revision => revision + 1);
+        }
+        throw cause;
+      }
+    }
+    const conversations = inbox?.records ?? await fetchMConversationSnapshot(signal, verifySet);
     if (signal.aborted) return;
     if (!mLoadCoordinator.current.isConversationSnapshotCurrent(generation) || mDataAuthEpoch.current !== snapshotAuthEpoch) {
       throw new Error("M3_CONVERSATION_SNAPSHOT_SUPERSEDED");
@@ -384,7 +408,7 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
     // Replace the scoped snapshot; never merge prior details (a scope change must not keep old private detail).
     // The open thread keeps its last loaded messages on screen while the detail reloads (M-9, m3-dedicated-chat).
     setMData((previous) => previous
-      ? { ...previous, conversations, conversationsAvailable: true }
+      ? { ...previous, conversations, inbox, conversationsAvailable: true, conversationsError: undefined, conversationsFailure: undefined, conversationsDenied: false }
       : previous);
     if (!session?.adminId) return;
     const revoked = await revokedPrivateTargets(session.adminId, previousThreads, conversations, signal);
@@ -436,7 +460,7 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
       if (signal) return true as const;
       await reconcileConversationSnapshot(new AbortController().signal);
     };
-    if (!row?.customerId) return requireSnapshot();
+    if (tab === "M1" || !row?.customerId) return requireSnapshot();
     const customerId = row.customerId;
     const reads = customerReads.current;
     const running = reads.get(customerId);
@@ -458,11 +482,12 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
         })) return requireSnapshot();
         setMData(previous => previous && {
           ...previous,
+          inbox: undefined,
           conversations: previous.conversations.map(conversation => {
             const updated = byNo.get(conversation.id);
             return updated && conversation.customerId === customerId && conversation.ownerAdminId === updated.ownerAdminId
               && conversation.assignmentId === updated.assignmentId && conversation.version <= updated.version
-              ? { ...conversation, ...updated, robot: Boolean(updated.robot ?? conversation.robot), messages: conversation.messages, profile: conversation.profile,
+              ? { ...conversation, ...updated, previewId: undefined, robot: Boolean(updated.robot ?? conversation.robot), messages: conversation.messages, profile: conversation.profile,
                 customer: conversation.customer, detailReady: conversation.id !== no && updated.version === conversation.version && conversation.detailReady,
                 writeState: conversation.status === updated.status ? conversation.writeState : undefined }
               : conversation;
@@ -476,7 +501,7 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
     } finally {
       if (reads.get(customerId) === entry) reads.delete(customerId);
     }
-  }, [authEpoch, invalidateScope, reconcileConversationSnapshot]);
+  }, [authEpoch, invalidateScope, reconcileConversationSnapshot, tab]);
 
   const applyReplySnapshot = (no: string, receipt: unknown) => {
     const updated = parseM3ReplySnapshot(receipt);
@@ -490,7 +515,7 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
       conversations: previous.conversations.map(row => row.id === no && row.customerId === updated.customerId
         && row.ownerAdminId === updated.ownerAdminId && row.assignmentId === original.assignmentId && row.version < updated.version
         ? { ...row, detailReady: false, version: updated.version, lastTs: updated.lastTs, lastHumanTs: updated.lastHumanTs, lastPublicMessageId: updated.lastPublicMessageId,
-          lastPreview: updated.lastPreview, lastMessageKind: updated.lastMessageKind, unread: updated.unread,
+          lastPreview: updated.lastPreview, previewId: undefined, lastMessageKind: updated.lastMessageKind, unread: updated.unread,
           pendingReplyCount: updated.pendingReplyCount, pendingReplySince: updated.pendingReplySince, status: updated.status, robot: Boolean(updated.robot || row.robot) }
         : row),
     });
