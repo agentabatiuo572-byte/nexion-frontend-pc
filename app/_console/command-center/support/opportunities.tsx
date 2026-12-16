@@ -288,14 +288,14 @@ export function SupportOpportunities({
       );
     } else {
       const growthGridTemplate = [
-        "minmax(140px, 1fr)",
-        ...(showAdvisorColumn ? ["minmax(116px, clamp(116px, 100% - 858px, 210px))"] : []),
+        "minmax(160px, 1fr)",
+        ...(showAdvisorColumn ? ["minmax(116px, clamp(116px, 100% - 874px, 210px))"] : []),
         "110px",
         "110px",
         "128px",
-        "132px",
+        "110px",
         "104px",
-        "134px",
+        "112px",
       ].join(" ");
       panelBody = (
         <div className="sh-table-wrap">
@@ -388,14 +388,14 @@ export function SupportOpportunities({
       );
     } else {
       const teamGridTemplate = [
-        "minmax(158px, 1fr)",
-        ...(showAdvisorColumn ? ["minmax(132px, clamp(132px, 100% - 842px, 210px))"] : []),
+        "minmax(160px, 1fr)",
+        ...(showAdvisorColumn ? ["minmax(132px, clamp(132px, 100% - 860px, 210px))"] : []),
         "112px",
         "130px",
         "134px",
         "68px",
         "104px",
-        "136px",
+        "112px",
       ].join(" ");
       panelBody = (
         <div className="sh-table-wrap">
