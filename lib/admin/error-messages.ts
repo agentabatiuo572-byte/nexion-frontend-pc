@@ -2133,6 +2133,7 @@ export const ADMIN_ERROR_MESSAGES: Record<string, string> = {
   AMBASSADOR_POLICY_DEFAULT_BUDGET_INVALID: "默认预算须落在至少一个分类的预算范围内，最多保留六位小数。",
   AMBASSADOR_POLICY_BUCKETS_INVALID: "分类预算或文案不符合要求，请检查各分类的上下限和文案。",
   F4_LEADERBOARD_PAUSED: "排行榜已暂停，未执行派奖；恢复后请重新确认。",
+  F5_EXPORT_ORIGINAL_NOT_AVAILABLE: "原文件取不回，要重新导出。",
   F5_EXPORT_ROW_LIMIT_EXCEEDED: "当前筛选结果超过 5 万行，请缩小类型、币种、用户群或状态范围后重新导出。",
   F5_EXPORT_SIZE_LIMIT_EXCEEDED: "当前筛选生成的文件超过 10 MB，请缩小筛选范围后重新导出。",
   F5_EXPORT_SOURCE_CHANGED_RETRY: "导出期间奖励数据发生变化，本次未提供不完整文件；请保持筛选条件并重新导出。",
