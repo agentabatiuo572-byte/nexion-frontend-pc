@@ -582,7 +582,9 @@ export function M6Leaderboard() {
   const pages = pagerData ? Math.max(1, Math.ceil(pagerData.matched / pagerData.pageSize)) : 1;
   const hasOtherPeriod = board !== "customers" && (rangeAvailable || (options?.selectableMonths.length ?? 0) > 1);
   // 空表说清什么时候会有人，再给一个下一步（ST-33、DP-42）：有筛选时就是「清除筛选」。
-  const emptyWhen = "当前范围暂无参榜客服。有客服资格的客服会在下一版榜单发布后出现在这里。";
+  // 参榜看时间段内有没有服务资格：还没结束的时间段才会有人在下一版出现，已结束的不承诺。
+  const ongoing = board === "customers" || (rangeAvailable ? period.to >= today : !periodFiltered);
+  const emptyWhen = ongoing ? "当前范围暂无参榜客服。有服务资格的客服会在下一版榜单发布后出现在这里。" : "当前范围没有参榜客服。";
   const emptyNext = filtered
     ? <span className="m6-empty"><span>{emptyWhen}</span><button type="button" className="rd-link" disabled={rereading} onClick={clearFilters}>清除筛选</button></span>
     : `${emptyWhen}${hasOtherPeriod ? `可换个${rangeAvailable ? "时间段" : "月份"}再看。` : ""}`;
