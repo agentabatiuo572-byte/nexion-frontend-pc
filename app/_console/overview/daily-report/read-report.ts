@@ -113,6 +113,9 @@ export function useReportReads(onForbidden: (area: "read" | "calendar") => Promi
       publishSnapshot(null);
       setLoadedClock(null);
       setBody({ kind: "loading", switching: mode === "switch" });
+    } else {
+      // 从读取失败重读（含备注抽屉补读到日历后）：等回包期间写加载中，不再留着旧的失败说明（ST-31）。
+      setBody(current => current.kind === "calendar-error" || current.kind === "error" ? { kind: "loading", switching: false } : current);
     }
     let config = calendarRef.current;
     if (!config || rereadCalendar) {
