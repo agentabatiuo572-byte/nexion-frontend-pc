@@ -164,11 +164,13 @@ export function I9ImportantNotices({ toast }: { toast: (text: string, kind?: Toa
     const id = ++overviewRead.current;
     try {
       const data = await fetchNoticeOverview(actorId, saved);
-      if (!current() || id !== overviewRead.current) return;
+      if (!current()) return;
+      if (id !== overviewRead.current) return "superseded";
       accept(data);
       return data;
     } catch (cause) {
-      if (!current() || id !== overviewRead.current) return;
+      if (!current()) return;
+      if (id !== overviewRead.current) return "superseded";
       if (noticeFailure(cause).kind === "access") return deny(true);
       latest.current = null;
       if (saved) {
@@ -190,7 +192,7 @@ export function I9ImportantNotices({ toast }: { toast: (text: string, kind?: Toa
     refreshJournal(n => n + 1);
     const data = await readOverview();
     // 重新进页、手动刷新都不复用上次查无的结论，不自动重发。
-    if (data && checkOriginals) for (const command of pendingNoticeCommands(actorId)) void recover(command, false);
+    if (data && data !== "superseded" && checkOriginals) for (const command of pendingNoticeCommands(actorId)) void recover(command, false);
   }
 
   useEffect(() => {
@@ -210,8 +212,10 @@ export function I9ImportantNotices({ toast }: { toast: (text: string, kind?: Toa
   }, [deadline]);
 
   async function saved(record: NoticeCommand) {
-    const data = await readOverview(record);
-    if (!current() || data === undefined) return;
+    // 这次读回被更晚的读取顶掉时，命令照样结清，列表等那次更晚的读取。
+    const read = await readOverview(record);
+    if (!current() || read === undefined) return;
+    const data = read === "superseded" ? null : read;
     const key = record.base.eventKey;
     if (record.queryOnly === "mismatch") {
       // 查回的是另一份内容，不能清掉本次未保存的编辑（包括已关掉抽屉的情况）。
@@ -276,7 +280,7 @@ export function I9ImportantNotices({ toast }: { toast: (text: string, kind?: Toa
     setConflict({ ...step, refreshing: true, refreshError: null });
     const data = await readOverview();
     if (!current()) return;
-    if (!data) {
+    if (!data || data === "superseded") {
       setConflict(old => old?.step === "notice" && old.eventKey === eventKey ? { ...old, refreshing: false } : old);
       return;
     }

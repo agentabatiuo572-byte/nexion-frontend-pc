@@ -15,6 +15,7 @@ import {
   Explain,
   Fact,
   Facts,
+  Fold,
   IrreversibleTag,
   Modal,
   Notice,
@@ -1169,6 +1170,11 @@ export function I9View({
                           核实后解除
                         </Button>
                       )}
+                    </div>
+                    <div className="i9-rcv-tech">
+                      <Fold inset title="技术信息" summary="操作编号">
+                        <Facts><Fact k="操作编号"><span data-mono>{rec.id}</span></Fact></Facts>
+                      </Fold>
                     </div>
                   </div>
                 );

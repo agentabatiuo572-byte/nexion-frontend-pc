@@ -259,6 +259,11 @@
   flex: none;
 }
 
+.i9-rcv-tech {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
 .i9-rcv-note {
   margin: 10px 0 0;
   font-size: var(--rd-text-aux);
