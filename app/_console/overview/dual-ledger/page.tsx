@@ -551,7 +551,7 @@ export default function DualLedgerPage() {
       } finally { syncPending(); }
       const success = current.kind === "threshold" ? "红线和健康线已更新"
         : current.kind === "injection" ? "储备注入已登记" : "覆盖率告警已标记为已处理";
-      setToast(success, "success");
+      // 成功只提示一次（ST-57）：读回后用读回的数提示，读不回才用提交成功句。
       setActionConfirm(null);
       const refreshed = await refreshB1();
       if (refreshed) setToast(current.kind === "threshold"

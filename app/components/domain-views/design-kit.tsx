@@ -2002,6 +2002,8 @@ export function BusinessFormBlock({ spec, value, attempted = false, onChange, on
   const [assetNames, setAssetNames] = useState<Record<string, string>>({});
   const [assetErrors, setAssetErrors] = useState<Record<string, string>>({});
   const assetInputs = useRef<Record<string, HTMLInputElement | null>>({});
+  // 上传请求失败的那张图留着，重试用同一个文件（OP-113）。
+  const assetFiles = useRef<Record<string, File>>({});
   const latestValueRef = useRef(value);
   useEffect(() => { latestValueRef.current = value; }, [value]);
   const set = (key: string, v: string) => {
@@ -2191,6 +2193,35 @@ export function BusinessFormBlock({ spec, value, attempted = false, onChange, on
                 {error && <div role="alert" className="rd-form-error">{error}</div>}
               </div>
             );
+            function uploadAsset(file: File) {
+              setAssetErrors((current) => ({ ...current, [f.key]: "" }));
+              onUploadStateChange(f.key, "uploading");
+              setAssetUploading((current) => ({ ...current, [f.key]: true }));
+              const upload = f.uploadPurpose === "vietqr-receipt"
+                ? uploadD1VietQrReceiptEvidence(file)
+                : uploadAdminMedia(file, {
+                    domain: f.uploadDomain ?? "shared",
+                    usage: f.uploadUsage ?? "general",
+                    entityType: "MEDIA_ASSET",
+                    operator: f.uploadOperator,
+                    uploadTarget: f.uploadTarget,
+                  });
+              void upload.then((asset) => {
+                delete assetFiles.current[f.key];
+                set(f.key, asset.assetId);
+                setAssetNames((current) => ({ ...current, [f.key]: file.name }));
+                onUploadStateChange(f.key, undefined);
+              }).catch((error) => {
+                assetFiles.current[f.key] = file;
+                onUploadStateChange(f.key, "failed");
+                setAssetErrors((current) => ({
+                  ...current,
+                  [f.key]: displayAdminError(error),
+                }));
+              }).finally(() => {
+                setAssetUploading((current) => ({ ...current, [f.key]: false }));
+              });
+            }
             if (f.inputKind === "asset-upload") return (
               <div key={f.key} className="rd-form-field" style={span}>
                 <label className="rd-form-label" htmlFor={id}>{f.label}{f.required !== false ? <span className="rd-form-required" aria-hidden="true">*</span> : <span className="rd-form-hint">选填</span>}{f.explain && <Explain label={`${f.label}的说明`} content={f.explain} />}</label>
@@ -2207,6 +2238,7 @@ export function BusinessFormBlock({ spec, value, attempted = false, onChange, on
                   onChange={(event) => {
                     const file = event.target.files?.[0];
                     event.target.value = "";
+                    delete assetFiles.current[f.key];
                     setAssetErrors((current) => ({ ...current, [f.key]: "" }));
                     if (!file) {
                       onUploadStateChange(f.key, undefined);
@@ -2217,46 +2249,30 @@ export function BusinessFormBlock({ spec, value, attempted = false, onChange, on
                       setAssetErrors((current) => ({ ...current, [f.key]: "请选择允许的图片格式，大小不超过 10 MB。" }));
                       return;
                     }
-                    onUploadStateChange(f.key, "uploading");
-                    setAssetUploading((current) => ({ ...current, [f.key]: true }));
-                    const upload = f.uploadPurpose === "vietqr-receipt"
-                      ? uploadD1VietQrReceiptEvidence(file)
-                      : uploadAdminMedia(file, {
-                          domain: f.uploadDomain ?? "shared",
-                          usage: f.uploadUsage ?? "general",
-                          entityType: "MEDIA_ASSET",
-                          operator: f.uploadOperator,
-                          uploadTarget: f.uploadTarget,
-                        });
-                    void upload.then((asset) => {
-                      set(f.key, asset.assetId);
-                      setAssetNames((current) => ({ ...current, [f.key]: file.name }));
-                      onUploadStateChange(f.key, undefined);
-                    }).catch((error) => {
-                      onUploadStateChange(f.key, "failed");
-                      setAssetErrors((current) => ({
-                        ...current,
-                        [f.key]: displayAdminError(error),
-                      }));
-                    }).finally(() => {
-                      setAssetUploading((current) => ({ ...current, [f.key]: false }));
-                    });
+                    uploadAsset(file);
                   }}
                 />
                 <div className="rd-form-help">
-                  {assetUploading[f.key] ? "正在上传并校验图片…" : assetNames[f.key] ? `已上传：${assetNames[f.key]}` : (f.help ?? "请上传清晰的银行回单截图")}
+                  {assetUploading[f.key] ? "正在上传并校验图片…" : assetNames[f.key] ? `已上传：${assetNames[f.key]}` : assetErrors[f.key] && assetFiles.current[f.key] ? `没有上传成功：${assetFiles.current[f.key].name}` : (f.help ?? "请上传清晰的银行回单截图")}
                 </div>
                 {assetErrors[f.key] && <div role="alert" className="rd-form-error">{assetErrors[f.key]}</div>}
                 {!assetErrors[f.key] && !assetUploading[f.key] && error && <div role="alert" className="rd-form-error">{error}</div>}
                 {!assetUploading[f.key] && (value[f.key] || assetNames[f.key] || assetErrors[f.key]) && (
-                  <div><RdButton size="sm" onClick={(event) => {
-                    event.preventDefault();
-                    set(f.key, "");
-                    setAssetNames((current) => ({ ...current, [f.key]: "" }));
-                    setAssetErrors((current) => ({ ...current, [f.key]: "" }));
-                    if (assetInputs.current[f.key]) assetInputs.current[f.key]!.value = "";
-                    onUploadStateChange(f.key, undefined);
-                  }}>{f.required === false ? "移除图片" : "清除图片并重新上传"}</RdButton></div>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--rd-space-2)" }}>
+                    {assetErrors[f.key] && assetFiles.current[f.key] && <RdButton size="sm" onClick={(event) => {
+                      event.preventDefault();
+                      uploadAsset(assetFiles.current[f.key]);
+                    }}>重新上传这张图片</RdButton>}
+                    <RdButton size="sm" onClick={(event) => {
+                      event.preventDefault();
+                      set(f.key, "");
+                      setAssetNames((current) => ({ ...current, [f.key]: "" }));
+                      setAssetErrors((current) => ({ ...current, [f.key]: "" }));
+                      delete assetFiles.current[f.key];
+                      if (assetInputs.current[f.key]) assetInputs.current[f.key]!.value = "";
+                      onUploadStateChange(f.key, undefined);
+                    }}>{f.required === false ? "移除图片" : assetFiles.current[f.key] ? "换一张图片" : "清除图片并重新上传"}</RdButton>
+                  </div>
                 )}
               </div>
             );
