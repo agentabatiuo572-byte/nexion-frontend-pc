@@ -466,7 +466,16 @@ function M5PreviewScene({
   const [modalOpen, setModalOpen] = useState(isModal);
 
   useEffect(() => {
+    // 样张里的正式弹窗仍用同一套理由校验；挂载前只替换它的只读政策，离开样张即还原。
+    const originalFetch = window.fetch;
+    window.fetch = (input, init) => {
+      if (input === "/api/admin/platform/audit/reason-policy" && (!init?.method || init.method === "GET")) {
+        return Promise.resolve(Response.json({ code: 0, data: { minChars: 8, maxChars: 200, sourceKey: "admin.a2.reason_min_chars" } }));
+      }
+      return originalFetch(input, init);
+    };
     setMounted(true);
+    return () => { window.fetch = originalFetch; };
   }, []);
 
   useEffect(() => {
@@ -486,7 +495,8 @@ function M5PreviewScene({
   const isLoading = state === "roster-loading";
   const isError = state === "roster-error";
   const isEmpty = state === "roster-empty";
-  const isPending = state === "roster-pending";
+  const modalPending = modalConfig?.pending;
+  const isPending = state === "roster-pending" || Boolean(modalPending);
 
   const agents: MSupportAgent[] = useMemo(() => {
     if (modalConfig) return modalConfig.rosterAgents;
@@ -499,45 +509,42 @@ function M5PreviewScene({
 
   const showOpCol = !isReadonly;
   const columns = showOpCol ? 7 : 6;
-  const pendingIds = isPending ? new Set([10231, 10263]) : new Set<number>();
+  const pendingIds = new Set(modalPending && modalConfig ? [modalConfig.agent.adminId] : isPending ? [10231, 10263] : []);
+  const retryPending = () => modalPending ? setModalOpen(true) : onToast("已触发按原操作重试（样张）", "ok");
 
   const pendingRows: M5PendingRow[] = isPending
     ? [
         {
+          adminId: 10231,
           key: "pv-pend-1",
           name: "客服接待设置",
           change: "Nguyễn Thu Hà · IM 工具和链接 Telegram https://t.me/thuha_uvel → Telegram https://t.me/thuha_uvel_vn",
           submittedAt: PREVIEW_PENDING_TIME_1,
-          expired: false,
-          actions: (
-            <>
-              <Button size="sm" onClick={() => onToast("已触发读取当前内容（样张）", "ok")}>
-                读取当前内容
-              </Button>
-              <Button size="sm" variant="primary" onClick={() => onToast("已触发按原操作重试（样张）", "ok")}>
-                按原操作重试
-              </Button>
-            </>
-          ),
         },
         {
+          adminId: 10263,
           key: "pv-pend-2",
           name: "客服接待设置",
           change: "Bùi Gia Bảo · 清除 IM 工具和链接（提交前 Telegram https://t.me/giabao_support）",
           submittedAt: PREVIEW_PENDING_TIME_2,
-          expired: false,
-          actions: (
-            <>
-              <Button size="sm" onClick={() => onToast("已触发读取当前内容（样张）", "ok")}>
-                读取当前内容
-              </Button>
-              <Button size="sm" variant="primary" onClick={() => onToast("已触发按原操作重试（样张）", "ok")}>
-                按原操作重试
-              </Button>
-            </>
-          ),
         },
-      ]
+      ].filter(row => pendingIds.has(row.adminId)).map(row => ({
+        key: modalPending?.commandKey ?? row.key,
+        name: row.name,
+        change: row.change,
+        submittedAt: modalPending?.createdAt ?? row.submittedAt,
+        expired: false,
+        actions: (
+          <>
+            <Button size="sm" onClick={() => onToast("已触发读取当前内容（样张）", "ok")}>
+              读取当前内容
+            </Button>
+            <Button size="sm" variant="primary" onClick={retryPending}>
+              按原操作重试
+            </Button>
+          </>
+        ),
+      }))
     : [];
 
   const summaryItems: ListBandItem[] = [
@@ -612,7 +619,7 @@ function M5PreviewScene({
 
         {isPending ? (
           <Conclusion state="warn" hint="先在下面逐条核对；有结论前同一项不能再改。">
-            有 2 次保存结果未知
+            有 {pendingRows.length} 次保存结果未知
           </Conclusion>
         ) : (
           <Conclusion state="ok">新客户第一次发消息时按负载自动分配</Conclusion>
