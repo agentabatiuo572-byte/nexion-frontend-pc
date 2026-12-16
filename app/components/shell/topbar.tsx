@@ -28,20 +28,17 @@ import { currentAdminSession } from "@/lib/admin/auth-client";
 import { supportIdentityLabel } from "@/lib/admin/session-role";
 import { ThemeToggle } from "@/app/components/rd/theme-switch";
 import { AdminIdentityInline, adminIdentityFullText } from "@/app/components/rd";
-import { adminIdentityFromParts } from "@/lib/admin/admin-identity";
+import type { AdminIdentity } from "@/lib/admin/admin-identity";
 import { B0_SUPPORT_TODO_PATH, b0Blocks, b0HasAnyBlock } from "@/lib/admin/b0-access";
 import "./topbar.css";
 
 // 只在点了「更换本人头像」时才加载抽屉和确认框。
 const ShellSelfAvatar = dynamic(() => import("./self-avatar-host"), { ssr: false });
 
-function RoleSwitcher({ role, operator, username, alias }: { role: AdminRole; operator: string; username?: string; alias?: string | null }) {
-  const sessionUsername = useAdminAuth((s) => s.session?.username);
+function RoleSwitcher({ role, operator, identity }: { role: AdminRole; operator: string; identity?: AdminIdentity | null }) {
   const supportReadModes = useAdminAuth((s) => s.session?.supportReadModes);
   const supportLabel = supportIdentityLabel(role, supportReadModes);
   const identityLabel = (supportLabel && role !== "support" ? `${roleLabel(role)} · ${supportLabel}` : supportLabel) ?? roleLabel(role);
-  const accountName = (username ?? sessionUsername ?? "").trim();
-  const identity = alias === undefined ? undefined : adminIdentityFromParts(operator, accountName || operator, alias);
   const hasAlias = Boolean(identity?.alias);
   const fullIdentityText = identity ? adminIdentityFullText(identity, operator) : operator;
   const [open, setOpen] = useState(false);
@@ -274,18 +271,14 @@ function SupportInboxPill({ pending, sessionsReachable }: { pending: SupportPend
 export function TopBar({
   role,
   operator,
-  username,
-  alias,
+  identity,
   domains,
   authorities,
   servicePending,
 }: {
   role: AdminRole;
   operator: string;
-  /** 可选登录名，与花名一起拼三段全文；不传时回退到 session.username。 */
-  username?: string;
-  /** TODO(alias-wire): 接登录会话里的 alias；undefined 表示旧后端（与改动前一致），null 表示未设花名。 */
-  alias?: string | null;
+  identity?: AdminIdentity | null;
   domains: NavDomain[];
   authorities: string[];
   servicePending: SupportPendingCount;
@@ -313,7 +306,7 @@ export function TopBar({
         <ThemeToggle adminId={adminId} />
         {sessionsReachable || pending ? <SupportInboxPill pending={pending} sessionsReachable={sessionsReachable} /> : null}
         {!supportOnly && <NotificationBell />}
-        <RoleSwitcher role={role} operator={operator} username={username} alias={alias} />
+        <RoleSwitcher role={role} operator={operator} identity={identity} />
       </div>
     </header>
   );
