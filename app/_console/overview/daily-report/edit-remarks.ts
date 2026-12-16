@@ -65,7 +65,11 @@ export function useReportEdits(options: {
     const calendarFailure = () => fail(displayAdminReadError("BUSINESS_CALENDAR_UNAVAILABLE"));
     let config = calendar;
     try {
-      if (!config && retry) config = await options.readCalendar(request.signal);
+      if (!config && retry) {
+        config = await options.readCalendar(request.signal);
+        // 日报主区也因缺日历停在错误态，补读到日历后一起重读，不再说日历没加载出来。
+        void options.reloadReport();
+      }
       if (request.signal.aborted) return null;
       if (!config) {
         calendarFailure();

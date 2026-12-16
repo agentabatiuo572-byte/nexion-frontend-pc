@@ -114,13 +114,10 @@
 .m6-page .m6-identity { display: flex; align-items: center; gap: var(--rd-space-2); min-width: 0; }
 .m6-page .m6-identity-text { display: flex; flex-direction: column; min-width: 0; }
 .m6-page .m6-identity-text .sl-person-name { display: flex; align-items: center; gap: var(--rd-space-2); min-width: 0; }
-.m6-page .m6-identity-text .rd-note { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--rd-space-1) var(--rd-space-2); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* 第二行的登录账号（B259、ST-04 具名例外）：字号颜色跟这一行（辅助、弱文字）；完整显示，不省略。整格最多两行：账号放不下时组先省略（悬停和聚焦看全文），账号比整行还长才按字折行。 */
-.m6-page .m6-identity-text .m6-account { flex: 0 0 auto; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
-.m6-page .m6-identity-text .m6-identity-note { display: flex; align-items: center; gap: var(--rd-space-2); flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; }
-.m6-page .m6-identity-text .m6-identity-note > * { flex: none; }
-.m6-page .m6-identity-text .m6-identity-note > .m6-group { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }  /* 放不下时先省略组名，资格标签留着 */
-/* 「账号 · 组」的点：flex 间距 8 两边各收成 4，和「名字 · 账号」的点一样宽；放不下时点留在账号后面，组省略，账号不从中间断开。 */
+.m6-page .m6-identity-text .rd-note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--rd-space-1) var(--rd-space-2); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 第二行的登录账号（B259）：字号颜色跟这一行（辅助、弱文字）；完整显示，不省略。和组放不下一行时组换到下一行；账号单独一行还放不下才按字折行。 */
+.m6-page .m6-identity-text .m6-account { flex: 0 1 auto; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+/* 「账号 · 组」的点：flex 间距 8 两边各收成 4，和「名字 · 账号」的点一样宽；放不下时点留在账号后面，组换到下一行，账号不从中间断开。 */
 .m6-page .m6-identity-text .m6-account-sep { margin-inline: calc(var(--rd-space-1) - var(--rd-space-2)); }
 /* 公开成绩副标题里的账号整段换行，不在「-」处断开；比整行还长才按字折行。 */
 .m6-page .m6-sub-account { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
@@ -138,6 +135,7 @@
 .m6-page .m6-count-link { padding: 0; border: 0; background: none; font: inherit; cursor: pointer; }
 .m6-page .m6-empty { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: var(--rd-space-2); }
 .m6-page .m6-empty .rd-link { padding: 0; border: 0; background: none; font: inherit; cursor: pointer; }
+.m6-page .m6-empty .rd-link[aria-disabled="true"] { cursor: not-allowed; }
 
 /* 公开成绩抽屉：先是谁，再是业绩额和其余几项。 */
 .m6-page .m6-detail-who { display: flex; align-items: center; gap: var(--rd-space-3); }

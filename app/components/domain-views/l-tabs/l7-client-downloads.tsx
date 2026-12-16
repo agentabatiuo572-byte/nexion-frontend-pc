@@ -582,10 +582,12 @@ export function L7ClientDownloadsView(props: L7ClientDownloadsViewProps) {
       <div className="l7-tb-wrap">
         <div className="l7-tb">
           <div className="l7-tb-l">
+            {calendarBlocked && <span id="l7-calendar-why" hidden>{calendarBlocked}</span>}
             <Segments
               label="粒度"
               value={granularity}
               onChange={onGranularityChange}
+              describedBy={calendarBlocked ? "l7-calendar-why" : undefined}
               items={[
                 { value: "day", label: L7_GRANULARITY_LABEL.day, disabled: Boolean(calendarBlocked) },
                 { value: "week", label: L7_GRANULARITY_LABEL.week, disabled: Boolean(calendarBlocked) },
@@ -593,7 +595,7 @@ export function L7ClientDownloadsView(props: L7ClientDownloadsViewProps) {
               ]}
             />
             <div className="l7-date-field">
-            <div className="l7-date-group" role="group" aria-label="日期范围">
+            <div className="l7-date-group" role="group" aria-label="日期范围" aria-describedby={calendarBlocked ? "l7-calendar-why" : undefined}>
               <Input
                 type="date"
                 aria-label="开始日期"

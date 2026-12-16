@@ -444,7 +444,7 @@ function ConsoleShellFrame({ children }: { children: React.ReactNode }) {
 
   function sessionGate() {
     if (logoutPending) return <AdminLogoutGate />;
-    if (logoutUnknown) return <AdminSessionRecoveryGate onRetry={() => void restoreAdminSession()} />;
+    if (logoutUnknown) return <AdminSessionRecoveryGate error={logoutError ?? undefined} onRetry={() => void restoreAdminSession()} />;
     if (sessionResolution === "anonymous") return <LoginGate onAuthenticated={enterAfterLogin} />;
     if (!mounted || bootstrapState === "checking") return <AdminSessionBootstrapGate />;
     if (bootstrapState === "error") return <AdminSessionRecoveryGate error={logoutError ?? undefined} onRetry={() => void restoreAdminSession()} onLogout={() => void logoutWithoutAccess()} />;
