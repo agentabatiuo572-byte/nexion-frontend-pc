@@ -316,16 +316,19 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
   const initialMode = scopeRetry === 0 ? verifiedMode : undefined;
   const awaitingInbox = !initialMode && !scopeRetry && ctx.contentLoading;
   const reviewGeneration = useRef(0);
+  // Apply this inbox's verified scope before paint so restoring the selected
+  // conversation's URL does not race the next navigation from the visible list.
+  useLayoutEffect(() => {
+    if (!adminId || !initialMode) return;
+    setDeniedScopeIdentity(null);
+    setReviewScope({ identity: scopeIdentity, mode: initialMode });
+  }, [adminId, initialMode, scopeIdentity]);
   useEffect(() => {
     const controller = new AbortController(), generation = ++reviewGeneration.current;
     setReviewScopeError("");
     const deadline = AbortSignal.timeout(CONTENT_API_TIMEOUT_MS);
-    // The server just evaluated this mode for the same actor and auth epoch as the rows.
     // Explicit invalidation and manual retries still require a fresh scope read.
-    if (adminId && initialMode) {
-      setDeniedScopeIdentity(null);
-      setReviewScope({ identity: scopeIdentity, mode: initialMode });
-    } else if (adminId && !awaitingInbox) void readInboxScope(AbortSignal.any([controller.signal, deadline])).then(scope => {
+    if (adminId && !initialMode && !awaitingInbox) void readInboxScope(AbortSignal.any([controller.signal, deadline])).then(scope => {
       if (controller.signal.aborted || generation !== reviewGeneration.current) return;
       if (scope.actorId !== adminId) throw new Error("SUPPORT_READ_SCOPE_INVALID");
       setDeniedScopeIdentity(null);
