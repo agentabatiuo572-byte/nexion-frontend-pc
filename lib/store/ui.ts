@@ -36,8 +36,10 @@ interface ConfirmInternal extends ConfirmOptions {
 }
 
 interface UIStore {
-  toasts: Toast[];
+  toasts: (Toast & { closing?: boolean })[];
   pushToast: (t: Omit<Toast, "id" | "durationMs"> & { durationMs?: number }) => string;
+  startToast: (id: string) => void;
+  closeToast: (id: string) => void;
   dismissToast: (id: string) => void;
   pauseToast: (id: string) => void;
   resumeToast: (id: string) => void;
@@ -54,7 +56,8 @@ interface UIStore {
 
 let toastSeq = 0;
 let confirmSeq = 0;
-const toastTimers = new Map<string, ReturnType<typeof setTimeout>>();
+// 没有记录：尚未显示；有记录但值为空：已显示，悬停暂停中。
+const toastTimers = new Map<string, ReturnType<typeof setTimeout> | undefined>();
 
 export const useUI = create<UIStore>((set, get) => ({
   toasts: [],
@@ -67,29 +70,41 @@ export const useUI = create<UIStore>((set, get) => ({
     // 错误多留 1.5 秒（CP-70：toast.error 4.5 秒）；0 是不自动消失。
     const durationMs = t.durationMs ?? (t.kind === "error" ? 4500 : 3000);
     set((s) => ({ toasts: [...s.toasts, { ...t, id, durationMs }] }));
-    if (durationMs > 0) {
-      toastTimers.set(id, setTimeout(() => get().dismissToast(id), durationMs));
-    }
     return id;
   },
 
+  startToast: (id) => {
+    if (!toastTimers.has(id)) get().resumeToast(id);
+  },
+  // 只有到时和手动关闭需要退场。期间仍可按 id 或 key 撤回，直接卸载旧卡。
+  closeToast: (id) => {
+    const item = get().toasts.find((t) => t.id === id);
+    if (!item || item.closing) return;
+    clearTimeout(toastTimers.get(id));
+    // 正常由 onExitComplete 清理；提示区切换、退场回调收不到时兜底。
+    toastTimers.set(id, setTimeout(() => get().dismissToast(id), 350));
+    set((s) => ({ toasts: s.toasts.map((t) => t.id === id ? { ...t, closing: true } : t) }));
+  },
   dismissToast: (id) => {
-    get().pauseToast(id);
+    clearTimeout(toastTimers.get(id));
+    toastTimers.delete(id);
     set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
   },
   pauseToast: (id) => {
+    if (!get().toasts.some((t) => t.id === id && !t.closing && t.durationMs > 0)) return;
     clearTimeout(toastTimers.get(id));
-    toastTimers.delete(id);
+    toastTimers.set(id, undefined);
   },
   resumeToast: (id) => {
-    get().pauseToast(id);
     const toast = get().toasts.find((item) => item.id === id);
-    if (toast && toast.durationMs > 0) toastTimers.set(id, setTimeout(() => get().dismissToast(id), toast.durationMs));
+    if (!toast || toast.closing || toast.durationMs <= 0) return;
+    clearTimeout(toastTimers.get(id));
+    toastTimers.set(id, setTimeout(() => get().closeToast(id), toast.durationMs));
   },
   dismissTimedToasts: () => {
     for (const timer of toastTimers.values()) clearTimeout(timer);
     toastTimers.clear();
-    set((s) => ({ toasts: s.toasts.filter((toast) => toast.durationMs === 0) }));
+    set((s) => ({ toasts: s.toasts.filter((toast) => toast.durationMs === 0 && !toast.closing) }));
   },
   dismissPersistentToasts: () => set((s) => ({
     toasts: s.toasts.filter((toast) => toast.durationMs !== 0),
@@ -99,7 +114,7 @@ export const useUI = create<UIStore>((set, get) => ({
     for (const timer of toastTimers.values()) clearTimeout(timer);
     toastTimers.clear();
     set((s) => ({
-      toasts: s.toasts.filter((toast) => toast.durationMs === 0),
+      toasts: s.toasts.filter((toast) => toast.durationMs === 0 && !toast.closing),
       dialogs: [...s.dialogs, id],
     }));
   },
