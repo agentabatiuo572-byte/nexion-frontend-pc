@@ -7,7 +7,7 @@ import { permName } from "@/lib/admin/rbac-labels";
 import { useReach } from "@/lib/nav/use-reach";
 import { customerConversations, replyTimeout } from "@/lib/admin/customer-conversations";
 
-import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode, type SetStateAction } from "react";
+import { startTransition, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useOptimistic, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode, type SetStateAction } from "react";
 import * as Tooltip from "@radix-ui/react-tooltip";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -358,6 +358,19 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
   const selectionRestored = useRef(false);
   // A deep link or restored selection opens in whichever inbox scope holds it (supervisors default to "mine").
   const followSelection = useRef(false);
+  // Join the link's transition. A cancelled navigation releases the pause automatically.
+  const [openingWorkbench, setOpeningWorkbench] = useOptimistic(false);
+  useLayoutEffect(() => {
+    const leaving = (event: MouseEvent) => {
+      if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const link = event.target instanceof Element ? event.target.closest("a") : null;
+      if (link?.origin === location.origin && link.pathname === "/service/overview" && !link.target) {
+        startTransition(() => setOpeningWorkbench(true));
+      }
+    };
+    window.addEventListener("click", leaving, true);
+    return () => window.removeEventListener("click", leaving, true);
+  }, [setOpeningWorkbench]);
   const [screen, setScreen] = useState<"list" | "chat" | "profile">("list");
   const [query, setQuery] = useState("");
   const inboxSize = useListSize(30, size => setListLimit(size), [20, 30, 50, 100]);
@@ -988,15 +1001,15 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
     }
   }, [linkedConversationNo, linkedCustomerId]);
   useLayoutEffect(() => {
-    if (selectionRestored.current || !pickDefaultConversation || !conversationsAvailable || qualificationUnknown) return;
+    if (openingWorkbench || selectionRestored.current || !pickDefaultConversation || !conversationsAvailable || qualificationUnknown) return;
     selectionRestored.current = true;
     const saved = ctx.pget("I.session.ui.lastConvo") || savedSends.find(entry => entry.reply)?.reply?.conversationId;
     // 网址写了范围就听网址的：上次的会话不在这个范围里就不恢复。
     const urlScoped = new URLSearchParams(window.location.search).has("scope");
     if (saved && visible.some(convo => convo.id === saved && !convo.archived) && (!urlScoped || scoped.some(convo => convo.id === saved))) { setRestoredId(saved); followSelection.current = true; }
-  }, [conversationsAvailable, visible, ctx, qualificationUnknown, savedSends, pickDefaultConversation]);
+  }, [openingWorkbench, conversationsAvailable, visible, ctx, qualificationUnknown, savedSends, pickDefaultConversation]);
   useLayoutEffect(() => {
-    if (!followSelection.current || !conversationsAvailable || qualificationUnknown) return;
+    if (openingWorkbench || !followSelection.current || !conversationsAvailable || qualificationUnknown) return;
     const target = linkedConversationNo ? exactSelection : linkedCustomerId ? visible.find(convo => customerIdOf(convo) === linkedCustomerId)
       : requestedCustomerId ? visible.find(convo => customerIdOf(convo) === requestedCustomerId) : exactSelection;
     if (!target && requestedCustomerId === null && !selectedId) return;
@@ -1004,7 +1017,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
     if (!target || !canReviewAll) return;
     const fits = target.ownerAdminId === adminId ? scopeView === "mine" : scopeView === "team" && (!agentFilter || target.ownerAdminId === agentFilter);
     if (!fits) changeScope(target.ownerAdminId === adminId ? "mine" : "team");
-  }, [conversationsAvailable, qualificationUnknown, visible, linkedConversationNo, linkedCustomerId, requestedCustomerId, selectedId, canReviewAll, adminId]);
+  }, [openingWorkbench, conversationsAvailable, qualificationUnknown, visible, linkedConversationNo, linkedCustomerId, requestedCustomerId, selectedId, canReviewAll, adminId]);
   // 网址里的客服已不在可见范围：回到全部专属客服，不留一个看着像空的筛选。
   useEffect(() => {
     if (agentFilter && conversationsAvailable && !qualificationUnknown && canReviewAll && visible.length > 0 && !teamAgents.some(([id]) => id === agentFilter)) changeScope("team");
