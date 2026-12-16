@@ -1,3 +1,4 @@
+import { parseAdminIdentity, type AdminIdentity } from "./admin-identity.ts";
 import { parseStrictFiniteNumber } from "./strict-number.ts";
 
 export const FX_SPREAD_MAX = 50;
@@ -28,6 +29,7 @@ export type PayoutVndConfig = PayoutVndValues & {
   defaults: PayoutVndValues;
   effectiveAt: string;
   lastUpdatedBy: string;
+  lastUpdatedByIdentity?: AdminIdentity | null;
   sources: {
     baseRateVndPerUsdt: "D6";
     buySpreadPct: "D6";
@@ -108,6 +110,7 @@ export function normalizePayoutVndConfig(value: unknown): PayoutVndConfig {
     defaults,
     effectiveAt: isoInstant(source.effectiveAt, "effectiveAt"),
     lastUpdatedBy: text(source.lastUpdatedBy, "lastUpdatedBy"),
+    lastUpdatedByIdentity: parseAdminIdentity(source.lastUpdatedByIdentity),
     sources: {
       baseRateVndPerUsdt: "D6",
       buySpreadPct: "D6",

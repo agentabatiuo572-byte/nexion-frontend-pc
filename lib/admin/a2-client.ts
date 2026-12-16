@@ -1,3 +1,4 @@
+import { parseAdminIdentity, type AdminIdentity } from "@/lib/admin/admin-identity";
 import { ADMIN_ERROR_MESSAGES, formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
 import { assertAdminExportSession, captureAdminExportSession, parseExportMaskingHeader } from "@/lib/admin/export-masking";
 import { AdminAuthEpochChangedError } from "@/lib/admin/auth-lifecycle";
@@ -134,6 +135,7 @@ interface BackendTicket {
   originalAmountUsdt?: string | null;
   refundAmountUsdt?: string | null;
   operator?: string | null;
+  operatorIdentity?: unknown;
   operatorRole?: string | null;
   type?: string | null;
   amplifies?: boolean | null;
@@ -186,6 +188,7 @@ interface BackendAuditLog {
   bizNo?: string | null;
   actorType?: string | null;
   actorUsername?: string | null;
+  actorIdentity?: unknown;
   clientIp?: string | null;
   result?: string | null;
   riskLevel?: string | null;
@@ -378,6 +381,7 @@ export interface A2OperationRow {
   /** Absent for legacy tickets. Null means a structured snapshot was present but unreadable. */
   withdrawalChanges?: WithdrawalProposalChanges | null;
   operator: string;
+  operatorIdentity?: AdminIdentity | null;
   operatorRole: string;
   type: A2OperationType;
   amplifies: boolean;
@@ -428,6 +432,7 @@ export interface A2AuditLogRow {
   ts: string;
   createdAt: string;
   actor: string;
+  actorIdentity?: AdminIdentity | null;
   role: string;
   action: string;
   actionLabel?: string;
@@ -1042,6 +1047,7 @@ function fromTicket(ticket: BackendTicket, tolerateUnreadableResult = false): A2
     after: ticket.afterValue?.trim() || "—",
     ...(withdrawalSource && ticket.changes != null ? { withdrawalChanges: readWithdrawalProposalChanges(withdrawalSource, ticket.changes) } : {}),
     operator: ticket.operator?.trim() || (h6 ? "—" : "系统"),
+    operatorIdentity: parseAdminIdentity(ticket.operatorIdentity),
     operatorRole: ticket.operatorRole?.trim() || (h6 ? "—" : "super"),
     type: normalizeType(ticket.type),
     amplifies: !!ticket.amplifies,
@@ -1183,6 +1189,7 @@ function fromLog(log: BackendAuditLog): A2AuditLogRow {
     ts: asText(detail.tsLabel, formatTime(log.createdAt)),
     createdAt: log.createdAt?.trim() || "",
     actor: asText(detail.actor ?? log.actorUsername, "系统"),
+    actorIdentity: parseAdminIdentity(log.actorIdentity),
     role: asText(detail.role ?? log.actorType, "ADMIN"),
     action,
     actionLabel,

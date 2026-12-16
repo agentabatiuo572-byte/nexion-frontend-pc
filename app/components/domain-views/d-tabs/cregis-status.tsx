@@ -18,6 +18,7 @@ import { ADMIN_ERROR_MESSAGES, displayAdminError, displayAdminReadError } from "
 import { ConfirmReadConflict } from "@/lib/admin/h-conflict-review";
 import { formatBusinessTimeCompact, parseBusinessTime } from "@/lib/admin/business-time";
 import { useAdminAuth } from "@/lib/store/admin-auth";
+import { parseAdminIdentity, type AdminIdentity } from "@/lib/admin/admin-identity";
 import { exceptionId, exceptionObject, getCregisUser, isExceptionId, parseCregisUser, parseCregisMakerName } from "@/lib/admin/cregis-exceptions";
 import { PREPARATION_STATE } from "@/lib/admin/cregis-funds-preparation";
 import { cregisTrc20ReplayBlock, needsCregisReplayTarget, trc20ReplayReason, TRC20_CLOSED } from "@/lib/admin/trc20-closed";
@@ -58,6 +59,7 @@ type AddressResolution = {
     outcome?: AddressOutcome;
     makerId?: string;
     makerName?: string | null;
+    makerIdentity?: AdminIdentity | null;
     checkerId?: string;
     confirmedAddress?: string;
     evidenceReference?: string;
@@ -74,7 +76,7 @@ function parseAddressResolution(value: unknown): AddressResolution {
   if (typeof row.eligible !== "boolean" || !proposal || typeof proposal !== "object" || Array.isArray(proposal)) return invalid();
   const { makerName: rawName, ...record } = proposal as Record<string, unknown>;
   const makerName = parseCregisMakerName(rawName, invalid);
-  return { eligible: row.eligible, proposal: { ...record, ...(makerName === undefined ? {} : { makerName }) } };
+  return { eligible: row.eligible, proposal: { ...record, makerIdentity: parseAdminIdentity(record.makerIdentity), ...(makerName === undefined ? {} : { makerName }) } };
 }
 
 const ADDRESS_OUTCOME_LABEL = { NO_ADDRESS: "确认未建成", ADDRESS_CREATED: "确认已建成" };

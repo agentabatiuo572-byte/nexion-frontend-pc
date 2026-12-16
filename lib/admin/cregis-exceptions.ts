@@ -1,3 +1,4 @@
+import { parseAdminIdentity, type AdminIdentity } from "./admin-identity";
 import { adminAuthLifecycleEpoch } from "./auth-lifecycle";
 import { parseBusinessTime } from "./business-time";
 import {
@@ -9,7 +10,7 @@ import { parseCustomerPhoneFields, type CustomerPhoneFields } from "./customer-p
 import { ADMIN_ERROR_MESSAGES } from "./error-messages";
 
 export type CregisUser = D1UserIdentity & { userId: string; unreadable?: true };
-export type ExceptionRecord = Record<string, unknown> & CustomerPhoneFields & { d1User?: CregisUser | null; makerName?: string | null };
+export type ExceptionRecord = Record<string, unknown> & CustomerPhoneFields & { d1User?: CregisUser | null; makerName?: string | null; makerIdentity?: AdminIdentity | null };
 export type ExceptionPage = { records: ExceptionRecord[]; hasMore: boolean; nextBeforeId: string | null };
 export type ExceptionRequestScope = { authEpoch: number; assertOwner: () => void };
 
@@ -46,7 +47,7 @@ export function parseCregisUser(
 ): CregisUser | null {
   const phone = parseCustomerPhoneFields(row);
   if (userId == null) {
-    if ([row.userNo, row.nickname, row.avatarRef, row.supportAdvisorName, phone.phoneFull, phone.phoneMasked].some(value => value != null)) return invalid();
+    if ([row.userNo, row.nickname, row.avatarRef, row.supportAdvisorName, row.supportAdvisorAlias, phone.phoneFull, phone.phoneMasked].some(value => value != null)) return invalid();
     if (Object.hasOwn(row, "supportAdvisorAccount")
         && (row.supportAdvisorAccount !== null || row.supportAdvisorName !== null)) return invalid();
     return null;
@@ -56,7 +57,7 @@ export function parseCregisUser(
   try {
     return { userId: id, ...parseD1UserIdentity(row, id, invalid) };
   } catch (error) {
-    if (identityFailure === "fail-read") throw error;
+    if (identityFailure === "fail-read" || (error instanceof Error && error.message === "ADMIN_IDENTITY_INVALID")) throw error;
     return { userId: id, unreadable: true };
   }
 }
@@ -90,7 +91,8 @@ export function parseCregisMakerName(value: unknown, invalid: () => never): stri
 export function exceptionMakerRecord(value: unknown): ExceptionRecord {
   const row = exceptionObject(value);
   const makerName = parseCregisMakerName(row.makerName, () => { throw new Error("收到的数据不完整，已停止显示"); });
-  return makerName === undefined ? row : { ...row, makerName };
+  const makerIdentity = parseAdminIdentity(row.makerIdentity);
+  return { ...row, ...(makerName === undefined ? {} : { makerName }), makerIdentity };
 }
 
 function exceptionCustomer(row: ExceptionRecord, userField: string, invalid: () => never, identityFailure?: "mark-unreadable") {

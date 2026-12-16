@@ -1,3 +1,4 @@
+import { parseAdminIdentity, type AdminIdentity } from "./admin-identity";
 import { parseCregisUser, type CregisUser } from "./cregis-exceptions";
 
 export type PreparationKind = "COLLECTION" | "SUPPLIER_PAYMENT";
@@ -10,6 +11,7 @@ export type PreparationConfig = {
   platformAddress: string; counterpartyAddress: string; network: "BSC" | "ETH"; asset: "USDT";
   preparationNetwork: PreparationNetwork;
   projectId: string; executionEnabled: false; mode: "PREPARATION_ONLY";
+  makerIdentity?: AdminIdentity | null;
   sources: PreparationSource[];
 };
 export const isEvmAddress = (value: unknown): value is string => typeof value === "string" && /^0x[0-9a-f]{40}$/i.test(value);
@@ -27,7 +29,7 @@ export function preparationConfig(value: unknown, network: PreparationNetwork): 
     if (!isEvmAddress(source.address) || typeof source.userId !== "string" || !/^[1-9][0-9]*$/.test(source.userId)) return invalid();
     return { ...source, address: source.address, userId: source.userId, d1User: parseCregisUser(source, source.userId, invalid, "mark-unreadable") };
   });
-  return { ...row, sources };
+  return { ...row, makerIdentity: parseAdminIdentity(row.makerIdentity), sources };
 }
 export function preparationAmount(value: string): string {
   if (!/^(0|[1-9][0-9]{0,11})(\.[0-9]{1,6})?$/.test(value) || !/[1-9]/.test(value))

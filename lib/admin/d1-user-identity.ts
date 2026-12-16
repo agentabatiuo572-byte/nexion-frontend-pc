@@ -1,3 +1,4 @@
+import { adminIdentityFromOptionalParts, type AdminIdentity } from "./admin-identity.ts";
 import { parseCustomerPhoneFields, type CustomerPhoneFields } from "./customer-phone.ts";
 
 export type D1UserIdentity = CustomerPhoneFields & {
@@ -6,6 +7,7 @@ export type D1UserIdentity = CustomerPhoneFields & {
   avatarRef?: string | null;
   supportAdvisorName?: string | null;
   supportAdvisorAccount?: string | null;
+  supportAdvisorIdentity?: AdminIdentity | null;
 };
 
 export const D1_USER_AVATAR_PATH = /^\/api\/admin\/finance\/users\/[1-9]\d*\/avatar$/;
@@ -40,6 +42,9 @@ export function parseD1UserIdentity(
       && (identity.supportAdvisorName === undefined
         || (identity.supportAdvisorName === null) !== (identity.supportAdvisorAccount === null))) {
     invalid("supportAdvisorAccount");
+  }
+  if (row.supportAdvisorAlias !== undefined) {
+    identity.supportAdvisorIdentity = adminIdentityFromOptionalParts(identity.supportAdvisorName, identity.supportAdvisorAccount, row.supportAdvisorAlias);
   }
   const { avatarRef } = identity;
   if (typeof avatarRef === "string" && (!D1_USER_AVATAR_PATH.test(avatarRef)

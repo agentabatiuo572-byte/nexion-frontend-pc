@@ -1,3 +1,4 @@
+import { adminIdentityFromParts, type AdminIdentity } from "./admin-identity";
 import { AdminAuthEpochChangedError, adminAuthLifecycleEpoch } from "./auth-lifecycle";
 import { isAdminAuthFailure, resetAdminSession } from "./auth-session";
 import { formatAdminApiError, guardedFetch } from "./error-messages";
@@ -6,6 +7,7 @@ import { supportContractMalformed } from "./m-support-read-contract";
 export interface SupportAdvisorOption {
   adminId: number;
   name: string;
+  nameIdentity?: AdminIdentity | null;
   account: string;
   active: boolean;
 }
@@ -22,12 +24,12 @@ function parseAdvisorOptions(value: unknown): SupportAdvisorOptions {
   const seen = new Set<number>();
   const options = items.map((item: unknown): SupportAdvisorOption => {
     if (!item || typeof item !== "object") supportContractMalformed("advisorOptions.item");
-    const { adminId, name, account, active } = item as Record<string, unknown>;
+    const { adminId, name, account, active, alias } = item as Record<string, unknown>;
     if (typeof adminId !== "number" || !Number.isSafeInteger(adminId) || adminId <= 0 || seen.has(adminId)
       || typeof name !== "string" || !name.trim() || typeof account !== "string" || !account.trim()
       || typeof active !== "boolean") supportContractMalformed("advisorOptions.item");
     seen.add(adminId);
-    return { adminId, name, account, active };
+    return { adminId, name, account, active, nameIdentity: adminIdentityFromParts(name, account, alias) };
   });
   return { items: options, allowUnbound };
 }
