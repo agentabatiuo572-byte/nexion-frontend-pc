@@ -68,8 +68,8 @@ function ClippedDisplayName({ text, keepFull }: { text: string; keepFull?: boole
     const headShort = shortHead(head);
     return (
       <>
-        <span className={headShort ? "rd-aid-head-short" : "rd-aid-head rd-cell-clip"}>{head}</span>
-        <span className="rd-aid-tail rd-cell-clip">{"\u00a0"}{tail}</span>
+        <span className={headShort ? "rd-aid-head-short" : "rd-aid-head rd-cell-clip"}>{head}{"\u00a0"}</span>
+        <span className="rd-aid-tail rd-cell-clip">{tail}</span>
       </>
     );
   }
@@ -208,7 +208,7 @@ export function AdminIdentityCell({ identity, fallback, sub, after }: AdminIdent
 
   return (
     <span className="rd-aid-cell" data-no-alias={!alias ? "" : undefined}>
-      <Cell full={!alias} title={fullText} main={mainNode} sub={subNode} />
+      <Cell full title={fullText} main={mainNode} sub={subNode} />
     </span>
   );
 }

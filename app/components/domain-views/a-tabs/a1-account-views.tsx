@@ -439,7 +439,7 @@ export function NewAccountDrawer({ roles, codesByRole, recoveryMode, disabled, a
       <fieldset className="a1-page a1-sheet a1-form" disabled={disabled}>
         {recoveryMode && <Notice tone="warn" title="恢复期只能新建超级管理员">这里只提交审批；批准后账号才建好。本页拿不到临时密码，批准后到账号列表点「重置密码」，把临时密码交给本人。</Notice>}
         <StepTitle n={1}>登录资料</StepTitle>
-        <div className="rd-form-grid" data-cols="2" data-dense="">
+        <div className="rd-form-grid a1-login-grid" data-cols="2" data-dense="" data-has-alias={aliasSupported ? "" : undefined}>
           <Field label="登录名" required hint="3–32 位" error={(touched || username.trim()) && !usernameOk ? (username.trim() ? "只能用小写字母、数字、点、下划线或短横线。" : "请填写登录名。") : undefined}>
             <Input value={username} onChange={(e) => setUsername(e.target.value.toLowerCase())} placeholder="例如 risk.shift" autoComplete="username" />
           </Field>
