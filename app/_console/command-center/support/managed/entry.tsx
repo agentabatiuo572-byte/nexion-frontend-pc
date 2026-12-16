@@ -26,15 +26,15 @@ import { useManagedService } from "./use-managed-service";
 type ManagedProps = { home: SupportHomeEntryProps; managed: ReturnType<typeof useManagedScope>; profileLoading?: boolean };
 
 function Header({ home, managed, loading }: ManagedProps & { loading?: boolean }) {
-  const { directory, groups, scope, missing } = managed;
+  const { directory, groups, scope, ready } = managed;
   const { state, replace } = home;
   const controls = <ManagedHeaderControls
     viewSwitch={scope.dual ? { active: "managed", onChange: view => replace({ view: view === "self" ? "self" : undefined }) } : null}
-    groupScope={scope.m1 ? {
+    groupScope={scope.m1 || (ready && directory.status === "error") ? {
       groups, status: directory.status, selectedGroupId: state.groupId ?? null,
       onSelectGroup: groupId => replace({ groupId: groupId ?? undefined }),
       errorDetail: directory.errorDetail, onRetry: directory.onRetry, retrying: directory.retrying,
-      allLabel: missing ? "—" : undefined, allowAll: !missing,
+      allowAll: true,
     } : null} />;
   return <PageHeader pageId="B0" title="今日概览" guideContent={home.guideContent} status={controls}
     readOnly={!scope.dual && !scope.write && !scope.assign ? "你只能查看客服情况" : undefined}
@@ -83,7 +83,7 @@ function useDrawerProps(scope: SupportHomeScope, result: ReturnType<typeof useSu
 
 function ManagedBlocks({ home, managed, profileLoading }: ManagedProps) {
   const { scope, groups, directory } = managed;
-  const roster = useManagedRoster(scope);
+  const roster = useManagedRoster(scope, directory.data);
   const memberIds = roster.data?.memberIds ?? directory.data?.memberIds;
   const performance = useManagedPerformance(scope, groups);
   const { network, overviewAsOf, deviceAsOf } = useSupportNetwork(scope);

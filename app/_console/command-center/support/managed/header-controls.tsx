@@ -104,7 +104,7 @@ export function ManagedHeaderControls({ viewSwitch, groupScope, className }: Man
           ? groupScope.groups.find((g) => g.id === groupScope.selectedGroupId) ?? null
           : null;
       const allowAll = groupScope.allowAll ?? (groupScope.groups.length > 1 || selectedGroup === null);
-      const activeLabel = selectedGroup ? selectedGroup.name : (groupScope.allLabel ?? "全部负责组");
+      const activeLabel = selectedGroup ? selectedGroup.name : groupScope.selectedGroupId !== null ? "—" : (groupScope.allLabel ?? "全部负责组");
       const activeSub =
         selectedGroup === null
           ? (groupScope.allSubLabel ??

@@ -94,7 +94,9 @@ function scopeChanged(error: unknown) {
     || (error instanceof SupportClientError && error.backendMessage === "SUPPORT_LEADERBOARD_SCOPE_CHANGED");
 }
 
-async function readBoard(query: LeaderboardQuery, signal: AbortSignal, dataStart?: string) {
+async function readBoard(query: LeaderboardQuery, signal: AbortSignal, dataStart?: string, restart = true): Promise<{
+  first: LeaderboardPage; rows: Row[]; provisional: boolean; total: ManagedPerfTotalData | null; error?: string;
+}> {
   const pageOptions = { negotiateRange: false, onRangeConfirmed: () => undefined, dataStart };
   const first = await supportLeaderboardClient.page(query, signal, pageOptions);
   const rows = [...first.rows];
@@ -114,7 +116,13 @@ async function readBoard(query: LeaderboardQuery, signal: AbortSignal, dataStart
     }
     if (new Set(rows.map(row => row.id)).size !== first.total) supportContractMalformed("home.boardRows");
   } catch (cause) {
-    if (signal.aborted || scopeChanged(cause) || provisional) throw cause;
+    if (signal.aborted || scopeChanged(cause)) throw cause;
+    if (restart && cause instanceof SupportClientError && (cause.status === 200 ? cause.apiCode : cause.status) === 409
+        && cause.backendMessage === "SUPPORT_LEADERBOARD_VERSION_CHANGED") {
+      return readBoard(query, signal, dataStart, false);
+    }
+    // 暂定榜不展示合计；后页失败仍可用第一页展示组员。
+    if (provisional) return { first, rows: first.rows, provisional, total: null, error: undefined };
     // 首屏名次已由这一版确认；后续页失效不能再拼，保留第一页，重试从头取。
     return { first, rows: first.rows, provisional, total: null, error: supportContractReadError(cause) ?? displayAdminReadError(cause) };
   }

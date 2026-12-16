@@ -34,13 +34,14 @@ export function readManagedAgents(filter: "ALL" | "FIRST_CONTACT" | "DUE", group
   }, signal);
 }
 
-type Directory = { groups: ManagedGroupOption[]; memberIds?: Set<number> };
+type Directory = { groups: ManagedGroupOption[]; memberIds?: Set<number>; hasInactiveGroups?: boolean };
 
 async function readDirectory(scope: SupportHomeScope, signal: AbortSignal): Promise<Directory> {
   if (scope.m1) {
     const groups = await supportGroupClient.groups(signal);
     if (groups.some(group => group.supervisorAdminId !== String(scope.adminId))) throw new Error("SUPPORT_READ_SCOPE_INVALID");
-    return { groups };
+    const enabled = groups.filter(group => group.status === "ENABLED");
+    return { groups: enabled, hasInactiveGroups: enabled.length !== groups.length };
   }
   // 只有 M3：不能读 M1 组目录、名册。只用获准的工作台统计核对范围和裁剪兼任并集，不展示人员表。
   const { rows, groups } = await readManagedAgents("ALL", undefined, signal);
@@ -59,7 +60,7 @@ export function useManagedScope(home: SupportHomeEntryProps) {
   const scope = useSupportHomeScope(home.state, home.refreshKey);
   const directory = useSupportRead(scope.key, home.refreshKey, async signal => ({
     ...await readDirectory(scope, signal), refreshKey: home.refreshKey,
-  }));
+  }), true); // 同范围重读失败保留已核验目录；拒绝或范围失效由 useSupportRead 清除。
   const groups = directory.data?.groups ?? [];
   const missing = !!home.state.groupId && !groups.some(group => group.id === home.state.groupId);
   const ready = groups.length > 0 && !missing;
@@ -67,17 +68,21 @@ export function useManagedScope(home: SupportHomeEntryProps) {
   return { scope: { ...scope, refreshKey: directory.data?.refreshKey ?? home.refreshKey }, directory, groups, missing, ready };
 }
 
-export function useManagedRoster(scope: SupportHomeScope) {
+export function useManagedRoster(scope: SupportHomeScope, directory: Directory | undefined) {
   const { groupId } = scope.state;
-  return useSupportRead(scope.m1 ? scope.key : null, scope.refreshKey, async signal => {
-    // M1 名册本身按 MANAGED 读，不含兼任组外的本人；单组再按本次组详情的成员编号取交集。
-    const [{ supportAgents }, detail] = await Promise.all([
-      readSupportRoster(true), groupId ? supportGroupClient.detail(groupId, signal) : undefined,
+  // MANAGED 名册不带组号，也包含停用组。单组或混合目录要按启用组详情裁剪。
+  const ids = groupId ? [groupId] : directory?.hasInactiveGroups ? directory.groups.map(group => group.id) : [];
+  const key = scope.m1 && scope.key ? `${scope.key}|${ids.join(",")}` : null;
+  return useSupportRead(key, scope.refreshKey, async signal => {
+    const [{ supportAgents }, details] = await Promise.all([
+      readSupportRoster(true), Promise.all(ids.map(id => supportGroupClient.detail(id, signal))),
     ]);
-    if (detail && (detail.group.id !== groupId || detail.group.supervisorAdminId !== String(scope.adminId))) {
+    if (details.some(({ group }, index) => group.id !== ids[index] || group.status !== "ENABLED"
+        || group.supervisorAdminId !== String(scope.adminId))) {
       throw new Error("SUPPORT_READ_SCOPE_INVALID");
     }
-    const memberIds = new Set(detail ? detail.members.map(member => Number(member.adminId)) : supportAgents.map(agent => agent.adminId));
+    const memberIds = new Set(details.length ? details.flatMap(detail => detail.members.map(member => Number(member.adminId)))
+      : supportAgents.map(agent => agent.adminId));
     const agents = supportAgents.filter(agent => memberIds.has(agent.adminId) && agent.status !== "disabled");
     const available = agents.filter(agent => agent.enabled !== false).length;
     return { memberIds, agents, available };
