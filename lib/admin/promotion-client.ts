@@ -1,3 +1,4 @@
+import { adminIdentityFromOptionalParts } from './admin-identity.ts';
 import { completeH4Uploads } from "./h4-upload-completion";
 import { guardedFetch, formatAdminApiError } from './error-messages.ts';
 import { isDeterministicRejection, isIdempotencyOutcomeOpen } from "./outcome-classification.ts";
@@ -111,6 +112,14 @@ function isOptionalAdminIdentity(value: unknown, allowNullFields = true): boolea
     && (typeof value.displayName === 'string' || allowNullFields && value.displayName === null)
     && (typeof value.username === 'string' || allowNullFields && value.username === null);
 }
+function readVersionActor(value: unknown) {
+  if (!isRecord(value)) return;
+  try {
+    value.displayNameIdentity = adminIdentityFromOptionalParts(value.displayName, value.username, value.alias);
+  } catch {
+    throw new PromotionApiError(promotionErrorMessage('AUTHORITATIVE_PAGE_INVALID'));
+  }
+}
 const REVIEW_BLOCK_CODES: ReadonlySet<unknown> = new Set<VersionReviewBlockCode>([
   'PROMOTION_MAKER_CHECKER_REQUIRED',
   'PROMOTION_SUPER_ADMIN_REQUIRED',
@@ -125,6 +134,8 @@ function validateVersionProjection(version: unknown) {
     || ((version.canReview || version.canWithdraw) && version.state !== 'PENDING_APPROVAL')) {
     throw new PromotionApiError(promotionErrorMessage('AUTHORITATIVE_PAGE_INVALID'));
   }
+  readVersionActor(version.approvedByAdmin);
+  readVersionActor(version.publishedByAdmin);
 }
 export async function promotionRead<T>(path: string, query?: Record<string,string|number|undefined|null>, init?: RequestInit): Promise<T> {
   const params = new URLSearchParams();
@@ -169,6 +180,7 @@ export async function promotionRead<T>(path: string, query?: Record<string,strin
         throw new PromotionApiError(promotionErrorMessage('AUTHORITATIVE_PAGE_INVALID'));
       }
       if (!isOptionalAdminIdentity(row.approvedByAdmin)) throw new PromotionApiError(promotionErrorMessage('AUTHORITATIVE_PAGE_INVALID'));
+      readVersionActor(row.approvedByAdmin);
     }
   } else if (/^\/promotions\/[^/]+\/versions$/.test(path)) {
     if (!isRecord(data) || !Array.isArray(data.items)) throw new PromotionApiError(promotionErrorMessage('AUTHORITATIVE_PAGE_INVALID'));

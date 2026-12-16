@@ -1,3 +1,4 @@
+import { adminIdentityFromOptionalParts, parseAdminIdentity, type AdminIdentity } from "./admin-identity";
 import { H3_PRODUCT_DETAIL_ROUTE_PREFIX, h3QuestConfigWriteRefusal, type H3Model } from "./h3-contract";
 import { SKU_SERIES_CODES } from "./device-monthly-target";
 import { h5RuleWriteRefusal } from "./h5-contract";
@@ -340,8 +341,19 @@ async function fetchH1PhaseMutation(path: string, key: string, value: string | n
   return { ...data, rhythm: normalizeRhythm(data.rhythm) };
 }
 
+export type H2PendingApproval = {
+  action?: string | null; submittedBy?: string | null; submittedByIdentity?: AdminIdentity | null; submittedAt?: string | null;
+};
+
 export async function fetchH2Trials(pageNum = 1, pageSize = 20): Promise<Record<string, any>> {
-  return growthRequest<Record<string, any>>(`/trials?pageNum=${pageNum}&pageSize=${pageSize}`);
+  const data = await growthRequest<Record<string, any>>(`/trials?pageNum=${pageNum}&pageSize=${pageSize}`);
+  if (Array.isArray(data.sessions)) {
+    for (const session of data.sessions) {
+      const approval = session.pendingApproval;
+      if (approval != null) approval.submittedByIdentity = parseAdminIdentity(approval.submittedByIdentity);
+    }
+  }
+  return data;
 }
 
 export function createH2CommandKey(prefix: "h2-param" | "h2-buy-list") {
@@ -821,7 +833,7 @@ export async function fetchH6TrialProducts() {
 }
 
 export type H7PendingApproval = {
-  action: string | null; ticketId: string | null; submittedBy: string | null; submittedAt: string | null;
+  action: string | null; ticketId: string | null; submittedBy: string | null; submittedByIdentity?: AdminIdentity | null; submittedAt: string | null;
 };
 
 export type H7Voucher = {
@@ -873,7 +885,7 @@ export function parseH7Voucher(raw: unknown): H7Voucher {
     for (const key of ["action", "ticketId", "submittedBy", "submittedAt"]) {
       if (pending[key] !== null && typeof pending[key] !== "string") throw new Error("H7_VOUCHER_RESPONSE_INVALID:pendingApproval");
     }
-    pendingApproval = pending as H7PendingApproval;
+    pendingApproval = { ...pending as H7PendingApproval, submittedByIdentity: parseAdminIdentity(pending.submittedByIdentity) };
   }
   if (row.splittableWriteBlockedReason !== undefined && typeof row.splittableWriteBlockedReason !== "string") {
     throw new Error("H7_VOUCHER_RESPONSE_INVALID:splittableWriteBlockedReason");
@@ -977,6 +989,8 @@ export interface H8SettlementRow extends H8SettlementSnapshotRow {
   trigger: "AUTO" | "MANUAL";
   proposerAccount?: string | null;
   approverAccount?: string | null;
+  proposerIdentity?: AdminIdentity | null;
+  approverIdentity?: AdminIdentity | null;
 }
 
 export interface H8SettlementEligibilitySnapshot {
@@ -1328,7 +1342,11 @@ function parseH8CurrentRewardSnapshot(root: Record<string, unknown>, online: boo
     if (settlement.trigger === "AUTO" && (proposerAccount != null || approverAccount != null)) h8Invalid(`${field}.autoActors`);
     if (proposerAccount != null && typeof proposerAccount !== "string") h8Invalid(`${field}.proposerAccount`);
     if (approverAccount != null && typeof approverAccount !== "string") h8Invalid(`${field}.approverAccount`);
-    return { ...settlement, proposerAccount, approverAccount };
+    return {
+      ...settlement, proposerAccount, approverAccount,
+      proposerIdentity: adminIdentityFromOptionalParts(settlement.proposerName, proposerAccount, row.proposerAlias),
+      approverIdentity: adminIdentityFromOptionalParts(settlement.approverName, approverAccount, row.approverAlias),
+    };
   });
   return { ...snapshot, params, recentSettlements, legs: { newcomer, inviter }, freezeGiftOnRegistration: root.freezeGiftOnRegistration };
 }

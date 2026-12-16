@@ -1,5 +1,6 @@
 "use client";
 
+import type { AdminIdentity } from "@/lib/admin/admin-identity";
 import { permName } from "@/lib/admin/rbac-labels";
 import {
   useCallback,
@@ -233,6 +234,8 @@ function dialValue(key: string | undefined, value: unknown, places?: number) {
   const raw = text(value);
   return key === "binaryDailyCap" && /^\d+(?:\.\d+)?$/.test(raw) ? amountDisplay(raw) : format(value, places);
 }
+type H1PendingDetail = H1Pending & { operatorIdentity?: AdminIdentity | null };
+
 function pendingValue(row: H1Pending, value: string) {
   const dial = DIALS.find((item) => row.scope.startsWith("dial:") && row.scope.endsWith(`:${item.key}`));
   return dial && dial.unit ? `${dialValue(dial.key, value, dial.key === "withdrawCooldownDays" ? 0 : undefined)} ${dial.unit}` : value;
@@ -270,8 +273,12 @@ export default function H1Phase({ ctx,
     setConfirm] = useState<Confirm | null>(null);
   const confirmation = useRef(confirm);
   confirmation.current = confirm;
-  const [detail,
+  const [originalDetail,
     setDetail] = useState<H1Pending | null>(null);
+  const detail: H1PendingDetail | null = originalDetail && {
+    ...originalDetail,
+    operatorIdentity: session && originalDetail.actorId === session.adminId ? session.operatorIdentity : undefined,
+  };
   const [release,
     setRelease] = useState<H1Pending | null>(null);
   const [checked,

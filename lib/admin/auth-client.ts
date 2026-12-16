@@ -1,3 +1,4 @@
+import { adminIdentityFromParts } from "@/lib/admin/admin-identity";
 import { formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
 import type { AdminRole } from "@/lib/nav/console-nav";
 import type { AdminSession } from "@/lib/store/admin-auth";
@@ -19,6 +20,7 @@ interface LoginPayload {
     adminId: number;
     username: string;
     operator: string;
+    alias?: unknown;
     role: string;
     roleCode?: string;
     authorities?: string[];
@@ -184,6 +186,7 @@ function normalizeLoginPayload(payload: LoginPayload): LoginResult {
       adminId: payload.session.adminId,
       username: payload.session.username,
       operator: payload.session.operator || payload.session.username,
+      operatorIdentity: adminIdentityFromParts(payload.session.operator, payload.session.username, payload.session.alias),
       role: normalizeAdminRole(payload.session.roleCode || payload.session.role),
       roleCode: payload.session.roleCode,
       authorities: payload.session.authorities ?? [],

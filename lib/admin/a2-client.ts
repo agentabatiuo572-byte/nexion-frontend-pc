@@ -320,9 +320,11 @@ export interface A2H6Batch extends A2H6Target {
   trialDays?: number;
   makerId?: number;
   maker?: string;
+  makerIdentity?: AdminIdentity | null;
   submittedAt?: string;
   checkerId?: number;
   checker?: string;
+  checkerIdentity?: AdminIdentity | null;
   approvedAt?: string;
   submittedValue?: H6Valuation;
   checkedValue?: H6Valuation;
@@ -907,9 +909,11 @@ function readH6Batch(value: unknown): A2H6Batch | undefined {
     trialDays: h6PositiveInt(value.trialDays),
     makerId: h6PositiveInt(value.makerId),
     maker: optionalIdentifier(value.maker),
+    makerIdentity: parseAdminIdentity(value.makerIdentity),
     submittedAt: optionalIdentifier(value.submittedAt),
     checkerId: h6PositiveInt(value.checkerId),
     checker: optionalIdentifier(value.checker),
+    checkerIdentity: parseAdminIdentity(value.checkerIdentity),
     approvedAt: optionalIdentifier(value.approvedAt),
     submittedValue: h6Valuation(value.submittedValue),
     checkedValue: h6Valuation(value.checkedValue),

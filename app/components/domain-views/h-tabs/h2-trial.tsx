@@ -19,6 +19,7 @@ import {
   createH2CommandKey,
   fetchH2TrialParamReceipt,
   fetchH2Trials,
+  type H2PendingApproval,
   isH2OutcomeUnknown,
   updateH2TrialBuyList,
   updateH2TrialParam,
@@ -73,7 +74,7 @@ type TrialSession = {
   expiresAt?: string;
   cancelledAt?: string;
   chargedAt?: string;
-  pendingApproval?: { action?: string | null; submittedBy?: string | null; submittedAt?: string | null } | null;
+  pendingApproval?: H2PendingApproval | null;
 };
 
 /** 列表格里只留「待审批」，动作、提交人和时间写在抽屉里（PG-43 每格最多两行）。动作名后面带的记录编号抽屉标题下已有，这里去掉，一行放得下。 */
