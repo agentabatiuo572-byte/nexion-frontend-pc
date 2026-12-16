@@ -80,7 +80,7 @@ function RoleSwitcher({ role, operator }: { role: AdminRole; operator: string })
       beginLogoutVerification();
       try {
         const auth = await currentAdminSession();
-        if (auth) cancelLogout("退出未完成，请重试");
+        if (auth) cancelLogout(auth, "退出未完成，请重试");
         else {
           signOut(true);
         }

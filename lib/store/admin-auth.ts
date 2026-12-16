@@ -13,7 +13,7 @@ import { adminShellSessionKey } from "@/lib/admin/shell-authorities";
 import { clearPageTabAccount, hidePageTabAccount, selectPageTabAccount } from "@/lib/nav/page-tab-record";
 import { selectDrawerTripSession } from "@/lib/nav/team-drawer-trip";
 import { useUI } from "@/lib/store/ui";
-import { DEFAULT_EXPANDED_GROUPS, useAdminUi } from "@/lib/store/admin-ui";
+import { DEFAULT_EXPANDED_GROUPS, useSidebarGroups } from "@/lib/store/admin-ui";
 
 export interface AdminSession {
   adminId: number;
@@ -30,6 +30,8 @@ export interface AdminSession {
   passwordChangeRequired?: boolean;
 }
 
+type ConfirmedAuth = { tokenType: string; session: AdminSession };
+
 interface AdminAuthState {
   isAuthenticated: boolean;
   operator: string;
@@ -42,12 +44,41 @@ interface AdminAuthState {
   logoutPending: boolean;
   logoutUnknown: boolean;
   logoutError: string | null;
-  signIn: (auth: { tokenType: string; session: AdminSession }) => void;
+  signIn: (auth: ConfirmedAuth) => void;
   beginLogout: () => void;
-  cancelLogout: (message: string) => void;
+  cancelLogout: (auth: ConfirmedAuth, message: string) => void;
   beginLogoutVerification: () => void;
   failLogoutUnknown: (message: string) => void;
   signOut: (confirmedLogout?: boolean) => void;
+}
+
+function confirmedSession(state: AdminAuthState, { tokenType, session }: ConfirmedAuth, logoutError: string | null): Partial<AdminAuthState> {
+  if (state.logoutPending || state.logoutUnknown) cancelAdminLogout();
+  const identityChanged = state.session == null
+    || state.session.adminId !== session.adminId
+    || state.session.username !== session.username;
+  const sessionKey = adminShellSessionKey(session);
+  const accessChanged = adminShellSessionKey(state.session) !== sessionKey;
+  if (identityChanged || accessChanged) {
+    renewAdminAuthLifecycle();
+    selectDrawerTripSession(sessionKey);
+    useSidebarGroups.getState().setExpanded(DEFAULT_EXPANDED_GROUPS);
+  }
+  if (identityChanged) useUI.getState().dismissPersistentToasts();
+  selectPageTabAccount(session.adminId);
+  claimPendingCommandOwner(session.passwordChangeRequired ? "" : String(session.adminId));
+  return {
+    isAuthenticated: !session.passwordChangeRequired,
+    operator: session.operator,
+    role: session.role,
+    tokenType,
+    session,
+    sessionResolution: "authenticated",
+    authEpoch: identityChanged || accessChanged ? state.authEpoch + 1 : state.authEpoch,
+    logoutPending: false,
+    logoutUnknown: false,
+    logoutError,
+  };
 }
 
 /** Auth changes control access to originals, never their lifetime or ownership. */
@@ -62,39 +93,8 @@ export const useAdminAuth = create<AdminAuthState>()((set) => ({
   logoutPending: false,
   logoutUnknown: false,
   logoutError: null,
-  signIn: ({ tokenType, session }) =>
-    set((state) => {
-      // A session response that started before logout must not reopen the
-      // shell while the revocation response is still being confirmed.
-      if (state.logoutPending) return state;
-      if (state.logoutUnknown) cancelAdminLogout();
-      const identityChanged =
-        state.session == null
-        || state.session.adminId !== session.adminId
-        || state.session.username !== session.username;
-      const sessionKey = adminShellSessionKey(session);
-      const accessChanged = adminShellSessionKey(state.session) !== sessionKey;
-      if (identityChanged || accessChanged) {
-        renewAdminAuthLifecycle();
-        selectDrawerTripSession(sessionKey);
-        useAdminUi.getState().setExpanded(DEFAULT_EXPANDED_GROUPS);
-      }
-      if (identityChanged) useUI.getState().dismissPersistentToasts();
-      selectPageTabAccount(session.adminId);
-      claimPendingCommandOwner(session.passwordChangeRequired ? "" : String(session.adminId));
-      return {
-        isAuthenticated: !session.passwordChangeRequired,
-        operator: session.operator,
-        role: session.role,
-        tokenType,
-        session,
-        sessionResolution: "authenticated",
-        authEpoch: identityChanged || accessChanged ? state.authEpoch + 1 : state.authEpoch,
-        logoutPending: false,
-        logoutUnknown: false,
-        logoutError: null,
-      };
-    }),
+  // 退出中只有退出核对回包可以恢复会话，普通读取不能重开外壳。
+  signIn: (auth) => set(state => state.logoutPending ? state : confirmedSession(state, auth, null)),
   beginLogout: () => {
     beginAdminLogout();
     set((state) => state.logoutPending ? state : ({
@@ -103,14 +103,7 @@ export const useAdminAuth = create<AdminAuthState>()((set) => ({
       logoutError: null,
     }));
   },
-  cancelLogout: (message) => {
-    cancelAdminLogout();
-    set((state) => ({
-      logoutPending: false,
-      logoutUnknown: false,
-      logoutError: message,
-    }));
-  },
+  cancelLogout: (auth, message) => set(state => confirmedSession(state, auth, message)),
   beginLogoutVerification: beginAdminLogoutVerification,
   failLogoutUnknown: (message) => {
     set({
