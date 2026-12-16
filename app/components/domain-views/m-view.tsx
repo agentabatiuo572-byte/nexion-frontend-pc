@@ -20,6 +20,7 @@ import { DomainHeader, type DomainViewMeta } from "./domain-header";
 import {
   agentIdForName,
   buildMLegacyParams,
+  canReadScopedSupport,
   explicitMContentRejectionCode,
   fetchMConversationSnapshot,
   fetchMConversationDetail,
@@ -495,9 +496,8 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
     });
     if (!conversationStreamReady) void refreshLiveConversation(no).catch(() => {});
   };
-  const authorities = useAdminAuth((state) => state.session?.authorities ?? []);
   const m3RecoveryEnabled = shouldStartM3ConversationRecovery({
-    hasM3ReadAuthority: authorities.includes("service_m3_read"),
+    hasM3ReadAuthority: canReadScopedSupport(session, "service_m3_read"),
     hasMContentSnapshot: Boolean(safeMData),
     isMContentLoading: mLoading,
   });

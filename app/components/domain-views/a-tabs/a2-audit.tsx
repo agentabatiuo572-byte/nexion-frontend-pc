@@ -948,6 +948,15 @@ function contentAuditRows(changes: A2AuditLogRow["contentChanges"]): DiffRow[] {
   return rows;
 }
 
+/** 列表只概括详情里有双侧证据的业务字段；单有版本递增看不出改了什么。 */
+function contentAuditSummary(log: A2AuditLogRow) {
+  if (log.action !== "I9_IMPORTANT_NOTICE_TEMPLATE_SAVED" && log.action !== "M5_SUPPORT_AGENT_PROFILE_CHANGED") return undefined;
+  const fields = contentAuditRows(log.contentChanges)
+    .filter(row => row.key !== "version" && row.before !== "—" && row.after !== "—" && row.before !== row.after)
+    .map(row => row.label);
+  return fields.length ? fields.join("、") : "见详情";
+}
+
 /** 配置键、接口路径、页面编号、全大写或驼峰的代码：只给技术同事看，不当对象编号显示。 */
 const INTERNAL_OBJECT_ID = /^\/|^[A-Za-z][\w-]*(?:\.[\w-]+)+$|^[A-Z]+(?:_[A-Z0-9]+)*$|^[a-z0-9]+(?:_[a-z0-9]+)+$|^[a-z]+[A-Z]\w*$|^[A-M]\d{1,2}$/;
 
@@ -3893,7 +3902,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
                   const { object: obj, approved: e1Approved, sides: e1Sides, classification } = e1LogEvidence(l);
                   const e1Change = e1Sides?.number ? { main: classification || e1Sides.number, sub: classification ? e1Sides.number : undefined }
                     : e1Sides && changeSummary(e1Sides.before, e1Sides.after, [], e1Sides.operationCode);
-                  const deltaText = logDeltaText(l);
+                  const deltaText = contentAuditSummary(l) ?? logDeltaText(l);
                   return (
                     <Tr key={l.id} selected={l.id === logId} onOpen={() => setLogId(l.id)}>
                       <Td sticky="start"><Cell num main={businessListTime(l.createdAt).iso ? <ListTime value={l.createdAt} primary /> : logTime(l)} /></Td>

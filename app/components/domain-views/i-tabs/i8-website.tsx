@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import {
   WEBSITE_LOCALES,
   fetchWebsiteOverview,
+  hasWebsiteConfig,
   pendingWebsiteCommands,
   queryWebsiteUpload,
   type WebsiteCommand,
@@ -54,6 +55,90 @@ const CLOCK_PRESETS = [
   { value: "Asia/Tokyo|JST", label: "日本东京（UTC+9）" },
   { value: "LOCAL|LOCAL", label: "自动跟随访客本地时间" },
 ];
+
+// 前几项之后提示剩余数量，后面的前后值仍留在关键信息区，不能收起（OP-48、OP-49）。
+const CHANGE_SUMMARY_SIZE = 8;
+
+// 发布和回滚都对照线上存值；不把同步读数、编辑中的语言或未保存的草稿当作回滚基线。
+function websiteChanges({ config: current, synced }: WebsiteOverviewResponse, target: WebsiteDynamicConfig) {
+  const rows: { label: string; before?: string; after: string }[] = [];
+  const add = (label: string, from: string | undefined, to: string | undefined) => {
+    const before = from ?? "", after = to ?? "";
+    if (before === after) return;
+    if (Math.max(before.length, after.length) > 60 || before.includes("\n") || after.includes("\n")) {
+      rows.push({ label, after: !before ? "已修改（新增）" : !after ? "已修改（移除）" : "已修改" });
+    } else {
+      rows.push({ label, before: before || "新增", after: after || "移除" });
+    }
+  };
+  const keys = (a?: object, b?: object) => new Set([...Object.keys(a ?? {}), ...Object.keys(b ?? {})]);
+  const yesNo = (value: boolean) => value ? "是" : "否";
+  const zone = (clock: WebsiteDynamicConfig["clock"]) => CLOCK_PRESETS.find(item => item.value === `${clock.timeZone}|${clock.label}`)?.label
+    ?? `${clock.timeZone} · ${clock.label}`;
+  const a = current.stats, b = target.stats;
+  add("官网展示数字 · 在线设备数", `${amountDisplay(a.activeDevices)} 台`, `${amountDisplay(b.activeDevices)} 台`);
+  add("在线设备数 · 优先跟随 H9 同步", yesNo(a.syncDevicesFromH9), yesNo(b.syncDevicesFromH9));
+  add("官网展示数字 · 运行任务数", `${amountDisplay(a.activeJobs)} 个`, `${amountDisplay(b.activeJobs)} 个`);
+  add("运行任务数 · 优先跟随 H9 同步", yesNo(a.syncJobsFromH9), yesNo(b.syncJobsFromH9));
+  add("官网展示数字 · 网络节点数", `${amountDisplay(a.nodes)} 个`, `${amountDisplay(b.nodes)} 个`);
+  add("官网展示数字 · 覆盖国家数", a.countries, b.countries);
+  add("官网展示数字 · 在线率", `${amountDisplay(a.uptime)}%`, `${amountDisplay(b.uptime)}%`);
+  add("官网展示数字 · 统计日期标注", a.asOf, b.asOf);
+  add("顶部导航栏时钟 · 显示导航栏时钟", yesNo(current.clock.enabled), yesNo(target.clock.enabled));
+  add("顶部导航栏时钟 · 显示时区", zone(current.clock), zone(target.clock));
+  const formats = { "12h": "12 小时制（AM / PM）", "24h": "24 小时制（00:00 – 23:59）" };
+  add("顶部导航栏时钟 · 时间格式", formats[current.clock.format], formats[target.clock.format]);
+  add("官方邮箱 · 官方联系邮箱", current.seo.contactEmail, target.seo.contactEmail);
+
+  for (const id of keys(current.skuOverrides, target.skuOverrides)) {
+    const sku = synced.e1ActiveSkus.find(item => item.skuId === id);
+    const card = `产品卡片 ${sku?.name || id}`;
+    const old = current.skuOverrides[id], next = target.skuOverrides[id];
+    // 首次编辑会创建覆盖对象。没有覆盖时默认展示，倍率跟随商品。
+    const fallback = sku?.hashRate ? `默认跟随 E1 (${sku.hashRate})` : "默认跟随 E1";
+    add(`${card} · 官网展示`, yesNo(old?.visible !== false), yesNo(next?.visible !== false));
+    add(`${card} · 官网展示算力倍率`, old?.multiplierDisplay?.trim() || fallback, next?.multiplierDisplay?.trim() || fallback);
+    for (const lang of keys(old?.i18n, next?.i18n)) {
+      const name = `${card} · ${lang.toUpperCase()}`;
+      const from = old?.i18n?.[lang], to = next?.i18n?.[lang];
+      add(`${name} · 官网标准图`, from?.stdImageUrl, to?.stdImageUrl);
+      add(`${name} · 官网宽幅图`, from?.wideImageUrl, to?.wideImageUrl);
+      add(`${name} · 官网卡片简短文案`, from?.tagline, to?.tagline);
+    }
+  }
+
+  add("品牌发展历程 · 在官网展示此板块", yesNo(current.brandHistory.enabled), yesNo(target.brandHistory.enabled));
+  add("品牌发展历程 · 显示位置", current.brandHistory.placement, target.brandHistory.placement);
+  for (const lang of keys(current.brandHistory.i18n, target.brandHistory.i18n)) {
+    const name = `品牌发展历程 · ${lang.toUpperCase()}`;
+    const from = current.brandHistory.i18n?.[lang], to = target.brandHistory.i18n?.[lang];
+    add(`${name} · 小标签`, from?.eyebrow, to?.eyebrow);
+    add(`${name} · 主标题`, from?.title, to?.title);
+    add(`${name} · 创建历史总述`, from?.body, to?.body);
+    for (let i = 0; i < Math.max(from?.milestones?.length ?? 0, to?.milestones?.length ?? 0); i++) {
+      const milestone = `${name} · 里程碑 #${i + 1}`;
+      const old = from?.milestones?.[i], next = to?.milestones?.[i];
+      add(`${milestone} · 日期`, old?.date, next?.date);
+      add(`${milestone} · 节点标题`, old?.title, next?.title);
+      add(`${milestone} · 节点说明`, old?.desc, next?.desc);
+    }
+  }
+  add("官网公告条 · 开启公告条", yesNo(current.announcement.enabled), yesNo(target.announcement.enabled));
+  add("官网公告条 · 跳转链接", current.announcement.href, target.announcement.href);
+  for (const lang of keys(current.announcement.i18n, target.announcement.i18n)) {
+    add(`官网公告条 · 公告文案（${lang.toUpperCase()}）`, current.announcement.i18n?.[lang], target.announcement.i18n?.[lang]);
+  }
+  // FAQ 没有独立 ID，官网按位置展示；按相同序号比也能核对上移、下移。
+  for (const lang of keys(current.faqs.i18n, target.faqs.i18n)) {
+    const from = current.faqs.i18n?.[lang] ?? [], to = target.faqs.i18n?.[lang] ?? [];
+    for (let i = 0; i < Math.max(from.length, to.length); i++) {
+      const name = `官网常见问题 FAQ · ${lang.toUpperCase()} · Q${i + 1}`;
+      add(`${name} · 问题标题`, from[i]?.q, to[i]?.q);
+      add(`${name} · 回答内容`, from[i]?.a, to[i]?.a);
+    }
+  }
+  return rows;
+}
 
 function emptyHistoryLocale(): WebsiteBrandHistoryLocale {
   return {
@@ -139,18 +224,31 @@ export function I8Website({ openActionConfirm }: { openActionConfirm: (request: 
   const confirmVersion = (targetVersion?: number) => {
     if (!overview || !draft || publishBlocked) return;
     const version = overview.version;
-    const target = targetVersion === undefined ? draft : overview.revisions.find(row => row.version === targetVersion)?.snapshot;
+    const snapshot = targetVersion === undefined ? draft : overview.revisions.find(row => row.version === targetVersion)?.snapshot;
+    const target = hasWebsiteConfig(snapshot) ? snapshot : undefined;
+    const changes = target ? websiteChanges(overview, target) : [];
+    const locales = overview.config.enabledLocales.join("、"), nextLocales = target?.enabledLocales.join("、");
+    const unchanged = changes.length === 0 && locales === nextLocales;
     const action = targetVersion === undefined ? "发布官网配置" : `回滚官网配置到 v${targetVersion}`;
     openActionConfirm({
       briefKind: "content", action, detail: "", effect: <StatusTag tone="progress" filled>立即生效</StatusTag>,
       statedBrief: { impact: "官网访客将看到新版本，无需重新确认。", check: "核对官网版本和启用的语种。" },
       facts: <Facts>
         <Fact k="线上版本"><Change from={`v${version}`} to={targetVersion === undefined ? "本次修改" : `v${targetVersion} 快照（生成新版本）`} /></Fact>
-        <Fact k="启用语种"><Change from={overview.config.enabledLocales.join("、")} to={target?.enabledLocales?.join("、") ?? "—"} /></Fact>
+        <Fact k="启用语种">{locales === nextLocales ? locales : <Change from={locales} to={nextLocales ?? "—"} />}</Fact>
+        {changes.map(({ label, before, after }, index) => (
+          <Fact key={index} k={label}>
+            {before === undefined ? after : <Change from={before} to={after} />}
+            {index + 1 === CHANGE_SUMMARY_SIZE && changes.length > CHANGE_SUMMARY_SIZE && `，另有 ${changes.length - CHANGE_SUMMARY_SIZE} 处`}
+          </Fact>
+        ))}
       </Facts>,
+      blockedReason: target ? undefined : "没有读到完整的版本快照，请刷新后再回滚。",
+      buttonDisabledReason: unchanged ? "没有改动" : undefined,
       reasonMin: 8, reasonMax: 200, reasonPlaceholder: "写清版本和发布依据",
       confirmLabel: targetVersion === undefined ? "确认发布" : "确认回滚",
       run: async reason => {
+        if (!target || unchanged) return false;
         setSaving(true);
         setNotice(null);
         try {

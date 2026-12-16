@@ -13,6 +13,7 @@ export type H9ModuleEditor = {
  * 只排版和按页面给的数现算，不发请求、不判权限、不改提交内容。
  */
 import type { ReactNode } from "react";
+import { confirm } from "@/lib/store/ui";
 import Link from "next/link";
 import { CircleHelp, Smartphone } from "lucide-react";
 import { Change, DiffList, Explain, Fact, Facts, ListTime, Notice, StatusTag, type DiffRow, type StateTone } from "@/app/components/rd";
@@ -189,6 +190,16 @@ export function H9RecoveryNotice({ rows, explain }: { rows: readonly H9RecoveryR
       <p className="h9-recovery-zone">{TIME_ZONE_NOTE()}</p>
     </Notice>
   );
+}
+
+/** 「放弃改动」先确认，确认才丢掉这一块的草稿（OP-36、OP-38；同 K4）。 */
+export async function confirmDiscardChanges(discard: () => void) {
+  if (await confirm({
+    title: "放弃改动？",
+    message: "这次的修改不会保留。",
+    confirmLabel: "放弃改动",
+    cancelLabel: "继续编辑",
+  })) discard();
 }
 
 /** 每块参数底下的操作行：左边写现在的状态（改了几项、哪里填错），右边是按钮。 */

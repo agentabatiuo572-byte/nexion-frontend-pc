@@ -16,7 +16,7 @@ import { departureAfterSave, type PageDeparture } from "@/lib/nav/leave-navigati
 import type { HCtx } from "./types";
 import type { H9ModuleEditor } from "./h9-parts";
 import { businessZone } from "@/lib/admin/business-time";
-import { ConfirmFacts, ModuleToolbar, count, type AppDisplayRead } from "./h9-parts";
+import { ConfirmFacts, confirmDiscardChanges, ModuleToolbar, count, type AppDisplayRead } from "./h9-parts";
 
 type ScalarKey = "intervalMs" | "throughputMin" | "throughputMax" | "latencyJitterMs";
 type Draft = Record<ScalarKey, string> & { centers: { id: string; sharePct: string; latencyMs: string }[] };
@@ -238,7 +238,7 @@ export function H9GlobeDisplay({ ctx, data, appDisplay, onRetryAppDisplay, refre
       <ModuleToolbar note={note} tone={dirty && (!!shareError || !next) ? "warn" : undefined}>
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} disabled={saving || refreshing} onClick={refreshBlock}>刷新这一块</Button>
         {canWrite && <>
-          <Button size="sm" disabled={!dirty || locked} onClick={() => saved && accept(saved)}>放弃改动</Button>
+          <Button size="sm" disabled={!dirty || locked} onClick={() => saved && confirmDiscardChanges(() => accept(saved))}>放弃改动</Button>
           <Button variant="primary" size="sm" loading={saving} loadingText="保存中…" disabledReason={saving ? undefined : saveBlock} onClick={() => save()}>保存全球网络展示</Button>
         </>}
       </ModuleToolbar>

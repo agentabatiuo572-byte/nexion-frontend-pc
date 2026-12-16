@@ -13,7 +13,7 @@ import { adminShellSessionKey } from "@/lib/admin/shell-authorities";
 import { supportWireId, supportRequest, supportObject, parseSupportCount, supportClient, SupportClientError, parseSupportSessionHolder, parseSupportEffectiveLanguage, parseSupportApiEnvelope, readSupportResponseText } from "@/lib/admin/m-support-client";
 import type { OpsSku, PurchaseGate } from "@/lib/admin/platform-types";
 import { skuBaseRateText } from "@/lib/admin/operator-copy";
-import { useAdminAuth } from "@/lib/store/admin-auth";
+import { useAdminAuth, type AdminSession } from "@/lib/store/admin-auth";
 import { adminAuthActivityAllowed, adminAuthLifecycleEpoch } from "@/lib/admin/auth-lifecycle";
 import type { User360Profile, UserProfileQuery } from "@/lib/admin/user360-client";
 import {
@@ -1884,10 +1884,17 @@ export async function readSupportTemplates() {
       };
 }
 
+/** 名册和会话既要读权，也要有客服读取范围。首读和断线恢复共用，话术模板不依赖这个范围。 */
+export function canReadScopedSupport(session: AdminSession | null, permission: "service_m1_read" | "service_m3_read") {
+  return Boolean(session?.supportReadModes?.length && session.authorities.includes(permission));
+}
+
 export async function fetchMContentData(onProgress?: (data: MContentData) => void, page?: string): Promise<MContentData> {
   const mContentSessionKey = currentMContentSessionKey();
   let snapshot = initialMContentData();
-  const authorities = useAdminAuth.getState().session?.authorities ?? [];
+  const { session } = useAdminAuth.getState();
+  const authorities = session?.authorities ?? [];
+  const canReadConversations = canReadScopedSupport(session, "service_m3_read");
   const publish = (patch: Partial<MContentData>, warning?: string) => {
     if (!isMContentSessionCurrent(mContentSessionKey)) return;
     const loadWarnings = warning && !snapshot.loadWarnings.includes(warning)
@@ -1900,7 +1907,7 @@ export async function fetchMContentData(onProgress?: (data: MContentData) => voi
   const ticketsTask = Promise.resolve();
 
   const conversationsTask = (async () => {
-    if (!authorities.includes("service_m3_read")) {
+    if (!canReadConversations) {
       publish({ conversations: [], conversationsAvailable: false, conversationsFailure: "permission", transferTargets: [] });
       return;
     }
@@ -1909,7 +1916,7 @@ export async function fetchMContentData(onProgress?: (data: MContentData) => voi
   })();
 
   const m1Task = (async () => {
-    if (!authorities.includes("service_m1_read")) {
+    if (!canReadScopedSupport(session, "service_m1_read")) {
       publish({
         supportAgents: [],
         supportAgentsAvailable: false,
@@ -1995,7 +2002,7 @@ export async function fetchMContentData(onProgress?: (data: MContentData) => voi
   })();
 
   const m3RuntimeTask = (async () => {
-    if (!authorities.includes("service_m3_read")) return;
+    if (!canReadConversations) return;
     try {
       const transferTargets = await apiRequest<Array<Record<string, unknown>>>("/conversations/transfer-targets");
       if (authorities.includes("service_m5_read")) {

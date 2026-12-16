@@ -18,8 +18,10 @@ export function V8PromotionFacts({ rewards, v7, v8, labels = { voucherLabels: {}
 }) {
   const lead = rewards?.length === 1 && (rewards[0].type === "usdt" || rewards[0].type === "uvt")
     ? rewardText(rewards[0], labels) : undefined;
-  const fromL1 = ratePct(v7?.purchaseL1Rate), toL1 = ratePct(v8?.purchaseL1Rate);
-  const fromL2 = ratePct(v7?.purchaseL2Rate), toL2 = ratePct(v8?.purchaseL2Rate);
+  const rate = (raw?: string) => {
+    const pct = ratePct(raw);
+    return pct === undefined ? "未知" : `${pct}%`;
+  };
   const fromSalary = v7?.monthlySalaryUsdt?.trim(), toSalary = v8?.monthlySalaryUsdt?.trim();
 
   return <>
@@ -33,7 +35,9 @@ export function V8PromotionFacts({ rewards, v7, v8, labels = { voucherLabels: {}
           {snapshot ? `（${SNAPSHOT_NOTE}）` : rewards.length > 0 && "；以前领过的不再发"}
         </Fact>)}
     {children}
-    {fromL1 && toL1 && fromL2 && toL2 && <Fact k="好友购买奖励">一级 <Change from={`${fromL1}%`} to={`${toL1}%`} /> · 二级 <Change from={`${fromL2}%`} to={`${toL2}%`} /></Fact>}
-    {fromSalary && toSalary && <Fact k="月薪"><Change from={amountDisplay(fromSalary)} to={`${amountDisplay(toSalary)} USDT`} />，批准后次日起；本月已领的不补差</Fact>}
+    {(!snapshot || v7 || v8) && <>
+      <Fact k="好友购买奖励">一级 <Change from={rate(v7?.purchaseL1Rate)} to={rate(v8?.purchaseL1Rate)} /> · 二级 <Change from={rate(v7?.purchaseL2Rate)} to={rate(v8?.purchaseL2Rate)} /></Fact>
+      <Fact k="月薪"><Change from={fromSalary ? amountDisplay(fromSalary) : "未知"} to={toSalary ? `${amountDisplay(toSalary)} USDT` : "未知"} />，批准后次日起；本月已领的不补差</Fact>
+    </>}
   </>;
 }

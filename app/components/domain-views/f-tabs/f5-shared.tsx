@@ -287,7 +287,7 @@ export function F5ConfirmHost({ confirm, ctx, onClose }: { confirm: F5Confirm; c
       getPendingRecovery={() => {
         if (confirm.exportFilters) {
           const saved = exportOriginal();
-          return saved && fConfirmRecovery(f5ExportRecovery, saved);
+          return saved && { ...fConfirmRecovery(f5ExportRecovery, saved), replayLabel: "取回原文件", replayHelp: "按原操作取回当时生成的文件，不会再生成一份。" };
         }
         const saved = getOriginal();
         if (!saved) return undefined;
