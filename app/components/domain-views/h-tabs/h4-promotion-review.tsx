@@ -283,7 +283,7 @@ function versionActor(identity: Version['approvedByAdmin'], adminId: number | un
     const account = identity?.username?.trim() || undefined;
     const name = identity?.displayName?.trim() || '';
     const actor = name && name !== account ? name : account ? '' : '—';
-    return { actor, account, self: identity.id === adminId };
+    return { actor, actorIdentity: identity.displayNameIdentity, account, self: identity.id === adminId };
 }
 
 const CONFIRM_LABELS: Record<string, string> = { submit: '提交审核', withdraw: '撤回审核', approve: '审核通过', reject: '驳回', publish: '发布', pause: '暂停新预留', resume: '恢复新预留', end: '终止活动', archive: '归档活动', 'draft-versions': '创建改版草稿', copies: '复制为新活动' };

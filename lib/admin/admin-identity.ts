@@ -44,3 +44,10 @@ export function adminAccountIdentity(displayName: string, username: unknown, ali
   if (username === undefined && alias === undefined) return undefined;
   return adminIdentityFromParts(displayName, text(username), alias);
 }
+
+/** 无绑定客服或没有人工处理人时，名字、登录名和花名可同时为空。 */
+export function adminIdentityFromOptionalParts(displayName: unknown, account: unknown, alias: unknown): AdminIdentity | null | undefined {
+  if (alias === undefined) return undefined;
+  if (alias === null && displayName == null && account == null) return null;
+  return adminIdentityFromParts(text(displayName), text(account), alias);
+}

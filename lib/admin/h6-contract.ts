@@ -1,3 +1,4 @@
+import { parseAdminIdentity } from "./admin-identity.ts";
 import type { AdminSession } from "@/lib/store/admin-auth";
 
 // H6 目标契约（PC PRD §13、B294）。权限名、枚举和回执字段集中在这里对齐。
@@ -138,6 +139,10 @@ export class H6InvalidResponseError extends Error {
   constructor() { super("收到的数据不完整，已停止显示。"); }
 }
 function invalid(): never { throw new H6InvalidResponseError(); }
+function batchIdentity(value: unknown) {
+  try { return parseAdminIdentity(value); }
+  catch { return invalid(); }
+}
 function object(value: unknown) {
   if (!value || typeof value !== "object" || Array.isArray(value)) invalid();
   return value as Record<string, unknown>;
@@ -214,7 +219,9 @@ export function parseH6BatchSnapshot(value: unknown) {
     ...rewards(row), total, perUser: row.perUser === null ? null : positive(row.perUser), validDays: positive(row.validDays),
     generated, claimed, unclaimed, voided, expired, stopped,
     makerId: positive(row.makerId), maker: optionalText(row.maker), submittedAt: text(row.submittedAt),
+    makerIdentity: batchIdentity(row.makerIdentity),
     checkerId: row.checkerId == null ? null : positive(row.checkerId), checker: optionalText(row.checker),
+    checkerIdentity: batchIdentity(row.checkerIdentity),
     approvedAt: optionalText(row.approvedAt), startsAt: optionalText(row.startsAt), endsAt: optionalText(row.endsAt),
     checkResult: row.checkResult == null ? null : oneOf(row.checkResult, ["APPROVED", ...H6_RECHECK_REASONS] as const),
     submittedValue: parseH6Valuation(row.submittedValue),

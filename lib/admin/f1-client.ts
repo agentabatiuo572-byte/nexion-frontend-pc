@@ -1,3 +1,4 @@
+import { parseAdminIdentity, type AdminIdentity } from "./admin-identity";
 import { isAdminAuthFailure, resetAdminSession } from "@/lib/admin/auth-session";
 import { finiteDashboardNumber } from "@/lib/admin/dashboard-number";
 import { fileNameFromContentDisposition } from "@/lib/admin/download-filename";
@@ -568,6 +569,7 @@ export interface F1PromotionRecord {
   toCode: string;
   reason: string;
   operator: string;
+  operatorIdentity?: AdminIdentity | null;
   isManual: boolean;
   cohort: string;
   snapshot: unknown;
@@ -602,6 +604,7 @@ export interface F1RewardPayout {
   billId: string;
   triggerEventId: string;
   operator: string;
+  operatorIdentity?: AdminIdentity | null;
   reason: string;
   grantedAt: string;
   reversedAt: string;
@@ -720,6 +723,8 @@ export interface F3SettlementReview {
   platformUsedUsdt: string | null;
   proposerName: string | null;
   approverName: string | null;
+  proposerIdentity?: AdminIdentity | null;
+  approverIdentity?: AdminIdentity | null;
   a2OperationId: string | null;
 }
 
@@ -735,6 +740,8 @@ export interface F3BlockedSettlementAttempt {
   a2OperationId: string | null;
   proposerName: string | null;
   approverName: string | null;
+  proposerIdentity?: AdminIdentity | null;
+  approverIdentity?: AdminIdentity | null;
 }
 
 export interface F3Settlement extends F3SettlementReview {
@@ -929,6 +936,7 @@ export type F4AmbassadorBucket = "venue" | "kol" | "print" | "dev";
 export interface F4AmbassadorReview {
   status: "PENDING" | "NEEDS_MORE" | "PASSED";
   reviewerLabel: string | null;
+  reviewerIdentity?: AdminIdentity | null;
   reviewedAt: string | null;
   reason: string | null;
   verifiedAttendees?: number | null;
@@ -1230,6 +1238,7 @@ export interface F5OperationHistory {
   evidenceRef: string;
   reason: string;
   operator: string;
+  operatorIdentity?: AdminIdentity | null;
   createdAt: string;
 }
 
@@ -1269,7 +1278,7 @@ export interface F5CommissionAuditOverview {
   layerRatioComparisons?: F5LayerRatioComparison[];
   coolingPolicy: F5CoolingPolicy[];
   operationHistory: F5OperationHistory[];
-  activeSuspensions: Array<{ userId: string; kind: string; reason: string; operator: string; updatedAt: string }>;
+  activeSuspensions: Array<{ userId: string; kind: string; reason: string; operator: string; operatorIdentity?: AdminIdentity | null; updatedAt: string }>;
   commissionPolicy: Record<string, unknown>;
   guardrails: string[];
   configValues: Record<string, string>;
@@ -1432,6 +1441,7 @@ function normalizePromotionPage(data: Record<string, unknown> | null | undefined
         toCode: asText(row.toCode),
         reason: asText(row.reason),
         operator: asText(row.operator),
+        operatorIdentity: parseAdminIdentity(row.operatorIdentity),
         isManual: toBoolean(row.isManual),
         cohort: asText(row.cohort),
         snapshot: row.snapshot ?? null,
@@ -1468,6 +1478,7 @@ function normalizePayoutPage(data: Record<string, unknown> | null | undefined): 
         billId: asText(row.billId),
         triggerEventId: asText(row.triggerEventId),
         operator: asText(row.operator),
+        operatorIdentity: parseAdminIdentity(row.operatorIdentity),
         reason: asText(row.reason),
         grantedAt: asText(row.grantedAt),
         reversedAt: asText(row.reversedAt),
@@ -1578,6 +1589,8 @@ function normalizeF3Overview(data: BackendF3Overview | null | undefined): F3Bina
     platformUsedUsdt: item.platformUsedUsdt ?? null,
     proposerName: item.proposerName ?? null,
     approverName: item.approverName ?? null,
+    proposerIdentity: parseAdminIdentity(item.proposerIdentity),
+    approverIdentity: parseAdminIdentity(item.approverIdentity),
     a2OperationId: item.a2OperationId ?? null,
     ownerUserId: toNumber(item.ownerUserId),
     user: asText(item.user, "usr_unknown"),
@@ -1611,7 +1624,11 @@ function normalizeF3Overview(data: BackendF3Overview | null | undefined): F3Bina
       settlePeriod: asText(formula.settlePeriod),
     },
     settlements,
-    blockedAttempts: data?.blockedAttempts ?? null,
+    blockedAttempts: data?.blockedAttempts?.map(item => ({
+      ...item,
+      proposerIdentity: parseAdminIdentity(item.proposerIdentity),
+      approverIdentity: parseAdminIdentity(item.approverIdentity),
+    })) ?? null,
     maxTrackGmv: toNumber(data?.maxTrackGmv, Math.max(1, ...settlements.flatMap((row) => [row.a, row.b]))),
     participantCount: toNumber(data?.participantCount),
     blockedCount: toNumber(data?.blockedCount),
@@ -1756,7 +1773,8 @@ function normalizeF4Overview(data: BackendF4LeadershipPoolOverview | null | unde
     requestedBudgetUsd: toNumber(row.requestedBudgetUsd), kolBudgetPct: toNumber(row.kolBudgetPct),
     status: asText(row.status), eventDate: asText(row.eventDate), createdAt: asText(row.createdAt),
     bucket: row.bucket ?? null, materialRevision: row.materialRevision, materialState: row.materialState,
-    businessReview: row.businessReview, financeReview: row.financeReview, missingKinds: row.missingKinds,
+    businessReview: row.businessReview && normalizeF4Review(row.businessReview),
+    financeReview: row.financeReview && normalizeF4Review(row.financeReview), missingKinds: row.missingKinds,
     approvalBlockers: row.approvalBlockers, legacyApproved: row.legacyApproved,
   }));
   const podium = (paused && !frozen ? [] : data?.podium ?? []).filter(row => row.computePoints === undefined).map((row) => ({
@@ -1973,6 +1991,7 @@ function normalizeF5Overview(data: BackendF5CommissionAuditOverview | null | und
       evidenceRef: asText(item.evidenceRef, ""),
       reason: asText(item.reason, ""),
       operator: asText(item.operator, ""),
+      operatorIdentity: parseAdminIdentity(item.operatorIdentity),
       createdAt: asText(item.createdAt, ""),
     })),
     activeSuspensions: (data?.activeSuspensions ?? []).map((item) => ({
@@ -1980,6 +1999,7 @@ function normalizeF5Overview(data: BackendF5CommissionAuditOverview | null | und
       kind: asText(item.kind, ""),
       reason: asText(item.reason, ""),
       operator: asText(item.operator, ""),
+      operatorIdentity: parseAdminIdentity(item.operatorIdentity),
       updatedAt: asText(item.updatedAt, ""),
     })),
     commissionPolicy: data?.commissionPolicy ?? {},
@@ -2428,19 +2448,32 @@ export async function fetchF4AmbassadorPolicy() {
   return normalizeF4AmbassadorPolicy(await f1Request<unknown>("/ambassador-policy"));
 }
 
+function normalizeF4Review(review: F4AmbassadorReview): F4AmbassadorReview {
+  return { ...review, reviewerIdentity: parseAdminIdentity(review.reviewerIdentity) };
+}
+
+function normalizeF4MaterialPacket(value: unknown): F4AmbassadorMaterialPacket {
+  assertF4MaterialPacket(value);
+  const packet = value as unknown as F4AmbassadorMaterialPacket;
+  return {
+    ...packet,
+    businessReview: normalizeF4Review(packet.businessReview),
+    financeReview: normalizeF4Review(packet.financeReview),
+    reviewHistory: packet.reviewHistory?.map(normalizeF4Review),
+  };
+}
+
 export async function fetchF4AmbassadorMaterials(applicationId: number) {
   const packet = await f1Request<unknown>(`/ambassador-applications/${applicationId}/materials`);
-  assertF4MaterialPacket(packet);
-  return packet as unknown as F4AmbassadorMaterialPacket;
+  return normalizeF4MaterialPacket(packet);
 }
 
 export async function reviewF4AmbassadorMaterials(applicationId: number, input: F4AmbassadorReviewInput, commandKey: string) {
   const packet = await f1Request<unknown>(`/ambassador-applications/${applicationId}/materials/review`, {
     method: "POST", stableIdempotencyKey: commandKey, expectsData: true, body: JSON.stringify(input),
   });
-  try { assertF4MaterialPacket(packet); }
+  try { return normalizeF4MaterialPacket(packet); }
   catch { throw new F1OutcomeUncertainError(formatAdminApiError(undefined, "F1_RESPONSE_UNREADABLE"), commandKey); }
-  return packet as unknown as F4AmbassadorMaterialPacket;
 }
 
 export async function updateF4AmbassadorPolicy(

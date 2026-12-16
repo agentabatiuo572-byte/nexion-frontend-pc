@@ -416,7 +416,8 @@ function keepIdentity(previous: PurchasePaymentRecord | null, next: PurchasePaym
       .filter(key => Object.hasOwn(previous, key))
       .map(key => [key, previous[key]]),
   );
-  return { ...identity, ...next };
+  const keepAdvisor = !Object.hasOwn(next, "supportAdvisorName") && !Object.hasOwn(next, "supportAdvisorAccount");
+  return { ...identity, ...(keepAdvisor ? { supportAdvisorIdentity: previous.supportAdvisorIdentity } : {}), ...next };
 }
 
 function PaymentDetail({ intentNo, owner, owns, ctx, reloadTick, pending, nav, onChanged, onClose }: { intentNo: string | null; owner: number; owns: () => boolean; ctx: DCtx; reloadTick: number; pending: boolean; nav: { hasPrev: boolean; hasNext: boolean; onPrev: () => void; onNext: () => void }; onChanged: () => void; onClose: () => void }) {

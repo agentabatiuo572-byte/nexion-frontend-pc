@@ -1,3 +1,4 @@
+import { parseAdminIdentity, type AdminIdentity } from "./admin-identity";
 import { parseD1UserIdentity, type D1UserIdentity } from "./d1-user-identity";
 import { depositPolicyUnits } from "./cregis-deposit-policy";
 
@@ -18,7 +19,7 @@ export type PurchasePaymentRefundCloseoutInput =
   | { paymentMethod: "HDPAY_BANK"; refundMethod?: never; refundTxid?: never; refundLogIndex?: never }
   | { paymentMethod: PurchasePaymentUsdtMethod; refundMethod?: never; refundTxid: string; refundLogIndex: number };
 
-type RefundReceiptDetails = { amount: string; closedAt: string; reason: string; adminId: string };
+type RefundReceiptDetails = { amount: string; closedAt: string; reason: string; adminId: string; adminIdentity?: AdminIdentity | null };
 export type PurchasePaymentRefundReceipt = RefundReceiptDetails & (
   | { channel: "HDPAY"; currency: "VND"; providerOrderId: string; providerStatus: 4 }
   | { channel: "CREGIS"; currency: "USDT"; chainId: typeof refundChainIds[PurchasePaymentUsdtMethod];
@@ -163,7 +164,11 @@ export function parsePurchasePaymentRecord(raw: unknown, intentNo?: string): Pur
       || raw.refundCloseoutEligible !== false || raw.refundMethod != null || raw.bankProvider !== "ALLPAY")
     || raw.arrivals !== undefined && (!Array.isArray(raw.arrivals) || raw.arrivals.some(row => !object(row) || !text(row.txid) || !integer(row.log_index)
       || !exactAmount(row.amount) || !integer(row.block_number) || !text(row.block_hash) || !integer(row.confirmations) || !text(row.status)))) return invalid();
-  return { ...(raw as PurchasePaymentRecord), ...parseD1UserIdentity(raw, raw.userId, invalid) };
+  const record = { ...(raw as PurchasePaymentRecord), ...parseD1UserIdentity(raw, raw.userId, invalid) };
+  if (record.refundReceipt) {
+    record.refundReceipt = { ...record.refundReceipt, adminIdentity: parseAdminIdentity(record.refundReceipt.adminIdentity) };
+  }
+  return record;
 }
 export function parsePurchasePaymentPage(raw: unknown): PurchasePaymentPage {
   if (!object(raw) || !Array.isArray(raw.items) || !integer(raw.total) || !integer(raw.pageNum) || raw.pageNum < 1

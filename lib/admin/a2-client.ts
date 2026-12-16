@@ -987,7 +987,11 @@ function fromTicket(ticket: BackendTicket, tolerateUnreadableResult = false): A2
       || !packet.businessReview || !packet.financeReview || !Array.isArray(packet.approvalBlockers)) {
       if (pending) ambassadorMaterialError = "大使材料摘要未能读取，不能执行。请核对材料读取权限、刷新原工单；旧提案须补齐后重新发起。";
     } else {
-      ambassadorMaterialProposal = packet;
+      ambassadorMaterialProposal = {
+        ...packet,
+        businessReview: { ...packet.businessReview, reviewerIdentity: parseAdminIdentity(packet.businessReview.reviewerIdentity) },
+        financeReview: { ...packet.financeReview, reviewerIdentity: parseAdminIdentity(packet.financeReview.reviewerIdentity) },
+      };
       if (pending && !["APPROVE", "REJECT"].includes(packet.applicationDecision ?? "")) {
         ambassadorMaterialError = "原申请的批准或驳回意图未能核实，不能执行，请刷新原工单。";
       } else if (pending && approval && (packet.expectedMaterialRevision == null || packet.expectedMaterialRevision !== packet.materialRevision)) {

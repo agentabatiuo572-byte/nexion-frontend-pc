@@ -37,9 +37,11 @@ const MODE: Record<string, string> = { MANUAL: "人工结算", AUTOMATIC: "自�
 export const f3ModeText = (mode: string | null) => mode === null ? null : MODE[mode] ?? "方式没认出";
 
 /** 发起人、批准人、审批单：自动结算本来就没有，人工结算没记下的写「没有记下」。 */
-function people(mode: string | null, proposer: string | null, approver: string | null) {
+function people(row: F3Settlement | F3BlockedSettlementAttempt) {
+  const { settlementMode: mode, proposerName: proposer, approverName: approver, proposerIdentity, approverIdentity } = row;
   const auto = mode === "AUTOMATIC";
   return {
+    proposerIdentity, approverIdentity,
     proposer: proposer ?? (auto ? "系统按周期结算" : NONE),
     approver: approver ?? (auto ? "不用批准" : NONE),
   };
@@ -63,7 +65,7 @@ export function F3SettlementDrawer({ row, state, nav, onClose }: {
   if (!row || !state) return <Drawer open={false} onClose={onClose} title="这一期结算">{null}</Drawer>;
   const reviewed = [row.residualTrackARaw, row.residualTrackBRaw, row.residualAmountUsdt, row.residualPolicy, row.settlementMode, row.proposerName, row.approverName, row.a2OperationId]
     .some((value) => value !== null);
-  const who = people(row.settlementMode, row.proposerName, row.approverName);
+  const who = people(row);
   const amount = (raw: string | null | undefined, legacy: number) => raw === undefined ? `${legacy.toLocaleString("en-US")} USDT` : money(raw) ?? "—";
   const residualKnown = row.residualAmountUsdt !== null;
   const capped = [row.platformReductionPct, row.platformUsedUsdt, row.platformCapUsdt].some((value) => value !== null);
@@ -159,7 +161,7 @@ export function F3BlockedAttempts({ attempts }: { attempts: F3BlockedSettlementA
       </tr></thead>
       <tbody>
         {pager.pageRows.map((row, i) => {
-          const who = people(row.settlementMode, row.proposerName, row.approverName);
+          const who = people(row);
           const mode = f3ModeText(row.settlementMode);
           return (
             <Tr key={`${row.settlementNo}:${row.blockedAt}:${pager.startIndex + i}`} selected={row === current} onOpen={() => setCurrent(row)}>
@@ -177,7 +179,7 @@ export function F3BlockedAttempts({ attempts }: { attempts: F3BlockedSettlementA
       onPage={pager.setPage} onPageSize={pager.setPageSize} note={attempts.length >= 100 ? "只列最近 100 次" : undefined} />}
     <p className="f3-dates-note">时间为{businessZone().label}</p>
   </>;
-  const who = current ? people(current.settlementMode, current.proposerName, current.approverName) : null;
+  const who = current ? people(current) : null;
   return (
     <>
       <Fold title="被拦下的结算" icon={Ban} tone="role-other" summary={summary}
