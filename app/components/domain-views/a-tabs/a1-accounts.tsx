@@ -1411,6 +1411,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
     return {
       key: record.commandKey,
       name,
+      changeIdentity: "account" in intent ? intent.account.nameIdentity : undefined,
       change: request.kind === "proposal"
         ? intent.kind === "logout" ? <>{operatorDisplayLabel(intent.account)} · <Change from={`${intent.account.sessions} 台在线`} to="全部下线" /></>
           : intent.kind === "disable" ? <>{operatorDisplayLabel(intent.account)} · <Change from="已启用" to="已停用" /></>
@@ -1439,6 +1440,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
     recoveryRows.push({
       key: record.commandKey, name: PROPOSAL_NAME[intent.kind] ?? (intent.kind === "permission" ? "登记新权限" : intent.kind === "password" ? "重置密码" : intent.kind === "session" ? "让这台设备下线" : "新建账号"),
       change: intent.kind === "create" ? intent.form.username : "account" in intent ? operatorDisplayLabel(intent.account) : intent.draft.code,
+      changeIdentity: "account" in intent ? intent.account.nameIdentity : undefined,
       submittedAt: record.createdAt, tag: <StatusTag tone="neutral">未执行</StatusTag>,
       actions: <Button size="sm" disabledReason={recoveredDraftBlock(record)} onClick={() => openRecoveredDraft(record)}>重新确认</Button>,
     });
@@ -1460,7 +1462,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
     const intent = record.intent;
     const status = qualificationRecovery.state(record);
     const open = () => setQualificationTarget({ id: intent.targetId, kind: intent.payload.qualificationKind });
-    recoveryRows.push({ key: record.commandKey, name: record.label, change: ({ ENABLED: "已启用", DISABLED: "已停用", REMOVED: "已移除" } as Record<string, string>)[intent.payload.state] ?? intent.payload.state, submittedAt: record.createdAt,
+    recoveryRows.push({ key: record.commandKey, name: record.label, nameIdentity: record.labelIdentity, change: ({ ENABLED: "已启用", DISABLED: "已停用", REMOVED: "已移除" } as Record<string, string>)[intent.payload.state] ?? intent.payload.state, submittedAt: record.createdAt,
       note: status.expired ? RETRY_EXPIRED_TEXT : !overviewReady || governanceFrozen ? errorMessage(new Error("A1_FRESH_OVERVIEW_REQUIRED"))
         : pendingReplayReason(status, errorMessage(new Error("A1_OPERATION_FORBIDDEN"))),
       tag: status.expired ? expiredTag(RETRY_EXPIRED_TEXT) : unknownTag("direct", "提交时没收到确定结果，资格可能已经改了。请查询原操作。"),

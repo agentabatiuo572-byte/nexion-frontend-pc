@@ -129,7 +129,7 @@ export function PermGroups({ codes, label, tone, empty = "没有权限", markRis
 
 /* ---------- 原操作提醒（结果未知、待审批） ---------- */
 
-export type A1RecoveryRow = { key: string; name: ReactNode; change: ReactNode; submittedAt?: number; tag: ReactNode; note?: string; actions: ReactNode };
+export type A1RecoveryRow = { key: string; name: ReactNode; nameIdentity?: A1Operator["nameIdentity"]; change: ReactNode; changeIdentity?: A1Operator["nameIdentity"]; submittedAt?: number; tag: ReactNode; note?: string; actions: ReactNode };
 
 /** 结果未知的说明按操作写：note 写「可能已经怎样、能不能按原操作重试」。 */
 export function unknownTag(kind: "direct" | "approval", note?: string) {
@@ -259,6 +259,7 @@ export function AccountDetailDrawer({ account, roles, roleCodes, materialPermiss
     id: `${row.changedAt || "none"}-${index}`,
     action: <>{roleName(roles, row.fromRole)} <ArrowRight size={12} aria-label="改成" /> {roleName(roles, row.toRole)}</>,
     actor: row.operator || "系统",
+    actorIdentity: row.operatorIdentity,
     at: row.changedAt || "",
   }));
   const current = history.find((row) => row.source === "CURRENT_ASSIGNMENT");

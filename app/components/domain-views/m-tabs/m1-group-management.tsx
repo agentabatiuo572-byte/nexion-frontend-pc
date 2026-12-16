@@ -423,7 +423,8 @@ export function SupportQualificationEditor({ adminId, kind, onClose, onChanged, 
       if (!data || !fact || fact.observationState === "UNKNOWN" || stale || !reasonOk || fact.state === state || state === "ENABLED" && data.accountStatus !== 1) return;
       const commandKey = crypto.randomUUID(), fingerprint = `support-qualification:${session!.adminId}:${adminId}:${kind}`;
       const intent: QualificationPending["intent"] = { kind: "QUALIFICATION", targetId: adminId, payload: { qualificationKind: kind, state, expectedQualificationVersion: observedVersion(fact), expectedAccountVersion: accountVersion(data.accountVersion), reason: qualifiedReason.normalized } };
-      groupPendingCommands.remember(fingerprint, commandKey, { actorId: session!.adminId, intent, label: `${KIND_TEXT[kind]}资格 · ${data.name}` });
+      const original = { actorId: session!.adminId, intent, label: `${KIND_TEXT[kind]}资格 · ${data.name}`, labelIdentity: data.nameIdentity };
+      groupPendingCommands.remember(fingerprint, commandKey, original);
       saved = currentPending();
       if (!saved || !groupPendingCommands.isDurablyStored(fingerprint, commandKey)) {
         groupPendingCommands.forget(fingerprint, commandKey);

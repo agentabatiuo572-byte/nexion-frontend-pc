@@ -93,7 +93,7 @@ export type OwnerGroupInput = { supervisorAdminId: string; expectedVersion: numb
 export type MoveGroupInput = { targetGroupId: string | null; expectedMemberVersion: number; sourceGroupVersion: number | null; targetGroupVersion: number | null; reason: string };
 export type QualificationInput = { qualificationKind: QualificationKind; state: QualificationStatus; expectedQualificationVersion: number; expectedAccountVersion: number; reason: string };
 type GroupIntent = { kind: "CREATE"; payload: CreateGroupInput } | { kind: "RENAME"; targetId: string; payload: RenameGroupInput } | { kind: "STATUS"; targetId: string; payload: StatusGroupInput } | { kind: "OWNER"; targetId: string; payload: OwnerGroupInput } | { kind: "MEMBER"; targetId: string; payload: MoveGroupInput } | { kind: "QUALIFICATION"; targetId: string; payload: QualificationInput };
-export type GroupPendingRecord = PendingMutationRecord & { actorId: number; intent: GroupIntent; label: string };
+export type GroupPendingRecord = PendingMutationRecord & { actorId: number; intent: GroupIntent; label: string; labelIdentity?: SupportQualifications["nameIdentity"] };
 export type QualificationPending = GroupPendingRecord & { intent: Extract<GroupIntent, { kind: "QUALIFICATION" }> };
 // B8 invite-code writes share the group command store: frozen payload plus key until the original command is settled.
 type InviteRecord = PendingMutationRecord & { actorId: number; label: string };
