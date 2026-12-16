@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { DailyReportError, fetchReportRemarks, isReportDate, parseRemark } from "@/lib/admin/daily-report-client";
 import type { BusinessCalendarView } from "@/lib/admin/business-calendar-client";
 import type { Operator, Remark } from "@/lib/admin/daily-report-types";
-import { displayAdminError } from "@/lib/admin/error-messages";
+import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { toast } from "@/lib/store/ui";
 import { differentFields, draftFrom, emptyDraft, lockedByReportAttempt, nextYear, remarkDateProblem, remarkIntent, type ReportAttempt } from "./operations";
 import { incompleteReport, readFailure } from "./read-report";
@@ -23,7 +23,8 @@ const deleted = "这段备注已被删除";
 export function useReportEdits(options: {
   calendar: BusinessCalendarView | null; today: string | null; canWrite: boolean; blocked?: string;
   pending: readonly ReportAttempt[];
-  reloadReport: () => Promise<boolean>; onForbidden: (area: "read" | "write") => Promise<void>;
+  readCalendar: (signal: AbortSignal) => Promise<BusinessCalendarView>;
+  reloadReport: () => Promise<boolean>; onForbidden: (area: "read" | "write" | "calendar") => Promise<void>;
 }) {
   const [listOpen, setListOpen] = useState(false);
   const [list, setList] = useState<ListState>({ view: "list", status: "loading", remarks: [] });
@@ -55,14 +56,21 @@ export function useReportEdits(options: {
     setFeedback(null);
   }
 
-  async function loadList() {
+  async function loadList(retry = false) {
     reading.current?.abort();
     const request = new AbortController();
     reading.current = request;
     setList({ view: "list", status: "loading", remarks: [] });
+    const fail = (error: string) => setList({ view: "list", status: "error", remarks: [], error });
+    const calendarFailure = () => fail(displayAdminReadError("BUSINESS_CALENDAR_UNAVAILABLE"));
+    let config = calendar;
     try {
-      const config = calendar;
-      if (!config) throw new Error("BUSINESS_CALENDAR_UNAVAILABLE");
+      if (!config && retry) config = await options.readCalendar(request.signal);
+      if (request.signal.aborted) return null;
+      if (!config) {
+        calendarFailure();
+        return null;
+      }
       const result = await fetchReportRemarks(config, request.signal);
       if (request.signal.aborted) return null;
       setListStart(result.statisticsStart);
@@ -70,8 +78,11 @@ export function useReportEdits(options: {
       return result;
     } catch (error) {
       if (!request.signal.aborted) {
-        if (error instanceof DailyReportError && error.httpStatus === 403) await options.onForbidden("read");
-        if (!request.signal.aborted) setList({ view: "list", status: "error", remarks: [], error: readFailure(error) });
+        if ((error as { httpStatus?: number })?.httpStatus === 403) await options.onForbidden(config ? "read" : "calendar");
+        if (!request.signal.aborted) {
+          if (config) fail(readFailure(error));
+          else calendarFailure();
+        }
       }
       return null;
     }

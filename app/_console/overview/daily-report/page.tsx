@@ -99,7 +99,7 @@ function ReportPage({ session }: { session: AdminSession }) {
   const writeBlocked = reads.refreshing ? "正在刷新，稍候即可保存" : writeBlockedReason(reads.body);
   const edits = useReportEdits({
     calendar: reads.calendar, today: reads.today, canWrite: writeAllowed, blocked: writeBlocked,
-    pending, reloadReport: reads.reload, onForbidden,
+    pending, readCalendar: reads.readCalendar, reloadReport: reads.reload, onForbidden,
   });
   const [openBand, setOpenBand] = useState<number | null>(null);
   // 草稿的离开保护（OP-29～31）：取消、×、返回列表、切页面标签、关标签、侧栏和面包屑跳转、刷新都先问；「去改那段」时原草稿也算没保存。
@@ -415,7 +415,7 @@ function ReportPage({ session }: { session: AdminSession }) {
           onClose={closeRemarks} onBack={closeRemarks}
           onAdd={edits.openAdd} onEdit={(remark) => edits.openEdit(remark, true)} onDelete={(remark) => edits.openDelete(remark, true)}
           onDraft={edits.changeDraft} onSave={() => void submit(edits.formIntent())}
-          onOpenOverlap={() => void edits.openOverlap()} onRetryList={() => void edits.loadList()}
+          onOpenOverlap={() => void edits.openOverlap()} onRetryList={() => void edits.loadList(true)}
         />}
         <LeaveDialog guard={leave} saveName="保存并立即生效"
           saveBlocked={formBlock?.draft ? "先改正表单里的错误" : formBlock?.reason} onSave={saveAndLeave} />
