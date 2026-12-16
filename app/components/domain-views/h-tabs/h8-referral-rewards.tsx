@@ -137,8 +137,8 @@ const ELIGIBILITY_REASON: Record<string, { tone: StateTone; tag: string; text: s
 };
 function settlementSettingsBlock(snapshot: H8RewardSnapshot, value?: H8SettlementEligibilitySnapshot) {
   if (!value) return;
-  if (value.reason === "DISABLED") return "奖励已停用，请刷新页面读取最新设置后再确认。";
-  if (Date.parse(value.effectiveAt) !== Date.parse(snapshot.effectiveAt)) return "奖励设置已变化，请刷新页面读取最新设置后再确认。";
+  if (value.reason === "DISABLED") return "奖励已停用，请刷新页面加载最新设置后再确认。";
+  if (Date.parse(value.effectiveAt) !== Date.parse(snapshot.effectiveAt)) return "奖励设置已变化，请刷新页面加载最新设置后再确认。";
 }
 
 type SettlementEligibility = ReturnType<typeof parseH8StoredSettlementEligibility>;

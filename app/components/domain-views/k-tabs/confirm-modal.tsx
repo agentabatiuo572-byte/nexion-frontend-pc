@@ -64,7 +64,7 @@ export function KConfirmModal({ req, onClose }: { req: ConfirmReq; onClose: () =
   // chips 模式:所选项即非空,用精确判空(防空串 option 误配后按钮静默禁用);文本模式:仍要求 trim 后非空(拒纯空白)。
   const inputOk = !req.input || req.input.required === false || (req.input.options ? value !== "" : value.trim().length >= 1);
   const valueProblem = req.input?.validate?.(value);
-  const pendingBlockReason = readConflict ? readConflict.review ? "请先读取最新" : displayAdminReadError(readConflict)
+  const pendingBlockReason = readConflict ? readConflict.review ? "请先加载最新" : displayAdminReadError(readConflict)
     : pendingRecovery?.blockedReason ?? (req.freezePendingInput ? req.getPendingBlockReason?.() : undefined);
   const blockedReason = pendingBlockReason ?? (req.requireReleaseCheck ? releaseCheck.reason : undefined);
   const can = !blockedReason && (replaying || !policyMessage && reasonOk && inputOk && !valueProblem);

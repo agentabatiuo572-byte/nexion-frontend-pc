@@ -1835,7 +1835,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
       </Panel>
     </div>
     </> : loading && !model ? <BlockState state="loading" title="正在加载既有活动与转盘" />
-      : <BlockState state="error" title="既有活动与转盘加载失败" detail={error ?? "没有收到数据，请重试；一直失败请联系值班同事。"} onRetry={() => void reload()} />}
+      : <BlockState state="error" title="既有活动与转盘加载失败" detail={error ?? "没有收到数据，请重试；一直失败请联系值班人员。"} onRetry={() => void reload()} />}
 
     <div hidden={sub !== "plays"} className="h4-tabpanel">
       <H4EventRules ctx={ctx} requiredLanguages={requiredLanguages} eventContent={eventContent} contentRefresh={contentRefresh} onApprovalCompleted={reloadH4Approvals} confirmRecovery={confirmRecovery} onRowsChange={setRules} reopenRejected={reopenRule} readSaved={readSavedRules} />
@@ -1910,7 +1910,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
         {awards !== undefined && <div className="h4l-awards"><Fold inset title="今天实际发出"
           summary={!awards?.available ? "读不到" : awardRows.length === 0 ? "今天还没有人抽" : <>真钱 <span className="h4-num">{amountText(awardUsdt?.amount ?? "0")}</span> USDT · 发奖 <span className="h4-num">{awardRows.reduce((sum, [, row]) => sum + row.count, 0)}</span> 次</>}
           explain={<><p>转盘今天真正发给用户的奖励，按奖型分开，不同币种不相加。代金券只记张数，面额不算钱。</p><p>{awards?.spinDate ? `统计日 UTC ${awards.spinDate}，` : ""}{USAGE_DAY}</p></>}>
-          {!awards?.available ? <BlockState compact state="error" title={awards?.reason === "GROWTH_BUSINESS_TABLE_UNAVAILABLE" ? "抽奖记录暂时读不到" : "这次没读到"} detail={awards?.reason === "GROWTH_BUSINESS_TABLE_UNAVAILABLE" ? "不是没发奖。一直读不到请联系值班同事。" : "不是没发奖。点刷新重读。"} />
+          {!awards?.available ? <BlockState compact state="error" title={awards?.reason === "GROWTH_BUSINESS_TABLE_UNAVAILABLE" ? "抽奖记录暂时读不到" : "这次没读到"} detail={awards?.reason === "GROWTH_BUSINESS_TABLE_UNAVAILABLE" ? "不是没发奖。一直读不到请联系值班人员。" : "不是没发奖。点刷新重读。"} />
             : awardRows.length === 0 ? <p className="h4l-note">UTC {awards.spinDate?.slice(5) ?? "今天"} 还没有抽奖记录。</p>
             : <>
               <Table label="今天实际发出">

@@ -50,7 +50,7 @@ const NO_CHANGES = "勾选和现在一样，没有要保存的改动";
 const INVALID_PICKED = "请先取消不能新增的设备";
 export const BUY_CONFLICT = "这份清单刚被别人改过，这次没有保存";
 export const BUY_READ_INVALID = "收到的数据不完整，已停止显示。";
-export const BUY_READ_FIRST = "请先读取最新";
+export const BUY_READ_FIRST = "请先加载最新";
 /** 「调整」被挡下时分区里常显的说明（OP-126）：普通说明文字，橙色只留页面上方那一处。 */
 export const BUY_PENDING_NOTE = "这项有一次修改结果未知，请到页面上方处理。";
 export const BUY_REPLAY_NOTE = "这份清单刚被别人改过，请到页面上方处理。";
@@ -70,7 +70,7 @@ const PRICED = {
   noChanges: "清单和优惠都和现在一样，没有要保存的改动",
   impact: "之后发起的购买按新清单和新优惠，进行中的试用也一样",
   check: "正在结算的用户：本单适用的优惠变了，提交时要重新确认；已创建的外部付款按原报价支付。前后清单和每款优惠记入操作记录。",
-  conflictAux: "读取最新后核对改动，理由要重填。",
+  conflictAux: "加载最新后核对改动，理由要重填。",
 };
 const invalidText = (count: number) => `有 ${count} 处要改正，改好后才能下一步`;
 /** 离开提示里没有「下一步」：写回到编辑去改（OP-126）。 */
@@ -504,9 +504,9 @@ export function BuySection({ ctx, list, readError, trialTargetNo, blocked, block
             return false;
           },
           renderNotice: (readLatest) => (
-            <Notice tone="warn" action={<Button size="sm" onClick={readLatest}>读取最新</Button>}>
+            <Notice tone="warn" action={<Button size="sm" onClick={readLatest}>加载最新</Button>}>
               {BUY_CONFLICT}
-              <p className="h2-alert-aux">{pricing ? PRICED.conflictAux : "读取最新后重算增删，理由要重填；没有变化不能提交。"}</p>
+              <p className="h2-alert-aux">{pricing ? PRICED.conflictAux : "加载最新后重算增删，理由要重填；没有变化不能提交。"}</p>
             </Notice>
           ),
         });

@@ -320,10 +320,10 @@ export function H7VoucherForm({ voucher, baseline, value, dirty, readFailed, con
             {recovery}
             {conflict && !readFailed && <H4StaleNote readLatest={conflict} reading={reading} />}
             {readFailed && <Notice tone="warn" title={readFailed.title}
-              action={<Button size="sm" loading={readFailed.retrying} onClick={readFailed.onRetry}>{conflict ? "读取最新" : "重试"}</Button>}>
+              action={<Button size="sm" loading={readFailed.retrying} onClick={readFailed.onRetry}>{conflict ? "加载最新" : "重试"}</Button>}>
               {readFailed.detail}填的内容还在。
             </Notice>}
-            <MergeNotice report={mergeReport ?? null} title={mergeReport?.dropped.length ? `已读取最新内容，你填的有 ${mergeReport.dropped.length} 项用不上` : undefined} name={([key]) =>
+            <MergeNotice report={mergeReport ?? null} title={mergeReport?.dropped.length ? `已加载最新内容，你填的有 ${mergeReport.dropped.length} 项用不上` : undefined} name={([key]) =>
               key === "type" && mergeReport?.latestType ? `类型（对方改成${mergeReport.latestType}）`
                 : mergeReport?.latestType && (key === "amountUSD" || key === "percent") ? null : FIELD_LABEL[key] ?? null}>
               {/* 类型被对方改掉后用不上的输入：写清是哪一项、填的多少、现在按什么算（05 TX-05，不写字段名和等号）。 */}

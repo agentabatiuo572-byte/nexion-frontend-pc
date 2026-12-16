@@ -460,7 +460,7 @@ export function D3Treasury() {
   const forecastConflict = (read: () => void, busy = false, failed = "") => (
     <span className="rd-toolbar">
       <span>这项刚被别人改过。{failed}</span>
-      <Button size="sm" loading={busy} onClick={read}>读取最新</Button>
+      <Button size="sm" loading={busy} onClick={read}>加载最新</Button>
     </span>
   );
 

@@ -120,7 +120,7 @@ function ReferenceNotice({ baseline, readAt, input, discard, retry, error, readR
   const previous = referenceFields(input);
   const labels = new Set([...current.keys(), ...previous.keys()]);
   return <Notice tone="warn" title={readReady ? "你上次的修改没有保存成功，最新版本已被别人改过"
-    : readError ? "你上次的修改没有保存成功，最新版本暂时读不到" : "你上次的修改没有保存成功，正在读取最新版本"}
+    : readError ? "你上次的修改没有保存成功，最新版本暂时读不到" : "你上次的修改没有保存成功，正在加载最新版本"}
     action={<>
       <Button size="sm" onClick={discard}>放弃我上次的内容</Button>
       {readError && <Button size="sm" onClick={retry}>重试</Button>}

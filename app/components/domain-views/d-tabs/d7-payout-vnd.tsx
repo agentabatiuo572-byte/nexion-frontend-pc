@@ -66,7 +66,7 @@ const FORCE_PHRASE = "确认价格倒挂风险";
 /** 读取中不能依据旧数据写入（ST-32）。 */
 const READING = "正在加载最新数据，读完再操作";
 const LOCKED = "上一次提交的结果未知，处理完再改";
-const CONFLICT = "银行卡提现参数已被其他人员更新，当前输入已保留。请读取最新后重新核对。";
+const CONFLICT = "银行卡提现参数已被其他人员更新，当前输入已保留。请加载最新后重新核对。";
 /** 抽屉没有改动时，底部问号只写规则，不说哪条路（「写的必须是真的」）。 */
 const RULE = "有一项放宽，整组要另一位超级管理员批准，批准前参数不变；没有放宽的修改提交后立即生效。只影响之后的报价。";
 const COVERAGE_CHECK = "提交和批准时都会检查兑付覆盖率，低于红线或读不到时不能提交，也不能批准。";
@@ -341,7 +341,7 @@ export function D7PayoutVnd({ ctx, channelView, refreshTick }: {
     const coverageLow = !!coverage && coverage.coverageRatio < coverage.redlinePct;
     // 「提交修改」的禁用原因，从上往下取第一条（5.1）。
     const shared = onChannels && (loading || !config) ? loadError?.message ?? READING
-      : editing.conflict ? "先读取最新数据再提交"
+      : editing.conflict ? "先加载最新数据再提交"
       : changed.length === 0 ? "没有改动"
       : errorCount > 0 ? `有 ${errorCount} 项要修改`
       : undefined;
@@ -396,7 +396,7 @@ export function D7PayoutVnd({ ctx, channelView, refreshTick }: {
     if (latest) applyRead(latest, loadedAt);
     setEditing((current) => {
       if (!current) return current;
-      if (!latest) return { ...current, rereadError: "读取失败，没有拿到最新数据。稍后再点「读取最新」。" };
+      if (!latest) return { ...current, rereadError: "读取失败，没有拿到最新数据。稍后再点「加载最新」。" };
       return rebaseDraft(current, latest, loadedAt);
     });
   };
@@ -568,7 +568,7 @@ export function D7PayoutVnd({ ctx, channelView, refreshTick }: {
       syncPending();
       // 原号重试拿到的是当时的回执，不一定是现在的参数：再读一次当前配置（F3）。
       const latest = await reload();
-      toast(latest ? "原修改已生效，已读取最新参数" : "原修改已生效，最新参数读取失败，点「重试」再读", latest ? "success" : "warn");
+      toast(latest ? "原修改已生效，已加载最新参数" : "原修改已生效，最新参数读取失败，点「重试」再读", latest ? "success" : "warn");
     } catch (cause) {
       if (isPermissionDenied(cause)) announcePermissionDenied();
       if (isDOutcomeUnknownError(cause)) {
@@ -916,13 +916,13 @@ export function D7PayoutVnd({ ctx, channelView, refreshTick }: {
         )}>
         {editing && draft && <>
           {editing.conflict && (
-            <Notice tone="warn" title="参数已被其他人员更新" action={<Button size="sm" loading={rereading} onClick={() => void rereadLatest()}>读取最新</Button>}>
-              当前输入已保留，点「读取最新」后重新核对。{editing.rereadError && <div>{editing.rereadError}</div>}
+            <Notice tone="warn" title="参数已被其他人员更新" action={<Button size="sm" loading={rereading} onClick={() => void rereadLatest()}>加载最新</Button>}>
+              当前输入已保留，点「加载最新」后重新核对。{editing.rereadError && <div>{editing.rereadError}</div>}
             </Notice>
           )}
           {editing.othersFrom && (
             // 别人改的已经生效，不是待生效：条用中性色，新值用正文色（VS-103）。
-            <Notice tone="neutral" title={`已读取最新设置${editing.others.length > 0 ? `，别人已改 ${editing.others.length} 项` : ""}`}>
+            <Notice tone="neutral" title={`已加载最新设置${editing.others.length > 0 ? `，别人已改 ${editing.others.length} 项` : ""}`}>
               {editing.others.length > 0
                 ? <>你改过的项保留你的值，其余已换成最新。
                   <Facts>{editing.others.map((key) => <Fact key={key} k={PAYOUT_VND_FIELDS[key].label}><Change settled from={valueText(key, editing.othersFrom![key])} to={valueText(key, draft.base[key])} /></Fact>)}</Facts></>

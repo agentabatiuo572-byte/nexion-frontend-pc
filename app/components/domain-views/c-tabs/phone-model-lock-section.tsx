@@ -136,8 +136,8 @@ export function PhoneModelLockSection({ userId, userCode, userLabel, rights, rea
   };
   const releaseConflict = (submitted: PhoneModelLock) => new ConfirmReadConflict({
     preserveReason: true,
-    renderNotice: readLatest => <Notice tone="warn" action={<Button size="sm" onClick={readLatest}>读取最新</Button>}>
-      这台手机的机型锁记录刚被改过。读取最新后，请重新核对并填写理由。
+    renderNotice: readLatest => <Notice tone="warn" action={<Button size="sm" onClick={readLatest}>加载最新</Button>}>
+      这台手机的机型锁记录刚被改过。加载最新后，请重新核对并填写理由。
     </Notice>,
     readLatest: async () => {
       if (!await load()) throw new Error("没有读到最新机型锁，请再试一次。");

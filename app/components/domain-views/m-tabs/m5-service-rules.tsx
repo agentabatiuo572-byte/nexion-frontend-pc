@@ -258,7 +258,7 @@ export function M5ServiceRules({ permission, onSummary, readRef }: { readRef: Re
     // 提交等待中也算没保存：确认框还开着，后退由它管（OP-33、OP-34）。
     dirty: canWrite && !retry && (awaiting || Boolean(current && draft) && JSON.stringify(draft) !== JSON.stringify(toDraft(current!))),
     saveName: "保存并立即生效",
-    saveReason: editGuard.otherDirty("M5/service-rules") ? "其他区块也有没保存的改动，先分别保存" : !editable ? "先读取最新规则再保存" : !parsed ? "有填写不对的项，先改正" : changed.length === 0 ? "没有能保存的改动" : undefined,
+    saveReason: editGuard.otherDirty("M5/service-rules") ? "其他区块也有没保存的改动，先分别保存" : !editable ? "先加载最新规则再保存" : !parsed ? "有填写不对的项，先改正" : changed.length === 0 ? "没有能保存的改动" : undefined,
     close: () => {
       preserveDraft.current = false;
       releasedRecord.current = null;
@@ -367,7 +367,7 @@ export function M5ServiceRules({ permission, onSummary, readRef }: { readRef: Re
             ))}
           </div>
           {(conflict || externalChanges.length > 0) && <Notice tone="warn" title="规则已被别人改过" actionBelow
-            action={conflict ? latest ? <Button size="sm" onClick={reviewLatest} disabled={!parsed}>以最新规则重审</Button> : <Button size="sm" loading={rereadBusy} loadingText="正在加载…" onClick={() => void refreshLatest()}>读取最新规则</Button> : undefined}>
+            action={conflict ? latest ? <Button size="sm" onClick={reviewLatest} disabled={!parsed}>以最新规则重审</Button> : <Button size="sm" loading={rereadBusy} loadingText="正在加载…" onClick={() => void refreshLatest()}>加载最新规则</Button> : undefined}>
             <p>{comparisonAfter && comparisonBefore ? `现在是第 ${comparisonAfter.version} 版，你改的是第 ${comparisonBefore.version} 版。` : "还没读到最新版本。"}{conflict ? "你填的内容还在。" : "你改过的项目已带到最新规则，请核对后重新确认。"}</p>
             {conflict && !latest && error && <p>{error}</p>}
             {comparisonBefore && comparisonAfter && <ul className="m5-plain-list">{externalChanges.map((field) => <li key={field}>{LABELS[field]}：{labelValue(field, comparisonBefore[field])} → {labelValue(field, comparisonAfter[field])}</li>)}</ul>}

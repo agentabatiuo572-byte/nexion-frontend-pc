@@ -359,7 +359,7 @@ function ParamRow({ ctx, param, trialProducts, trialTarget, send, reach, blocked
       open(latest, { draft, prior: opened });
       return false;
     },
-    renderNotice: (read) => <Notice tone="warn" action={<Button size="sm" onClick={read}>读取最新</Button>}>
+    renderNotice: (read) => <Notice tone="warn" action={<Button size="sm" onClick={read}>加载最新</Button>}>
       {formatAdminApiError(PARAM_CHANGED, PARAM_CHANGED)}
     </Notice>,
   });
@@ -1181,8 +1181,8 @@ export function H2Trial({ ctx }: { ctx: HCtx }) {
             reviewBuyReplay.current(edits, latest.list, latest.pricing, latest.trialTargetNo);
             pendingBuyLists.forget(buyReplayConflict.fingerprint, buyReplayConflict.commandKey);
             syncBuyPending();
-          }).catch(() => undefined)}>读取最新</Button>}>
-        {edits ? "请读取最新清单后再调整。" : <>
+          }).catch(() => undefined)}>加载最新</Button>}>
+        {edits ? "请加载最新清单后再调整。" : <>
           请到操作记录与审批核对。
           {reach(auditHref, "platform_a2_read") && <> <Link className="rd-link" href={`${auditHref}?${new URLSearchParams({ domain: "H", action: H2_BUY_LIST_ACTION, object: buyReplayConflict.requestNo })}`} prefetch={false}>到操作记录与审批核对</Link></>}
           <TechInfo commandKey={buyReplayConflict.commandKey} rows={[{ k: "改后清单", v: buyReplayConflict.productNos.join("、") || "无" }, { k: "理由", v: buyReplayConflict.reason }]} />

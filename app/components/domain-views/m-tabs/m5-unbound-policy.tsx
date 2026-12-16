@@ -174,7 +174,7 @@ export function M5UnboundPolicy({ permission, onSummary, readRef }: { permission
     dirty: editable && !pending && Boolean(changed || reason),
     saveName: "保存并立即生效",
     saveReason: edit.otherDirty("M5/unbound-policy") ? "其他区块也有没保存的改动，先分别保存"
-      : loading || saving || !policy ? "先读取最新规则再保存"
+      : loading || saving || !policy ? "先加载最新规则再保存"
         : conflict ? conflictMessage : !changed ? "没有能保存的改动" : !valid ? "时长填得不对，先改正"
           : groupBlocked ? "分组名单读到后才能保存" : undefined,
     close: () => {

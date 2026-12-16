@@ -449,15 +449,15 @@ export function D6Fx({ ctx }: { ctx: DCtx }) {
           setEditing(null);
         } catch (cause) {
           const code = fxReasonCode(cause);
-          if (isConflict(cause)) openActionConfirm({ ...req, blockedReason: <ConflictBar message="这组汇率刚被别人改过，这次没有保存。读取最新后再核对新值。" onRead={async () => {
+          if (isConflict(cause)) openActionConfirm({ ...req, blockedReason: <ConflictBar message="这组汇率刚被别人改过，这次没有保存。加载最新后再核对新值。" onRead={async () => {
             const latest = await load();
-            if (!latest) throw new Error("读取最新失败");
+            if (!latest) throw new Error("加载最新失败");
             const changes = PARAMS.filter((item) => latest[item.key] !== quote[item.key]).map((item) => changeText(item.key, quote[item.key], latest[item.key])).join("；");
             setEditing({ param, quote: latest, value: String(value), touched: false });
             confirmAdjust(param, latest, value, formKey + 1, changes || "内容有更新，上面已是最新");
           }} /> });
           if (code === "D6_FX_QUOTE_APPROVAL_REQUIRED") openActionConfirm({ ...req, blockedReason: <span className="rd-toolbar">这组调价需要审批，当前输入已保留。<Button size="sm" onClick={() => confirmAdjust(param, quote, value, formKey + 1, undefined, true)}>转为审批</Button></span> });
-          if (code === "D6_FX_QUOTE_NOT_APPROVAL_DIRECTION") openActionConfirm({ ...req, blockedReason: <ConflictBar message="这组调整不需要审批，请核对后直接保存。" onRead={async () => { const latest = await load(); if (!latest) throw new Error("读取最新失败"); confirmAdjust(param, latest, value, formKey + 1); }} /> });
+          if (code === "D6_FX_QUOTE_NOT_APPROVAL_DIRECTION") openActionConfirm({ ...req, blockedReason: <ConflictBar message="这组调整不需要审批，请核对后直接保存。" onRead={async () => { const latest = await load(); if (!latest) throw new Error("加载最新失败"); confirmAdjust(param, latest, value, formKey + 1); }} /> });
           throw cause;
         }
       },

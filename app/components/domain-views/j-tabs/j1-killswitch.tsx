@@ -650,7 +650,7 @@ export function J1KillSwitch({ ctx }: { ctx: JCtx }) {
             if (latest) reopen(latest, newValue ?? "");
             else blockWith("最新值没读到，你填的内容还在，读到后再提交。", "再读一次");
           };
-          blockWith(STALE, "读取最新");
+          blockWith(STALE, "加载最新");
           return false;
         }
       },

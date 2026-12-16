@@ -170,7 +170,7 @@ export function mergeEdits<T>(base: T, mine: T, latest: T): Merged<T> {
 }
 
 /** 「读取最新」之后写在编辑器最上面：别人改了哪、哪里两边都改了要核对（OP-97 第 2 步）。name 把路径换成人话，内部字段返回空。 */
-export function MergeNotice({ report, name, title = "已读取最新内容，你的修改还在", children }: { report: MergeReport | null; name: (path: string[]) => string | null; title?: string; children?: ReactNode }) {
+export function MergeNotice({ report, name, title = "已加载最新内容，你的修改还在", children }: { report: MergeReport | null; name: (path: string[]) => string | null; title?: string; children?: ReactNode }) {
   if (!report) return null;
   const names = (paths: string[][]) => [...new Set(paths.flatMap((path) => name(path) ?? []))].join("、");
   const theirs = names(report.theirs);
@@ -196,7 +196,7 @@ export function withConflict(ctx: Pick<ICtx, "openActionConfirm" | "closeActionC
         return await request.run(...args);
       } catch (cause) {
         if (displayAdminError(cause) !== CONFLICT_TEXT) throw cause;
-        ctx.openActionConfirm({ ...wrapped, blockedReason: <>{CONFLICT_TEXT} <Button size="sm" onClick={() => { ctx.closeActionConfirm(); readLatest(); }}>读取最新</Button></> });
+        ctx.openActionConfirm({ ...wrapped, blockedReason: <>{CONFLICT_TEXT} <Button size="sm" onClick={() => { ctx.closeActionConfirm(); readLatest(); }}>加载最新</Button></> });
         return false;
       }
     },

@@ -532,14 +532,14 @@ function DraftModal({ title, icon, effect, explain, wide, busy, reading, busyLab
   const [reasonLeft, setReasonLeft] = useState(false);
   const problem = reasonProblem(reason, policy, policyFailed);
   const length = visibleReasonLength(reason);
-  const missing = error?.conflict ? (reading ? "正在加载最新" : "这项刚被别人改过，先读取最新") : [blocked, problem && `${reasonLabel}${problem}`].filter(Boolean).join("；");
+  const missing = error?.conflict ? (reading ? "正在加载最新" : "这项刚被别人改过，先加载最新") : [blocked, problem && `${reasonLabel}${problem}`].filter(Boolean).join("；");
   return (
     <Modal title={<>{title}{explain && <Explain label={`${title}的说明`} rows={explain} />}</>} icon={icon} sub={effect} wide={wide} busy={busy} dirty={dirty} onClose={onClose} footer={<>
       <Button disabled={busy} onClick={onClose}>取消</Button>
       <Button variant="primary" disabled={busy} disabledReason={busy ? undefined : missing || undefined} onBlockedClick={onAttempt} onClick={onSave}>{busy ? busyLabel : saveLabel}</Button>
     </>}>
       <div className="rd-stack">
-        {error && <Notice tone={error.conflict ? "warn" : "danger"} action={error.conflict && onReadLatest ? <Button size="sm" disabled={busy} loading={reading} onClick={onReadLatest}>读取最新</Button> : undefined}>{error.text}</Notice>}
+        {error && <Notice tone={error.conflict ? "warn" : "danger"} action={error.conflict && onReadLatest ? <Button size="sm" disabled={busy} loading={reading} onClick={onReadLatest}>加载最新</Button> : undefined}>{error.text}</Notice>}
         {children}
         <Field label={reasonLabel} required hint={`至少 ${policy?.min ?? 8} 字`} error={policyFailed || attempted || reasonLeft ? problem : undefined}>
           {(control) => <Textarea {...control} rows={3} maxLength={200} disabled={busy} placeholder={placeholder} value={reason} count={`${length}/${policy?.max ?? 200}`} onChange={(event) => onReason(event.target.value)} onBlur={() => setReasonLeft(true)} />}
@@ -1137,7 +1137,7 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
           () => reloadAfter(`${target} 复审备注已保存`, `${target} 复审备注已保存，但页面刷新失败；请点「重试」核对`));
       case "param":
         return sendOriginal((key) => ctx.actions.updateK1Param(target, record.value!, reason, key, record.operator),
-          () => reloadAfter(`${name}已更新为 ${record.value}`, `${name}已保存，但暂时无法读取最新数据；请刷新本页核对`));
+          () => reloadAfter(`${name}已更新为 ${record.value}`, `${name}已保存，但暂时无法加载最新数据；请刷新本页核对`));
       case "registration-param":
         return sendOriginal((key) => updateK1RegistrationParam({ key: target, value: record.expectedValue! }, record.value!, reason, key, record.operator),
           () => reloadAfter(`${name}已更新`, `${name}已保存，但暂时读不到最新值；请刷新本页核对`));
@@ -1146,7 +1146,7 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
           : target === "duplicateAccountFreezeFrom" ? "后续新增收益和当前提现资格按新锁定起点判断"
             : "当前仅人工放行，不影响收益和提现";
         return sendOriginal((key) => ctx.actions.updateK1ReleaseParam(target, record.value!, record.version!, reason, key, record.operator),
-          () => reloadAfter(`${name}已保存，${effect}`, `${name}已保存，但暂时无法读取最新数据；请刷新本页核对`));
+          () => reloadAfter(`${name}已保存，${effect}`, `${name}已保存，但暂时无法加载最新数据；请刷新本页核对`));
       }
       case "entry":
         return sendOriginal((key) => ctx.actions.manualReleaseK1Entry(target, reason, key, record.operator), async () => {
@@ -1633,13 +1633,13 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
     try {
       const latest = (await ctx.reloadKRisk({ multiAccount: pageQuery }))?.releaseParams.find((p) => p.key === releaseDraft.param.key);
       if (!latest) {
-        setDraftError({ text: "读取最新失败，稍后再试。已填写的内容还在。", conflict: true });
+        setDraftError({ text: "加载最新失败，稍后再试。已填写的内容还在。", conflict: true });
         return;
       }
       setReleaseDraft((current) => current ? { ...current, param: latest } : current);
       setDraftError(null);
     } catch {
-      setDraftError({ text: "读取最新失败，稍后再试。已填写的内容还在。", conflict: true });
+      setDraftError({ text: "加载最新失败，稍后再试。已填写的内容还在。", conflict: true });
     } finally {
       setReadingLatest(false);
     }
@@ -1664,7 +1664,7 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
       setNoteDraft((current) => current ? { ...current, cluster: latest, changed: clusterChange(current.cluster, latest) } : current);
       setDraftError(null);
     } catch {
-      setDraftError({ text: "读取最新失败，稍后再试。已填写的内容还在。", conflict: true });
+      setDraftError({ text: "加载最新失败，稍后再试。已填写的内容还在。", conflict: true });
     } finally {
       setReadingLatest(false);
     }
