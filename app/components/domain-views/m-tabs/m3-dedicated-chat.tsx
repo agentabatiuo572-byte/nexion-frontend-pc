@@ -546,7 +546,8 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
   const selectedSummary = linkedConversationNo ? exactSelection ?? null
     : requestedCustomerId ? requestedConvo ?? null
     : selectedId ? originalSelection ?? customerRows.find(row => row.customerId === exactSelection?.customerId) ?? null
-    : pickDefaultConversation ? customerRows.find(convo => !convo.archived) ?? null : null;
+    : pickDefaultConversation && (!openingWorkbench || selectionRestored.current)
+      ? customerRows.find(convo => !convo.archived) ?? null : null;
   const pageScope = `${scopeIdentity}:${scopeGeneration.current}:${scopeRetry}:${qualificationUnknown}:${conversationsAvailable}`;
   const recoveryTargets = savedSends.flatMap(entry => {
     const { row, reply, first, locator } = entry;

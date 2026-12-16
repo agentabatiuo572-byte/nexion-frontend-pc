@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, Gauge, Headset, LogOut, Search, UserRound, UserRoundPen } from "lucide-react";
 import dynamic from "next/dynamic";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { canAccessResolvedPath, findByPath, roleLabel, type AdminRole, type NavDomain } from "@/lib/nav/console-nav";
 import { isCommandPaletteBlockedByModal } from "@/lib/nav/leave-navigation";
 import { useReach } from "@/lib/nav/use-reach";
@@ -297,6 +297,13 @@ export function TopBar({
   const coverageDestinationName = findByPath(COVERAGE_PATH, domains)?.l2.name;
   const sessionsReachable = canAccessResolvedPath(domains, "/service/sessions");
   const pending = canAccessResolvedPath(domains, "/service/overview") ? servicePending : undefined;
+  // Fetch only the authorized route shell while the toolbar still awaits the task count.
+  const router = useRouter();
+  const warmOverview = servicePending === undefined && session?.supportReadModes?.includes("ALL")
+    && authorities.includes("service_m1_read") && canAccessResolvedPath(domains, "/service/overview");
+  useEffect(() => {
+    if (warmOverview && location.pathname !== "/service/overview") router.prefetch("/service/overview");
+  }, [router, warmOverview]);
   return (
     <header
       className="admin-topbar rd-top flex items-center justify-between gap-4 px-3 sm:px-5"
