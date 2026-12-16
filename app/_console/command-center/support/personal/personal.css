@@ -1163,12 +1163,6 @@ button.shp-rc-row:hover {
   white-space: nowrap;
 }
 
-.shp-role-tag {
-  background: var(--rd-role-3-bg);
-  color: var(--rd-role-3);
-  align-self: flex-start;
-}
-
 .shp-me-act {
   margin-left: auto;
   flex-shrink: 0;

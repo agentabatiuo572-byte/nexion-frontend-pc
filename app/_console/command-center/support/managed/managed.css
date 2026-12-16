@@ -818,10 +818,6 @@
   color: var(--rd-ink-3);
 }
 
-.sh-sup-hero-net[data-sign="pos"] .sh-num-i {
-  color: var(--rd-emerald);
-}
-
 .sh-sup-dot-in {
   display: inline-block;
   width: 8px;

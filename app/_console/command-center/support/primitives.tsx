@@ -56,6 +56,7 @@ export function SupportMoney({
   bare = false,
   size = "body",
   signed = false,
+  colorSign = false,
   unavailableReason,
 }: {
   raw: string | null | undefined;
@@ -64,6 +65,8 @@ export function SupportMoney({
   bare?: boolean;
   size?: SupportNumSize;
   signed?: boolean;
+  /** Color positive/negative values without prepending a leading "+". */
+  colorSign?: boolean;
   unavailableReason?: string;
 }) {
   if (raw === null || raw === undefined || raw.trim() === "") {
@@ -95,7 +98,16 @@ export function SupportMoney({
       </>
     );
   }
-  const signAttr = signed ? (parts.sign === "+" ? "pos" : parts.sign === "-" ? "neg" : undefined) : parts.sign === "-" ? "neg" : undefined;
+  const signAttr =
+    signed || colorSign
+      ? parts.sign === "+"
+        ? "pos"
+        : parts.sign === "-"
+          ? "neg"
+          : undefined
+      : parts.sign === "-"
+        ? "neg"
+        : undefined;
   return (
     <span
       className="sh-num"
@@ -187,14 +199,28 @@ export function SupportAgentName({
   const displayPair = (
     <>
       <span className="sh-an-display">{agent.name}</span>
-      {alias && <span className="sh-an-alias"> · {alias}</span>}
+      {alias && (
+        <>
+          <span className="sh-an-sep" aria-hidden>
+            ·
+          </span>
+          <span className="sh-an-alias">{alias}</span>
+        </>
+      )}
     </>
   );
   if (singleLine) {
     return (
       <span className="sh-an" data-single="" title={full}>
         {displayPair}
-        {account && <span className="sh-an-acct"> · {account}</span>}
+        {account && (
+          <>
+            <span className="sh-an-sep" aria-hidden>
+              ·
+            </span>
+            <span className="sh-an-acct">{account}</span>
+          </>
+        )}
       </span>
     );
   }

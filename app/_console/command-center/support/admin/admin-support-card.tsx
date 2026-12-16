@@ -769,6 +769,8 @@ export function AdminSupportCard({
                 {...bindings}
                 title={bindings.title ?? "新增绑定"}
                 subtitle={bindings.subtitle ?? (bindings.status === "loading" ? "期间 · 正在加载…" : "期间")}
+                hideExplain={bindings.hideExplain ?? true}
+                compactLegend={bindings.compactLegend ?? true}
                 className={bindings.className ? `adm-svc-binds ${bindings.className}` : "adm-svc-binds"}
               />
             )}

@@ -4,7 +4,7 @@
  * 1. 只使用 tokens.css 的 --rd-* 变量，零页面私有变量，零裸色值，零裸字号。
  * 2. 外卡 1px 细边 + 16px 圆角；卡内所有子舱、覆盖格、图舱一律 border: 0，靠柔和底色分层（VS-72）。
  * 3. 各组业绩横条为淡实色单条（[data-soft-flat]），按 --rd-soft-flat（65%）混进面板底色，负值往左画（VS-46）。
- * 4. 卡头唯一问号「客服卡怎么算」，通过作用域布局样式隐藏 SupportBindingsChart 内置重复问号，保持全屏 ? ≤ 4。
+ * 4. 卡头唯一问号「客服卡怎么算」，通过 SupportBindingsChart 的 hideExplain 关闭块内重复问号，保持全屏 ? ≤ 4。
  */
 
 .adm-svc {
@@ -848,11 +848,6 @@
 
 .adm-svc-binds .sh-bxl[data-dense] {
   gap: 3px;
-}
-
-/* 卡头已有唯一问号「客服卡怎么算」（含新增绑定完整口径），隐藏内置重复问号以保持全屏 ? ≤ 4 */
-.adm-svc-binds .sh-bcap .rd-explain {
-  display: none;
 }
 
 /* ── 宽屏 ≥1860px 微调 ── */

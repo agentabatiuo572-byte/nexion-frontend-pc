@@ -456,7 +456,7 @@ export function PersonalProfileCard({
           {displayName}
         </b>
         {agent.account && <span className="sh-code">{agent.account}</span>}
-        <span className="sh-tag shp-role-tag">
+        <span className="sh-tag" data-tone="violet" style={{ alignSelf: "flex-start" }}>
           <Headset size={12} aria-hidden />
           <span>{roleLabel}</span>
         </span>
