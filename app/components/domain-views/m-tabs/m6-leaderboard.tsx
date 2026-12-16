@@ -580,9 +580,26 @@ export function M6Leaderboard() {
   }, [data, identity, perfMissing, error, scopeStale]);
   const pagerData = data ?? (reading && !scopeStale && shownPager.current?.identity === identity ? shownPager.current.data : undefined);
   const pages = pagerData ? Math.max(1, Math.ceil(pagerData.matched / pagerData.pageSize)) : 1;
+  const hasOtherPeriod = board !== "customers" && (rangeAvailable || (options?.selectableMonths.length ?? 0) > 1);
+  const canBroadenScope = query.scope !== "all" && (scopeSelect.length > 1 || (managedOption?.groups.length ?? 0) > 1);
+  const emptyWhen = board === "customers"
+    ? "有具备客服资格的客服，或名下仍有待交接绑定客户的账号时，榜单发布新版后会显示在这里。"
+    : rangeAvailable
+      ? "所选时间段内有客服资格的客服（或有原贡献冲减、更正的历史客服），在榜单发布新版后会显示在这里。"
+      : "所选月份内有客服资格的客服（或有原贡献冲减的历史客服），在榜单发布新版后会显示在这里。";
+  const emptyGuide = filtered
+    ? canBroadenScope && hasOtherPeriod ? `可切换其他范围或${rangeAvailable ? "时间段" : "月份"}查看，或清除当前筛选。`
+      : canBroadenScope ? "可切换其他范围查看，或清除当前筛选。"
+      : hasOtherPeriod ? `可切换其他${rangeAvailable ? "时间段" : "月份"}查看，或清除当前筛选。`
+      : "可清除当前筛选。"
+    : hasOtherPeriod ? `可切换其他${rangeAvailable ? "时间段" : "月份"}查看，或稍后点右上角「刷新」。`
+    : "可切到其他榜单查看，或稍后点右上角「刷新」。";
+  const emptyNext = filtered
+    ? <span className="m6-empty"><span>{`当前范围暂无参榜客服。${emptyWhen}${emptyGuide}`}</span><button type="button" className="rd-link" disabled={rereading} onClick={clearFilters}>清除筛选</button></span>
+    : `当前范围暂无参榜客服。${emptyWhen}${emptyGuide}`;
   const emptyText = !data ? undefined : query.keyword
     ? <span className="m6-empty">{provisional ? "参榜名单待核，" : ""}没有匹配「{query.keyword}」的客服。{data?.generation === "LEGACY" ? "按显示名或完整的客服账号编号查找。" : "按客服显示名查找。"}<button type="button" className="rd-link" disabled={rereading} onClick={clearSearch}>清除搜索</button></span>
-    : provisional ? "这一版参榜名单待核。" : "当前范围暂无参榜客服。";
+    : provisional ? "这一版参榜名单待核。" : emptyNext;
   const detailIndex = visibleDetail ? rows.findIndex(row => row.id === visibleDetail.agentId) : -1;
   // 抽屉副标题写「名字 · 账号」：账号在这个抽屉里只写这一处（DT-12），读取中和读取失败时也看得到。
   const detailAgent = visibleDetail ? detailRow ?? [...rows, ...podiumRows, ...(selfRow ? [selfRow] : [])].find(row => row.id === visibleDetail.agentId) : undefined;
