@@ -415,7 +415,11 @@ export function M6Leaderboard() {
   const customers = (row: SupportBoardRow) => { if (enabled && privateRead && row.canViewCustomers) router.push(`/service/overview?agentId=${encodeURIComponent(row.id)}`); };
   const withPhoto = (row: SupportBoardRow): SupportBoardRow => ({ ...row, avatarUrl: photos && photos.key === displayKey ? photos.urls[row.id] : undefined, canViewCustomers: row.canViewCustomers && privateRead });
   const visibleDetail = data && detail?.version === data.viewVersion ? detail : undefined;
-  const currentQuery: SupportBoardQuery = { board: query.board, currency: data?.currency ?? query.currency, month: data?.rankMonth ?? query.month ?? selectedMonth.current ?? options?.rankMonth ?? "", scope: scopeValue(query.scope, query.groupId) };
+  // 上一版只提供选项目录；清除月份后，等待或失败都以业务本月为准。
+  const today = businessDay(0, timeZone);
+  const currentQuery: SupportBoardQuery = { board: query.board, currency: data?.currency ?? query.currency,
+    month: data?.rankMonth ?? query.month ?? selectedMonth.current ?? (options && query.board !== "customers" ? today.slice(0, 7) : ""),
+    scope: scopeValue(query.scope, query.groupId) };
   const scopeLabels = { all: "全员榜", ownGroup: "本组榜", managedGroups: "负责组榜" };
   const detailRow = visibleDetail?.data?.row;
   const board = query.board, ready = !!data;
@@ -505,7 +509,6 @@ export function M6Leaderboard() {
   /** 「我的成绩」：同一版已排名次、没有已提交的搜索、本人在榜、本人不在当前页（M6 页规）；不算进分页，不改匹配人数。 */
   const mineRow = selfRow && selfConfirmed && !query.keyword && !rows.some(row => row.id === selfRow.id) ? selfRow : undefined;
   /* 时间段：快捷项点了立即生效；自定义要点「应用」（ST-16、ST-20）。起止颠倒、越界、超过 92 天时不应用，原因写在框下（ST-19、OP-15）。 */
-  const today = businessDay(0, timeZone);
   const rangeLabel = filterRange.preset === "custom" ? rangeDays(filterRange.from, filterRange.to) : RANGE_PRESETS.find(item => item.value === filterRange.preset)?.label ?? "本月";
   const draftProblem = rangeDraft.from && rangeDraft.to ? rangeProblem(rangeDraft.from, rangeDraft.to, today, dataStart) : undefined;
   const rangeBlocked = !rangeDraft.from || !rangeDraft.to ? "先选开始和结束日期" : draftProblem?.replace(/。$/, "");
