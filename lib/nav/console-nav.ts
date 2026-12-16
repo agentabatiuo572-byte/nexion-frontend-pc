@@ -225,6 +225,7 @@ export const CONSOLE_NAV: NavDomain[] = [
       { id: "I5", name: "法律条款与风险披露", path: "/content/disclosures", prdAnchor: "I5", batch: "V4", status: "flagship" },
       { id: "I6", name: "多语言与课程", path: "/content/i18n", prdAnchor: "I6", batch: "V4", status: "flagship" },
       { id: "I8", name: "官网管理", path: "/content/website", prdAnchor: "I8", batch: "V4", status: "flagship" },
+      { id: "I9", name: "重要消息弹窗", path: "/content/important-notices", prdAnchor: "I9", batch: "V4", status: "flagship" },
     ],
   },
   {
@@ -547,6 +548,7 @@ export function resolveVisibleDomains(snapshot: NavAccessSnapshot): NavDomain[] 
         && (item.id !== "B5" || canReadB5)
         && (item.id !== "B6" || canReadB6)
         && (item.id !== "H6" || snapshot.authorities?.includes(H6_PERMISSIONS.read))
+        && (item.id !== "I9" || explicit !== undefined && snapshot.authorities?.includes("content_i9_read"))
         && (item.id !== "L5" || canReadL5)
         && (item.id !== "L7" || explicit !== undefined && snapshot.authorities?.includes("bi_l7_read"))
         && (item.id !== "C7" || snapshot.authorities?.includes("user_c7_read"))
@@ -664,6 +666,7 @@ export const REDESIGNED_PATHS: readonly string[] = ["/", "/finance/withdrawals",
   "/emergency/sop",
   "/content/nova",
   "/content/website",
+  "/content/important-notices",
   "/devices/trade-in",
   "/overview/dual-ledger",
   "/overview/funnel",

@@ -72,6 +72,7 @@ const MIGRATED = [
   "lib/admin/withdrawal-config-approval.ts",
   "lib/admin/user360-client.ts",
   "lib/admin/i-client.ts",
+  "lib/admin/i9-important-notice-client.ts",
   "lib/admin/stable-mutation.ts",
   "lib/admin/f1-stable-write.ts",
   "lib/admin/f1-policy-change.ts",

@@ -41,6 +41,7 @@ function backendPath(parts: string[]) {
     "privacy-policy",
     "trust-documents",
     "website",
+    "important-notices",
   ]);
   if (!allowedHeads.has(parts[0])) return null;
   if (parts.some((part) => !isSafePart(part))) return null;
