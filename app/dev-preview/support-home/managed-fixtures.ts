@@ -49,6 +49,7 @@ export const MANAGED_STATE_NAMES = [
   "sup-block-failed",
   "sup-quickview",
   "sup-provisional",
+  "sup-list-gaps",
 ] as const;
 
 export type ManagedStateName = (typeof MANAGED_STATE_NAMES)[number];
@@ -150,13 +151,17 @@ function expand30d(tail: readonly SupportBindingsDay[]): SupportBindingsDay[] {
   return [...prefix, ...tail];
 }
 
-function makeSupCustomerRows(single: boolean, sessionLabel?: string): SupportCustomerPreviewRow[] {
+function supListTime(short: string, year = "2026") {
+  return { short, full: `${year}-${short}` };
+}
+
+function makeSupCustomerRows(single: boolean, sessionLabel?: string, emphasizeActivityGaps = false): SupportCustomerPreviewRow[] {
   const act = (code: string) => (sessionLabel ? { label: sessionLabel, href: `#session-${code}` } : undefined);
   return [
     {
       customer: { customerId: "1072215", name: "Phan Thi Ngoc", code: "U01072215", avatarTone: 1 },
       advisor: { name: "黎氏秋", alias: "阿秋", account: "le.thu" },
-      lastLoginAt: "12-16 14:17",
+      lastLoginAt: supListTime("12-16 14:17"),
       teamDirect: 4,
       teamIndirect: 6,
       teamPaidCount: 3,
@@ -172,7 +177,7 @@ function makeSupCustomerRows(single: boolean, sessionLabel?: string): SupportCus
     {
       customer: { customerId: "1069403", name: "郭晨阳", code: "U01069403", avatarTone: 3 },
       advisor: { name: "许嘉宁", account: "xu.jn" },
-      lastLoginAt: "12-16 14:12",
+      lastLoginAt: supListTime("12-16 14:12"),
       teamDirect: 7,
       teamIndirect: 12,
       teamPaidCount: 6,
@@ -181,7 +186,8 @@ function makeSupCustomerRows(single: boolean, sessionLabel?: string): SupportCus
       deviceHeldCount: 3,
       deviceOnlineCount: 3,
       maintenanceStatus: "waiting",
-      activityState: "active",
+      activityState: emphasizeActivityGaps ? "unknown" : "active",
+      activityReason: emphasizeActivityGaps ? "本统计期未活跃，无法判断是否沉睡" : undefined,
       todoReasons: null,
       sessionAction: act("U01069403"),
     },
@@ -190,7 +196,7 @@ function makeSupCustomerRows(single: boolean, sessionLabel?: string): SupportCus
       advisor: single
         ? { name: "陈俊杰", account: "chen.jj" }
         : { name: "Pham Quoc Bao", alias: "BaoBao88", account: "pham.qb" },
-      lastLoginAt: "12-16 14:05",
+      lastLoginAt: supListTime("12-16 14:05"),
       teamDirect: 2,
       teamIndirect: 1,
       teamPaidCount: 1,
@@ -206,7 +212,7 @@ function makeSupCustomerRows(single: boolean, sessionLabel?: string): SupportCus
     {
       customer: { customerId: "1061187", name: "林雅琴", code: "U01061187", avatarTone: 4 },
       advisor: { name: "陈俊杰", account: "chen.jj" },
-      lastLoginAt: "12-16 13:48",
+      lastLoginAt: supListTime("12-16 13:48"),
       teamDirect: 3,
       teamIndirect: 2,
       teamPaidCount: 2,
@@ -215,14 +221,15 @@ function makeSupCustomerRows(single: boolean, sessionLabel?: string): SupportCus
       deviceHeldCount: 2,
       deviceOnlineCount: 1,
       maintenanceStatus: "normal",
-      activityState: "active",
+      activityState: emphasizeActivityGaps ? null : "active",
+      activityReason: emphasizeActivityGaps ? "活动数据未知" : undefined,
       todoReasons: ["reply"],
       sessionAction: act("U01061187"),
     },
     {
       customer: { customerId: "1070052", name: "Vo Thanh Tung", code: "U01070052", avatarTone: 0 },
       advisor: { name: "Hoang Minh Tu", alias: "Tiger", account: "hoang.mt" },
-      lastLoginAt: "12-16 13:30",
+      lastLoginAt: supListTime("12-16 13:30"),
       teamDirect: 0,
       teamIndirect: 0,
       teamPaidCount: 0,
@@ -240,7 +247,7 @@ function makeSupCustomerRows(single: boolean, sessionLabel?: string): SupportCus
       advisor: single
         ? { name: "黎氏秋", alias: "阿秋", account: "le.thu" }
         : { name: "吴佳琪", alias: "Kiki07", account: "wu.jq" },
-      lastLoginAt: "12-16 12:02",
+      lastLoginAt: supListTime("12-16 12:02"),
       teamDirect: 5,
       teamIndirect: 8,
       teamPaidCount: 4,
@@ -258,7 +265,7 @@ function makeSupCustomerRows(single: boolean, sessionLabel?: string): SupportCus
       advisor: single
         ? { name: "许嘉宁", account: "xu.jn" }
         : { name: "Dang Thi Mai", alias: "梅梅", account: "dang.tm" },
-      lastLoginAt: "12-16 10:44",
+      lastLoginAt: supListTime("12-16 10:44"),
       teamDirect: 1,
       teamIndirect: 0,
       teamPaidCount: 1,
@@ -274,7 +281,7 @@ function makeSupCustomerRows(single: boolean, sessionLabel?: string): SupportCus
     {
       customer: { customerId: "1050328", name: "周子豪", code: "U01050328", avatarTone: 4 },
       advisor: { name: "赵一鸣", account: "zhao.ym" },
-      lastLoginAt: "12-16 09:15",
+      lastLoginAt: supListTime("12-16 09:15"),
       teamDirect: 0,
       teamIndirect: 0,
       teamPaidCount: 0,
@@ -292,7 +299,7 @@ function makeSupCustomerRows(single: boolean, sessionLabel?: string): SupportCus
       advisor: single
         ? { name: "Hoang Minh Tu", alias: "Tiger", account: "hoang.mt" }
         : { name: "Vu Hai Yen", account: "vu.hy" },
-      lastLoginAt: "12-15 20:36",
+      lastLoginAt: supListTime("12-15 20:36"),
       teamDirect: 2,
       teamIndirect: 3,
       teamPaidCount: 2,
@@ -309,7 +316,7 @@ function makeSupCustomerRows(single: boolean, sessionLabel?: string): SupportCus
     {
       customer: { customerId: "1046692", name: "韩雪", code: "U01046692", avatarTone: 0 },
       advisor: { name: "黎氏秋", alias: "阿秋", account: "le.thu" },
-      lastLoginAt: "12-02 18:10",
+      lastLoginAt: supListTime("12-02 18:10"),
       teamDirect: 0,
       teamIndirect: 0,
       teamPaidCount: 0,
@@ -318,7 +325,8 @@ function makeSupCustomerRows(single: boolean, sessionLabel?: string): SupportCus
       deviceHeldCount: 1,
       deviceOnlineCount: 0,
       maintenanceStatus: "due",
-      activityState: "dormant",
+      activityState: "unknown",
+      activityReason: "本统计期未活跃，无法判断是否沉睡",
       todoReasons: ["due"],
       sessionAction: act("U01046692"),
     },
@@ -338,7 +346,7 @@ function makeSupTeamRows(single: boolean, sessionLabel?: string): SupportOpportu
       teamTotalCount: 34,
       teamOrderAmountUsdt: "8640.00",
       selfPaid: true,
-      lastLoginAt: "12-16 13:52",
+      lastLoginAt: supListTime("12-16 13:52"),
       sessionAction: act("U01071880"),
       teamAction: teamAct("U01071880"),
     },
@@ -351,7 +359,7 @@ function makeSupTeamRows(single: boolean, sessionLabel?: string): SupportOpportu
       teamTotalCount: 29,
       teamOrderAmountUsdt: "7905.00",
       selfPaid: true,
-      lastLoginAt: "12-16 11:30",
+      lastLoginAt: supListTime("12-16 11:30"),
       sessionAction: act("U01055618"),
       teamAction: teamAct("U01055618"),
     },
@@ -364,7 +372,7 @@ function makeSupTeamRows(single: boolean, sessionLabel?: string): SupportOpportu
       teamTotalCount: 24,
       teamOrderAmountUsdt: "6215.50",
       selfPaid: true,
-      lastLoginAt: "12-16 10:07",
+      lastLoginAt: supListTime("12-16 10:07"),
       sessionAction: act("U01058104"),
       teamAction: teamAct("U01058104"),
     },
@@ -379,7 +387,7 @@ function makeSupTeamRows(single: boolean, sessionLabel?: string): SupportOpportu
       teamTotalCount: 16,
       teamOrderAmountUsdt: "4980.00",
       selfPaid: true,
-      lastLoginAt: "12-15 21:40",
+      lastLoginAt: supListTime("12-15 21:40"),
       sessionAction: act("U01060291"),
       teamAction: teamAct("U01060291"),
     },
@@ -394,7 +402,7 @@ function makeSupTeamRows(single: boolean, sessionLabel?: string): SupportOpportu
       teamTotalCount: 10,
       teamOrderAmountUsdt: "3120.00",
       selfPaid: false,
-      lastLoginAt: "12-14 18:22",
+      lastLoginAt: supListTime("12-14 18:22"),
       sessionAction: act("U01049377"),
       teamAction: teamAct("U01049377"),
     },
@@ -438,7 +446,7 @@ function makeSupGrowthRows(sessionLabel?: string): SupportOpportunityGrowthRow[]
       teamPaidCount: 14,
       teamTotalCount: 34,
       teamOrderAmountUsdt: "8640.00",
-      lastLoginAt: "12-16 13:52",
+      lastLoginAt: supListTime("12-16 13:52"),
       sessionAction: act("U01071880"),
       teamAction: teamAct("U01071880"),
     },
@@ -451,7 +459,7 @@ function makeSupGrowthRows(sessionLabel?: string): SupportOpportunityGrowthRow[]
       teamPaidCount: 13,
       teamTotalCount: 29,
       teamOrderAmountUsdt: "7905.00",
-      lastLoginAt: "12-16 11:30",
+      lastLoginAt: supListTime("12-16 11:30"),
       sessionAction: act("U01055618"),
       teamAction: teamAct("U01055618"),
     },
@@ -1193,7 +1201,7 @@ export function buildManagedFixture(stateName: ManagedStateName): ManagedPreview
         combos: supCombos,
         activeCombo: "service",
         showAdvisorColumn: true,
-        rows: makeSupCustomerRows(isSingle, "联系"),
+        rows: makeSupCustomerRows(isSingle, "联系", stateName === "sup-list-gaps"),
         viewAll: { label: "查看全部", href: "#managed-customers" },
       }
     : null;

@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import { AlertTriangle, ChevronDown, ChevronRight, ChevronUp, Loader2, RefreshCw, type LucideIcon } from "lucide-react";
 import { moneyDisplayParts } from "@/lib/admin/b0-decimal";
 import { amountDisplay, fmtNum } from "@/lib/format";
-import type { SupportActionSpec, SupportAgentIdentity, SupportLinkSpec } from "./types";
+import type { SupportActionSpec, SupportAgentIdentity, SupportLinkSpec, SupportListTimeValue } from "./types";
 
 export type SupportNumSize = "hero" | "subhero" | "title" | "kpi" | "section" | "body";
 export type SupportTileTone = "violet" | "teal" | "gold" | "magenta" | "progress" | "warn" | "danger" | "ok" | "neutral";
@@ -27,6 +27,56 @@ export function SupportIconTile({
       <Icon size={iconSize} strokeWidth={1.9} />
     </span>
   );
+}
+
+/**
+ * Renders two-value list time (short text in cell + full business-timezone stamp on hover, ST-76 / TX-26).
+ * Compatible with BusinessListTime ({ short, full, iso }) and legacy plain string; null renders "—" with reason tooltip.
+ */
+export function SupportListTimeText({
+  value,
+  unavailableReason,
+}: {
+  value: SupportListTimeValue | null | undefined;
+  unavailableReason?: string;
+}) {
+  if (value === null || value === undefined) {
+    return (
+      <span className="sh-nil" data-has-reason={unavailableReason ? "" : undefined} title={unavailableReason ?? "暂无数据"}>
+        —
+      </span>
+    );
+  }
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed || trimmed === "—") {
+      return (
+        <span className="sh-nil" data-has-reason={unavailableReason ? "" : undefined} title={unavailableReason ?? "暂无数据"}>
+          —
+        </span>
+      );
+    }
+    return <span className="sh-ltime">{trimmed}</span>;
+  }
+  const short = value.short.trim();
+  if (!short || short === "—") {
+    const reason = unavailableReason ?? (value.full && value.full !== "—" ? value.full : undefined);
+    return (
+      <span className="sh-nil" data-has-reason={reason ? "" : undefined} title={reason ?? "暂无数据"}>
+        —
+      </span>
+    );
+  }
+  const full = value.full?.trim() || undefined;
+  const title = full && full !== "—" ? full : undefined;
+  if (value.iso || title) {
+    return (
+      <time className="sh-ltime" dateTime={value.iso} title={title}>
+        {short}
+      </time>
+    );
+  }
+  return <span className="sh-ltime">{short}</span>;
 }
 
 /** Formats wait minutes into concise Chinese duration (PRD §3.3 / §4.2). */

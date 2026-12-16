@@ -177,8 +177,14 @@
 .sh-num[data-zero] .sh-num-i { color: var(--rd-ink-zero); }
 
 .sh-nil { color: var(--rd-ink-3); font-variant-numeric: tabular-nums; }
+.sh-nil[data-has-reason] {
+  cursor: help;
+  text-decoration: underline dotted var(--rd-border-strong);
+  text-underline-offset: 3px;
+}
 .sh-nil-val { font-size: var(--rd-text-body); font-weight: 600; color: var(--rd-ink-2); }
 .sh-muted { color: var(--rd-ink-3); }
+.sh-ltime { font-variant-numeric: tabular-nums; }
 
 /* ── 链接、标签、按钮微调 ── */
 .sh-lnk {
@@ -950,6 +956,36 @@
   white-space: nowrap;
 }
 
+.sh-stat-err-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.sh-stat-retry {
+  height: 22px;
+  padding: 0 7px;
+  gap: 4px;
+}
+
+.sh-stat-reason {
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
+  color: var(--rd-ink-2);
+  white-space: normal;
+  word-break: break-word;
+}
+
+.sh-stat-asof {
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
+  color: var(--rd-ink-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .sh-vfy {
   font-size: var(--rd-text-axis);
   line-height: var(--rd-lh-axis);
@@ -1564,6 +1600,43 @@ button.sh-cust-name:hover {
   line-height: var(--rd-lh-axis);
   color: var(--rd-ink-3);
   white-space: nowrap;
+}
+
+.sh-qgrid-reason {
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
+  color: var(--rd-ink-3);
+}
+
+.sh-qnil {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+}
+
+.sh-qnil-reason {
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
+  color: var(--rd-ink-3);
+}
+
+.sh-qmeta {
+  display: flex;
+  align-items: center;
+  gap: var(--rd-space-2);
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+
+.sh-qmeta-end {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+}
+
+.sh-qmeta .sh-lnk {
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
 }
 
 .sh-qv-note {

@@ -9,6 +9,7 @@ import {
   SupportBlockMessage,
   SupportIconTile,
   SupportInlineNote,
+  SupportListTimeText,
   SupportMoney,
   SupportNavLink,
 } from "./primitives";
@@ -27,7 +28,7 @@ const MAINTENANCE_LABEL: Record<SupportMaintenanceStatus, string> = {
   waiting: "等待后续活动",
 };
 
-const ACTIVITY_LABEL: Record<SupportActivityState, string> = {
+const ACTIVITY_LABEL: Record<Exclude<SupportActivityState, "unknown">, string> = {
   active: "活跃",
   dormant: "沉睡",
 };
@@ -40,7 +41,12 @@ const TODO_REASON_META: Record<SupportTodoReason, { color: string; label: string
 
 function renderNil(reason?: string) {
   return (
-    <span className="sh-nil" title={reason ?? "暂无数据"}>
+    <span
+      className="sh-nil"
+      data-has-reason={reason ? "" : undefined}
+      title={reason ?? "暂无数据"}
+      aria-label={reason ? `暂无，${reason}` : undefined}
+    >
       —
     </span>
   );
@@ -266,7 +272,7 @@ export function SupportCustomerListPreview({
         )}
       </td>,
       <td key="act">
-        {act ? (
+        {act && act !== "unknown" ? (
           <span className={act === "dormant" ? "sh-muted" : undefined}>{ACTIVITY_LABEL[act]}</span>
         ) : (
           renderNil(row.activityReason)
@@ -387,7 +393,9 @@ export function SupportCustomerListPreview({
                     </td>
                   )}
                   {renderDynamicCells(row)}
-                  <td>{row.lastLoginAt ?? renderNil(row.lastLoginReason)}</td>
+                  <td>
+                    <SupportListTimeText value={row.lastLoginAt} unavailableReason={row.lastLoginReason} />
+                  </td>
                   <td data-align="right">
                     <div className="sh-ops">
                       <SupportActionButton action={row.sessionAction} defaultSize="sm" />
