@@ -47,7 +47,7 @@ import type { HCtx } from "./types";
 import { H9DeviceRank } from "./h9-device-rank";
 import { H9GlobeDisplay, type H9GlobeEditor } from "./h9-globe-display";
 import { H9ModuleCards, MODULES, moduleLabel, type H9Module, type RankSnapshot } from "./h9-overview";
-import { AppNumber, AppPreview, AuditFoot, type AppDisplayRead, axisShort, ConfirmFacts, PAID_UNIT, PAID_UNIT_NOTE, paid, DAY_LABELS, DAY_TICKS, H9RecoveryNotice, h9Status, HOUR_LABELS, HOUR_TICKS, ModuleToolbar, averageGain, count, memberSpread, membersAt, saveIssueKind, usd, usdApprox, usdProduct, type H9ModuleEditor, type MemberModel, type SaveIssueKind } from "./h9-parts";
+import { AppNumber, AppPreview, AuditFoot, type AppDisplayRead, axisShort, ConfirmFacts, PAID_UNIT, PAID_UNIT_NOTE, paid, DAY_LABELS, DAY_TICKS, H9RecoveryNotice, h9Status, HOUR_LABELS, HOUR_TICKS, confirmDiscardChanges, ModuleToolbar, averageGain, count, memberSpread, membersAt, saveIssueKind, usd, usdApprox, usdProduct, type H9ModuleEditor, type MemberModel, type SaveIssueKind } from "./h9-parts";
 import { reconcileH9Editor, type H9EditorState } from "@/lib/admin/h9-module-drafts";
 import { canRetryH9Command, pendingH9Command, queryH9Command, type H9Command } from "@/lib/admin/h9-command";
 import { isRetryExpired, RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
@@ -730,7 +730,7 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
   const toolbar = (extra?: ReactNode) => <ModuleToolbar note={toolbarNote} tone={dirty && badCount ? "warn" : undefined}>
     <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} disabled={loading} onClick={() => refreshScalarModule(module)}>刷新这一块</Button>
     {canWrite && extra}
-    {canWrite && <Button size="sm" disabled={!dirty || !!pending || saving || loading || !!error} onClick={restoreCurrent}>放弃改动</Button>}
+    {canWrite && <Button size="sm" disabled={!dirty || !!pending || saving || loading || !!error} onClick={() => confirmDiscardChanges(restoreCurrent)}>放弃改动</Button>}
     {canWrite && <Button variant="primary" size="sm" disabledReason={saveBlock} onClick={() => save()}>保存变更</Button>}
   </ModuleToolbar>;
   const defaultsButton = <Button size="sm" disabled={loading || !!error || saving || !!pending} onClick={fillDefaults}>恢复默认</Button>;
