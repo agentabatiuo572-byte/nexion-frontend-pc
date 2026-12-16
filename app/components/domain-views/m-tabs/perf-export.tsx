@@ -9,7 +9,7 @@ import { displayAdminReadError } from "@/lib/admin/error-messages";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
 import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button, Decision, Explain, Fact, Facts, Field, Fold, InlineRetry, Modal, Notice, Select, StatusTag, CheckGroup } from "@/app/components/rd";
 import { OperationConfirmModal } from "@/app/components/domain-views/design-kit";
 import { businessZone } from "@/lib/admin/business-time";
@@ -37,8 +37,8 @@ export function ExportAuditLink() {
     : <span>没有那一页的权限时，请有权限的管理员核对这次操作。</span>;
 }
 
-export function PerfExportDialog({ ports, initialMonth, initialScope, onClose, onRecords }: {
-  ports: PerfExportPorts; initialMonth?: string; initialScope?: string; onClose: () => void; onRecords?: () => void;
+export function PerfExportDialog({ ports, exportBlocked, initialMonth, initialScope, onClose, onRecords }: {
+  ports: PerfExportPorts; exportBlocked?: string; initialMonth?: string; initialScope?: string; onClose: () => void; onRecords?: () => void;
 }) {
   const [initial] = useState({ month: initialMonth, scope: initialScope });
   const [data, setData] = useState<ExportDialogData | null>(null);
@@ -68,6 +68,7 @@ export function PerfExportDialog({ ports, initialMonth, initialScope, onClose, o
   const [confirmedNotExecuted, setConfirmedNotExecuted] = useState(false);
   const [preview, setPreview] = useState<"checking" | "ready" | "failed">("checking");
   const checkGeneration = useRef(0);
+  const previewGate = useRef<AbortController | null>(null);
   const editedConditions = useRef(false);
   const zone = businessZone().label;
   const permissionLost = (refreshShell = true) => {
@@ -84,12 +85,14 @@ export function PerfExportDialog({ ports, initialMonth, initialScope, onClose, o
   };
 
   const load = () => {
+    const signal = previewGate.current?.signal;
+    if (signal?.aborted && !unknown) return;
     editedConditions.current = false;
     setData(null);
     setLoadError("");
     setPreview("checking");
     const generation = ++checkGeneration.current;
-    ports.open(initial, masked).then(next => {
+    ports.open(initial, masked, signal).then(next => {
       if (generation !== checkGeneration.current) return;
       applyData(next);
     }, error => {
@@ -113,6 +116,7 @@ export function PerfExportDialog({ ports, initialMonth, initialScope, onClose, o
   /** 重新检查这几项（只读）。只认最后一次检查的结果；没查到的这一项写没加载出来。 */
   const recheck = (types: readonly ExportType[], next = { month, scope }, edited = false, nextMasked = masked) => {
     if (edited) editedConditions.current = true;
+    const signal = previewGate.current?.signal;
     // 换了条件或重新检查后，「这次没有提交」那句只说上一次，不再挂着。
     setVersionChanged(false);
     const generation = ++checkGeneration.current;
@@ -122,7 +126,8 @@ export function PerfExportDialog({ ports, initialMonth, initialScope, onClose, o
     setItems(rows => rows.filter(row => permitted?.includes(row.type)).map(row => ({
       ...row, columns: { total: 0, summary: "", groups: [] }, check: { state: "checking" },
     })));
-    ports.check({ month: next.month, scope: next.scope, types: [...types], masked: nextMasked }, editedConditions.current).then(found => {
+    if (signal?.aborted) return;
+    ports.check({ month: next.month, scope: next.scope, types: [...types], masked: nextMasked }, editedConditions.current, signal).then(found => {
       if (generation !== checkGeneration.current) return;
       setItems(found.items);
       setData(previous => previous && {
@@ -138,6 +143,22 @@ export function PerfExportDialog({ ports, initialMonth, initialScope, onClose, o
       setItems(rows => rows.map(row => ({ ...row, check: { state: "failed", text: "没加载出来。" } })));
     });
   };
+  // 只暂停新导出的预检，不打断已提交的操作、原操作查询或下载。
+  const pausePreview = !!exportBlocked && !unknown && !result;
+  useLayoutEffect(() => {
+    if (pausePreview) {
+      checkGeneration.current++;
+      previewGate.current ??= new AbortController();
+      previewGate.current.abort();
+      return;
+    }
+    const resume = previewGate.current?.signal.aborted;
+    previewGate.current = new AbortController();
+    if (resume && !unknown && !result) {
+      if (data) recheck(selected);
+      else load();
+    }
+  }, [pausePreview]);
   const changeMasking = (value: boolean) => {
     if (!canSelectMasking || value === masked) return;
     setMasked(value);
@@ -242,7 +263,7 @@ export function PerfExportDialog({ ports, initialMonth, initialScope, onClose, o
   const blockedReason = hiddenSettled ? "这次提交没有执行"
     : original?.acceptedRequestId ? EXPORT_PARTIAL_RECEIPT
     : unknown ? "提交后没收到结果，原来的选择和理由已保存。先查询原操作，不要再点提交。"
-    : data?.blocked;
+    : exportBlocked ?? data?.blocked;
   // 空、没勾选、正在检查、勾着的项没加载出来：那一项自己在内容区写清楚，这里只写进确认按钮的灰色原因，不另出提示条（VS-107，一件事只说一处）。
   const quietReason = blockedReason ? undefined
     : preview === "checking" ? "正在检查…"

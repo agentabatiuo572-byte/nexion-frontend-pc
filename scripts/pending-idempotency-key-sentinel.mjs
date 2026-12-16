@@ -198,6 +198,7 @@ const KNOWN = {
   "app/components/domain-views/m-tabs/m3-gift-codes.tsx#copyCellRefs": { verdict: "not-idempotency", reason: "按兑换单号索引复制单元格，供判断焦点位置" },
   "app/components/domain-views/m-tabs/m3-gift-codes.tsx#copyButtonRefs": { verdict: "not-idempotency", reason: "按兑换单号索引复制按钮，供恢复焦点" },
   "app/components/domain-views/m-tabs/m3-gift-codes.tsx#copyRawRefs": { verdict: "not-idempotency", reason: "按兑换单号索引手动复制的文本元素，供聚焦和选中" },
+  "app/components/kit/toast-host.tsx#announcedBy": { verdict: "not-idempotency", reason: "记每条提示由哪个提示区播报过，弹窗关掉后页面不再重复播报；提示离开队列即删除" },
   "app/components/shell/use-service-badges.ts#reads": { verdict: "not-idempotency", reason: "按会话复用在途客服待办读取请求，刷新后重新读取" },
   "app/components/shell/use-service-badges.ts#polls": { verdict: "not-idempotency", reason: "按会话共享客服待办轮询和订阅，最后一个订阅退出后释放" },
   "app/dev-preview/home/folds-fixtures.ts#PEAK_ROLLED_REGISTRATIONS": { verdict: "not-idempotency", reason: "首页开发预览按日期读取的注册人数样例" },
