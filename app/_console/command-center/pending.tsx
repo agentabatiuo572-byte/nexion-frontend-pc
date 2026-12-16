@@ -1,6 +1,7 @@
 import { Fragment, type ReactNode } from "react";
 import { ShieldAlert, type LucideIcon } from "lucide-react";
 import type { StateTone } from "@/app/components/rd";
+import { fmtNum } from "@/lib/format";
 
 export type PendingRow = {
   key: string;
@@ -14,7 +15,101 @@ export type PendingRow = {
   tone?: StateTone;
 };
 
-export type PendingFailure = { key: string; name: string; reason?: string; onRetry: () => void };
+export type PendingFailure = {
+  key: string;
+  name: string;
+  /** 可选自定义标题（如「无人接待超时 —」）；不传时沿用「{name}加载失败」。 */
+  title?: string;
+  /** 可选负责人胶囊（如「客服」）；不传时不显示。 */
+  owner?: PendingRow["owner"];
+  /** 读不到/阈值未知时保留待办琥珀样式并写「—」和重试，不当成没有（PRD §5）。 */
+  unknown?: boolean;
+  reason?: string;
+  onRetry: () => void;
+  retrying?: boolean;
+};
+
+/** 超管今日概览待处理里客服两行的入参（PRD §5）：不传表示无 M3 读权，不在组件里判权限。 */
+export type AdminSupportPendingInput = {
+  /** 无人接待超时：0 不出；unknown 写「无人接待超时 —」和重试；href 缺省时只提醒不可点。 */
+  unassignedOverdue?:
+    | { status: "ready"; count: number; href?: string; sub?: string }
+    | { status: "unknown"; reason?: string; onRetry: () => void; retrying?: boolean };
+  /** 严重超时未回复：0 不出；unknown 写「严重超时未回复 —」和重试；B317 前写明「在待回复里」。 */
+  severeOverdue?:
+    | { status: "ready"; count: number; href?: string; sub?: string; inWaitingReplyFallback?: boolean }
+    | { status: "unknown"; reason?: string; onRetry: () => void; retrying?: boolean };
+};
+
+/** 构造超管今日概览待处理里的两条客服超时行（PRD §5）。 */
+export function adminSupportPendingRows(input?: AdminSupportPendingInput | null): (PendingRow | PendingFailure)[] {
+  if (!input) return [];
+  const rows: (PendingRow | PendingFailure)[] = [];
+  const unassigned = input.unassignedOverdue;
+  if (unassigned) {
+    if (unassigned.status === "unknown") {
+      rows.push({
+        key: "support-unassigned-overdue",
+        name: "无人接待超时",
+        title: "无人接待超时 —",
+        owner: "客服",
+        unknown: true,
+        reason: unassigned.reason ?? "提醒时长加载失败",
+        onRetry: unassigned.onRetry,
+        retrying: unassigned.retrying,
+      });
+    } else if (unassigned.count > 0) {
+      rows.push({
+        key: "support-unassigned-overdue",
+        title: `无人接待超时 ${fmtNum(unassigned.count)} 位`,
+        sub: unassigned.sub ?? "等待已到无人接待提醒时长",
+        owner: "客服",
+        href: unassigned.href,
+      });
+    }
+  }
+  const severe = input.severeOverdue;
+  if (severe) {
+    if (severe.status === "unknown") {
+      rows.push({
+        key: "support-severe-overdue",
+        name: "严重超时未回复",
+        title: "严重超时未回复 —",
+        owner: "客服",
+        unknown: true,
+        reason: severe.reason ?? "超时策略加载失败",
+        onRetry: severe.onRetry,
+        retrying: severe.retrying,
+      });
+    } else if (severe.count > 0) {
+      rows.push({
+        key: "support-severe-overdue",
+        title: `严重超时未回复 ${fmtNum(severe.count)} 位`,
+        sub: severe.sub ?? (severe.inWaitingReplyFallback !== false ? "在待回复里" : undefined),
+        owner: "客服",
+        href: severe.href,
+      });
+    }
+  }
+  return rows;
+}
+
+/** 将客服超时两行排在现有「客服待跟进」之后；没有「客服待跟进」行时追加在末尾。 */
+export function insertAdminSupportPendingRows(
+  rows: readonly (PendingRow | PendingFailure)[],
+  extra: readonly (PendingRow | PendingFailure)[],
+): (PendingRow | PendingFailure)[] {
+  if (!extra.length) return [...rows];
+  const next = [...rows];
+  const anchor = next.findIndex((row) =>
+    "onRetry" in row
+      ? row.key === "support" || row.name === "客服待跟进"
+      : row.key === "support" || row.title.startsWith("客服待跟进"),
+  );
+  if (anchor >= 0) next.splice(anchor + 1, 0, ...extra);
+  else next.push(...extra);
+  return next;
+}
 
 /** 风控合成一行用的一类：严重度和后端给的标题（已换成运营叫法）。 */
 export type RiskSummaryItem = { sev: "p0" | "p1" | "p2" | "p3"; title: string };
