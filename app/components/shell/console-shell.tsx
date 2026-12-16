@@ -487,7 +487,8 @@ function SessionShell({ sessionKey, hidden, narrow, zoneKey, tabs, children }: {
   const session = useAdminAuth((s) => s.session);
   const authorities = session?.authorities ?? [];
   const canReadMContent = authorities.includes("service_m1_read") || role === "superadmin" || role === "super";
-  const servicePending = useServicePendingCount(tabs.adminId !== undefined && canReadMContent, sessionKey);
+  // 会话写明没有客服读取范围（supportReadModes 为空）时不读待办数，和首页客服待跟进块同一口径（ST-39）。
+  const servicePending = useServicePendingCount(tabs.adminId !== undefined && canReadMContent && session?.supportReadModes?.length !== 0, sessionKey);
   // 只在同一会话内切页、A3 改动后重读时保留原提示。新会话从关闭开始。
   const canReadA3 = tabs.adminId !== undefined && authorities.includes("platform_a3_read");
   const [maintenanceBanner, setMaintenanceBanner] = useState(false);
