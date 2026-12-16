@@ -10,6 +10,7 @@ import { announcePermissionDenied, isPermissionDenied } from "@/lib/admin/operat
 import { parseB5MoneyJson } from "@/lib/admin/b5-money";
 import { B5_PATH } from "@/lib/admin/risk-feed";
 import { useAdminAuth } from "@/lib/store/admin-auth";
+import { adminIdentityFromParts, parseAdminIdentity, type AdminIdentity } from "./admin-identity";
 import { useB5Read } from "./use-b5-read";
 
 export { normalizeB5Radar, PRESSURE_RED_LINE, type B5Radar };
@@ -34,6 +35,7 @@ export type B5Subscription = {
   emailMode: string;
   webhookMode: string;
   subscriber: string;
+  subscriberIdentity?: AdminIdentity | null;
   subscriberDisplayName?: string | null;
 };
 
@@ -108,6 +110,9 @@ export function normalizeB5Subscription(value: unknown): B5Subscription {
   const subscription = row(value, "subscription");
   const version = num(subscription.version, "subscription.version");
   if (!Number.isSafeInteger(version)) invalid("subscription.version");
+  const subscriber = text(subscription.subscriber, "subscription.subscriber");
+  const subscriberDisplayName = optionalText(subscription.subscriberDisplayName, "subscription.subscriberDisplayName");
+  const identity = adminIdentityFromParts(subscriberDisplayName ?? subscriber, subscriber, subscription.subscriberAlias);
   return {
     inApp: bool(subscription.inApp, "subscription.inApp"),
     email: bool(subscription.email, "subscription.email"),
@@ -117,8 +122,8 @@ export function normalizeB5Subscription(value: unknown): B5Subscription {
     sharedWith: text(subscription.sharedWith, "subscription.sharedWith"),
     emailMode: text(subscription.emailMode, "subscription.emailMode"),
     webhookMode: text(subscription.webhookMode, "subscription.webhookMode"),
-    subscriber: text(subscription.subscriber, "subscription.subscriber"),
-    subscriberDisplayName: optionalText(subscription.subscriberDisplayName, "subscription.subscriberDisplayName"),
+    subscriber, subscriberDisplayName,
+    subscriberIdentity: subscriber === "unassigned" ? undefined : identity,
   };
 }
 
@@ -273,6 +278,11 @@ export async function recordB5Triage(
   return receipt;
 }
 
+export function parseB5SignalReceipt<T extends { handledByIdentity?: unknown }>(receipt: T, commandKey: string) {
+  try { return { ...receipt, handledByIdentity: parseAdminIdentity(receipt.handledByIdentity) }; }
+  catch { throw new B5OutcomeUnknownError(commandKey); }
+}
+
 export async function updateB5SignalStatus(
   signalNo: string,
   targetStatus: "handled" | "resolved",
@@ -282,12 +292,13 @@ export async function updateB5SignalStatus(
   operator: string,
   commandKey = idempotencyKey("b5-signal-status"),
 ) {
-  return request<{ signalNo: string; handlingStatus: string; handlingVersion: number }>(
+  const receipt = await request<{ signalNo: string; handlingStatus: string; handlingVersion: number; handledByIdentity?: unknown }>(
     `/api/admin/risk/radar/signals/${encodeURIComponent(signalNo)}/status`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json", "Idempotency-Key": commandKey },
       body: JSON.stringify({ targetStatus, expectedStatus, expectedVersion, reason, operator }),
     });
+  return parseB5SignalReceipt(receipt, commandKey);
 }
 
 type RadarStreamStatus = { state: "reconnecting" } | { state: "exhausted" } | { state: "read-error"; warning: string };

@@ -6,6 +6,7 @@ import { businessClock, businessDay, businessStamp, parseBusinessTime } from "@/
 import { visibleReasonLength } from "@/lib/admin/a2-client";
 import { formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
 
+import { adminIdentityFromParts } from "./admin-identity";
 import type { Coverage, DailyReportSnapshot, DateRange, ExportReceipt, Metrics, Operator, Remark, ReportDay } from "./daily-report-types";
 
 export const DAILY_REPORT_PATH = "/overview/daily-report";
@@ -88,7 +89,8 @@ const positiveInteger = (value: unknown): value is number => typeof value === "n
 function parseOperator(value: unknown): Operator {
   const operator = row(value);
   if (typeof operator.name !== "string" || typeof operator.account !== "string") return invalid();
-  return { name: operator.name, account: operator.account };
+  const nameIdentity = adminIdentityFromParts(operator.name, operator.account, operator.alias);
+  return { name: operator.name, account: operator.account, alias: nameIdentity?.alias, nameIdentity };
 }
 
 function averageMatches(value: unknown, total: string, count: number) {
@@ -202,14 +204,14 @@ export function parseRemark(value: unknown, timezone: string, today: string): Re
   if (totalDays < 1 || totalDays > 366 || !positiveInteger(remark.id) || !positiveInteger(remark.version)
     || typeof remark.name !== "string" || visibleReasonLength(remark.name) < 1 || visibleReasonLength(remark.name) > 20
     || (remark.description !== null && (typeof remark.description !== "string" || visibleReasonLength(remark.description) > 200))) return invalid();
-  parseOperator(remark.createdBy);
+  const createdBy = parseOperator(remark.createdBy);
   timestamp(remark.createdAt);
   const updatedBy = parseOperator(remark.updatedBy);
   const full = businessStamp(timestamp(remark.updatedAt), timezone);
   return {
     id: remark.id, version: remark.version, startDate, endDate,
     name: remark.name, description: remark.description,
-    updatedBy, updatedAtText: { full, short: full.slice(0, 4) === today.slice(0, 4) ? full.slice(5) : full },
+    createdBy, updatedBy, updatedAtText: { full, short: full.slice(0, 4) === today.slice(0, 4) ? full.slice(5) : full },
     totalDays,
   };
 }
