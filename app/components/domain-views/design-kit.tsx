@@ -4039,9 +4039,9 @@ export type OwnFormField = { id: (key: string) => string; shows: (key?: string) 
 export type InlineOperationApproval = {
   resolve: (value: BusinessFormValue, editValue: string) => OperationApproval | undefined;
   /** 页面自己画业务表单。shown：框里这次实际写着的校验句（字段下、组下，或审批提示已写明的同一件事），每句调一次，要和业务表单校验（feedback、字段的范围或格式）写的一字不差；
-   * 确认框只把交回的从按钮提示里去掉，没交回的照旧写在按钮提示（DT-12）。where 传 "notice"：这件事写在审批提示里（按钮已写「见框里的提示」），字段没标出，不算进「先改好标出的项」。
+   * 确认框只把交回的从按钮提示里去掉，没交回的照旧写在按钮提示（DT-12）。
    * field：错误刚打开不画，按 field.shows 离开这一项或点过提交才画、才交回；按钮照旧按校验即时禁用，没画出来的原文留在按钮提示。 */
-  renderForm?: (value: BusinessFormValue, onChange: (value: BusinessFormValue) => void, locked: boolean, approval: boolean, shown: (message: string, where?: "notice") => void, field: OwnFormField) => ReactNode;
+  renderForm?: (value: BusinessFormValue, onChange: (value: BusinessFormValue) => void, locked: boolean, approval: boolean, shown: (message: string) => void, field: OwnFormField) => ReactNode;
   recover: (reason: string, value: BusinessFormValue, editValue: string) => Promise<boolean>;
   recoverLabel?: string;
   readbackNote?: string;
@@ -4237,8 +4237,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
   const failedUploadFields = activeBusinessForm?.kind === "multi-field" && !inlineApproval?.renderForm ? multiFieldShownFields(activeBusinessForm, businessValue).filter((f) => f.inputKind === "asset-upload" && uploadStates[f.key] === "failed") : [];
   // 自己画表单的页面边画边交回框里写着的校验句（DT-12）：只有交回的算已显示，没交回的照旧写在按钮提示。
   const ownFormErrors: string[] = [];
-  const ownNoticeErrors: string[] = [];
-  const ownForm = activeBusinessForm && inlineApproval?.renderForm ? inlineApproval.renderForm(businessValue, setBusinessValue, formLocked, !!approval, (message, where) => { (where === "notice" ? ownNoticeErrors : ownFormErrors).push(message); }, {
+  const ownForm = activeBusinessForm && inlineApproval?.renderForm ? inlineApproval.renderForm(businessValue, setBusinessValue, formLocked, !!approval, (message) => { ownFormErrors.push(message); }, {
     id: (key) => `${ownFormId}-${key}`,
     shows: (key) => attempted || (key === undefined ? businessLeft.form : !!businessLeft.fields[key]),
   }) : undefined;
@@ -4317,7 +4316,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
     uploadBlocked && (uploadFailedShown ? "先改好标出的项" : inNotice),
     markedShown && "先改好标出的项",
     !editValueOk && !(editShown && !editRejectedShown) && (editIssue ? editIssue : sameAsCurrent ? "和当前值一样，没有改动" : kind === "number" && (newVal.trim() || numberBad) ? editNumberError(spec!) : `填写${spec?.label ?? "新值"}`),
-    ...businessMissing.filter((message) => !businessShown.includes(message) && !ownNoticeErrors.includes(message)).map((message) => message.replace(/。+$/, "")),
+    ...businessMissing.filter((message) => !businessShown.includes(message)).map((message) => message.replace(/。+$/, "")),
     !reasonOk && !reasonShown && (visibleLength < reasonMin ? `操作理由${reasonShort}` : reasonShort.replace(/。$/, "")),
   ].filter((item, index, list) => item && list.indexOf(item) === index);
   const closeOnPermissionDenied = (error: unknown) => {
