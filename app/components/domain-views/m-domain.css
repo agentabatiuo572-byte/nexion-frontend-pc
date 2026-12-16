@@ -776,9 +776,13 @@
   overflow: hidden;
 }
 .m5-page .m5-agent { display: flex; align-items: center; gap: var(--rd-space-3); min-width: 0; }
-.m5-page .m5-agent-text { display: grid; min-width: 0; }
-.m5-page .m5-agent-name { font-weight: var(--rd-weight-medium); color: var(--rd-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.m5-page .m5-agent-text .rd-note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 客服格（ST-04）：名字和第二行放不下时省略，格子可聚焦看全文；第二行的登录账号不缩，列按它撑宽，身份和邮箱在它后面省略。 */
+.m5-page .m5-agent > .rd-cell { flex: 1 1 auto; }
+.m5-page .m5-agent .rd-cell-main { font-weight: var(--rd-weight-medium); }
+.m5-page .m5-agent .rd-cell-sub { display: flex; gap: var(--rd-space-1); }
+.m5-page .m5-agent-account { flex: none; }
+.m5-page .m5-agent .rd-cell-sub > [data-proof] { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.m5-page .m5-agent .rd-cell-sub > .m5-agent-account + [data-proof]::before { content: "· "; }
 .m5-page .m5-tags, .m5-page .m5-served { display: flex; flex-wrap: wrap; align-items: center; gap: var(--rd-space-1); }
 .m5-page .m5-served { max-width: 420px; }
 .m5-page .m5-served-count { margin-right: var(--rd-space-1); }
