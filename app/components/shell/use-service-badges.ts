@@ -86,14 +86,21 @@ export function useServicePendingCount(enabled: boolean, sessionKey: string): Su
   useEffect(() => {
     if (!enabled) return;
     let generation = 0;
+    let unsubscribe = () => {};
     const refresh = () => {
       const current = ++generation;
       void countSupportTodo(sessionKey)
         .then(count => { if (current === generation) setRead({ sessionKey, count }); })
         // 没有客服范围（403／404）不是读取失败：不显示计数（ST-39）；真正读不到才写「—」（ST-34）。
-        .catch(cause => { if (current === generation && !isSupportSessionExpired(cause)) setRead({ sessionKey, count: isSupportScopeDenial(cause) ? undefined : "—" }); });
+        .catch(cause => {
+          if (current !== generation || isSupportSessionExpired(cause)) return;
+          const denied = isSupportScopeDenial(cause);
+          setRead({ sessionKey, count: denied ? undefined : "—" });
+          // 没有客服范围是这个会话的权限，不会自己变：不再每 30 秒重读（权限变了会换会话键重来）。
+          if (denied) { unsubscribe(); unsubscribe = () => {}; }
+        });
     };
-    const unsubscribe = watchSupportTodo(sessionKey, refresh);
+    unsubscribe = watchSupportTodo(sessionKey, refresh);
     refresh();
     return () => { generation++; unsubscribe(); };
   }, [enabled, sessionKey]);

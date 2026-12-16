@@ -582,7 +582,6 @@ export function L7ClientDownloadsView(props: L7ClientDownloadsViewProps) {
       <div className="l7-tb-wrap">
         <div className="l7-tb">
           <div className="l7-tb-l">
-            {calendarBlocked && <span id="l7-calendar-why" hidden>{calendarBlocked}</span>}
             <Segments
               label="粒度"
               value={granularity}
@@ -651,6 +650,8 @@ export function L7ClientDownloadsView(props: L7ClientDownloadsViewProps) {
                 应用
               </Button>
               {draftChanged && !draftValidationError && !dateError && <span className="l7-unapplied">条件未应用</span>}
+              {/* 日历没读到时粒度、日期、应用、清除都不可用：原因写在条件旁边，悬停和聚焦哪一项都看得到（DP-42、OP-126）；加载中只给读屏。 */}
+              {calendarBlocked && <span className="l7-unapplied" id="l7-calendar-why" hidden={body.kind !== "error"}>{calendarBlocked}</span>}
             </div>
             {visibleDateError && (
               <p className="l7-date-error" role="alert">
