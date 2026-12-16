@@ -144,7 +144,6 @@ export function usePersonalBoards(scope: SupportHomeScope) {
     withdrawCustomerCount: row?.extra?.withWithdrawal.value ?? null, withdrawCountReason: reason(extra?.withWithdrawal),
     firstPaymentCount: row?.firstPayment.coverage === "complete" && row.firstPayment.value !== null ? Number(row.firstPayment.value) : null,
     firstPaymentUnavailableReason: row?.firstPayment.reason || "暂时无法确认",
-    firstPaymentBreakdown: missingHomeData("B313") === "unavailable" ? { status: "unavailable" } : null,
     newBoundCount: row?.extra?.newlyBound.value ?? null, newBoundUnavailableReason: reason(extra?.newlyBound),
   };
   return { rank, performance, loading: [current, first, customers, read].some(block => block.retrying) };

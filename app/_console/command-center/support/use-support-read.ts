@@ -43,6 +43,10 @@ export function customerSession(scope: SupportHomeScope, customerId: string, lab
   return href ? { href, label: scope.write ? label : "查看会话" } : undefined;
 }
 
+export function homeFailureDetail(consequence: string, reason?: string) {
+  return reason ? `${consequence} · ${reason.replace(/[。.]+$/, "")}` : undefined;
+}
+
 type ReadState<T> = { key: string; data?: T; readAt?: number; loading: boolean; error?: string; cause?: unknown };
 
 /** 请求键只包含会改变数据范围的条件，列组合等展示偏好不触发重读。切换时同步隔离旧结果。 */

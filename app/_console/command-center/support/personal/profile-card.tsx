@@ -192,7 +192,7 @@ function ProfileInviteBlock({ inviteCode }: { inviteCode: PersonalInviteCodeData
         <div className="shp-icode-row">
           <span className="shp-invite-k">我的邀请码</span>
           <span className="sh-tag" data-tone="warn">
-            结果未知
+            {inviteCode.pendingLabel ?? "结果未知"}
           </span>
         </div>
         <span className="shp-icode-note">
@@ -205,11 +205,11 @@ function ProfileInviteBlock({ inviteCode }: { inviteCode: PersonalInviteCodeData
               type="button"
               className="sh-btn"
               data-size="sm"
-              disabled={inviteCode.pendingReconciling}
+              disabled={inviteCode.pendingReconciling || inviteCode.pendingReplaying}
               onClick={inviteCode.onReconcile}
             >
               <Search size={12} aria-hidden />
-              <span>{inviteCode.pendingReconciling ? "查询中…" : "查询原操作"}</span>
+              <span>{inviteCode.pendingReconciling ? "查询中…" : inviteCode.reconcileLabel ?? "查询原操作"}</span>
             </button>
           )}
           {inviteCode.onReplay && (
@@ -217,7 +217,7 @@ function ProfileInviteBlock({ inviteCode }: { inviteCode: PersonalInviteCodeData
               type="button"
               className="sh-btn"
               data-size="sm"
-              disabled={inviteCode.pendingReplaying}
+              disabled={inviteCode.pendingReplaying || inviteCode.pendingReconciling}
               onClick={inviteCode.onReplay}
             >
               <span>{inviteCode.pendingReplaying ? "重试中…" : "按原操作重试"}</span>

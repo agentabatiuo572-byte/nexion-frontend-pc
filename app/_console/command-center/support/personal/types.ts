@@ -94,7 +94,7 @@ export interface PersonalPerformanceCardProps {
   withdrawUnavailableReason?: string;
   firstPaymentCount: number | null;
   firstPaymentUnavailableReason?: string;
-  /** Deposit vs purchase first-payment breakdown (before B313, pass status: "unavailable"). */
+  /** Omit the deposit vs purchase breakdown until B313 is available. */
   firstPaymentBreakdown?: PersonalFirstPaymentBreakdown | null;
   newBoundCount: number | null;
   newBoundUnavailableReason?: string;
@@ -126,6 +126,8 @@ export interface PersonalInviteCodeData {
   errorMessage?: string;
   deniedReason?: string;
   pendingMessage?: string;
+  pendingLabel?: string;
+  reconcileLabel?: string;
   pendingReconciling?: boolean;
   pendingReplaying?: boolean;
   onGenerate?: () => void;

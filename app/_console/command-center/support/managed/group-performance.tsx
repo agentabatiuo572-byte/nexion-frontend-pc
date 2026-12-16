@@ -600,6 +600,8 @@ export function ManagedGroupPerformance({
                         —
                       </span>
                     );
+                  } else if (member.rankChange === "new") {
+                    changeEl = <span className="sh-sup-rc">新入榜</span>;
                   } else if (member.rankChange > 0) {
                     changeEl = (
                       <span className="sh-sup-rc" data-dir="up">

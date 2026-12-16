@@ -12,7 +12,7 @@ import type { SupportHomeEntryProps } from "../home-context";
 import type { SupportCustomerIdentity, SupportTodoReason } from "../types";
 import { homeCustomer } from "../use-support-customers";
 import { useSupportInbox } from "../use-support-inbox";
-import { useSupportRead, type SupportHomeScope } from "../use-support-read";
+import { homeFailureDetail, useSupportRead, type SupportHomeScope } from "../use-support-read";
 import type { PersonalRecentSessionsCardProps, PersonalTodoFilterKey, PersonalTodoPanelProps, PersonalTodoRow } from "./types";
 
 const filters = { all: "TODO", reply: "WAITING_REPLY", first: "FIRST_CONTACT", due: "DUE" } as const;
@@ -97,7 +97,8 @@ export function usePersonalQueue(scope: SupportHomeScope, home: SupportHomeEntry
   const recent = useRecent(scope, inbox);
   const prefs = useSupportAlertPrefs();
   const policy = inbox?.thresholds;
-  const failed = inbox?.index.errorDetail ? inbox.index : policy?.errorDetail ? policy : undefined;
+  const index = inbox?.index;
+  const waitLane = inbox?.waitLane;
   const rows = data?.rows.map((row, i) => ({ ...todoRow(scope, inbox, row, i === 0, open), isNew: todo.data?.added.includes(row.customerId),
     latestMessagePreview: i === 0 ? preview(inbox?.previewKind, inbox?.preview) : undefined })) ?? [];
   const href = supportHomeM1Href(state, scope.reach, { view: "customers", filter: filters[filter] });
@@ -110,15 +111,18 @@ export function usePersonalQueue(scope: SupportHomeScope, home: SupportHomeEntry
     wideWait: rows.some(row => typeof row.waitText !== "string" && row.waitText.short.length > 4),
     viewAllLink: href ? { href, label: "查看全部待办" } : undefined,
     dormantAction: dormant ? { href: dormant, label: "去联系沉睡客户" } : undefined,
-    waitLane: inbox?.waitLane,
+    waitLane: waitLane?.waits.length ? { ...waitLane, label: "待回复等多久", subLabel: "一点一位客户" } : null,
     alertSettings: inbox && { soundEnabled: prefs.sound, desktopEnabled: prefs.desktop,
       onToggleSound: () => setSupportAlertPrefs({ ...prefs, sound: !prefs.sound }),
       onToggleDesktop: () => setSupportAlertPrefs({ ...prefs, desktop: !prefs.desktop }),
       desktopHint: desktopPermission() === "denied" ? "浏览器未允许桌面通知" : desktopPermission() === "unsupported" ? "当前浏览器不支持桌面通知" : undefined },
     reconnectNotice: home.connection?.notice,
-    timeoutPolicyError: failed && { message: inbox?.staleMessage ?? "超时策略加载失败", onRetry: failed.onRetry, retrying: failed.retrying },
+    timeoutPolicyError: index?.errorDetail
+      ? { message: "会话加载失败，等待轴和超时提醒暂无法显示", onRetry: index.onRetry, retrying: index.retrying }
+      : policy?.errorDetail ? { onRetry: policy.onRetry, retrying: policy.retrying } : undefined,
     staleNotice: todo.errorDetail && readAt ? { readAt, onRetry: todo.onRetry, retrying: todo.retrying } : null,
-    errorDetail: todo.errorDetail, onRetry: todo.onRetry, retrying: todo.retrying,
+    errorDetail: homeFailureDetail("名单和人数都没有加载到，不代表没有客户在等", todo.errorDetail),
+    onRetry: todo.onRetry, retrying: todo.retrying,
   };
   return { panel, recent, banner: inbox?.banner, loading: todo.retrying || inbox?.index.retrying || policy?.retrying };
 }

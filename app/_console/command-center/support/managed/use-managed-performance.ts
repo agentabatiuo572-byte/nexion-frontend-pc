@@ -16,7 +16,7 @@ import {
 } from "@/lib/admin/support-leaderboard-client";
 import { PERFORMANCE_VERSION } from "@/lib/admin/support-performance-contract";
 import { replacePersonalFilter, supportHomeLeaderboardHref } from "@/lib/nav/support-home";
-import { useSupportRead, type SupportHomeScope } from "../use-support-read";
+import { homeFailureDetail, useSupportRead, type SupportHomeScope } from "../use-support-read";
 import type { ManagedGroupOption, ManagedGroupPerformanceProps, ManagedPerfGroupRow, ManagedPerfMemberRow,
   ManagedPerfPeriod, ManagedPerfTotalData } from "./types";
 
@@ -79,10 +79,10 @@ function sumBoard(rows: Row[]): ManagedPerfTotalData {
 
 function member(row: Row, href: string): ManagedPerfMemberRow {
   const move = row.movement;
-  const rankChange = move.kind === "up" ? move.places : move.kind === "down" ? -move.places : move.kind === "same" ? 0 : null;
+  const rankChange = move.kind === "up" ? move.places : move.kind === "down" ? -move.places : move.kind === "same" ? 0 : move.kind === "new" ? "new" : null;
   return {
     id: row.id, agent: { name: row.name, account: row.account }, avatarUrl: row.avatarUrl, href,
-    rank: row.rank, tied: row.isTied, rankPending: row.rank === null, rankChange, rankChangeReason: move.kind === "new" ? "新入榜" : move.explanation,
+    rank: row.rank, tied: row.isTied, rankPending: row.rank === null, rankChange, rankChangeReason: move.kind === "new" ? undefined : move.explanation,
     netUsdt: row.performance?.amount.value ?? null, depositUsdt: row.performance?.inflow.value ?? null,
     withdrawUsdt: row.performance?.withdrawal.value ?? null, firstChargeCount: firstPayment(row),
     newBindingsCount: row.extra?.newlyBound.value ?? null,
@@ -147,7 +147,8 @@ async function readGroup(group: ManagedGroupOption, query: LeaderboardQuery, sig
       return { ...incomplete, incompleteMessage: "负责范围已变化，请刷新核对" };
     }
     if (cause instanceof LeaderboardUpgrading) return { ...incomplete, incompleteMessage: "数据正在升级" };
-    return { ...incomplete, incompleteReason: supportContractReadError(cause) ?? displayAdminReadError(cause) };
+    return { ...incomplete, incompleteMessage: "这个组这次不写：业绩榜加载失败",
+      incompleteReason: supportContractReadError(cause) ?? displayAdminReadError(cause) };
   }
 }
 
@@ -197,7 +198,8 @@ export function useManagedPerformance(scope: SupportHomeScope, groups: ManagedGr
     period, onPeriodChange, asOf: page && businessListTime(page.asOf, page.businessZone).short,
     publishDelayNotice: [delay, groupDelay].filter(Boolean).join(" "),
     provisional: data?.provisional, total: data?.total, totalHidden: !!data?.error,
-    totalHiddenReason: data?.error, onRetryTotal: board.onRetry, retryingTotal: board.retrying,
+    totalHiddenReason: homeFailureDetail("业绩榜有一页加载失败，按榜相加会少算；各组和组员照常", data?.error),
+    onRetryTotal: board.onRetry, retryingTotal: board.retrying,
     showGroupBreakdown: breakdown,
     groups: parts.data?.map(row => ({ ...row, retrying: parts.retrying && retry?.groupId === row.groupId,
       onRetry: row.incompleteReason ? () => setRetry(old => ({ groupId: row.groupId, refreshKey, attempt: (old?.attempt ?? 0) + 1 })) : undefined })),

@@ -28,14 +28,20 @@ function section<T, R>(read: ReturnType<typeof useSupportRead<T>>, project: (dat
   catch (cause) { return { status: "error", errorDetail: supportContractReadError(cause) ?? displayAdminReadError(cause), onRetry, retrying }; }
 }
 
-function group(detail: SupportCustomerDetail, key: "statistics" | "service" | "devices") {
-  const part = parseSupportGroup(detail.profile?.[key]);
-  if (part.status !== "READY" || !part.data) throw new Error(part.status === "FORBIDDEN" ? "无权查看" : "没有读到数据，请稍后重试。");
-  return part.data;
+function profileSection<R>(read: ReturnType<typeof useSupportRead<SupportCustomerDetail>>, key: "statistics" | "service" | "devices",
+  project: (data: Record<string, unknown>, detail: SupportCustomerDetail) => R): SupportQuickViewSection<R> {
+  const { data: part, ...state } = section(read, detail => parseSupportGroup(detail.profile?.[key]));
+  if (!part) return state;
+  if (part.status === "FORBIDDEN") return { status: "forbidden" };
+  const data = part.data;
+  if (part.status !== "READY" || !data) {
+    const name = { statistics: "首充", service: "归属", devices: "设备" }[key];
+    return { status: "error", errorDetail: `${name}加载失败，其他行照常，请重试`, onRetry: read.onRetry, retrying: read.retrying };
+  }
+  return section(read, detail => project(data, detail));
 }
 
-function ownership(detail: SupportCustomerDetail) {
-  const service = group(detail, "service");
+function ownership(service: Record<string, unknown>, detail: SupportCustomerDetail) {
   const source = SUPPORT_ASSIGNMENT_SOURCES.find(code => code === service.assignmentSource);
   const language = INTERFACE_LANGUAGES.find(item => item.code === detail.effectiveLanguage.split("-")[0]);
   return { language: language?.zhName ?? null, bindingSource: source ? ASSIGNMENT_SOURCE_LABELS[source] : null,
@@ -43,8 +49,8 @@ function ownership(detail: SupportCustomerDetail) {
 }
 
 type ListTime = (value: string) => NonNullable<SupportQuickViewFirstPaymentData["occurredAt"]>;
-function firstPayment(detail: SupportCustomerDetail, listTime?: ListTime): SupportQuickViewFirstPaymentData {
-  const { first } = parseSupportCustomerStatistics(group(detail, "statistics"), "profile");
+function firstPayment(statistics: Record<string, unknown>, listTime?: ListTime): SupportQuickViewFirstPaymentData {
+  const { first } = parseSupportCustomerStatistics(statistics, "profile");
   if (first.status === "FAILED" || first.status === "UNAVAILABLE") throw new Error("首充记录加载失败，请稍后重试。");
   if (first.state === "UNKNOWN") return { kind: "unknown", unknownReason: "首充记录暂不完整" };
   if (first.status !== "AVAILABLE") supportContractMalformed("home.first.status");
@@ -54,8 +60,7 @@ function firstPayment(detail: SupportCustomerDetail, listTime?: ListTime): Suppo
     sourceLabel: first.kind === "DEPOSIT" ? "充值" : "购机", amountUsdt: first.amount, currency: first.currency };
 }
 
-function devices(detail: SupportCustomerDetail) {
-  const row = group(detail, "devices");
+function devices(row: Record<string, unknown>) {
   const unknownHoldingCount = parseSupportCount(row.unknownHoldingCount, "home.unknownHoldingCount");
   const uncertain = parseSupportCount(row.telemetryUnknownCount, "home.telemetryUnknownCount");
   const heldCount = parseSupportCount(unknownHoldingCount ? row.observedHeldCount : row.heldCount, "home.held");
@@ -70,14 +75,15 @@ function funds(summary: SupportFundSummary | null): SupportQuickViewFundsData {
   if (!summary) throw new Error("这里暂时看不到资金");
   const row = summary.currencies.find(item => item.currency === "USDT");
   if (!summary.evaluatedAt || !row) throw new Error(fundReasonText("READ_FAILED"));
-  const { count, principal } = row.unfinished;
-  // 抽屉的 null 明确表示「无」，不能用来代替未知或只读到部分的提现。
-  if (row.fieldStatuses["unfinished.count"] !== "READY" || row.unfinished.unknownCount !== 0 || count === null || principal === null) {
-    throw new Error(fundReasonText(row.reasons["unfinished.count"]));
-  }
-  const missing = ["available", "deposit.total", "withdrawal.principal"].find(field => row.fieldStatuses[field] !== "READY");
-  return { availableUsdt: row.available, depositUsdt: row.deposit.total, withdrawUsdt: row.withdrawal.principal,
-    withdrawing: count === 0 ? null : { amountUsdt: principal, count }, note: missing ? fundReasonText(row.reasons[missing]) : undefined };
+  const { count, principal, unknownCount } = row.unfinished;
+  const reason = (field: string) => row.fieldStatuses[field] === "READY" ? undefined : fundReasonText(row.reasons[field]);
+  const withdrawingReason = reason("unfinished.count") ?? reason("unfinished.principal") ?? reason("unfinished.unknownCount")
+    ?? (unknownCount !== 0 ? fundReasonText("WITHDRAWAL_STAGE_UNKNOWN") : undefined);
+  return { availableUsdt: row.available, availableReason: reason("available"),
+    depositUsdt: row.deposit.total, depositReason: reason("deposit.total"),
+    withdrawUsdt: row.withdrawal.principal, withdrawReason: reason("withdrawal.principal"),
+    withdrawing: withdrawingReason || count === null || principal === null ? undefined : count === 0 ? null : { amountUsdt: principal, count },
+    withdrawingReason, note: "单位 USDT · 本人当前绑定客户才显示" };
 }
 
 // 已下单并不证明还能付款，B312 前不出 pendingPayment。
@@ -96,7 +102,6 @@ function orders({ orders, commerce }: User360Detail, listTime?: ListTime): Suppo
 }
 
 function teamData(team?: DetailTeam): SupportQuickViewTeamData {
-  if (team?.mode === "PENDING") throw new Error("待统计");
   if (team?.mode === "RELATION_ERROR") throw new Error("邀请关系数据有异常，团队数暂不显示；请联系值班人员核对。");
   if (team?.mode === "NO_STATS" && team.counts.status === "AVAILABLE") {
     return { directCount: team.counts.direct, indirectCount: team.counts.indirect, totalCount: null, paidCount: null, orderAmountUsdt: null };
@@ -157,6 +162,7 @@ export function useSupportQuickView(scope: SupportHomeScope, onCustomerLost?: (i
   const canTeam = scope.team && team?.mode !== "NO_ACCESS" && team?.mode !== "OUT_OF_SCOPE";
   const teamHref = id && canTeam && supportHomeTeamHref(scope.state, scope.reach, id);
   const identity = profile?.profile;
+  const session = id ? customerSession(scope, id, "发消息") : undefined;
   const quickView: SupportQuickViewDrawerProps = { open: !!customer && !out, onClose: () => setTarget(undefined),
     data: !customer || out ? null : {
       customer: identity && typeof identity.nickname === "string" && typeof identity.userNo === "string"
@@ -168,11 +174,13 @@ export function useSupportQuickView(scope: SupportHomeScope, onCustomerLost?: (i
           || (info.lastLoginAt !== null && typeof info.lastLoginAt !== "string")) supportContractMalformed("home.identity");
         return { userLevel: info.userLevel, vRank: info.vRank, lastLoginAt: info.lastLoginAt ? listTime?.(info.lastLoginAt) ?? formatBusinessTimeCompact(info.lastLoginAt, "时间待核验") : null };
       }),
-      ownership: section(detail, ownership), firstPayment: section(detail, row => firstPayment(row, listTime)), devices: section(detail, devices),
+      ownership: profileSection(detail, "service", ownership), firstPayment: profileSection(detail, "statistics", data => firstPayment(data, listTime)),
+      devices: profileSection(detail, "devices", devices),
       orders: section(full, result => orders(result.profile, listTime)), funds: owned ? section(summary, funds) : undefined,
-      team: canTeam ? section(full, result => teamData(result.team)) : undefined,
+      fundsHiddenNote: scope.state.mode === "MANAGED" && row && row.agentAdminId !== scope.adminId ? "资金只对你本人当前绑定的客户显示" : undefined,
+      team: !canTeam ? undefined : team?.mode === "PENDING" ? { status: "pending" } : section(full, result => teamData(result.team)),
     },
-    sessionAction: id ? customerSession(scope, id, "发消息") : undefined,
+    sessionAction: session && scope.write ? { ...session, variant: "primary" } : session,
     profileAction: profileHref ? { label: "完整档案", href: profileHref } : undefined,
     teamAction: teamHref ? { label: "团队分析", href: teamHref } : undefined,
   };
