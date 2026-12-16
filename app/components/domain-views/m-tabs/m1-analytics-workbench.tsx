@@ -1924,6 +1924,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
   const avatarReview = avatarEligible ? selfAvatarCommands.list().find(r => r.actorId === adminId) : undefined;
   const avatarPreparationUnknown = avatarEligible && avatarDrafts.list().some(r => r.actorId === adminId && r.scope === "self" && (!r.asset || r.cancelKey));
   const inviteSaved = inviteReview && "acknowledged" in inviteReview && inviteReview.acknowledged;
+  const avatarSaved = Boolean(avatarReview?.acknowledged) && !avatarPreparationUnknown;
   const reviewMyCard = canMine ? () => openTab("mine")
     : canSeeHome && readModes?.length === 1 && readModes[0] === "PERSONAL" ? () => router.push(`${supportHomeHref({})}#sh-my-card`) : undefined;
   const unresolvedPayments = pendingPaymentReleases(adminId ?? 0).filter(r => r.portKey.startsWith("support:"));
@@ -1938,7 +1939,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       {unresolvedGroups && <Button size="sm" onClick={() => openTab("team")}>核对分组原操作</Button>}
       {inviteReview && reviewMyCard && <Button size="sm" onClick={reviewMyCard}>{inviteSaved ? "查看邀请码" : "核对邀请码原操作"}</Button>}
       {(avatarReview || avatarPreparationUnknown) && (reviewMyCard
-        ? <Button size="sm" className="avatar-control-button" onClick={reviewMyCard}>更换本人头像</Button>
+        ? <Button size="sm" className="avatar-control-button" onClick={reviewMyCard}>{avatarSaved ? "核对头像保存结果" : "核对头像原操作"}</Button>
         : <SelfAvatarEditor name={operatorName} ctx={ctx} onChanged={() => setRecoveryRevision(n => n + 1)} />)}
       {unresolvedBulk && <Button size="sm" onClick={() => setBulkRecovery(true)}>核对群发原操作</Button>}
       {unresolvedPayments.map(row => <Button size="sm" key={row.commandKey} onClick={() => setProfileId(row.userId)}>{unresolvedPayments.length > 1 ? `核对支付安全原操作 · 用户 ${row.userId}` : "核对支付安全原操作"}</Button>)}
@@ -2307,10 +2308,10 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
           <div className={`sa-metrics ${queryState.view === "OVERVIEW" ? "sa-metrics-overview" : ""}`} aria-label="所选范围汇总">
           {!isPersonal && <div><span>专属客服</span><CountValue count={personnel.serviceAccounts} label="专属客服" onClick={() => change({ view: "AGENTS" })} /></div>}
           {mode === "ALL" && <><div><span>主管</span><CountValue count={personnel.supervisors} label="主管账号；客服列表保留兼任标识" onClick={() => change({ view: "AGENTS" })} /></div><div><span>负责组</span><CountValue count={personnel.groups} label="负责组" onClick={() => change({ view: "OVERVIEW" })} /></div></>}
-          {!(queryState.view === "OVERVIEW" && queryState.basis !== "CURRENT_ASSET") && <div><span>已绑定客户</span><Numeric value={data.scopeSummary.bound === null ? null : String(data.scopeSummary.bound)} label="当前绑定客户" onClick={() => change({ view: "CUSTOMERS", category: "BOUND", firstState: "ALL", filter: "ALL" })} /></div>}
+          {!isPersonal && !(queryState.view === "OVERVIEW" && queryState.basis !== "CURRENT_ASSET") && <div><span>已绑定客户</span><Numeric value={data.scopeSummary.bound === null ? null : String(data.scopeSummary.bound)} label="当前绑定客户" onClick={() => change({ view: "CUSTOMERS", category: "BOUND", firstState: "ALL", filter: "ALL" })} /></div>}
           <div><span>已首充客户 · 当前</span><CountValue count={current.firstConfirmed} label="当前客户已首充" onClick={() => change({ view: "CUSTOMERS", basis: "CURRENT_CUSTOMER_HISTORY", firstState: "CONFIRMED" })} /></div>
           <div><span>持有设备 · 当前</span><CountValue count={current.devices.held} label="当前持有设备" onClick={() => change({ view: "DEVICES", basis: "CURRENT_ASSET" })} /></div>
-          <div><span>当前统计期活跃 · 当前</span><CountValue count={current.activity.active} coverage={[current.activity.status, current.activity.window.status]} label="当前统计期活跃" onClick={() => change({ view: "ACTIVITY", filter: "WINDOW_ACTIVE" })} /></div>
+          {!isPersonal && <div><span>当前统计期活跃 · 当前</span><CountValue count={current.activity.active} coverage={[current.activity.status, current.activity.window.status]} label="当前统计期活跃" onClick={() => change({ view: "ACTIVITY", filter: "WINDOW_ACTIVE" })} /></div>}
           {/* 按当前设备不查历史资金（B80），旧口径格不出，免得看着像读取失败。 */}
           {!legacyInFold && queryState.basis !== "CURRENT_ASSET" && legacyFunds}
         </div>
