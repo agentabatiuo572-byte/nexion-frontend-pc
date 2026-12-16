@@ -192,6 +192,7 @@ const KNOWN = {
   "app/_console/users/search/[id]/page.tsx#DETAIL_ANCHOR_TABS": { verdict: "not-idempotency", reason: "用户详情的锚点到页签映射" },
   "app/components/domain-views/a-tabs/a2-audit.tsx#h6ApprovalReasons": { verdict: "not-idempotency", reason: "礼品码批次复检后供重新确认的理由草稿，原审批命令由 a2Commands 保存" },
   "app/components/domain-views/h-tabs/h6-create-host.tsx#forbiddenQueries": { verdict: "not-idempotency", reason: "仅按已有命令号缓存无权查询的提示，原申请由 pending 保存" },
+  "app/components/domain-views/i-tabs/i9-important-notices.tsx#rejectedDrafts": { verdict: "not-idempotency", reason: "原操作被明确拒绝或查回的是另一份内容时，按模板留住还没保存的编辑草稿供重新打开；原命令和命令号由 pending-mutation-store 保存" },
   "app/components/domain-views/m-tabs/m1-live-service.tsx#pendingKeyRef": { verdict: "not-idempotency", reason: "记录键盘触发重试的区域和按钮，供恢复焦点" },
   "app/components/domain-views/m-tabs/m3-gift-codes.tsx#pendingFocusAction": { verdict: "not-idempotency", reason: "记录复制礼品码后要聚焦的元素和兑换单号" },
   "app/components/domain-views/m-tabs/m3-gift-codes.tsx#copyCellRefs": { verdict: "not-idempotency", reason: "按兑换单号索引复制单元格，供判断焦点位置" },
