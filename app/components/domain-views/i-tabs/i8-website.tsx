@@ -239,7 +239,7 @@ export function I8Website({ openActionConfirm }: { openActionConfirm: (request: 
   if (error || !overview || !draft) {
     return (
       <section className="l-card" style={{ padding: 24, display: "flex", flexDirection: "column", gap: 12 }}>
-        <div style={{ color: "var(--v5-danger)", fontSize: 14, fontWeight: 500 }}>官网管理数据加载失败：{error || "未知错误"}</div>
+        <div role="alert" style={{ color: "var(--v5-danger)", fontSize: 14, fontWeight: 500 }}>官网管理数据加载失败：{error || "未知错误"}</div>
         <div>
           <button className="l-btn" type="button" onClick={() => void load()}>重试</button>
         </div>
