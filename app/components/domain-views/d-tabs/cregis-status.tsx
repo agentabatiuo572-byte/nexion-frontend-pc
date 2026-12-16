@@ -1309,9 +1309,10 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
     verify: async () => {
       const next = parseExceptions(await financeAdminRequest<unknown>("/cregis/exceptions"));
       setData(next);
-      const gateNow = next.provisionGate;
+      const payout = next.provisionGate.payoutEnabled;
+      const pending = next.switchCases?.filter(row => row.status === "MAKER_DONE").length;
       const nets = (next.networkSwitches ?? []).map(row => `${text(row.network)} 充值${row.depositEnabled ? "开" : "关"}`).join("、");
-      return `读取结果：${nets || "各网充值开关读不到"}，链上出款${gateNow?.payoutEnabled ? "开" : "关"}，待复核提案 ${next.switchCases?.filter(row => row.status === "MAKER_DONE").length ?? 0} 个。状态可能是别人改的，记录继续保留。`;
+      return `读取结果：${nets || "各网充值开关读不到"}，链上出款${payout === undefined ? "读不到" : payout ? "开" : "关"}，待复核提案${pending === undefined ? "读不到" : ` ${pending} 个`}。状态可能是别人改的，记录继续保留。`;
     },
     auditHref: "/platform/audit?domain=D",
     retry: restriction ? undefined : async () => { setBusy(true); try { await retryD1PendingCregisSwitchCommand(record.commandKey); } finally { setBusy(false); } },
