@@ -2,15 +2,16 @@ import { createPendingMutationStore, createPendingRecovery, type PendingMutation
 import { explicitRejectionCode } from "./explicit-rejection";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { canAccessResolvedPath, resolveVisibleDomains } from "@/lib/nav/console-nav";
-import { createA1Account, resetA1AccountPassword, revokeA1AccountSession, registerA1Permission, type A1CreateAccountInput, type A1Operator, type A1RoleDefinition, type A1UpdateAccountInput } from "./a1-client";
+import { changeA1AccountAlias, createA1Account, resetA1AccountPassword, revokeA1AccountSession, registerA1Permission, type A1CreateAccountInput, type A1Operator, type A1RoleDefinition, type A1UpdateAccountInput } from "./a1-client";
 import { createA2OperationProposal, type A2OperationRow } from "./a2-client";
-import { a1Object, a1Text, parseA1Operator, parseA1Role } from "./a1-read-contract";
+import { a1Object, a1Text, isA1Alias, parseA1Operator, parseA1Role } from "./a1-read-contract";
 import { accountAvatarFields } from "./account-avatar-contract";
 import { fetchDirectCommandReceipt } from "./direct-command-receipt";
 
 export type A1Intent =
   | { kind: "create"; form: A1CreateAccountInput; approval: boolean }
   | { kind: "profile"; account: A1Operator; form: A1UpdateAccountInput }
+  | { kind: "alias"; account: A1Operator }
   | { kind: "role"; account: A1Operator; picked: string }
   | { kind: "2fa" | "password" | "disable" | "enable" | "logout"; account: A1Operator }
   | { kind: "session"; account: A1Operator; sessionId: string }
@@ -19,6 +20,7 @@ export type A1Snapshot = { roles: A1RoleDefinition[]; codes: Record<string, stri
 export type A1Request =
   | { kind: "proposal"; input: Parameters<typeof createA2OperationProposal>[0] }
   | { kind: "create"; input: A1CreateAccountInput; reason: string; operator: string }
+  | { kind: "alias"; accountId: string; alias: string; expectedAlias: string | null }
   | { kind: "password"; accountId: string; expectedVersion: string; reason: string; operator: string }
   | { kind: "session"; accountId: string; sessionId: string; expectedVersion: string; reason: string; operator: string }
   | { kind: "permission"; input: Parameters<typeof registerA1Permission>[0] };
@@ -33,6 +35,7 @@ function formValid(value: unknown, role: boolean) {
   const form = a1Object(value);
   a1Text(form.username); a1Text(form.displayName);
   if (role) a1Text(form.role);
+  if (role && form.alias !== undefined && !isA1Alias(form.alias)) throw new Error("A1_RESPONSE_INVALID");
   if (form.email !== undefined && form.email !== null) a1Text(form.email);
   accountAvatarFields(form, role);
 }
@@ -51,17 +54,25 @@ function validRecord(value: A1Pending | LegacyCreation) {
       a1Text(intent.draft.code); a1Text(intent.draft.name); a1Text(intent.draft.path);
       if (!["READ", "WRITE"].includes(intent.draft.type) || typeof intent.draft.amplifies !== "boolean") return false;
     } else {
-      if (!["profile", "role", "2fa", "password", "disable", "enable", "logout", "session"].includes(intent.kind)) return false;
+      if (!["profile", "alias", "role", "2fa", "password", "disable", "enable", "logout", "session"].includes(intent.kind)) return false;
       parseA1Operator(intent.account);
       if (intent.kind === "profile") formValid(intent.form, false);
       if (intent.kind === "role") a1Text(intent.picked);
       if (intent.kind === "session") a1Text(intent.sessionId);
     }
+    if (intent.kind === "alias" || request.kind === "alias") {
+      return intent.kind === "alias" && request.kind === "alias" && request.accountId === intent.account.id
+        && request.expectedAlias !== undefined && request.expectedAlias === intent.account.alias
+        && isA1Alias(request.alias) && request.alias !== request.expectedAlias && value.confirmationReason === ""
+        && !value.ticket && !value.verifiedNotExecuted && !value.permissionVerificationPending
+        && (value.received === undefined || typeof value.received === "boolean");
+    }
     if (request.kind === "proposal") {
       const input = request.input;
       for (const field of [input.action, input.obj, input.beforeValue, input.afterValue, input.operator, input.operatorRole, input.reason, input.roleGate]) a1Text(field);
       if (input.sourceDomain !== "A1" || input.type !== "acct" || input.amplifies !== false || input.sos !== false || input.command.domain !== "A" || !/^a1_account_(create|update_profile|change_role|reset_2fa|status_update|force_logout)$/.test(input.command.op)) return false;
-      a1Object(input.command.params);
+      const params = a1Object(input.command.params);
+      if (intent.kind === "create" && params.alias !== intent.form.alias) return false;
       if (input.target?.domain !== "A" || input.target.type !== "account" || input.target.id !== input.obj || input.targets !== undefined) return false;
     } else if (request.kind === "permission") {
       const input = request.input;
@@ -69,7 +80,10 @@ function validRecord(value: A1Pending | LegacyCreation) {
       if (!["READ", "WRITE", "HIGH"].includes(input.permType) || typeof input.amplifies !== "boolean") return false;
     } else {
       a1Text(request.reason); a1Text(request.operator);
-      if (request.kind === "create") formValid(request.input, true);
+      if (request.kind === "create") {
+        formValid(request.input, true);
+        if (intent.kind !== "create" || request.input.alias !== intent.form.alias) return false;
+      }
       else if (request.kind === "password" || request.kind === "session") {
         if (!/^[1-9]\d*$/.test(request.accountId) || !/^\d+$/.test(request.expectedVersion)) return false;
         if (request.kind === "session") a1Text(request.sessionId);
@@ -99,7 +113,7 @@ export const a1PendingCommands = {
 };
 
 export function a1IntentSlot(intent: A1Intent) {
-  // All account mutations share expectedVersion and the A2 account target lock.
+  // 改花名比对 expectedAlias 而非账号版本，仍共用同一个账号锁。
   return intent.kind === "create" ? `create:${intent.form.username.trim().toLowerCase()}` : intent.kind === "permission" ? `permission:${intent.draft.code.trim().toLowerCase()}` : `account:${intent.account.id}`;
 }
 export function a1IntentAuthority(intent: A1Intent) {
@@ -111,7 +125,7 @@ export function a1IntentAuthority(intent: A1Intent) {
     : intent.kind === "permission" ? "platform_a1_rbac_grants_update" : "platform_a1_write";
 }
 export function a1RecoveryCapability(record: A1Pending): PendingRecoveryCapability {
-  return record.request.kind === "session" ? "replay" : "receipt";
+  return record.request.kind === "session" || record.request.kind === "alias" ? "replay" : "receipt";
 }
 
 export const a1Recovery = createPendingRecovery<A1Pending>(a1PendingCommands, {
@@ -124,7 +138,7 @@ export const a1Recovery = createPendingRecovery<A1Pending>(a1PendingCommands, {
       && session.authorities.includes("platform_a1_read") && session.authorities.includes(a1IntentAuthority(record.intent))
       && canAccessResolvedPath(resolveVisibleDomains(session), "/platform/rbac")
       && (record.request.kind !== "proposal" || session.authorities.includes("platform_a2_write"))
-      && (!["create", "password", "session", "logout"].includes(record.intent.kind) || ["super", "superadmin"].includes(session.role))
+      && (!["create", "alias", "password", "session", "logout"].includes(record.intent.kind) || ["super", "superadmin"].includes(session.role))
       && !record.received && !record.ticket && !record.verifiedNotExecuted && !record.permissionVerificationPending;
   },
 });
@@ -147,6 +161,7 @@ export async function sendA1Pending(record: A1Pending) {
   switch (request.kind) {
     case "proposal": return { kind: "proposal" as const, ticket: await createA2OperationProposal(request.input, key, true, true) };
     case "create": return { kind: "create" as const, account: await createA1Account(request.input, request.reason, request.operator, key) };
+    case "alias": return { kind: "alias" as const, account: await changeA1AccountAlias(request.accountId, request.alias, request.expectedAlias, key) };
     case "password": return { kind: "password" as const, result: await resetA1AccountPassword(request.accountId, request.reason, request.operator, request.expectedVersion, key) };
     case "session": return { kind: "session" as const, account: await revokeA1AccountSession(request.accountId, request.sessionId, request.reason, request.operator, request.expectedVersion, key) };
     case "permission": return { kind: "permission" as const, permission: await registerA1Permission(request.input, key) };

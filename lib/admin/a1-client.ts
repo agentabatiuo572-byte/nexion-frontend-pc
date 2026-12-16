@@ -193,7 +193,8 @@ async function a1Request<T>(path: string, init?: RequestInit & { idempotencyPref
       throw new A1OutcomeUncertainError("A1_MUTATION_RESPONSE_UNREADABLE", commandKey);
     }
     // 5xx 不是确定失败:后端可能已经落库,弃号重试 = 第二条命令(统一口径见 outcome-classification.ts)。
-    if (init?.idempotencyPrefix && outcomeStaysUnknown(response.status, result?.code)) {
+    if (init?.idempotencyPrefix && (outcomeStaysUnknown(response.status, result?.code)
+      || init.idempotencyPrefix === "a1-account-alias" && (response.status === 408 || result?.code === 408))) {
       throw new A1OutcomeUncertainError(`A1_MUTATION_OUTCOME_UNCERTAIN_${response.status}`, commandKey);
     }
     if (init?.idempotencyPrefix && isIdempotencyOutcomeOpen(result?.message)) {
@@ -280,7 +281,11 @@ export function changeA1AccountAlias(accountId: string, alias: string, expectedA
     idempotencyPrefix: "a1-account-alias",
     headers: { "Idempotency-Key": stableKey },
     retryTransport: false,
-  }, parseA1Operator);
+  }, value => {
+    const receipt = parseA1Operator(value);
+    if (receipt.id !== accountId || receipt.alias !== alias.trim()) throw new Error("A1_RESPONSE_INVALID");
+    return receipt;
+  });
 }
 
 export function changeA1AccountRole(
