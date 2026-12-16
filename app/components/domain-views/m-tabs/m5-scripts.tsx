@@ -10,7 +10,7 @@ import { useReach } from "@/lib/nav/use-reach";
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { Archive, CheckCircle2, CircleOff, Headset, Lock, Megaphone, MessageSquareText, MessagesSquare, PauseCircle, Plus, SlidersHorizontal, Upload, Zap } from "lucide-react";
 import {
-  BlockState, Button, Change, Check, CheckGroup, ConfigList, ConfigRow, DiffField, Explain, Fact, Facts, Field, IconTip, IrreversibleTag, KeepText, Modal as RdModal, Notice, NumberInput,
+  BlockState, Button, Cell, Change, Check, CheckGroup, ConfigList, ConfigRow, DiffField, Explain, Fact, Facts, Field, IconTip, IrreversibleTag, KeepText, Modal as RdModal, Notice, NumberInput,
   PageTabs, Pager as RdPager, Panel, Segments, StatusTag, Table, TableLoading, TableMessage, Td, Textarea, Th, Tr, useTabIds, type TabIds,
 } from "@/app/components/rd";
 import { SupportAvatar, advisorAvatarPath } from "./support-avatar";
@@ -893,7 +893,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
           <thead><tr>
             <Th sticky="start" className="m5-col-agent">客服</Th>
             <Th className="m5-col-state">接待状态</Th>
-            <Th className="m5-col-served"><Explain label="服务客户怎么算" content="现在绑定在这位客服名下的客户，最多列出 4 位，其余写「+n」。">服务客户</Explain></Th>
+            <Th className="m5-col-served"><Explain label="服务客户怎么算" content="现在绑定在这位客服名下的客户。第二行列昵称，放不下的省略；悬停或聚焦这一格看全部昵称和用户编码。">服务客户</Explain></Th>
             <Th className="m5-col-cap" align="right"><Explain label="同时接待上限是什么" content={CAP_EXPLAIN}>同时接待上限</Explain></Th>
             <Th className="m5-col-tags">标签</Th>
             <Th className="m5-col-im">IM 链接</Th>
@@ -920,23 +920,24 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
                           </div>
                         </Td>
                         <Td>
+                          {/* 一格两行（ST-04）：第一行只放一个状态（不接待 > 暂停接新单 > 开放接待，暂停接新单本身就是开放中），第二行是转交。 */}
                           <span className="m5-tags">
-                            {agent.enabled ? <StatusTag tone="ok" icon={CheckCircle2}>开放接待</StatusTag> : <StatusTag tone="done" icon={CircleOff}>不接待</StatusTag>}
-                            {agent.busy && <StatusTag tone="warn" icon={PauseCircle}>暂停接新单</StatusTag>}
+                            {!agent.enabled ? <StatusTag tone="done" icon={CircleOff}>不接待</StatusTag>
+                              : agent.busy ? <StatusTag tone="warn" icon={PauseCircle}>暂停接新单</StatusTag>
+                                : <StatusTag tone="ok" icon={CheckCircle2}>开放接待</StatusTag>}
                           </span>
                           {!agent.transferable && <span className="rd-note">不接受转交</span>}
                         </Td>
                         <Td>
-                          <span className="m5-served">
-                            <span className="m5-served-count" data-empty={agent.assignedUserCount === 0 ? "" : undefined}>{compactSupportBoardValue(agent.assignedUserCount, "count") === "-" ? "—" : `${agent.assignedUserCount} 位`}</span>
-                            {assignments.slice(0, 4).map((row) => <span key={row.id} className="m5-chip" title={`${row.nickname} ${row.userNo}`}>{row.nickname} <span data-mono="">{row.userNo}</span></span>)}
-                            {assignments.length > 4 && <span className="m5-more">+{assignments.length - 4}</span>}
-                          </span>
+                          {/* 一格两行（ST-04）：第一行人数，第二行昵称单行省略；悬停和键盘聚焦看全部昵称和用户编码。 */}
+                          <Cell num main={<span className="m5-served-count" data-empty={agent.assignedUserCount === 0 ? "" : undefined}>{compactSupportBoardValue(agent.assignedUserCount, "count") === "-" ? "—" : `${agent.assignedUserCount} 位`}</span>}
+                            sub={assignments.length ? assignments.map((row) => row.nickname || row.userNo).join("、") : undefined}
+                            title={assignments.length ? assignments.map((row) => `${row.nickname} ${row.userNo}`).join("\n") : undefined} />
                         </Td>
                         <Td align="right"><span className="m5-cap" data-empty={agent.maxConcurrent === 0 ? "" : undefined}>{agent.maxConcurrent === null ? "不限" : compactSupportBoardValue(agent.maxConcurrent, "count") === "-" ? "—" : `${agent.maxConcurrent} 位`}</span></Td>
-                        <Td>{agent.tags?.length ? <span className="m5-tags">{agent.tags.map((tag) => <span key={tag} className="m5-chip">{tag}</span>)}</span> : <span className="rd-note">—</span>}</Td>
+                        <Td>{agent.tags?.length ? <Cell main={agent.tags.map((tag) => <span key={tag} className="m5-chip">{tag}</span>)} title={agent.tags.join("、")} /> : <span className="rd-note">—</span>}</Td>
                         <Td><RosterImCell tool={agent.imTool} link={agent.imLink} /></Td>
-                        {canManageSupportSeats && <Td sticky="end" className="m5-op-cell"><div className="m5-op-wrap">{seatBlock && <span className="m5-seat-reason" title={seatBlock}>{seatBlock}</span>}<Button size="sm" icon={<SlidersHorizontal size={14} aria-hidden />} disabled={writePending} disabledReason={seatBlock} onClick={() => {
+                        {canManageSupportSeats && <Td sticky="end" className="m5-op-cell"><div className="m5-op-wrap">{seatBlock && <span className="m5-seat-reason" title={seatBlock}><KeepText text={seatBlock} /></span>}<Button size="sm" icon={<SlidersHorizontal size={14} aria-hidden />} disabled={writePending} disabledReason={seatBlock} onClick={() => {
                           if (!rosterWritable || rosterRead.current || agentRead.current || profileBlock(agent)) return;
                           activeConfirm.current = {}; setProfileRecovery(undefined); setProfileAgent(agent);
                         }}>接待设置</Button></div></Td>}
