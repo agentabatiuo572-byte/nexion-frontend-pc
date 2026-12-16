@@ -727,6 +727,7 @@ function E4OrderDrawer({ ctx }: { ctx: EViewCtx }) {
               id: `${item.createdAt}-${position}`,
               action: `${stateLabel(item.fromState)} → ${stateLabel(item.toState)}`,
               actor: operatorOrderHistoryActor(item.operator),
+              actorIdentity: item.operatorIdentity,
               at: item.createdAt,
               detail: operatorOrderHistoryReason(item.reason, e4Detail.paymentMethod),
               tone: FAILED_STATES.includes(item.toState) ? "danger" : undefined,

@@ -1,3 +1,4 @@
+import { adminIdentityFromOptionalParts, parseAdminIdentity, type AdminIdentity } from "./admin-identity";
 import { formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
 import { parseE4OrderPage, validateE4OrderIdentity, type E4OrderIdentity } from "@/lib/admin/e456-overview-contract";
 import { operatorSkuLabel } from "@/lib/admin/e-operator-display";
@@ -8,10 +9,12 @@ import { parseCustomerPhoneFields, type CustomerListQuery, type CustomerPhoneFie
 export interface E4PendingApproval {
   action: string | null;
   submittedBy: string | null;
+  submittedByIdentity?: AdminIdentity | null;
   submittedAt: string | null;
 }
 
 export interface E4Order extends E4OrderIdentity, CustomerPhoneFields {
+  supportAdvisorIdentity?: AdminIdentity | null;
   id: string;
   user: string;
   sku: string;
@@ -39,6 +42,7 @@ interface PageResult<T> {
 }
 
 interface BackendOrder extends E4OrderIdentity, CustomerPhoneFields {
+  supportAdvisorAlias?: unknown;
   orderNo: string;
   userNo: string;
   skuId?: string | null;
@@ -75,6 +79,7 @@ export interface E4OrderHistory {
   toState: string;
   reason: string;
   operator: string;
+  operatorIdentity?: AdminIdentity | null;
   createdAt: string;
 }
 
@@ -241,6 +246,10 @@ function queryString(query: E4OrderQuery) {
   return raw ? `?${raw}` : "";
 }
 
+function fromApproval(approval: E4PendingApproval | null | undefined) {
+  return approval == null ? approval : { ...approval, submittedByIdentity: parseAdminIdentity(approval.submittedByIdentity) };
+}
+
 function fromOrder(order: BackendOrder): E4Order {
   return {
     id: order.orderNo,
@@ -249,6 +258,7 @@ function fromOrder(order: BackendOrder): E4Order {
     nickname: order.nickname,
     supportAdvisorName: order.supportAdvisorName,
     supportAdvisorAccount: order.supportAdvisorAccount,
+    supportAdvisorIdentity: adminIdentityFromOptionalParts(order.supportAdvisorName, order.supportAdvisorAccount, order.supportAdvisorAlias),
     sku: operatorSkuLabel(order).replace(/×(\d+)/gu, " × $1"),
     amt: readE4Money(order.amount),
     refundAmountUsdt: readE4Money(order.refundAmountUsdt),
@@ -256,7 +266,7 @@ function fromOrder(order: BackendOrder): E4Order {
     dc: order.dcLocation?.trim() || "—",
     age: order.ageText?.trim() || "—",
     orderedAt: order.orderedAt ?? "",
-    pendingApproval: order.pendingApproval,
+    pendingApproval: fromApproval(order.pendingApproval),
     robot: order.robot === true,
   };
 }
@@ -345,7 +355,8 @@ export async function fetchE4OrderDetail(orderId: string): Promise<E4OrderDetail
     coverageCurrent: detail.coverageCurrent == null ? null : toNumber(detail.coverageCurrent),
     coverageRedline: detail.coverageRedline == null ? null : toNumber(detail.coverageRedline),
     coverageProjected: detail.coverageProjected == null ? null : toNumber(detail.coverageProjected),
-    history: detail.history ?? [],
+    pendingApproval: fromApproval(detail.pendingApproval),
+    history: (detail.history ?? []).map(row => ({ ...row, operatorIdentity: parseAdminIdentity(row.operatorIdentity) })),
     funding: (detail.funding ?? []).map((row) => ({ ...row, amount: toNumber(row.amount) })),
     refundChannels: detail.refundChannels ?? [],
     refundImpact,

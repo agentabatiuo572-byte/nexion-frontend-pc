@@ -1,3 +1,4 @@
+import { parseAdminIdentity, type AdminIdentity } from "./admin-identity";
 import { fetchProductSeries, type ProductSeriesCatalog } from "./product-series";
 import { formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
 import type { OpsSku } from "@/lib/admin/platform-types";
@@ -129,6 +130,7 @@ export interface E1GenerationRelease {
    * 由后端投影下发。取不到时为空串,页面显示「未记录」而不是编造。
    */
   forceUnlockApprovedBy?: string;
+  forceUnlockApprovedByIdentity?: AdminIdentity | null;
   forceUnlockAuditId?: string;
   forceUnlockApprovedAt?: string;
   effectiveReleaseMonth?: number;
@@ -482,7 +484,10 @@ export async function fetchE6OnboardingSkuCandidates(): Promise<OpsSku[]> {
 }
 
 export async function fetchE1GenerationGates(): Promise<E1GenerationGateData> {
-  return parseE1GenerationGateData<E1GenerationGateData>(await e1Request<unknown>("/generation-gates"));
+  const gates = parseE1GenerationGateData<E1GenerationGateData>(await e1Request<unknown>("/generation-gates"));
+  return { ...gates, releases: gates.releases.map(row => ({
+    ...row, forceUnlockApprovedByIdentity: parseAdminIdentity(row.forceUnlockApprovedByIdentity),
+  })) };
 }
 
 export async function fetchE1Discount(): Promise<E1BundleDiscount> {
