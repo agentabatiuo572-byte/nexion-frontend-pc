@@ -72,11 +72,12 @@ export type M5PendingRow = { key: string; name: ReactNode; change: ReactNode; su
   status?: { tone: StateTone; label: string }; note?: ReactNode };
 
 /** 结果未知的写操作逐条列出（和 G 域、M4 同一个排法）：改的是什么、从什么改成什么、什么时候提交、查询原操作、按原操作重试。 */
-export function M5PendingWrites({ rows, explain, submitting = false }: { rows: readonly M5PendingRow[]; explain?: ReactNode; submitting?: boolean }) {
-  if (rows.length === 0) return null;
+export function M5PendingWrites({ rows, explain, restricted, submitting = false }: { rows: readonly M5PendingRow[]; explain?: ReactNode; restricted?: string; submitting?: boolean }) {
+  if (!rows.length && !restricted) return null;
   return (
-    <Notice tone="warn" title={submitting ? "提交中…" : <>有 {rows.length} 个操作结果未知<Explain label="结果未知怎么处理" content={explain ?? "提交时没收到确定结果，可能已经生效。24 小时内可以按原操作重试，不会重复执行。页面上的现状证明不了原操作有没有执行。有结论前同一项不能再改。"} /></>}>
-      <ul className="m5-pending" aria-label={submitting ? "正在提交的操作" : "结果未知的操作"}>
+    <Notice tone="warn" title={!rows.length ? undefined : submitting ? "提交中…" : <>有 {rows.length} 个操作结果未知<Explain label="结果未知怎么处理" content={explain ?? "提交时没收到确定结果，可能已经生效。24 小时内可以按原操作重试，不会重复执行。页面上的现状证明不了原操作有没有执行。有结论前同一项不能再改。"} /></>}>
+      {restricted}
+      {rows.length > 0 && <ul className="m5-pending" aria-label={submitting ? "正在提交的操作" : "结果未知的操作"}>
         {rows.map((row) => (
           <li key={row.key}>
             <span className="m5-pending-name">{row.name}</span>
@@ -89,8 +90,8 @@ export function M5PendingWrites({ rows, explain, submitting = false }: { rows: r
             {row.note && <span className="m5-pending-note" role="status">{row.note}</span>}
           </li>
         ))}
-      </ul>
-      <p className="m5-pending-zone">提交时间为{businessZone().label}</p>
+      </ul>}
+      {rows.length > 0 && <p className="m5-pending-zone">提交时间为{businessZone().label}</p>}
     </Notice>
   );
 }

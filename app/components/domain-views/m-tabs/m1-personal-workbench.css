@@ -106,6 +106,26 @@
 .m1-identity>.m1-identity-line{padding:12px var(--rd-panel-pad-x)}
 .m1-identity>.m1-identity-line>strong{font-weight:600}
 .m1-identity>.m1-identity-line>.avatar-control-button{margin-left:auto}
+/* 本人 IM 工具和链接条：头像行与「我的邀请码」之间的无框内舱（Layer 2, border: 0） */
+.m1-im{margin:0 var(--rd-panel-pad-x) 14px;padding:9px 16px;border:0;border-radius:var(--rd-r-tile);background:var(--rd-surface-subtle);font-size:var(--rd-text-aux);line-height:var(--rd-lh-body)}
+.m1-im-ok{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;column-gap:36px;row-gap:8px}
+.m1-im-field{display:flex;align-items:center;gap:12px;min-width:0}
+.m1-im-k{flex:none;font-size:var(--rd-text-aux);line-height:var(--rd-lh-aux);color:var(--rd-ink-3);white-space:nowrap}
+.m1-im-tool{display:inline-flex;align-items:center;height:22px;font-size:var(--rd-text-body);font-weight:var(--rd-weight-semibold);color:var(--rd-ink);white-space:nowrap}
+.m1-im-val{position:relative;display:flex;align-items:center;gap:12px;min-width:0}
+.m1-im-url{min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-family:var(--rd-font-mono);font-size:var(--rd-text-aux);line-height:var(--rd-lh-body);color:var(--rd-ink);overflow-wrap:anywhere;word-break:break-all;user-select:all}
+.m1-im-url.is-hovered,.m1-im-url:focus-visible{text-decoration:underline;text-decoration-color:var(--rd-border-strong);text-underline-offset:3px}
+.m1-im-url:focus-visible{outline:2px solid var(--rd-focus);outline-offset:2px;border-radius:4px}
+.m1-im-val>.rd-btn{flex:none}
+.m1-im-tip{position:absolute;left:0;top:calc(100% + 8px);z-index:20;width:min(640px,100%);padding:8px 12px;border:1px solid var(--rd-border-strong);border-radius:8px;background:var(--rd-surface);box-shadow:var(--rd-shadow-float);font-family:var(--rd-font-mono);font-size:var(--rd-text-note);line-height:var(--rd-lh-note);color:var(--rd-ink);overflow-wrap:anywhere;word-break:break-all}
+.m1-im-note{font-size:var(--rd-text-aux);line-height:var(--rd-lh-aux);color:var(--rd-ink-3);white-space:nowrap}
+.m1-im-line{display:flex;align-items:center;gap:10px;min-height:22px}
+.m1-im-say{margin:0;font-size:var(--rd-text-body);line-height:var(--rd-lh-body);color:var(--rd-ink-2)}
+.m1-im-spin{flex:none;color:var(--rd-ink-2)}
+.m1-im-error{margin:0 var(--rd-panel-pad-x) 14px}
+.m1-im-error .rd-notice{padding:12px 14px;border-radius:10px}
+.m1-im-error .rd-notice-action{align-self:center}
+@media(max-width:1180px){.m1-im-ok{grid-template-columns:auto minmax(0,1fr);column-gap:20px}.m1-im-note{grid-column:1/-1;white-space:normal}}
 .m1-identity>.rd-fold,:root[data-theme="light"] .m1-identity>.rd-fold{border-top:1px solid var(--rd-line);border-radius:0 0 var(--rd-radius-panel) var(--rd-radius-panel);background:none;box-shadow:none}
 /* Recent conversations: the customer name is a left-aligned text button on the fold's left edge. */
 .m1-recent-list>li>.rd-btn,.m1-recent-list>li>.c7-robot-named>.rd-btn{justify-self:start;max-width:100%;height:auto;padding-inline:0;place-items:center start;color:var(--rd-text);font-weight:500}
