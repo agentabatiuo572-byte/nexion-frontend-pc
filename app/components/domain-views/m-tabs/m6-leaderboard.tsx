@@ -6,8 +6,10 @@ import { businessDay, businessZone } from "@/lib/admin/business-time";
 import { nexGridBrandText } from "@/lib/admin/brand-copy";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Hourglass, MapPin, RefreshCw, UserRound } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { ArrowLeft, Hourglass, MapPin, RefreshCw, UserRound } from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useCanSeeHome } from "@/app/components/shell/console-menu";
+import { supportHomeReturnHref } from "@/lib/nav/support-home";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { adminShellSessionKey } from "@/lib/admin/shell-authorities";
 import { canAccessResolvedPath, defaultConsolePath, resolveVisibleDomains } from "@/lib/nav/console-nav";
@@ -64,6 +66,8 @@ function unboundFirstPage(query: LeaderboardQuery): LeaderboardQuery {
 /** Public aggregates have their own lifecycle; entering M6 never mounts the private M1/M3 hooks. */
 export function M6Leaderboard() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const home = useCanSeeHome() && supportHomeReturnHref(searchParams.get("returnTo"));
   // 页头「导出业绩」：有导出读写口才出现（接线前只有开发夹具给），框和我的数据、主管工作台是同一个（OP-41）。
   const exportsPorts = usePerformanceExportPorts();
   const [exportOpen, setExportOpen] = useState(false);
@@ -606,7 +610,7 @@ export function M6Leaderboard() {
   const detailAccount = detailAgent && agentAccount(detailAgent);
   return <RdPage className="m6-page">
     <div ref={containerRef} className="m6-body">
-      <PageHeader pageId="M6" align="summary" guideId={rangeAvailable ? "M6-range" : "M6"} title="业绩榜" summary={rangeAvailable ? "看客服团队这段时间谁做得好、我排第几。" : "看客服团队这个月谁做得好、我排第几。"}
+      <PageHeader pageId="M6" back={home ? <Link href={home} prefetch={false}><ArrowLeft size={14} aria-hidden /> 返回今日概览</Link> : undefined} align="summary" guideId={rangeAvailable ? "M6-range" : "M6"} title="业绩榜" summary={rangeAvailable ? "看客服团队这段时间谁做得好、我排第几。" : "看客服团队这个月谁做得好、我排第几。"}
         actions={<>
           {exportsPorts && (exportsPorts.persona.canExport || exportsPorts.persona.exportBlocked) && <>
             {exportBlocked && <span className="rd-toolbar-note">{exportBlocked}</span>}

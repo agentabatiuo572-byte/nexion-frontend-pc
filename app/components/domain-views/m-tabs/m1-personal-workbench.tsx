@@ -9,7 +9,7 @@ import { useRouter } from "next/navigation";
 import { Activity, ArrowRight, ChevronLeft, ChevronRight, CircleHelp, Clock3, Headset, ListChecks, MessageSquare, Moon, RefreshCw, Search, ShieldCheck, TriangleAlert, Users, UserRoundPlus, X } from "lucide-react";
 import { amountDisplay, fmtNum } from "@/lib/format";
 import { LIST_FUND_FIELD_LABEL, fundReasonText, type ListFundPath, type SupportListFunds } from "@/lib/admin/support-funds";
-import { createPendingMutationStore, type PendingMutationRecord } from "@/lib/admin/pending-mutation-store";
+import { maintenanceCommands, type MaintenancePayload, type MaintenanceRecord } from "@/lib/admin/support-maintenance-commands";
 import { businessZone, formatBusinessTimeCompact, parseBusinessTime } from "@/lib/admin/business-time";
 import { fetchMRecentAdvisorConversations, type MSupportAgent } from "@/lib/admin/m-client";
 import { adminShellSessionKey } from "@/lib/admin/shell-authorities";
@@ -184,9 +184,7 @@ function FundCell({ funds, name, onOpen }: { funds: SupportListFunds | undefined
     <span id={reasonsId} className="rd-sr-only">{[...allReasons, `打开${name}的资金明细`].join(" ")}</span>
   </Tooltip.Provider>;
 }
-type MaintenancePayload = { customerId: string; assignmentId: string; enabled: boolean; reason: string; expectedVersion: number };
-type MaintenanceRecord = PendingMutationRecord & { actorId: number; payload: MaintenancePayload };
-export const maintenanceCommands = createPendingMutationStore<MaintenanceRecord>({ storageKey: "nexion-admin-m-maintenance-v1", ttlMs: Math.floor(Number.MAX_SAFE_INTEGER / 2), retainExpiredRecords: true, isValidRecord: (row) => Boolean(Number.isSafeInteger(row.actorId) && row.payload?.customerId && row.payload.assignmentId && row.payload.reason) });
+export { maintenanceCommands };
 const actorStamp = () => { const auth = useAdminAuth.getState(); return adminShellSessionKey(auth.session, auth.authEpoch); };
 
 function formatTime(value: string | null | undefined): string {
