@@ -44,13 +44,13 @@ import {
   A1RecoveryNotice, AccountDetailDrawer, AccountListTime, AvatarRecoveryModal, EditAccountDrawer, NewAccountDrawer, PasswordResetDrawer,
   aliasFormatError, approvalTag, approverFacts, credentialStatusText, directTag, expiredTag, minuteText, operatorDisplayLabel, operatorDisplayName, operatorIdentity, approvalPendingTag,
   permSummary, roleName, unknownTag, zoneNote, isHighRiskCode, HIGH_RISK_EXPLAIN, PermGroups,
-  type A1AccountAction, type A1CreateAccountInputWithAlias, type A1OperatorWithAlias, type A1OverviewWithAlias, type A1RecoveryRow,
+  type A1AccountAction, type A1RecoveryRow,
 } from "./a1-account-views";
 
 // TODO(alias-wire): 改花名结果未知的持久化与幂等记录由 Codex 接入 lib/admin/a1-pending.ts（OP-91～96、PRD 3.2）。
 type AliasPendingPlaceholder = {
   commandKey: string;
-  account: A1OperatorWithAlias;
+  account: A1Operator;
   expectedAlias: string | null;
   newAlias: string;
   createdAt: number;
@@ -186,6 +186,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
   // 以下只管界面：列表筛选、关键词搜索、新建重名提示、改花名待确认占位、临时密码来自新建还是重置。
   const [filter, setFilter] = useState<ListFilter>("all");
   const [searchQuery, setSearchQuery] = useState("");
+  const initialFiltersRead = useRef(false);
   const [createAliasTaken, setCreateAliasTaken] = useState(false);
   // TODO(alias-wire): 替换为 lib/admin/a1-pending.ts 中的改花名待确认持久化记录。
   const [aliasPendingRecords, setAliasPendingRecords] = useState<AliasPendingPlaceholder[]>([]);
@@ -223,6 +224,15 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
     try {
       const data = await fetchA1Overview();
       if (useAdminAuth.getState().session?.adminId !== actorId) return null;
+      if (!initialFiltersRead.current && data.aliasSupported) {
+        initialFiltersRead.current = true;
+        const params = new URLSearchParams(window.location.search);
+        const status = params.get("status"), size = Number(params.get("pageSize")), page = Number(params.get("page"));
+        setSearchQuery(params.get("q") ?? "");
+        if (status && Object.hasOwn(FILTER_TEXT, status)) setFilter(status as ListFilter);
+        if ([10, 20, 50].includes(size)) setPerPage(size);
+        if (Number.isSafeInteger(page) && page > 0) setPage(page - 1);
+      }
       setOverview(data);
       setOverviewAt(Date.now());
       freshOverview.current = data;
@@ -265,9 +275,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
     ...roles,
   ], [roles]);
   const operators = overview?.operators ?? [];
-  // TODO(alias-wire): 接 lib/admin/a1-read-contract.ts 解析出的 aliasSupported（原始回包有 alias 键即支持，全为 null 也算支持；PRD 7.4）。
-  const aliasSupported = (overview as A1OverviewWithAlias | null)?.aliasSupported
-    ?? operators.some((op) => (op as A1OperatorWithAlias).alias !== undefined);
+  const aliasSupported = overview?.aliasSupported ?? false;
   const currentOperator = useMemo(() => {
     const id = currentAdminId === null ? null : String(currentAdminId);
     return id ? operators.find((op) => op.id === id) ?? null : null;
@@ -316,7 +324,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
   );
   const lockBaseline = backendLockBaseline || "未获取到";
 
-  // 列表筛选只看已读到的账号，不改请求；分页沿用原来的组件内状态。
+  // 状态和关键词只筛选已读账号，不改变总览统计。
   const enabledOps = operators.filter((op) => op.status === "enabled");
   const unboundOps = enabledOps.filter((op) => !op.tfa);
   const okOps = enabledOps.filter((op) => op.tfa);
@@ -325,15 +333,9 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
   const onlineAccounts = operators.filter((op) => op.sessions > 0).length;
   const statusFiltered = filter === "all" ? operators
     : filter === "ok" ? okOps : filter === "unbound" ? unboundOps : filter === "disabled" ? disabledOps : operators.filter((op) => op.role === "super");
-  // TODO(alias-wire): 列表关键词筛选逻辑由 Codex 确认并接线（PRD 第 5 节：显示名、花名、登录名，不区分大小写，包含即算匹配，和安全状态筛选同时生效，回到第一页；页头统计不变）。
   const trimmedSearch = aliasSupported ? searchQuery.trim().toLowerCase() : "";
   const listed = trimmedSearch
-    ? statusFiltered.filter((op) => {
-      const alias = (op as A1OperatorWithAlias).alias ?? "";
-      return op.name.toLowerCase().includes(trimmedSearch)
-        || op.username.toLowerCase().includes(trimmedSearch)
-        || alias.toLowerCase().includes(trimmedSearch);
-    })
+    ? statusFiltered.filter(op => [op.name, op.alias, op.username].some(value => value?.toLowerCase().includes(trimmedSearch)))
     : statusFiltered;
   const pickFilter = (next: ListFilter) => { setFilter((current) => current === next ? "all" : next); setPage(0); };
   const clearListFilters = () => { setFilter("all"); setSearchQuery(""); setPage(0); };
@@ -547,6 +549,13 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
       const status = (error as { status?: number } | null)?.status;
       if (!retry && !uncertain && typeof status === "number" && isDeterministicRejection(status)) {
         a1PendingCommands.forget(record.fingerprint, record.commandKey);
+        // 重名直接回到仍在编辑的抽屉，不触发重新打开确认框的通用复核流程。
+        if (record.intent.kind === "create" && (error as { backendMessage?: string }).backendMessage === "ADMIN_ALIAS_TAKEN") {
+          reloadPending();
+          setCreateAliasTaken(true);
+          ctx.closeActionConfirm?.();
+          throw error;
+        }
         if (record.intent.kind !== "role" || !isPermissionDenied(error)) {
           needsRecheck.current = true;
           setRecheckIntent(record.intent);
@@ -653,10 +662,18 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
   };
 
   useEffect(() => {
-    if (page > totalPages - 1) {
-      setPage(totalPages - 1);
+    if (!overviewReady) return;
+    if (page !== safePage) setPage(safePage);
+    if (!aliasSupported) return;
+    const url = new URL(window.location.href);
+    const params = { q: searchQuery.trim(), status: filter === "all" ? "" : filter,
+      page: safePage ? String(safePage + 1) : "", pageSize: perPage === 10 ? "" : String(perPage) };
+    for (const [key, value] of Object.entries(params)) {
+      if (value) url.searchParams.set(key, value);
+      else url.searchParams.delete(key);
     }
-  }, [page, totalPages]);
+    if (url.href !== window.location.href) window.history.replaceState(window.history.state, "", url);
+  }, [aliasSupported, filter, overviewReady, page, perPage, safePage, searchQuery]);
 
   const codesOf = (role: string) => role === "unassigned" || !role ? [] : (restoring.current?.snapshot.codes ?? permissionCodesByRole)[role] ?? [];
   const gainLoss = (from: string, to: string) => {
@@ -1162,7 +1179,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
     });
   };
 
-  const createFacts = (form: A1CreateAccountInputWithAlias, includeAvatar = form.role === "support") => (
+  const createFacts = (form: A1CreateAccountInput, includeAvatar = form.role === "support") => (
     <Facts>
       <Fact k="显示名">{form.displayName}</Fact>
       {aliasSupported && <Fact k="花名">{form.alias?.trim() || "—"}</Fact>}
@@ -1173,7 +1190,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
     </Facts>
   );
 
-  const createAccount = (form: A1CreateAccountInputWithAlias) => {
+  const createAccount = (form: A1CreateAccountInput) => {
     const formAlias = aliasSupported ? form.alias?.trim() : undefined;
     if (restoring.current ? restoring.current.intent.kind === "create" && restoring.current.intent.approval : governanceFrozen) {
       const definition = findHighOp("a1_account_create")!;
@@ -1190,28 +1207,16 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
           check: "批准时登录名或邮箱已被占用会被拒绝；恢复期只能新建超级管理员。",
         },
         run: async (reason) => {
-          try {
-            // TODO(alias-wire): 建号审批参数在 lib/admin/high-ops-registry.ts 支持 alias 后，由 Codex 确认透传（没填不带 alias）。
-            await propose(toast, {
-              action: definition.action, obj: form.username, before: "账号尚未创建",
-              after: `${form.displayName} · ${roleName(restoring.current?.snapshot.roles ?? roles, form.role)}`, type: definition.type,
-              amplifies: false, gate: { roles: [] }, gateLabel: definition.gateLabel,
-              reason, sourceDomain: "A1",
-              command: definition.buildCommand({ ...form }), target: definition.buildTarget({ ...form }),
-            });
-            setCreateAliasTaken(false);
-            setNaOpen(false);
-            setRecoveredForm(null);
-          } catch (error) {
-            // TODO(alias-wire): 后端返回 409 ADMIN_ALIAS_TAKEN 时回抽屉标红「花名已被使用」并保留已填内容（PRD 3.1）。
-            const backendMessage = (error as { backendMessage?: string } | null)?.backendMessage;
-            if (backendMessage === "ADMIN_ALIAS_TAKEN") {
-              setCreateAliasTaken(true);
-              ctx.closeActionConfirm?.();
-              return false;
-            }
-            throw error;
-          }
+          await propose(toast, {
+            action: definition.action, obj: form.username, before: "账号尚未创建",
+            after: `${form.displayName} · ${roleName(restoring.current?.snapshot.roles ?? roles, form.role)}`, type: definition.type,
+            amplifies: false, gate: { roles: [] }, gateLabel: definition.gateLabel,
+            reason, sourceDomain: "A1",
+            command: definition.buildCommand({ ...form, alias: formAlias }), target: definition.buildTarget({ ...form }),
+          });
+          setCreateAliasTaken(false);
+          setNaOpen(false);
+          setRecoveredForm(null);
         },
       });
       return;
@@ -1231,29 +1236,18 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
         check: "登录名或邮箱已被占用、角色不可用时会提示失败；按原操作重试不会建第二个账号。",
       },
       run: async (reason) => {
-        try {
-          // TODO(alias-wire): createA1Account 的 input 在 lib/admin/a1-client.ts 加上 alias?: string 后，非空时传 alias，未填时不带该键（PRD 3.1）。
-          const result = await submitRequest({ kind: "create", input: {
-            username: form.username, displayName: form.displayName, email: form.email, avatarAssetId: form.avatarAssetId,
-            avatarGender: form.avatarGender, useDefaultAvatar: form.useDefaultAvatar, role: form.role,
-          }, reason, operator });
-          setCreateAliasTaken(false);
-          setNaOpen(false);
-          setRecoveredForm(null);
-          const createdName = formAlias ? `${form.displayName} · ${formAlias}` : form.displayName;
-          toast(`${createdName} 已创建，首次登录需绑定两步验证并修改密码`);
-          if (result.kind === "create" && form.useDefaultAvatar && !result.account.avatarAssetId) toast("账号已创建，但默认头像暂缺，请在账号资料里上传头像。不要重复创建账号。");
-          return true;
-        } catch (error) {
-          // TODO(alias-wire): 后端返回 409 ADMIN_ALIAS_TAKEN 时关闭确认框，抽屉保留已填内容并在花名字段下提示「花名已被使用」（PRD 3.1）。
-          const backendMessage = (error as { backendMessage?: string } | null)?.backendMessage;
-          if (backendMessage === "ADMIN_ALIAS_TAKEN") {
-            setCreateAliasTaken(true);
-            ctx.closeActionConfirm?.();
-            return false;
-          }
-          throw error;
-        }
+        const result = await submitRequest({ kind: "create", input: {
+          username: form.username, displayName: form.displayName, ...(formAlias && { alias: formAlias }),
+          email: form.email, avatarAssetId: form.avatarAssetId,
+          avatarGender: form.avatarGender, useDefaultAvatar: form.useDefaultAvatar, role: form.role,
+        }, reason, operator });
+        setCreateAliasTaken(false);
+        setNaOpen(false);
+        setRecoveredForm(null);
+        const createdName = formAlias ? `${form.displayName} · ${formAlias}` : form.displayName;
+        toast(`${createdName} 已创建，首次登录需绑定两步验证并修改密码`);
+        if (result.kind === "create" && form.useDefaultAvatar && !result.account.avatarAssetId) toast("账号已创建，但默认头像暂缺，请在账号资料里上传头像。不要重复创建账号。");
+        return true;
       },
     });
   };
@@ -1344,11 +1338,11 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
    * 改花名／设置花名确认框（EX-21、OP-12、OP-18、OP-19、OP-64、OP-93、OP-97）：
    * 直接在确认框里填，不放理由框、不走审批；当前花名（没有写「—」）和新花名并排，新值留空。
    */
-  const openRenameAlias = (op: A1OperatorWithAlias, replayRecord?: AliasPendingPlaceholder) => {
+  const openRenameAlias = (op: A1Operator, replayRecord?: AliasPendingPlaceholder) => {
     const isReplay = Boolean(replayRecord);
     const initialHasAlias = Boolean(replayRecord ? replayRecord.expectedAlias : op.alias?.trim());
     const buildAliasConfirmReq = (
-      latestOp: A1OperatorWithAlias,
+      latestOp: A1Operator,
       overrides?: Partial<A4ActionConfirmReq>,
     ): A4ActionConfirmReq => {
       const currentAlias = replayRecord ? replayRecord.expectedAlias : (latestOp.alias?.trim() || null);
@@ -1415,7 +1409,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
                   message="花名已被其他人修改"
                   onRead={async () => {
                     const refreshed = await refreshOverview(true);
-                    const updated = refreshed?.operators.find((item) => item.id === latestOp.id) as A1OperatorWithAlias | undefined;
+                    const updated = refreshed?.operators.find((item) => item.id === latestOp.id);
                     if (!updated) throw new Error("ACCOUNT_VERSION_STALE");
                     // 不改 formKey：弹窗保持挂载，当前花名与账号事实刷新为最新，保留用户输入的新花名（OP-97）。
                     openActionConfirm(buildAliasConfirmReq(updated));
@@ -1471,7 +1465,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
       .map(action => ({ ...action, disabledReason: action.disabledReason ?? lockReason }));
   };
   /** 详情抽屉的账号操作：支持花名时在「编辑资料」后放单独的「改花名／设置花名」入口（PRD 3.2）。 */
-  const detailActions = (op: A1OperatorWithAlias): A1AccountAction[] => {
+  const detailActions = (op: A1Operator): A1AccountAction[] => {
     const base = accountActions(op);
     if (!aliasSupported) return base;
     const hasAlias = Boolean(op.alias?.trim());

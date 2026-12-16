@@ -27,11 +27,14 @@ export function parseA1Role(value: unknown): A1RoleDefinition {
   const row = a1Object(value);
   return { key: a1Text(row.key), name: a1Text(row.name), av: a1Text(row.av), color: a1Text(row.color), desc: a1Text(row.desc), scope: a1Text(row.scope) };
 }
+export function isA1Alias(value: unknown): value is string {
+  return typeof value === "string" && /^[\p{Script=Han}A-Za-z0-9]{1,8}$/u.test(value);
+}
 export function parseA1Operator(value: unknown): A1Operator {
   const row = a1Object(value), id = a1Text(row.id), version = a1Text(row.version);
   if (!/^[1-9]\d*$/.test(id) || !/^\d+$/.test(version) || !["enabled", "disabled"].includes(a1Text(row.status))) throw new Error("A1_RESPONSE_INVALID");
   const name = a1Text(row.name), username = a1Text(row.username);
-  if (row.alias !== undefined && row.alias !== null && !/^[\p{Script=Han}A-Za-z0-9]{1,8}$/u.test(a1Text(row.alias))) throw new Error("A1_RESPONSE_INVALID");
+  if (row.alias !== undefined && row.alias !== null && !isA1Alias(row.alias)) throw new Error("A1_RESPONSE_INVALID");
   const nameIdentity = adminIdentityFromParts(name, username, row.alias);
   return {
     id, version, name, username, ...(nameIdentity && { nameIdentity, alias: nameIdentity.alias }), email: a1Text(row.email), role: a1Text(row.role),

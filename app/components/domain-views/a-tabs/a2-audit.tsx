@@ -3235,6 +3235,15 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
             openActionConfirm(approveRequest(w));
             throw new Error(F4_PAYOUT_REVIEW_REQUIRED);
           }
+          // 建号复核撞名：共用路径已读回审批单，不能拿批准的 409 当作结案依据。
+          if (w.operationCode === "a1_account_create" && (code === "ADMIN_ALIAS_TAKEN" || code === "ADMIN_USERNAME_EXISTS")) {
+            const latest = mainRef.current;
+            const ticket = latest?.operationQueue.find(row => row.id === w.id);
+            blockAfterWrite(ticketStatus(latest, w.id)?.status === "rejected"
+              ? displayAdminError(ticket?.approvalFailureReason || code)
+              : "结果未知。批准已发出，这张单的最新状态没加载出来。先别重复批准，刷新后再核对。");
+            return false;
+          }
           // 放宽单课奖励范围批准时复核驳回：按本票 ID 读到 rejected 才结束批准、确认不可用；读回失败写结果未知（§3d N1）。
           if (w.operationCode === REWARD_RANGE_OP && ["LEARNING_COURSE_REVISION_CONFLICT", "LEARNING_REWARD_RANGE_COURSES_OUTSIDE"].includes(code)) {
             // 共用路径已按同单读过一次：已读到终态就用它，第二次读失败不把有证据的驳回降成「结果未知」（F20、OP-71）。
