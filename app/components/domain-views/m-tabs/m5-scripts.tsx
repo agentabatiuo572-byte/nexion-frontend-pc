@@ -878,6 +878,9 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
     onSummary?.({ readReady, contentAvailable: templateSnapshot, published: publishedTotal, draft: draftTotal, archived: archivedTotal, agentsAvailable: agentsListed, agentsOpen, agentsBusy, agentsTotal, pending: pendingCommands.length });
   }, [onSummary, readReady, templateSnapshot, publishedTotal, draftTotal, archivedTotal, agentsListed, agentsOpen, agentsBusy, agentsTotal, pendingCommands.length]);
 
+  const seatBlockFor = (agent: MSupportAgent) => profileRestriction(agent) ?? (!rosterWritable ? "名册没读到，或这位客服已不在你的范围"
+    : profileBlock(agent) ?? (blocked("I.support.agentProfile.__update", agent.adminId) ? "原操作结果未知，请到操作记录与审批核对。" : undefined));
+  const hasSeatBlock = canManageSupportSeats && visibleSupportAgents.some((agent) => Boolean(seatBlockFor(agent)));
   const roster = !hasM1ReadAuthority
     ? <BlockState state="denied" title="当前账号没有客服名册权限" detail="话术与模板照常能维护。" />
     : <>
@@ -886,7 +889,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
       <Notice tone="neutral">暂停接新单的客服，自动分配、人工转接和主管随机分配都选不到；邀请来的新用户仍可能分给他。同时接待上限只管自动分配，「不限」就不看名下客户数。</Notice>
       <Panel flush title="客服接待名册" sub={agentPageAvailable ? `${agentTotal} 位` : undefined}
         explain={`列出你能管的客服，每页 ${agentPageSize} 位。分组、在不在线到客服工作台的「客服与分组」看；接待资格和主管资格在账号管理里改，这里不改。`}>
-        <Table label="客服接待名册" className="m5-roster">
+        <Table label="客服接待名册" className="m5-roster" data-has-reason={hasSeatBlock ? "" : undefined}>
           <thead><tr>
             <Th sticky="start" className="m5-col-agent">客服</Th>
             <Th className="m5-col-state">接待状态</Th>
@@ -904,8 +907,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
                     : visibleSupportAgents.map((agent) => {
                       const assignments = visibleAdvisorAssignments.filter((row) => row.agentAdminId === agent.adminId && row.status === "ACTIVE");
                       // 第二行只写和别人不同的：主管写身份，有邮箱写邮箱；人人都是的「专属客服」和空邮箱的「—」不写（TX-40）。悬停整格看全部。
-                      const seatBlock = profileRestriction(agent) ?? (!rosterWritable ? "名册没读到，或这位客服已不在你的范围"
-                        : profileBlock(agent) ?? (blocked("I.support.agentProfile.__update", agent.adminId) ? "原操作结果未知，请到操作记录与审批核对。" : undefined));
+                      const seatBlock = seatBlockFor(agent);
                       const seatNote = [seatLabel(agent.position), agent.email].filter((text) => text && text !== "专属客服").join(" · ");
                       return <Tr key={agent.id}>
                         <Td sticky="start">
@@ -934,10 +936,10 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
                         <Td align="right"><span className="m5-cap" data-empty={agent.maxConcurrent === 0 ? "" : undefined}>{agent.maxConcurrent === null ? "不限" : compactSupportBoardValue(agent.maxConcurrent, "count") === "-" ? "—" : `${agent.maxConcurrent} 位`}</span></Td>
                         <Td>{agent.tags?.length ? <span className="m5-tags">{agent.tags.map((tag) => <span key={tag} className="m5-chip">{tag}</span>)}</span> : <span className="rd-note">—</span>}</Td>
                         <Td><RosterImCell tool={agent.imTool} link={agent.imLink} /></Td>
-                        {canManageSupportSeats && <Td sticky="end"><Button size="sm" icon={<SlidersHorizontal size={14} aria-hidden />} disabled={writePending} disabledReason={seatBlock} onClick={() => {
+                        {canManageSupportSeats && <Td sticky="end" className="m5-op-cell"><div className="m5-op-wrap">{seatBlock && <span className="m5-seat-reason" title={seatBlock}>{seatBlock}</span>}<Button size="sm" icon={<SlidersHorizontal size={14} aria-hidden />} disabled={writePending} disabledReason={seatBlock} onClick={() => {
                           if (!rosterWritable || rosterRead.current || agentRead.current || profileBlock(agent)) return;
                           activeConfirm.current = {}; setProfileRecovery(undefined); setProfileAgent(agent);
-                        }}>接待设置</Button></Td>}
+                        }}>接待设置</Button></div></Td>}
                       </Tr>;
                     })}
           </tbody>
