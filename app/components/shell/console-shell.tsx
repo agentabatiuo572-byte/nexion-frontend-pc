@@ -459,7 +459,7 @@ function ConsoleShellFrame({ children }: { children: React.ReactNode }) {
   return (
     <>
       {gate}
-      <SessionShell key={sessionKey} sessionKey={sessionKey} hidden={!!gate} narrow={narrow} zoneKey={zoneKey}
+      <SessionShell key={sessionKey} sessionKey={sessionKey} hidden={!!gate} narrow={narrow} zoneKey={zoneKey} supportHome={!!blocks.supportHome}
         tabs={{ adminId: confirmedAccount, pathname, domains, landingPath, canSeeHome, denied }}>
         {children}
       </SessionShell>
@@ -470,8 +470,8 @@ function ConsoleShellFrame({ children }: { children: React.ReactNode }) {
 }
 
 // 会话校验留在外层；身份或授权变化时连同页签的滚动监听一起重建，切页不重挂。
-function SessionShell({ sessionKey, hidden, narrow, zoneKey, tabs, children }: {
-  sessionKey: string; hidden: boolean; narrow: boolean; zoneKey: string;
+function SessionShell({ sessionKey, hidden, narrow, zoneKey, tabs, children, supportHome }: {
+  sessionKey: string; hidden: boolean; narrow: boolean; zoneKey: string; supportHome: boolean;
   tabs: Omit<Parameters<typeof usePageTabs>[0], "main">; children: React.ReactNode;
 }) {
   const { pathname, domains, landingPath, canSeeHome, denied } = tabs;
@@ -486,7 +486,7 @@ function SessionShell({ sessionKey, hidden, narrow, zoneKey, tabs, children }: {
   const operator = useAdminAuth((s) => s.operator);
   const session = useAdminAuth((s) => s.session);
   const authorities = session?.authorities ?? [];
-  const canReadMContent = authorities.includes("service_m1_read") || role === "superadmin" || role === "super";
+  const canReadMContent = supportHome || authorities.includes("service_m1_read") || role === "superadmin" || role === "super";
   // 会话写明没有客服读取范围（supportReadModes 为空）时不读待办数，和首页客服待跟进块同一口径（ST-39）。
   const servicePending = useServicePendingCount(tabs.adminId !== undefined && canReadMContent && session?.supportReadModes?.length !== 0, sessionKey);
   // 只在同一会话内切页、A3 改动后重读时保留原提示。新会话从关闭开始。
