@@ -115,7 +115,11 @@ export function parseRandomPreview(v: unknown): RandomPreview {
 function bulkResponse<T>(parse: (value: unknown) => T) {
   return (value: unknown): T => {
     try { return parse(value); }
-    catch { throw new Error("SUPPORT_BULK_RESPONSE_INVALID"); }
+    catch (cause) {
+      // 群发自己的一致性校验（计数、范围、状态）已有专门说明，原样交出。
+      if (cause instanceof Error && cause.message.startsWith("SUPPORT_BULK_")) throw cause;
+      throw new Error("SUPPORT_BULK_RESPONSE_INVALID");
+    }
   };
 }
 export const parseBulkJob = bulkResponse(readBulkJob);
