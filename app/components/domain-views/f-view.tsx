@@ -143,14 +143,11 @@ function f1ThresholdTarget(paramKey?: string) {
   return match ? { rank: match[1], field: match[2] } : null;
 }
 
-/** 提交审批成功句是文字契约，接口返回的票号跟在后面（OP-60）。 */
-const SUBMITTED = "已提交，等待审批后执行";
+/** 提交审批成功句是文字契约，接口返回的票号跟在后面（OP-60）。提交函数报这一句，子页不再另报（ST-57）。 */
+const submittedText = (ticket: { id: string }) => `已提交，等待审批后执行 · 审批单 ${ticket.id}`;
 
 export function FDomainView({ meta }: { meta: DomainViewMeta }) {
   const [toastNode, setToast] = useToast();
-  // 带票号的成功句（OP-60）。子页提交返回后还会报一次不带号的同一句，紧跟着的那一次不再顶掉带号的（ST-57）。
-  const ticketToastAt = useRef(0);
-  const submittedText = (ticket: { id: string }) => { ticketToastAt.current = Date.now(); return `${SUBMITTED} · 审批单 ${ticket.id}`; };
   const rawPropose = usePropose();
   const nav = useDomainNav();
   const router = useRouter();
@@ -1465,7 +1462,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
       && (current.blockedReason !== blockedReason || current.buttonDisabledReason !== buttonDisabledReason)
       ? { ...current, blockedReason, buttonDisabledReason } : current),
     nav,
-    toast: (msg) => { if (msg !== SUBMITTED || Date.now() - ticketToastAt.current > 3000) setToast(msg); },
+    toast: (msg) => setToast(msg),
     can: tab === "F4" ? authority => session?.authorities.includes(authority) ?? false : can,
     vrankRows: f1Overview?.rows ?? [],
     leadership: f1Overview?.leadership ?? null,
@@ -2119,7 +2116,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
             } else {
               throw new Error(`F_BACKEND_ROUTE_MISSING:${mc.paramKey}`);
             }
-            if (tab !== "F4") setToast(mc.name + (target ? " 已更新，下一轮评估使用新值" : " 已提交，等待确认"));
+            if (target) setToast(mc.name + " 已更新，下一轮评估使用新值");
           } else if (mc.op === "param-multi" && mc.paramKeys && businessValue) {
             // 多字段调参只生成一张 A2 票；后端 replay 在单事务内整批写入，任一失败整批回滚。
             if (tab === "F3") {
@@ -2133,7 +2130,6 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
             } else {
               throw new Error(`F_BACKEND_ROUTE_MISSING:${mc.paramKeys.map((item) => item.paramKey).join(",")}`);
             }
-            if (tab !== "F4") setToast(mc.name + " 已提交，等待确认");
           } else if (mc.op === "dispose" && mc.paramKey && mc.fixedVal) {
             if (tab === "F1") {
               await ctx.updateF1Config(mc.paramKey, mc.fixedVal, reason);
@@ -2151,7 +2147,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
             }
             // dispose 一律走 A2 propose:此刻只是入了待执行队列,还没落库。原文案「已生效」
             // 会把冻结这种抢时间的动作误报成完成(票在队列里等执行期间冷却可能到期解锁)。
-            if (tab !== "F4") setToast(mc.name + " 已提交，等待确认");
+            if (tab === "F5") setToast(mc.name + " 已提交，等待确认");
           } else {
             throw new Error("F_CONFIRM_SHAPE_UNKNOWN:" + (mc.op || mc.name)); // 未知确认形状必须响亮失败,禁静默假成功
           }

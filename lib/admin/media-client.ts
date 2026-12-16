@@ -1,6 +1,6 @@
 import { uploadH4Media, type H4UploadTarget } from "./h4-mutations";
 import { formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
-import { isDeterministicRejection } from "@/lib/admin/outcome-classification";
+import { isDeterministicRejection, isIdempotencyOutcomeOpen } from "@/lib/admin/outcome-classification";
 
 interface ApiResult<T> {
   code: number;
@@ -83,11 +83,14 @@ export async function uploadAdminMedia(
   }));
 }
 
-export async function uploadD1VietQrReceiptEvidence(file: File) {
+/** 结果未知时带原号重试（后端按号去重，落地过就返回原凭证）；明确拒绝时换号重传（OP-94、OP-113）。 */
+export const d1ReceiptEvidenceKey = () => idempotencyKey("d1-vietqr-receipt-evidence");
+
+export async function uploadD1VietQrReceiptEvidence(file: File, key = d1ReceiptEvidenceKey()) {
   const body = new FormData();
   body.append("file", file);
   const headers = new Headers({
-    "Idempotency-Key": idempotencyKey("d1-vietqr-receipt-evidence"),
+    "Idempotency-Key": key,
   });
   const response = await guardedFetch("/api/admin/finance/vietqr/receipt-evidence", {
     method: "POST",
@@ -97,11 +100,11 @@ export async function uploadD1VietQrReceiptEvidence(file: File) {
   });
   const result = (await response.json().catch(() => null)) as ApiResult<UploadedAsset> | null;
   if (!response.ok || !result || result.code !== 0) {
-    // rejected：服务端明确拒绝，没有留下凭证，可以用同一文件重传；其余结果未知，不给重传（OP-113、OP-94）。
+    // rejected：服务端明确拒绝，没有留下凭证，可以用同一文件换号重传；其余结果未知，只能带原号重试（OP-113、OP-94）。
     throw Object.assign(new Error(formatAdminApiError(
       result?.message,
       `VIETQR_RECEIPT_EVIDENCE_UPLOAD_FAILED_${response.status}`,
-    )), { rejected: isDeterministicRejection(response.status, result?.code) });
+    )), { rejected: isDeterministicRejection(response.status, result?.code) && !isIdempotencyOutcomeOpen(result?.message) });
   }
   return result.data as UploadedAsset;
 }

@@ -503,7 +503,8 @@ async function send(r: H4Command, recovery: boolean): Promise<Record<string, any
       if (!recovery || media) forget(r);
       if (media) await deleteH4UploadFile(r.commandKey);
       if (recovery || isHGrowthReadConflict(error)) markH4Read(h4CommandResource(r.scope), false);
-      throw error;
+      // 上传被明确拒绝、原记录已清：字段可以用同一文件重新上传（OP-113）。
+      throw media ? Object.assign(error as Error, { rejected: true }) : error;
     }
     throw new OutcomeUnknownError("proposal" in r.request ? "H4_PROPOSAL_RESULT_UNKNOWN" : "H4_RESULT_UNKNOWN");
   }

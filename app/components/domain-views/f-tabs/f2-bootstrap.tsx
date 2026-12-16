@@ -159,7 +159,6 @@ function BootstrapForm({ ctx, openConfirm, draft, setDraft, cap }: {
       detail: "七层都没有规则时才能首次配置，以前配置过的会被拒。",
       coverageCheck: COVERAGE_CHECK, coverageLead: "启用结算后，平台按这些比例付团队奖励",
       submit: async (reason) => { await ctx.bootstrapF2Unilevel(layers, reason); setDraft(null); },
-      done: "已提交，等待审批后执行",
     });
   };
 
