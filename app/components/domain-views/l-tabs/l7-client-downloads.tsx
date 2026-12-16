@@ -63,7 +63,7 @@ export const L7_PAGE_GUIDE: PageGuideContent = {
     { name: "App 首次打开（按台数）", text: "新安装 App 首次打开按后台收到日计 1 次，升级不计，删除重装会再计；匿名上报，不排除沙盒，已包含官网下载用户。" },
     { name: "注册（按人数）", text: "不含沙盒、已删除和机器人账号，合计与今日概览「新注册」一致。" },
   ],
-  more: "页面编号 L7；路径 /analytics/client-downloads；查看需 bi_l7_read，导出需 bi_l7_write。打开页面、切换粒度或日期、点「刷新」时重新读取，不自动刷新。官网局部失败时仅官网组显示失败和重试，其余三组与明细照常显示，仍可导出其余列的 CSV。",
+  more: "页面编号 L7；路径 /analytics/client-downloads；查看需 bi_l7_read，导出需 bi_l7_write。打开页面、切换粒度或日期、点「刷新」时重新加载，不自动刷新。官网局部失败时仅官网组显示失败和重试，其余三组与明细照常显示，仍可导出其余列的 CSV。",
 };
 
 const H5_SERIES: readonly L7SeriesDef[] = [
@@ -530,7 +530,7 @@ export function L7ClientDownloadsView(props: L7ClientDownloadsViewProps) {
                   align="end"
                   content={
                     <>
-                      <p>打开页面、切换粒度或日期、点「刷新」时重新读取，不自动刷新。</p>
+                      <p>打开页面、切换粒度或日期、点「刷新」时重新加载，不自动刷新。</p>
                       <p>{`按${zoneLabel}切日。注册不含沙盒、已删除和机器人账号，和今日概览「新注册」一致。`}</p>
                     </>
                   }

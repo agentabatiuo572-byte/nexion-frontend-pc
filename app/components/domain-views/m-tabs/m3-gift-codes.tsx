@@ -1125,7 +1125,7 @@ export function M3GiftCodes({
                   <span className="m3-gc-stale-title">以下是 {attemptsStaleClock} 的数据，刷新失败</span>
                   {attempts.error && <span className="m3-gc-stale-detail">{attempts.error}</span>}
                   {attempts.data?.lockedUntil && (
-                    <span className="m3-gc-stale-detail">上次读取时处于锁定状态，当前是否仍锁定请重试确认。</span>
+                    <span className="m3-gc-stale-detail">上次加载时处于锁定状态，当前是否仍锁定请重试确认。</span>
                   )}
                 </div>
                 {onRetryAttempts && (

@@ -167,7 +167,7 @@ function resolveWithdrawalApprovals(queue: WithdrawalApprovalQueue, own: OwnWith
   const staleRows = rows.some(row => queueRowStale(row.id));
   const pendingTitle = checking ? "正在加载放宽单状态…"
     : stale ? "放宽单的最新状态没读到，先按等批准处理"
-      : staleRows ? "待批列表正在刷新，部分记录来自上次读取" : `有 ${pendingRows.length} 项放宽等批准`;
+      : staleRows ? "待批列表正在刷新，部分记录来自上次加载" : `有 ${pendingRows.length} 项放宽等批准`;
   const ownNotice = terminal
     ? `放宽单 ${terminal.id} ${TICKET_STATUS_TEXT[terminal.status]}${terminal.status === "approved" ? "，当前值以这页读到的为准。" : "，这张单没有生效。"}`
     : ownId && (listed || pendingRows.some(row => row.id === ownId))

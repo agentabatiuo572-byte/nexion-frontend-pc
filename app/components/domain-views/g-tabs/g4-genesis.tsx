@@ -537,7 +537,7 @@ function G4GenesisPage() {
       change: <>{firstDividendTicket ? `拟设比例 ${g4ParamValueText("dividend", proposedRate)}` : change}{rejected && <GReplayRejectionNote record={pendingFirstDividend} />}</>,
       tech: rejected ? <TechInfo commandKey={commandKey} /> : undefined,
       tag: firstDividendTicket
-        ? <StatusTag tone={firstDividendTicket.status === "pending" ? "warn" : "done"} explain={`${firstDividendTicket.status === "expired" ? "审批单已过期，没有执行。" : "这是最近一次核对的审批状态。"}点「查询原操作」读取最新结果。`}>{G4_FIRST_DIVIDEND_TICKET_STATUS[firstDividendTicket.status]}</StatusTag>
+        ? <StatusTag tone={firstDividendTicket.status === "pending" ? "warn" : "done"} explain={`${firstDividendTicket.status === "expired" ? "审批单已过期，没有执行。" : "这是最近一次核对的审批状态。"}点「查询原操作」加载最新结果。`}>{G4_FIRST_DIVIDEND_TICKET_STATUS[firstDividendTicket.status]}</StatusTag>
         : rejected ? rejectedTag() : <StatusTag tone="warn" icon={Clock3} explain="首次配置每日收益比例要另一位超级管理员批准。提交原申请时尚未配置。点「查询原操作」核对原审批单。">结果未知</StatusTag>,
       action: <>
         <Button size="sm" disabled={!!busyKey} aria-label="查询原日分红审批" onClick={() => {
@@ -779,8 +779,8 @@ function G4GenesisPage() {
           await adjustParam(updated, { overview: fresh, previousValue: currentRaw });
           return true;
         },
-        renderNotice: (read) => <Notice tone="warn" action={<Button size="sm" onClick={read}>读取最新</Button>}>
-          这项参数已被修改，请读取最新值后重新核对。
+        renderNotice: (read) => <Notice tone="warn" action={<Button size="sm" onClick={read}>加载最新</Button>}>
+          这项参数已被修改，请加载最新值后重新核对。
         </Notice>,
       });
     };
@@ -1353,7 +1353,7 @@ function G4GenesisPage() {
       {confirmModal}
       {error && <Notice tone="warn" title="操作提示">{error}</Notice>}
       {refreshError && <Notice tone="warn" title={refreshError.writeConfirmed ? "操作已成功，页面刷新失败" : "概览读取失败"}
-        action={<Button size="sm" disabled={loading || !!busyKey} onClick={() => void reload()}>重试读取概览</Button>}>
+        action={<Button size="sm" disabled={loading || !!busyKey} onClick={() => void reload()}>重试</Button>}>
         <p>{refreshError.message} 下面是 {businessStamp(overview.readAt)}（{businessZone().label}）读到的数据，刷新成功前暂不能修改。</p>
       </Notice>}
       {conclusion}

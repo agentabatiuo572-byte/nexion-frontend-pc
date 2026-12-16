@@ -170,7 +170,7 @@ export function TemplateDrawer({ editing, form, setForm, channels, ctaOptions, s
         </div> : <div className="i2-vars"><span className="i2-vars-note">只有真实动态频道会替换变量，其他频道的标题和正文里不能有 {"{…}"}</span></div>}
         {!social && issues.used.length > 0 && <Notice tone="warn">{`${varSpots.join("、")}里有 ${issues.used.join("、")}：这个频道填不了，保存会被拒，先删掉。`}</Notice>}
         {social && issues.used.includes(RETIRED_PLACEHOLDER) && <Notice tone="warn">{`${RETIRED_PLACEHOLDER}（来源备注）已停用，删掉才能保存。`}</Notice>}
-        {retiredInTranslations && <Notice tone="warn" title="这个模板这页存不了">其他语言的旧译文里有已停用的 {RETIRED_PLACEHOLDER}，这页改不了译文，保存会被拒。请联系技术同事处理。</Notice>}
+        {retiredInTranslations && <Notice tone="warn" title="这个模板这页存不了">其他语言的旧译文里有已停用的 {RETIRED_PLACEHOLDER}，这页改不了译文，保存会被拒。请联系值班人员处理。</Notice>}
         {issues.unknown.length > 0 && <Notice tone="warn">{`不认识的变量：${issues.unknown.join("、")}，保存会被拒。`}</Notice>}
         {issues.mismatch.length > 0 && <Notice tone="warn">{`三种语言正文里的变量要一样：${issues.mismatch.join("；")}。`}</Notice>}
 

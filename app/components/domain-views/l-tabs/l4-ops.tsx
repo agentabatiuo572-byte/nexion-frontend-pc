@@ -587,7 +587,7 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
     ? <Link className="rd-link" href={EXPORT_PAGE}>{text}</Link>
     : <>你没有「{exportPageName}」的权限，请找有权限的同事{ask}。</>);
 
-  const readBlocked = ctx.biLoading ? "正在加载，读完再导出" : ctx.biError ? "运营数据读取失败，暂时不能导出" : !data ? "还没有读到所选时间段的数据" : undefined;
+  const readBlocked = ctx.biLoading ? "正在加载，加载完再导出" : ctx.biError ? "运营数据加载失败，暂时不能导出" : !data ? "还没有读到所选时间段的数据" : undefined;
   const aggBlocked = readBlocked ?? (!queryMatchesData ? "先应用所选的时间段，再导出" : !data?.available ? "这个时间段没有可导出的数据" : undefined);
   const treeBlocked = treeSubmissionBlocked ? formatAdminApiError("L4_TREE_PENDING", "L4_TREE_PENDING") : readBlocked ?? (!queryMatchesData ? "先应用所选的时间段，再导出" : query.period === "custom" ? "团队明细只能按日、周、月导出" : (data?.liveFacts.teamRelationships ?? 0) <= 0 ? "当前没有可导出的团队关系" : undefined);
   const actions = (ctx.canExport || ctx.canExportNetworkTree) ? (
@@ -721,7 +721,7 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
   const scopeExplain = (
     <Explain label="时间段和阶段管哪几块" content={<>
       <p>日、周、月是从现在往前滚动的近 24 小时、7 天、30 天，不是自然日、周、月。自定义按业务日（{businessZone().label}）算，含首尾两天，结束日不能晚于今天，最长 400 天。</p>
-      <p>时间段和阶段管设备、任务、团队、运营阶段效果四块里「这段时间」的数。「读取那一刻」的数（在用设备、置换、团队关系）不随它们变。</p>
+      <p>时间段和阶段管设备、任务、团队、运营阶段效果四块里「这段时间」的数。「加载那一刻」的数（在用设备、置换、团队关系）不随它们变。</p>
     </>} />
   );
   const filterBar = (
@@ -735,7 +735,7 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
         <span className="l4-scope rd-filter-result">现在看：{shown}{customChanged && query.period === "custom" && query.from ? " · 输入框里的日期还没应用" : ""}{scopeExplain}</span>
         <span className="l4-pair" data-pair="">
         <Button icon={<Save size={14} aria-hidden />} onClick={saveView}>保存为视图</Button>
-        <Explain label="保存为视图存什么" content={<><p>只存在这台电脑的浏览器里，换电脑、换浏览器或清浏览器数据就没了；同一台电脑上的其他账号也会用到它。</p><p>存已经应用的时间段、阶段和正在看的报表，不存还没应用的日期，不存数字，不改统计方式。</p><p>下次打开这页按保存的条件读取。</p></>} />
+        <Explain label="保存为视图存什么" content={<><p>只存在这台电脑的浏览器里，换电脑、换浏览器或清浏览器数据就没了；同一台电脑上的其他账号也会用到它。</p><p>存已经应用的时间段、阶段和正在看的报表，不存还没应用的日期，不存数字，不改统计方式。</p><p>下次打开这页按保存的条件加载。</p></>} />
         </span>
       </span>}
     >
@@ -777,14 +777,14 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
   if (!data) {
     const waitingCustom = !ctx.biLoading && !ctx.biError && query.period === "custom" && !(query.from && query.to);
     return page(<>
-      <Conclusion state="unknown">{ctx.biLoading ? "运营报表：正在加载" : ctx.biError ? "运营报表：读取失败，暂时无法判断" : waitingCustom ? "运营报表：等待所选时间段的数据" : "运营报表：没有读到数据"}</Conclusion>
+      <Conclusion state="unknown">{ctx.biLoading ? "运营报表：正在加载" : ctx.biError ? "运营报表：加载失败，暂时无法判断" : waitingCustom ? "运营报表：等待所选时间段的数据" : "运营报表：没有读到数据"}</Conclusion>
       {ctx.biLoading
         ? <BlockState state="loading" title="正在加载设备、任务、团队和各阶段的数…" />
         : ctx.biError
-          ? <BlockState state="error" title="运营数据加载失败，不显示旧数据" detail={`${ctx.biError} 可以换一个时间段再读；还是失败的话，请把错误信息发给技术同事。`} onRetry={() => void ctx.reloadBi?.()} />
+          ? <BlockState state="error" title="运营数据加载失败，不显示旧数据" detail={`${ctx.biError} 可以换一个时间段再加载；还是失败的话，请联系值班人员。`} onRetry={() => void ctx.reloadBi?.()} />
           : waitingCustom
-            ? <BlockState state="empty" title="选好开始和结束日期，点「应用日期」后读取" detail="自定义日期按业务日算，含首尾两天。" />
-            : <BlockState state="empty" title="这次没有读到运营数据" detail="请重新加载；仍然没有，请把情况告诉技术同事。" onRetry={() => void ctx.reloadBi?.()} />}
+            ? <BlockState state="empty" title="选好开始和结束日期，点「应用日期」后加载" detail="自定义日期按业务日算，含首尾两天。" />
+            : <BlockState state="empty" title="这次没有读到运营数据" detail="请重新加载；仍然没有，请联系值班人员。" onRetry={() => void ctx.reloadBi?.()} />}
     </>);
   }
 
@@ -807,7 +807,7 @@ function L4Body({ data, tab, setTab, tabIds, reach, phaseNames }: {
   const taskPage = findByPath("/devices/tasks");
 
   const conclusion = !data.available ? (
-    <Conclusion state="neutral" icon={Activity} hint="换一个时间段或阶段再看。" explain="在用设备、置换和团队关系是读取那一刻的数，照常显示。">
+    <Conclusion state="neutral" icon={Activity} hint="换一个时间段或阶段再看。" explain="在用设备、置换和团队关系是加载那一刻的数，照常显示。">
       运营报表：{scope}没有运营事件
     </Conclusion>
   ) : low ? (
@@ -852,7 +852,7 @@ function L4Body({ data, tab, setTab, tabIds, reach, phaseNames }: {
   const max = rate === null ? 100 : acceptanceScale(rate);
   const cards = (
       <StatBand cards role="tablist" label="四类运营报表">
-        <Stat head="设备" tone="role-2" label="在用设备" value={count(data.liveFacts.activeUserDevices)} unit="台" sub="读取那一刻"
+        <Stat head="设备" tone="role-2" label="在用设备" value={count(data.liveFacts.activeUserDevices)} unit="台" sub="加载那一刻"
           openLabel={`设备报表：在用设备 ${count(data.liveFacts.activeUserDevices)} 台`} {...tabProps("device")}>
           <dl className="rd-stat-rows">
             <div className="rd-stat-row"><dt>这段时间购置</dt><dd data-empty={d.periodPurchasedDevices === 0 ? "" : undefined}>{count(d.periodPurchasedDevices)} 台</dd></div>

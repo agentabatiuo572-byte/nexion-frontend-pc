@@ -118,7 +118,7 @@ const LOCKED_LIST = "这个用户的名单有一次操作结果未知，先到�
 const LOCKED_VIEW = "这次查看有一次操作结果未知，先到页面上方查询原操作";
 const SUBMITTING = "正在提交，稍候";
 const REFRESHING = "正在刷新，稍候";
-const STALE = "账户数据没刷新成功，先重试读取";
+const STALE = "账户数据没刷新成功，先点「重试」";
 const NO_CONTEXT = "账户详情还没读到，先重新加载";
 const NO_ID = "该账户没有系统编号，无法加载详情";
 const NO_SESSION_TO_REVOKE = "没有在线设备，不用退出";
@@ -344,7 +344,7 @@ function readError(error: unknown) {
 /** 名单的事件登记缺失时用页面专用句（原文不改）。 */
 function accountListErrorMessage(error: unknown) {
   if (error instanceof UsersRequestError && error.code === "A4_SCHEMA_NOT_REGISTERED") {
-    return "名单未生效：系统配置缺失，请联系技术人员处理后重试。";
+    return "名单未生效：系统配置缺失，请联系值班人员处理后重试。";
   }
   return errorMessage(error);
 }
@@ -1545,7 +1545,7 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
       return {
         key: record.fingerprint, object: record.label, createdAt: record.createdAt,
         tag: <StatusTag tone={refused ? "danger" : "warn"}>{refused ? "重试被拒绝" : expired ? "已过期" : "结果未知"}</StatusTag>,
-        line: refused ? "重试被明确拒绝；查询原操作核对后，可以解除。" : expired ? "超过 24 小时不能再重试，先查询原操作。" : "可能已经生效，先查询原操作。",
+        line: refused ? "重试被明确拒绝；查询原操作核实后，可以解除。" : expired ? "超过 24 小时不能再重试，先查询原操作。" : "可能已经生效，先查询原操作。",
         note: pendingNotes[record.fingerprint],
         actions: <>
           <Button size="sm" icon={<SearchCheck size={14} aria-hidden />} disabled={busy} onClick={() => void verifyPending(record)}>查询原操作</Button>

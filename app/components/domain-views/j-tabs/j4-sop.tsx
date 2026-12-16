@@ -45,7 +45,7 @@ import {
 import type { ActionConfirmReq, JCtx } from "./types";
 
 const READING = "正在加载最新状态，读完再操作";
-const NOT_READY = "应急执行服务尚未就绪，请联系技术人员检查";
+const NOT_READY = "应急执行服务尚未就绪，请联系值班人员检查";
 const REASON_HINT = "例如：监管来函编号、事件编号、工单号";
 const NO_REAL = <StatusTag tone="neutral" icon={FlaskConical}>不动真实业务</StatusTag>;
 const IMMEDIATE = <StatusTag tone="progress" filled>立即生效</StatusTag>;
@@ -1063,7 +1063,7 @@ export function J4Sop({ ctx }: { ctx: JCtx }) {
 
   // ---------- 结论 ----------
   const conclusion = !contractReady ? (
-    <Conclusion state="danger" hint="请联系技术人员检查后再进行操作。">应急执行服务尚未就绪，当前仅可查看</Conclusion>
+    <Conclusion state="danger" hint="请联系值班人员检查后再进行操作。">应急执行服务尚未就绪，当前仅可查看</Conclusion>
   ) : active.length > 0 ? (
     <Conclusion state="warn" lead hint={canRun ? "在下面「正在执行」看做到哪一步；卡住时可以恢复核对，能不能核对由系统按最后一次更新判断。" : "在下面「正在执行」看做到哪一步；取消和恢复核对请找有执行权限的同事。"}>{count(active.length)} 次正式执行进行中</Conclusion>
   ) : PLAYBOOKS.length === 0 ? (

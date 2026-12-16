@@ -1485,7 +1485,7 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
         object: record.label,
         createdAt: record.createdAt,
         tag: refused ? <StatusTag tone="danger">重试被拒绝</StatusTag> : expired ? <StatusTag tone="warn" icon={Hourglass}>已过期</StatusTag> : <StatusTag tone="warn" icon={CircleHelp}>结果未知</StatusTag>,
-        line: refused ? "重试被明确拒绝；查询原操作核对后，可以解除。" : record.kind === "large" ? "旧入口已停用，不能重试。" : expired ? "超过 24 小时不能再重试，先查询原操作。" : "可能已经生效，先查询原操作。",
+        line: refused ? "重试被明确拒绝；查询原操作核实后，可以解除。" : record.kind === "large" ? "旧入口已停用，不能重试。" : expired ? "超过 24 小时不能再重试，先查询原操作。" : "可能已经生效，先查询原操作。",
         note: pendingNotes[record.fingerprint],
         actions: <>
           <Button size="sm" disabled={!!submitting} onClick={() => void verifyPending(record)}>查询原操作</Button>

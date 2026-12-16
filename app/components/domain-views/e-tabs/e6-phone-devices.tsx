@@ -149,8 +149,8 @@ export function E6PhoneDevices({ctx}:{ctx:EViewCtx}) {
       return;
     }
     if (!result) return;
-    if (result.pendingDeactivate) ctx.toast(`已申请，任务结算后停用。${result.readbackFailed ? "最新手机列表暂时读不到，请重试读取。" : ""}`, result.readbackFailed ? "warn" : undefined);
-    else if (result.readbackFailed) ctx.toast("原操作已执行，最新手机列表暂时读不到，请重试读取。", "warn");
+    if (result.pendingDeactivate) ctx.toast(`已申请，任务结算后停用。${result.readbackFailed ? "最新手机列表暂时读不到，请重试。" : ""}`, result.readbackFailed ? "warn" : undefined);
+    else if (result.readbackFailed) ctx.toast("原操作已执行，最新手机列表暂时读不到，请重试。", "warn");
     else if (result.changedCount !== undefined && (action === "pause" || action === "resume")) ctx.toast(`${action === "pause" ? "已暂停" : "已恢复"} ${result.changedCount} 台设备`);
     else ctx.toast("原操作已执行，已刷新手机列表。");
   };

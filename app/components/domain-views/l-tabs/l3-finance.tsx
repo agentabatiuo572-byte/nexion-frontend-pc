@@ -463,7 +463,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
     });
   };
 
-  const readBlocked = ctx.biLoading ? "正在加载，读完再导出" : ctx.biError ? "财务数据读取失败，暂时不能导出" : undefined;
+  const readBlocked = ctx.biLoading ? "正在加载，加载完再导出" : ctx.biError ? "财务数据加载失败，暂时不能导出" : undefined;
   const summaryBlocked = readBlocked ?? (!exportable ? "暂无可导出的财务数据" : undefined);
   const detailBlocked = pendingDetail ? formatAdminApiError("L3_DETAIL_PENDING", "L3_DETAIL_PENDING") : readBlocked ?? (!detailExportable ? "当前周期没有起止日期，不能导出明细" : undefined);
   const actions = (ctx.canExport || ctx.canExportFinanceDetail) ? (
@@ -623,7 +623,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
       <p>报表周期：管本期收入和本期提现，和上一期比。</p>
       <p>注册业务月：只管本期提现，只算这个月注册的用户；清空就是全部用户。</p>
       <p>到期窗口（下面「接下来要付多少」里）：只换按类别的到期金额，不重新查询。</p>
-      <p>储备、应付款、兑付覆盖率和到期都是读取那一刻的数，不随这三个切换变；导出的汇总也一样。</p>
+      <p>储备、应付款、兑付覆盖率和到期都是加载那一刻的数，不随这三个切换变；导出的汇总也一样。</p>
     </>} />
   );
   const filterBar = (
@@ -653,7 +653,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
           <label className="rd-note" htmlFor="l3-custom-to">止</label>
           <Input id="l3-custom-to" aria-label="自定义结束日期" type="date" value={customTo} min={customFrom} aria-invalid={customInvalid || undefined} onChange={(event) => setCustomTo(event.target.value)} />
           <Button disabledReason={ctx.biLoading ? "正在加载" : customInvalid ? "开始日期不能晚于结束日期" : undefined} onClick={() => selectPeriod("custom")}>应用日期</Button>
-          <Explain label="自定义日期的说明" content={`按平台业务日（${businessZone().label}）算，含首尾两天，最长一年。超过一年时读取失败，改短后再应用。`} />
+          <Explain label="自定义日期的说明" content={`按平台业务日（${businessZone().label}）算，含首尾两天，最长一年。超过一年时加载失败，改短后再应用。`} />
         </div>
       )}
     </FilterBar>
@@ -671,12 +671,12 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
   );
 
   if (!data) return page(<>
-    <Conclusion state="unknown" icon={ShieldQuestion}>{ctx.biLoading ? "财务状况：正在加载" : ctx.biError ? "财务状况：读取失败，暂时无法判断" : "财务状况：没有读到数据"}</Conclusion>
+    <Conclusion state="unknown" icon={ShieldQuestion}>{ctx.biLoading ? "财务状况：正在加载" : ctx.biError ? "财务状况：加载失败，暂时无法判断" : "财务状况：没有读到数据"}</Conclusion>
     {ctx.biLoading
       ? <BlockState state="loading" title="正在加载本期收入、提现、储备和到期…" />
       : ctx.biError
-        ? <BlockState state="error" title="财务数据加载失败，不显示旧数据" detail={`${ctx.biError} 可以改上面的周期再读；还是失败的话，请把错误信息发给技术同事。`} onRetry={() => void ctx.reloadBi?.()} />
-        : <BlockState state="empty" title="这次没有读到财务数据" detail="请重新加载；仍然没有，请把情况告诉技术同事。" onRetry={() => void ctx.reloadBi?.()} />}
+        ? <BlockState state="error" title="财务数据加载失败，不显示旧数据" detail={`${ctx.biError} 可以改上面的周期再加载；还是失败的话，请联系值班人员。`} onRetry={() => void ctx.reloadBi?.()} />
+        : <BlockState state="empty" title="这次没有读到财务数据" detail="请重新加载；仍然没有，请联系值班人员。" onRetry={() => void ctx.reloadBi?.()} />}
   </>);
 
   /* ---------------- 读到的数：映射和完整性检查沿用改版前（L3-S04、L3-V06） ---------------- */
@@ -715,7 +715,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
     && Number.isFinite(Number(data.reserveCoverDays));
   if (!fullContractReady) return page(<>
     <Conclusion state="unknown" icon={ShieldQuestion}>财务状况：数据不完整，暂时无法判断</Conclusion>
-    <BlockState state="error" title="收到的财务数据不完整，已停止显示" detail="页面不显示不可靠的数字，也不能导出。请先重新加载；仍然这样，请把这页的情况告诉技术同事。" onRetry={() => void ctx.reloadBi?.()} />
+    <BlockState state="error" title="收到的财务数据不完整，已停止显示" detail="页面不显示不可靠的数字，也不能导出。请先重新加载；仍然这样，请联系值班人员。" onRetry={() => void ctx.reloadBi?.()} />
   </>);
 
   /* The authoritative treasury snapshot owns valuation, not the separately read legacy overview. */
@@ -846,7 +846,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
         tone: zone === "danger" || zone === "warn" ? zone : "neutral",
         value: coverageUnavailable ? coverageGone : noLiability ? "无应付款" : pctText(coverage),
         sub: `红线 ${pctText(redLine)} · 健康线 ${pctText(healthyLine)}`,
-        explain: { label: "兑付覆盖率的说明", content: <><p>可用储备 ÷ 应付款，读取那一刻的数，不随周期变。</p>{coverageUnavailable && <p>{coverageNote}</p>}</> },
+        explain: { label: "兑付覆盖率的说明", content: <><p>可用储备 ÷ 应付款，加载那一刻的数，不随周期变。</p>{coverageUnavailable && <p>{coverageNote}</p>}</> },
       },
       {
         key: "due7Total",
@@ -885,7 +885,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
     : "";
   const treasuryName = findByPath(TREASURY_PAGE)?.l2.name ?? "资金储备与应付款";
   const coveragePanel = (
-    <Panel title="兑付覆盖率" sub={`读取那一刻 · 红线 ${pctText(redLine)} · 健康线 ${pctText(healthyLine)}`}
+    <Panel title="兑付覆盖率" sub={`加载那一刻 · 红线 ${pctText(redLine)} · 健康线 ${pctText(healthyLine)}`}
       explain={<><p>可用储备 ÷ 应付款，和「{overviewName}」同一个数，不随报表周期变。</p><p>红线和健康线在「{overviewName}」设置，这页只读。</p></>}>
       <div className="rd-stack">
         {coverageUnavailable
@@ -920,7 +920,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
     </Panel>
   );
   const liabilityPanel = (
-    <Panel title="九类应付款" sub={`读取那一刻 · 合计 ${usdt(liabilityTotal, moneyDigits)}`}
+    <Panel title="九类应付款" sub={`加载那一刻 · 合计 ${usdt(liabilityTotal, moneyDigits)}`}
       explain={<><p>和「{treasuryName}」「{overviewName}」同一套九类、同一组数。条长按金额，百分比是占九类合计的比例。</p>{valuationUnavailable && <p>{VALUATION_NOTE}</p>}</>}>
       <LiabilityBars rows={liabilities} total={liabilityTotal} />
     </Panel>
@@ -928,7 +928,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
 
   /* ---------------- 接下来要付多少 ---------------- */
   const duePanel = (
-    <Panel title="接下来要付多少" sub="从今天（业务日）起 · 读取那一刻的预测"
+    <Panel title="接下来要付多少" sub="从今天（业务日）起 · 加载那一刻的预测"
       explain={<><p>数字取自「{treasuryName}」的到期预测，只算提现、质押奖励利息、创世节点收益三类；其余应付款不在到期里。</p><p>UVT 锁仓要 24 个月后才到期，不在这里。哪几类计入、质押利息怎么摊，按「{treasuryName}」的预测设置。</p></>}>
       <div className="rd-split" data-even="">
         <div className="rd-stack">

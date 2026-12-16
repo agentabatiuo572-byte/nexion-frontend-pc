@@ -25,7 +25,7 @@ import { useAdminAuth } from "@/lib/store/admin-auth";
 export const F3_PAYOUT_KEYS: readonly F3PayoutControlKey[] = [F3_AUTO_SETTLE_KEY, F3_PLATFORM_CAP_PCT_KEY];
 export const F3_PAYOUT_NAMES: Record<F3PayoutControlKey, string> = { [F3_AUTO_SETTLE_KEY]: "自动发放", [F3_PLATFORM_CAP_PCT_KEY]: "全平台封顶比例" };
 const SUPER = "另一位超级管理员";
-const QUEUE_UNREAD = "审批队列没有完整读到，请重试读取后再调整。";
+const QUEUE_UNREAD = "审批队列没有完整读到，请重试后再调整。";
 const PENDING_UNVERIFIED = "可能存在待批单，读不到审批队列。";
 
 /** 后端给的百分数文字去掉末尾 0，不舍入：33.333300 → 33.3333%。 */

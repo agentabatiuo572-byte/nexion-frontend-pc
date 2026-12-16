@@ -136,7 +136,7 @@ function reportScopeParts(value: string, reportType?: string): ScopeParts {
 /** 任务表的范围格：读不出的写「范围读不出」，原文收进问号里的技术信息。 */
 function ScopeCell({ scope, reportType }: { scope: string; reportType: string }) {
   const parts = reportScopeParts(scope, reportType);
-  if (parts.raw) return <span className="l5-scope-unread">范围读不出<Explain label="技术信息" content={<><p>技术信息：排查时把下面这段发给技术同事。</p><p data-mono="">{parts.raw}</p></>} /></span>;
+  if (parts.raw) return <span className="l5-scope-unread">范围读不出<Explain label="技术信息" content={<><p>技术信息：联系值班人员排查时，把下面这段发给对方。</p><p data-mono="">{parts.raw}</p></>} /></span>;
   return <Cell main={parts.main} sub={parts.sub} title={reportScopeText(scope, reportType)} />;
 }
 
@@ -937,7 +937,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
         ? <BlockState state="loading" title="正在加载导出任务、统计和规则…" detail={canCreateSomething ? createBlocked : undefined} />
         : ctx.biError
           ? <BlockState state="error" title="导出数据加载失败" detail={`${ctx.biError} 创建和下载先关着。`} onRetry={() => void ctx.reloadBi?.()} />
-          : <BlockState state="empty" title="这次没有读到导出数据" detail="请重新加载；仍然没有，请把情况告诉技术同事。" onRetry={() => void ctx.reloadBi?.()} />}
+          : <BlockState state="empty" title="这次没有读到导出数据" detail="请重新加载；仍然没有，请联系值班人员。" onRetry={() => void ctx.reloadBi?.()} />}
       {canCreateSomething && createPanel}
     </>
   );

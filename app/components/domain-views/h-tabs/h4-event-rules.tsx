@@ -188,7 +188,7 @@ export default function H4EventRules({ ctx, eventContent, requiredLanguages = OP
         ctx.openActionConfirm(null);
       },
       renderNotice: readLatest => <Notice tone="warn" title="最新读取里没有这项活动"
-        action={<Button size="sm" onClick={readLatest}>读取最新列表</Button>}>你填的内容没有提交。</Notice>,
+        action={<Button size="sm" onClick={readLatest}>加载最新列表</Button>}>你填的内容没有提交。</Notice>,
     });
     const compareLatest = (latest: EventRuleView) => {
       setSelected(latest); setDraft(next);
@@ -510,7 +510,7 @@ export default function H4EventRules({ ctx, eventContent, requiredLanguages = OP
                     ...vouchers.map(v => ({ value: v.id, label: `${v.name} · ${v.id} · 减免 ${v.percent}%${v.status !== "active" ? " · 已停用" : ""}`, disabled: v.status !== "active" })),
                   ]} />
                 </Field>
-                {voucherError && <Button size="sm" onClick={() => setVoucherRetry(value => value + 1)}>重试读取优惠券</Button>}
+                {voucherError && <Button size="sm" onClick={() => setVoucherRetry(value => value + 1)}>重试</Button>}
               </div>;
             }
             if (field.type === "regions") return <div key={field.key} className="h4-field" data-wide="">

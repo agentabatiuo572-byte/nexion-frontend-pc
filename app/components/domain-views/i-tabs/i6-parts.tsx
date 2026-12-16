@@ -222,8 +222,8 @@ export function courseFormMissing(spec: CourseSpec, state: CourseForm): Missing[
     const precisionError = courseRewardPrecisionError(state.reward);
     if (precisionError) missing.push({ key: "reward", text: precisionError });
     if (!Number.isFinite(reward)) missing.push({ key: "reward", text: "奖励数值" });
-    if (spec.rewardMin != null && i6DecimalCompare(state.reward, spec.rewardMin) === -1) missing.push({ key: "reward", text: `奖励 ≥ ${spec.rewardMin}` });
-    if (spec.rewardMax != null && i6DecimalCompare(state.reward, spec.rewardMax) === 1) missing.push({ key: "reward", text: `奖励 ≤ ${spec.rewardMax}` });
+    if (spec.rewardMin != null && i6DecimalCompare(state.reward, spec.rewardMin) === -1) missing.push({ key: "reward", text: courseRewardRangeError(spec) });
+    if (spec.rewardMax != null && i6DecimalCompare(state.reward, spec.rewardMax) === 1) missing.push({ key: "reward", text: courseRewardRangeError(spec) });
   }
   const quizCount = Number(state.quizCount || 0);
   if (!Number.isInteger(quizCount) || quizCount < 1) missing.push({ key: "quizCount", text: "至少一道测验题" });

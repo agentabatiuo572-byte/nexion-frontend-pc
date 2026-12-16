@@ -34,7 +34,7 @@ export class ConfirmReadConflict extends Error {
     preserveReason?: boolean;
     /** 读取失败时，先隐藏依赖这份数据的对照。 */
     hideComparison?: boolean;
-    /** 确认按钮灰着时的原因；不传写「请先读取最新」。 */
+    /** 确认按钮灰着时的原因；不传写「请先加载最新」。 */
     disabledReason?: string;
   }, message = "H4_REFRESH_REQUIRED", /** 对象状态变了或已不在：框里只留提示和「取消」，不再显示过期的改动和理由框。 */ public readonly final = false,
     /** 最新对照已显示，可以保留输入并直接重新确认。 */ public readonly latestShown = false) {

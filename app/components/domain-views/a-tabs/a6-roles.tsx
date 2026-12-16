@@ -531,7 +531,7 @@ export default function A6Roles() {
       } catch (error) {
         if (error instanceof ConfirmReadConflict) throw error;
         if (isPermissionDenied(error) || getRecord()) clearEditor();
-        if (!isPermissionDenied(error)) setToast(displayAdminError(error));
+        // 提交失败时确认框还开着，原因由框写在框里，不再弹页面提示（VS-105）；没权限由确认框关框提示。
         throw error;
       }
       finally { if (!recovery && saved && !commands.saved(saved.commandKey)) saved = undefined; }

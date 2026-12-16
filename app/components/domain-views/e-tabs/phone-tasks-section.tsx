@@ -234,7 +234,7 @@ export function PhoneTasksSection({ ctx }: { ctx: EViewCtx }) {
             if (explicitRejectionCode(error) !== "SIMULATED_TASK_POLICY_VERSION_CONFLICT") throw error;
             setConfirm(null);setForm(null);
             const { taskCatalogReady } = await ctx.refreshE2();
-            ctx.toast(taskCatalogReady ? "任务已更新，请从列表重新编辑。" : "任务已更新，读取最新值失败，请刷新后重新编辑。");
+            ctx.toast(taskCatalogReady ? "任务已更新，请从列表重新编辑。" : "任务已更新，加载最新值失败，请刷新后重新编辑。");
             return;
           }
         }

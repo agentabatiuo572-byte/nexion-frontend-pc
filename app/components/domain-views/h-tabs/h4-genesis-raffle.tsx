@@ -358,7 +358,7 @@ export default function H4GenesisRaffle({ ctx, readback, onApprovalCompleted, co
   const overlappingRemoval = (removed: string[], other: "latest" | "mine", changed: "changedByOther" | "changedByMe") =>
     removed.some(id => prizeAt(id, other) && prizeFields(id).some(field => field[changed]));
   const mergeBlockedReason = overlappingRemoval(structureChanges.mine.removed, "latest", "changedByOther") || overlappingRemoval(structureChanges.latest.removed, "mine", "changedByMe")
-    ? "同一个奖项一边被删除、一边被修改，不能合并。关闭后读取最新一期，再重新编辑。"
+    ? "同一个奖项一边被删除、一边被修改，不能合并。关闭后加载最新一期，再重新编辑。"
     : saveBlocked || base?.status === "OPEN" && compareGroups.some(group => group.byMe && (group.key !== "enabled" || enabled)) ? "这一期不能再改" : undefined;
   // Latest configuration plus only the draft's changed fields, matched by prize id.
   const mergeConflict = () => {

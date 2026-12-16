@@ -69,7 +69,7 @@ const RANGE_INPUT_WIDTH = { width: "calc(23ch + 56px)" };
 /** 只在范围这条命令里换说法（PLAN §3c #10）；课程草稿冲突的原中文不动。 */
 export const RANGE_CONFLICT_TEXT = "单课奖励范围刚被别人改过，这次没有修改。加载最新后再核对。";
 /** 放宽申请结果未知、直接修改结果未知时框里的提示（03 ⑤⑥），由共用确认框的结果未知分支显示。 */
-export const RANGE_RETRY_CONFLICT_TEXT = "单课奖励范围已变化，按原操作重试被拒绝。请核对原操作的结果，再到「待处理的课程操作」点「核实后解除」。";
+export const RANGE_RETRY_CONFLICT_TEXT = "单课奖励范围已变化，按原操作重试被拒绝。请核实原操作的结果，再到「待处理的课程操作」点「核实后解除」。";
 export const RANGE_UNKNOWN_DIRECT_TEXT = "没收到结果，不确定改了没有。点「按原操作重试」会原样再发一次，不会改两次。";
 /** 直接修改按原操作重发后结果仍未知（OP-93、OP-95 乙档）：说清这次已发出、还没确认、下一步，行面不和点之前一样。 */
 export const rangeRetryUnknownText = (canReadA2: boolean) => `已按原操作重发，结果还是没确认。可以再点「按原操作重试」，不会改两次${canReadA2 ? "；也可以到操作记录与审批核对" : ""}。`;

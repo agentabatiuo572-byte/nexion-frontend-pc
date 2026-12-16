@@ -230,7 +230,7 @@ export function G1Staking() {
           : (
             <>
               <Conclusion state="unknown">质押数据没读到，这页现在没有判断</Conclusion>
-              <BlockState state="error" title="质押数据加载失败" detail={error || "没有收到数据，请重试；一直失败请联系值班同事。"} onRetry={() => void reload()} />
+              <BlockState state="error" title="质押数据加载失败" detail={error || "没有收到数据，请重试；一直失败请联系值班人员。"} onRetry={() => void reload()} />
             </>
           )}
       </RdPage>
@@ -363,7 +363,7 @@ export function G1Staking() {
                     <RatioBar label="占全部锁定本金" value={pool.lockedUsd} total={stats.usdtPoolUsd} tone="role-1"
                       valueText={`${usdtText(pool.lockedUsd)} USDT，共 ${usdtText(stats.usdtPoolUsd)} USDT`}
                       state={stats.usdtPoolUsd > 0 ? "ready" : "empty"} emptyText="没有锁定中的本金"
-                      invalidText="这一档的锁定金额比全部合计还大，数据对不上，联系值班同事" />
+                      invalidText="这一档的锁定金额比全部合计还大，数据对不上，联系值班人员" />
                     <dl className="rd-stat-rows">
                       <div className="rd-stat-row"><dt>参考年奖励率</dt><dd>{pool.apyDisplay}</dd></div>
                       <div className="rd-stat-row"><dt>提前解锁扣款</dt><dd>{pool.penalty}%</dd></div>

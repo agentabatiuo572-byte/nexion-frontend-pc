@@ -304,8 +304,8 @@ export function PlatformParamsRegistry() {
 
   const statusCell = (row: A5RegistryRow) => {
     if (row.usageStatus === "RETIRED" || row.canonicalKey === H5_RETIRED_KEY || row.canonicalKey === CONTINUITY_RETIRED_KEY) return <StatusTag tone="done" icon={Ban}>已停用</StatusTag>;
-    if (row.live && row.stale) return <StatusTag tone="warn">没读到实时值</StatusTag>;
-    if (row.live) return <StatusTag tone="neutral" icon={Activity}>实时读取</StatusTag>;
+    if (row.live && row.stale) return <StatusTag tone="warn">没加载到现在的值</StatusTag>;
+    if (row.live) return <StatusTag tone="neutral" icon={Activity}>打开页面时加载</StatusTag>;
     if (row.stale) return <StatusTag tone="warn">旧值已过期</StatusTag>;
     if (!rowValueEffective(row)) return <StatusTag tone="warn" explain={`这个值不合规，目前没有生效，请到「${ownerName(row)}」改正后重新保存。`}>未生效</StatusTag>;
     return <StatusTag tone="neutral" icon={CircleCheck}>已启用</StatusTag>;
@@ -344,7 +344,7 @@ export function PlatformParamsRegistry() {
       : Number.isFinite(Date.parse(row.updatedAt.replace(" ", "T"))) ? <>最近变更 <ListTime value={row.updatedAt} /></> : operatorCopyText(row.updatedAt);
     return (
       <ControlCard key={row.canonicalKey} title={name} icon={isGeo ? Globe2 : Power} tone={on ? "ok" : "warn"} attention={!on}
-        explain={[{ k: "这是什么", v: operatorCopyText(row.description) }, { k: "时间", v: "最近一次变更的时间，不是读取时间" }, { k: "参数键", v: row.canonicalKey }]}
+        explain={[{ k: "这是什么", v: operatorCopyText(row.description) }, { k: "时间", v: "最近一次变更的时间，不是加载时间" }, { k: "参数键", v: row.canonicalKey }]}
         status={<span className="a5-card-status">{status}<span className="a5-card-time">{changed}</span></span>}
         action={reach(row.ownerRoute)
           ? <Link className="rd-link a5-owner" href={row.ownerRoute} prefetch={false} aria-label={ownerLinkAccessibleName(row)}>{on ? "查看" : "去处理"}<ArrowUpRight size={12} aria-hidden /></Link>
@@ -411,7 +411,7 @@ export function PlatformParamsRegistry() {
                         <Th>当前值</Th>
                         <Th><Explain label="状态是什么意思" rows={[
                           { k: "已启用", v: "这条配置是启用状态、读得到；不代表业务已经在用它" },
-                          { k: "实时读取", v: "每次打开这页时现查的系统健康指标，这页不会自己刷新" },
+                          { k: "打开页面时加载", v: "系统健康指标，每次打开这页时检测一次，这页不会自己刷新" },
                           { k: "敏感信息", v: "只知道已配置，值已隐藏，不代表一定可用" },
                           { k: "已停用", v: "不再参与计算的旧参数，只能查看；H5 基础托管系数的值固定为 0" },
                         ]}>状态</Explain></Th>
