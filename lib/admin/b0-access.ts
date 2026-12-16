@@ -1,8 +1,9 @@
+import { supportHomeVersion } from "@/lib/nav/support-home";
 import { isSupportScopedReader } from "./session-role";
 
 /**
  * 今日概览各块要的读权限（B0 重构说明 5.7）。没有权限的块不出现，也不发请求。
- * 客服待跟进同时需要客服读取范围与可达的工作台（X03）。
+ * 客服版首页只需工作台查询读权；原概览的客服待跟进仍需工作台可达（X03）。
  */
 export const B0_BANK_REVIEW_PATH = "/finance/recon";
 export const B0_SUPPORT_TODO_PATH = "/service/overview";
@@ -13,8 +14,10 @@ export function b0Blocks(
   supportOverviewReachable: boolean,
   supportReadModes?: readonly string[],
   supportScopedReader?: boolean,
+  view?: string | null,
 ) {
   const has = (code: string) => authorities.includes(code);
+  const supportVersion = supportHomeVersion({ authorities, supportReadModes }, view);
   const supportScoped = isSupportScopedReader(supportScopedReader);
   const d1 = !supportScoped && has("finance_d1_read");
   const d2 = !supportScoped && has("finance_d2_read");
@@ -25,7 +28,8 @@ export function b0Blocks(
     j1: has("emergency_j1_read"),
     withdrawals: d2,
     approvals: has("platform_a2_read"),
-    support: supportOverviewReachable && Boolean(supportReadModes?.length)
+    supportHome: supportVersion === "PERSONAL" || supportVersion === "MANAGED" ? supportVersion : null,
+    support: supportOverviewReachable && supportVersion === "ALL"
       && (has("service_m1_read") || has("service_m3_read")),
     // 客服的订单进度读权按客服范围看订单（后端 B183），不带出全平台销售额（后端 B184）。
     sales: salesDetail || has("overview_b0_sales_read") || (has("device_e4_read") && !supportScoped),
@@ -62,7 +66,7 @@ export function canReadHomeDailyReport(netDeposits: boolean, menuCodes: readonly
 
 /** 看得到待处理或经营数的账号，打开就有今天的事，登录后落今日概览（Q-20）。 */
 export function b0HasDailyWork(blocks: B0Blocks, canReachBankReview = false) {
-  return blocks.fund || blocks.j1 || blocks.withdrawals || blocks.approvals || blocks.support
+  return blocks.fund || blocks.j1 || blocks.withdrawals || blocks.approvals || !!blocks.supportHome || blocks.support
     || blocks.sales || blocks.newUsers || blocks.netFlow || blocks.devices
     || blocks.exchangeQueue || blocks.referralRewards || blocks.promotionRewards
     || (blocks.bankManualReview && canReachBankReview);

@@ -34,6 +34,8 @@ import { teamReadFailure } from "@/lib/admin/team-members-client";
 import { inviteesDenial } from "@/lib/admin/invitees-client";
 import { createTeamVisit } from "./detail-team-visit";
 import { teamTabType } from "@/lib/nav/team-analysis";
+import { supportHomeReturnHref } from "@/lib/nav/support-home";
+import { useCanSeeHome } from "@/app/components/shell/console-menu";
 import { returnFromProfile } from "./team/analysis-visit";
 import { useDetailTeam } from "./use-detail-team";
 import { DetailTeamSection } from "./detail-team-section";
@@ -962,13 +964,16 @@ export default function UserDetailPage() {
   const parentDetail = parentRoute && reach(returnPath, supportScope ? ["service_m1_read", "service_m3_read"] : "user_c1hub_read");
   const analysisRoute = teamTabType(returnPath);
   const fromAnalysis = analysisRoute === (supportScope ? "customerTeam" : "userTeam") && reach(returnPath);
-  const returnTo = fromAnalysis ? requestedReturnTo
+  const canSeeHome = useCanSeeHome();
+  const home = supportScope && canSeeHome && !conversationNo && supportHomeReturnHref(requestedReturnTo);
+  const returnTo = home || (fromAnalysis ? requestedReturnTo
     : parentRoute || analysisRoute ? parentDetail ? requestedReturnTo : supportScope ? "/service/overview" : "/users/search"
     : supportScope ? conversationNo ? `/service/sessions?conversationNo=${encodeURIComponent(conversationNo)}` : supportReturnPath(requestedReturnTo) ?? "/service/overview"
-    : sourceReturnLabel || returnPath === "/users/search" || returnPath.startsWith("/users/search/") ? requestedReturnTo : "/users/search";
-  const returnLabel = fromAnalysis ? "返回团队分析" : parentDetail ? supportScope ? "返回完整客户档案" : "返回用户详情"
+    : sourceReturnLabel || returnPath === "/users/search" || returnPath.startsWith("/users/search/") ? requestedReturnTo : "/users/search");
+  const returnLabel = home ? "返回今日概览" : fromAnalysis ? "返回团队分析" : parentDetail ? supportScope ? "返回完整客户档案" : "返回用户详情"
     : supportScope ? conversationNo && !parentRoute ? "返回原会话" : "返回工作台" : sourceReturnLabel ?? "返回用户列表";
-  const back = <Link href={returnTo} prefetch={false} onNavigate={fromAnalysis && session
+  const back = returnTo === "/service/overview" && !reach(returnTo, "service_m1_read") ? undefined
+    : <Link href={returnTo} prefetch={false} onNavigate={fromAnalysis && session
     ? () => returnFromProfile(session.adminId, pathname, returnTo) : undefined}><ArrowLeft size={14} aria-hidden /> {returnLabel}</Link>;
   const pageName = supportScope ? "完整客户档案" : "用户详情";
   const selectedTab = parseDetailTab(searchParams?.get("tab") ?? searchParams?.get("section"));

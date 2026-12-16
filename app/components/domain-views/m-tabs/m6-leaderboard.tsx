@@ -427,7 +427,7 @@ export function M6Leaderboard() {
   const board = query.board, ready = !!data;
   const denied = !allowed || deniedIdentity === identity;
   /** 看不到榜单时给一个去处（ST-38「返回有权限的页面」，和外壳的无权限页同一个落点）。 */
-  const landing = session ? defaultConsolePath(session.role, domains, session.authorities, undefined, session.supportScopedReader) : null;
+  const landing = session ? defaultConsolePath(session.role, domains, session.authorities, session.supportReadModes, session.supportScopedReader) : null;
   const reload = () => {
     if (!allowed || reading) return;
     rejectedVersion.current = undefined;
