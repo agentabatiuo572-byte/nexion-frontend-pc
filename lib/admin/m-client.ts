@@ -477,6 +477,12 @@ export type MSupportAgent = {
   assignedUserCount: number;
   avatarAssetId?: string;
   avatarVersion?: number;
+  /** 由接线收紧：后端返回的 IM 工具（TELEGRAM / WHATSAPP / OTHER / null）。 */
+  imTool?: "TELEGRAM" | "WHATSAPP" | "OTHER" | null;
+  /** 由接线收紧：后端返回的 IM 完整链接（null 表示未填）。 */
+  imLink?: string | null;
+  /** 由接线收紧：当前操作者是否允许编辑这位客服的 IM 工具和链接。 */
+  imEditable?: boolean;
   version: number;
   updatedAt?: string;
 };

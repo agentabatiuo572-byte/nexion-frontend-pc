@@ -1,0 +1,89 @@
+/* 开发样张页外壳布局（/dev-preview/m5-im），仅用 --rd-* 令牌。 */
+.m5im-pv-root {
+  min-height: 100vh;
+  background: var(--rd-bg);
+  color: var(--rd-ink);
+  font-family: var(--rd-font);
+}
+
+.m5im-pv-bar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 10px 24px;
+  border-bottom: 1px solid var(--rd-border);
+  background: var(--rd-surface);
+}
+
+.m5im-pv-bar-left,
+.m5im-pv-bar-right {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.m5im-pv-title {
+  font-size: var(--rd-text-aux);
+  font-weight: var(--rd-weight-semibold);
+  color: var(--rd-ink);
+}
+
+.m5im-pv-code {
+  font-family: var(--rd-font-mono);
+  font-size: var(--rd-text-axis);
+  color: var(--rd-ink-3);
+}
+
+.m5im-pv-canvas {
+  max-width: 1520px;
+  margin: 0 auto;
+  padding: var(--rd-page-pad) var(--rd-page-pad) 48px;
+}
+
+.m5im-pv-stack {
+  display: grid;
+  gap: var(--rd-section-gap);
+  min-width: 0;
+}
+
+.m5im-pv-toast {
+  position: fixed;
+  top: 72px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 80;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 18px;
+  border: 1px solid var(--rd-border-strong);
+  border-radius: 10px;
+  background: var(--rd-surface);
+  box-shadow: var(--rd-shadow-float);
+  font-size: var(--rd-text-body);
+  line-height: var(--rd-lh-body);
+  color: var(--rd-ink);
+}
+
+.m5im-pv-toast[data-tone="ok"] > svg {
+  color: var(--rd-emerald);
+}
+
+.m5im-pv-toast[data-tone="error"] > svg {
+  color: var(--rd-rose);
+}
+
+.m5im-pv-toast[data-tone="warn"] > svg {
+  color: var(--rd-amber);
+}
+
+.m5im-pv-root .rd-modal,
+.m5im-pv-root .rd-scrim {
+  animation: none !important;
+}

@@ -26,6 +26,7 @@ import "./m1-personal-workbench.css";
 import { SupportBulkComposer } from "./support-bulk-composer";
 import { SupportAvatar, advisorAvatarPath } from "./support-avatar";
 import { SelfAvatarEditor } from "./self-avatar-editor";
+import { SelfImBar, type SelfImState } from "./m-im-views";
 import { SelfInviteCodeBar } from "./m1-invite-code";
 import { M1CustomerFunds } from "./m1-customer-funds";
 import { readTransferTargets } from "./m1-customer-transfer";
@@ -218,7 +219,7 @@ const HISTORY_STATES: Record<string, string> = { OPEN: "进行中", SUCCEEDED: "
 const HISTORY_KINDS: Record<string, string> = { EXECUTION: "主动联系", MAINTENANCE_EXECUTION: "主动联系", CYCLE: "维护周期", MAINTENANCE_CYCLE: "维护周期" };
 function historyLabel(value: string, labels: Record<string, string>): string { return labels[value] ?? "记录未同步"; }
 function customerName(row: SupportCustomer): string { return operatorNicknameText(row.displayName || "") || m1CustomerCode(row.customerId); }
-export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewChange, primarySummary, navigation, active = true, onInvitationProjection, onBrowseCustomers, onTransfer, transferRevision = 0 }: { permission: Permission; ctx: MCtx; teamList: ReturnType<typeof useM1Team>; view: PersonalWorkbenchView; onViewChange: (view: PersonalWorkbenchView) => void; primarySummary?: ReactNode; navigation?: ReactNode; active?: boolean; onInvitationProjection?: (available: boolean) => void; onBrowseCustomers?: (filter: Exclude<SupportCustomerFilter, "WITHDRAWING">) => void; onTransfer?: (customerId: string) => void; transferRevision?: number }) {
+export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewChange, primarySummary, navigation, active = true, onInvitationProjection, onBrowseCustomers, onTransfer, transferRevision = 0, selfIm }: { permission: Permission; ctx: MCtx; teamList: ReturnType<typeof useM1Team>; view: PersonalWorkbenchView; onViewChange: (view: PersonalWorkbenchView) => void; primarySummary?: ReactNode; navigation?: ReactNode; active?: boolean; onInvitationProjection?: (available: boolean) => void; onBrowseCustomers?: (filter: Exclude<SupportCustomerFilter, "WITHDRAWING">) => void; onTransfer?: (customerId: string) => void; transferRevision?: number; selfIm?: { state: SelfImState; onRetry?: () => void } }) {
   const router = useRouter();
   const reach = useReach();
   const session = useAdminAuth((state) => state.session);
@@ -857,11 +858,19 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
     // 回到资料视图后焦点回「查看详情」（OP-46）。
     window.setTimeout(() => document.querySelector<HTMLElement>(".m1-drawer-main [data-ps-detail]")?.focus(), 0);
   };
-  // 本人一栏（头像、姓名、更换本人头像、我的邀请码）：专属客服在首页，主管兼客服在「我的客户」顶部，同一块（01 PG-15：本人设置不放页头）。
+  const copySelfIm = (link: string) => {
+    void navigator.clipboard.writeText(link).then(
+      () => ctx.toast("已复制 IM 链接", "success"),
+      () => ctx.toast("复制失败，请手动选中链接复制", "error"),
+    );
+  };
+  // 本人一栏（头像、姓名、更换本人头像、我的 IM 工具和链接、我的邀请码）：专属客服在首页，主管兼客服在「我的客户」顶部，同一块（01 PG-15：本人设置不放页头）。
+  // TODO(codex-wiring): 接入 GET /api/admin/platform/accounts/self/avatar 的 IM 读状态与重试后传入 selfIm（loading / error / empty / ready），勿用名册或头像 null 替代。
   const identity = <section className="m1-identity" aria-label="本人"><div className="m1-identity-line"><SupportAvatar name={(selfAgent?.name ?? operatorName) || "本人专属客服"} path={selfAvatarSnapshot ? selfAvatarSnapshot.assetId ? "/api/admin/platform/accounts/self/avatar/content" : undefined : selfAgent?.avatarAssetId && adminId ? advisorAvatarPath(adminId) : undefined} version={selfAvatarSnapshot?.avatarVersion ?? selfAgent?.avatarVersion ?? undefined} />
       <strong>{(selfAgent?.name ?? operatorName) || "本人账号"}</strong><StatusTag tone="neutral" icon={Headset}>专属客服</StatusTag>
       <SelfAvatarEditor name={selfAgent?.name ?? (operatorName || "本人账号")} ctx={ctx} onChanged={setSelfAvatarSnapshot} onSnapshot={setSelfAvatarSnapshot} />
     </div>
+    {selfIm && <SelfImBar state={selfIm.state} role={permission === "agent" ? "agent" : "supervisor"} onCopy={copySelfIm} onRetry={selfIm.onRetry} />}
     <Fold title="我的邀请码" summary="生成、重置与分享" explain="注册时使用客服码建立专属客服绑定。重置会作废旧码，已有绑定保留。"><SelfInviteCodeBar key={sessionKey} toast={ctx.toast} /></Fold></section>;
   return <section className="m1-personal" data-proof="s5a-workbench">
     <RecoveryPanel title={recoveryTitle(pendingRecords.length)} explainLabel="结果未知怎么处理" explain="维护调整发出后没收到明确结果，可能已经生效。先查询原操作；查到前这位客户不能再调整维护。" items={pendingRecords.map(record => ({ key: record.commandKey, createdAt: record.createdAt,

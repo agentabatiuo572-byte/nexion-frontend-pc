@@ -743,23 +743,31 @@
 .m5-pending-note { grid-column: 1 / -1; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-2); }
 
 /* 客服接待名册 */
-.m5-page .m5-roster th.m5-col-state { width: 132px; }
-.m5-page .m5-roster th.m5-col-served { width: 36%; }
-.m5-page .m5-roster th.m5-col-cap { width: 112px; }
-.m5-page .m5-roster th.m5-col-tags { width: 15%; }
+.m5-page .m5-roster { min-width: 1120px; }
+.m5-page .m5-roster th.m5-col-agent { width: 206px; min-width: 184px; }
+.m5-page .m5-roster th.m5-col-state { width: 128px; }
+.m5-page .m5-roster th.m5-col-served { min-width: 240px; }
+.m5-page .m5-roster th.m5-col-cap { width: 108px; }
+.m5-page .m5-roster th.m5-col-tags { width: 124px; }
+.m5-page .m5-roster th.m5-col-im { width: 214px; }
+.m5-page .m5-roster th.m5-col-op { width: 128px; }
 .m5-page .m5-agent { display: flex; align-items: center; gap: var(--rd-space-3); min-width: 0; }
 .m5-page .m5-agent-text { display: grid; min-width: 0; }
 .m5-page .m5-agent-name { font-weight: var(--rd-weight-medium); color: var(--rd-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .m5-page .m5-agent-text .rd-note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .m5-page .m5-tags, .m5-page .m5-served { display: flex; flex-wrap: wrap; align-items: center; gap: var(--rd-space-1); }
+.m5-page .m5-served { max-width: 420px; }
 .m5-page .m5-served-count { margin-right: var(--rd-space-1); }
 .m5-page .m5-more { font-size: var(--rd-text-aux); color: var(--rd-text-3); }
 .m5-page .m5-chip { display: inline-flex; align-items: center; gap: var(--rd-space-1); max-width: 100%; height: 22px; padding: 0 var(--rd-space-2); border-radius: var(--rd-radius-tag); background: var(--rd-panel-inner); color: var(--rd-text-2); font-size: var(--rd-text-aux); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .m5-page .m5-chip [data-mono] { color: var(--rd-text-3); }
 .m5-page .m5-served-count, .m5-page .m5-cap { font-variant-numeric: tabular-nums; color: var(--rd-text); }
 .m5-page .m5-served-count[data-empty], .m5-page .m5-cap[data-empty] { color: var(--rd-text-3); }
-.m5-page .m5-roster td:first-child { min-width: 200px; }
-@media (max-width: 1180px) { .m5-page .m5-roster th.m5-col-tags, .m5-page .m5-roster td:nth-child(5) { display: none; } .m5-page .m5-roster .m5-chip [data-mono] { display: none; } .m5-page .m5-roster td:first-child { min-width: 180px; } }
+.m5-page .m5-roster td:first-child { min-width: 184px; }
+.m5-im-cell { display: grid; gap: 1px; min-width: 0; max-width: 214px; }
+.m5-im-tool { font-size: var(--rd-text-body); line-height: 20px; font-weight: var(--rd-weight-semibold); color: var(--rd-ink); white-space: nowrap; }
+.m5-im-link { display: block; font-family: var(--rd-font-mono); font-size: var(--rd-text-aux); line-height: 19px; color: var(--rd-ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.m5-im-none { display: inline; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-ink-3); white-space: nowrap; }
 
 /* 话术与模板 */
 .m5-page .m5-content-table th.m5-col-id { width: 268px; }
@@ -777,12 +785,51 @@
 .m5-profile-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--rd-space-6); align-items: start; }
 .m5-profile-grid > .rd-check-group .rd-check-grid { grid-template-columns: minmax(0, 1fr); }
 .m5-tag-checks .rd-check-grid { display: flex; flex-wrap: wrap; gap: var(--rd-space-2) var(--rd-space-4); }
-/* 接单设置「同时接待上限」：不限 / 设上限 和数字框排一行，和弹窗里表单的选项底槽同一个样子，高度对齐 44 的数字框。 */
+/* 接待设置「同时接待上限」：不限 / 设上限 和数字框排一行，和弹窗里表单的选项底槽同一个样子，高度对齐 44 的数字框。 */
 .m5-cap-mode .rd-segs { gap: 2px; padding: 2px; border-radius: var(--rd-radius-control); background: var(--rd-bg); }
 .m5-cap-mode .rd-seg { height: calc(var(--rd-control-h-lg) - 4px); }
 .m5-cap-mode .rd-seg[aria-checked="true"] { background: var(--rd-control); }
 :root[data-theme="light"] .m5-cap-mode .rd-segs { background: var(--rd-control); box-shadow: inset 0 0 0 1px var(--rd-line); }
 :root[data-theme="light"] .m5-cap-mode .rd-seg[aria-checked="true"] { background: var(--rd-panel); box-shadow: 0 0 0 1px var(--rd-line-strong); }
+
+/* 客服接待设置弹窗 · IM 工具和链接区 */
+.m5-im-section { border-top: 1px solid var(--rd-border); padding-top: var(--rd-space-4); display: grid; gap: 10px; min-width: 0; }
+.m5-im-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
+.m5-im-title { font-size: var(--rd-text-body); line-height: var(--rd-lh-body); font-weight: var(--rd-weight-semibold); color: var(--rd-ink); }
+.m5-im-was { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: 6px; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-ink-3); min-width: 0; }
+.m5-im-was b { font-weight: var(--rd-weight-semibold); color: var(--rd-ink-2); }
+.m5-im-was-link { font-family: var(--rd-font-mono); font-size: var(--rd-text-aux); color: var(--rd-ink-2); overflow-wrap: anywhere; }
+.m5-im-act { margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: var(--rd-space-2); }
+.m5-im-ctl { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
+.m5-im-ctl.is-locked { align-items: flex-start; }
+.m5-im-ctl.is-locked .m5-im-sublabel { line-height: var(--rd-control-h); }
+.m5-im-sublabel { font-size: var(--rd-text-aux); color: var(--rd-ink-3); white-space: nowrap; flex: none; }
+/* IM 分段：外 32 内 28，不复用大号上限底槽 */
+.m5-im-segs { flex: none; display: inline-flex; }
+.m5-im-segs .rd-segs { gap: 2px; padding: 2px; border-radius: var(--rd-radius-control); background: var(--rd-seg-track); }
+:root[data-theme="light"] .m5-im-segs .rd-segs { background: var(--rd-surface-hover); box-shadow: inset 0 0 0 1px var(--rd-border); }
+.m5-im-segs .rd-seg { height: 28px; padding: 0 12px; font-size: var(--rd-text-aux); border-radius: 7px; }
+.m5-im-segs .rd-seg[aria-checked="true"] { background: var(--rd-seg-active-bg); color: var(--rd-seg-active-fg); font-weight: var(--rd-weight-semibold); box-shadow: 0 0 0 1px var(--rd-border-strong), var(--rd-seg-shadow); }
+.m5-im-link-col { flex: 1 1 auto; min-width: 0; display: grid; gap: 6px; }
+.m5-im-input.rd-input { width: 100%; height: var(--rd-control-h); padding: 0 10px; font-family: var(--rd-font-mono); font-size: var(--rd-text-aux); line-height: var(--rd-control-h); }
+.m5-im-input.rd-input::placeholder { font-family: var(--rd-font); color: var(--rd-ink-3); }
+.m5-im-input.rd-input:disabled { background: var(--rd-surface-subtle); border-color: transparent; box-shadow: none; color: var(--rd-ink-2); }
+.m5-im-input.rd-input.is-warn { border-color: var(--rd-amber-bar); box-shadow: inset 0 0 0 1px var(--rd-amber-bar); }
+.m5-im-frozen { flex: 1 1 auto; min-width: 0; display: block; min-height: var(--rd-control-h); padding: 6px 10px; border-radius: var(--rd-radius-control); background: var(--rd-surface-subtle); font-family: var(--rd-font-mono); font-size: var(--rd-text-aux); line-height: 20px; color: var(--rd-ink); white-space: normal; overflow-wrap: anywhere; word-break: break-all; }
+.m5-im-help { font-size: var(--rd-text-aux); line-height: 20px; color: var(--rd-ink-3); }
+.m5-im-err { display: flex; align-items: flex-start; gap: 6px; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); font-weight: var(--rd-weight-medium); color: var(--rd-amber); }
+.m5-im-err > svg { flex: none; margin-top: 4px; }
+.m5-im-inote { display: flex; align-items: flex-start; gap: var(--rd-space-2); padding: 10px 12px; border-radius: 10px; background: var(--rd-amber-soft); font-size: var(--rd-text-body); line-height: var(--rd-lh-body); color: var(--rd-ink); }
+.m5-im-inote > svg { flex: none; margin-top: 3px; color: var(--rd-amber); }
+.m5-im-ro { display: grid; gap: 6px; padding: 12px 16px; border: 0; border-radius: var(--rd-r-tile); background: var(--rd-surface-subtle); }
+.m5-im-ro-row { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 12px; align-items: baseline; }
+.m5-im-ro-row > span:first-child { font-size: var(--rd-text-aux); color: var(--rd-ink-3); }
+.m5-im-ro-row b { font-size: var(--rd-text-body); font-weight: var(--rd-weight-semibold); color: var(--rd-ink); }
+.m5-im-ro-link { font-family: var(--rd-font-mono); font-size: var(--rd-text-aux); color: var(--rd-ink); overflow-wrap: anywhere; }
+.m5-im-ro-why { display: flex; align-items: flex-start; gap: var(--rd-space-2); margin-top: 2px; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); color: var(--rd-ink); }
+.m5-im-ro-why > svg { flex: none; margin-top: 4px; color: var(--rd-ink-3); }
+.m5-im-lock-row { display: flex; align-items: baseline; gap: 10px; padding: 8px 12px; border-radius: 8px; background: var(--rd-surface-subtle); font-size: var(--rd-text-body); line-height: var(--rd-lh-body); }
+.m5-im-lock-row b { font-weight: var(--rd-weight-semibold); color: var(--rd-ink); }
 
 /* 客服页里的用户编码一律等宽（TX-28）：客户表第二行、客户资料、会话右栏头部。 */
 .m-user-code { font-family: var(--rd-font-mono); }
