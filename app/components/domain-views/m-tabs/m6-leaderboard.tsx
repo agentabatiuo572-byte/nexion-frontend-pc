@@ -91,7 +91,7 @@ export function M6Leaderboard() {
   const oldest = calendar?.identity === identity ? calendar.oldest : undefined;
   const timeZone = previous?.businessZone ?? oldest?.businessZone ?? businessZone().zoneId;
   const zoneLabel = timeZone === businessZone().zoneId ? businessZone().label : timeZone === "Asia/Shanghai" ? "北京时间" : timeZone;
-  const rangeNeedsCalendar = !legacyOnly && (range.preset === "custom" || query.board !== "customers" && range.preset !== "thisMonth"
+  const rangeNeedsCalendar = !legacyOnly && query.board !== "customers" && (range.preset !== "thisMonth"
     || !!selectedMonth.current && (!previous || rangeConfirmed.current));
   const waitingCalendar = rangeNeedsCalendar && calendar?.identity !== identity;
   const keyForQuery = (query: LeaderboardQuery) => identity + "|" + JSON.stringify({ query, range, refresh, waitingCalendar, legacyOnly });
@@ -293,7 +293,7 @@ export function M6Leaderboard() {
       if (next.leaderboardContract && range.preset === "lastMonth" && next.rankMonth && needsStart(next.rankMonth)) {
         throw new LeaderboardRangeDataStartUnavailable();
       }
-      if (next.leaderboardContract && selectedMonth.current) {
+      if (next.leaderboardContract && next.board !== "customers" && selectedMonth.current) {
         const month = selectedMonth.current;
         const converted = next.selectableMonths.includes(month) ? rangeFromMonth(month, next.businessZone, dataStart?.day) : undefined;
         if (!converted) { resetRange(INVALID_ADDRESS); return; }
@@ -473,14 +473,16 @@ export function M6Leaderboard() {
   const clearSearch = () => { if (rereading) return; setKeyword(""); applySearch(); };
   // 新版数据的 self.gap 是本人和榜首（含并列第一）的差；旧版数据仍是和紧挨着的更高一档的差。
   const gap = data?.self.gap ?? null, legacyGap = data?.generation === "LEGACY";
+  const pendingMonth = !!selectedMonth.current && (!previous || rangeAvailable);
   const boardBlock = upgrading ? UPGRADING_EXPORT_REASON
     : readFailed ? "榜单没读到，重试成功后才能导出"
     : data?.refreshFailed ? "最新一版没有发布成功，发布成功后才能导出"
-    : data?.stale ? "榜单数据已过期，最新一版发布后才能导出" : undefined;
+    : data?.stale ? "榜单数据已过期，最新一版发布后才能导出"
+    : board === "customers" && pendingMonth ? "正在核对所选时间段…" : undefined;
   // 导出被挡后要等读到健康的一版才恢复（OP-128、PRD B258）：读取中沿用上一次读完时的原因，换榜单也一样。
   if (!reading) settledBlock.current = { identity, reason: boardBlock };
   const lastBlock = settledBlock.current?.identity === identity ? settledBlock.current.reason : undefined;
-  const verifyingMonth = rangeNeedsCalendar && (!!selectedMonth.current || range.preset === "lastMonth" && !dataStart);
+  const verifyingMonth = pendingMonth || rangeNeedsCalendar && range.preset === "lastMonth" && !dataStart;
   const exportBlocked = exportsPorts?.persona.exportBlocked ?? (reading
     ? lastBlock ?? (verifyingMonth ? "正在核对所选时间段…" : undefined)
     : boardBlock);
