@@ -213,28 +213,40 @@ function getPlaceholders(
     };
   }
 
+  const byAdvisor = targetType === "IM";
+  const page = targetType === "PAGE";
+  const button = {
+    zh: byAdvisor ? "例如：联系专属顾问" : page ? "例如：去看看" : "例如：联系专属客服",
+    en: byAdvisor ? "e.g. Contact your advisor" : page ? "e.g. Take a look" : "e.g. Contact support",
+    vi: byAdvisor ? "VD: Liên hệ cố vấn" : page ? "VD: Xem ngay" : "VD: Liên hệ hỗ trợ",
+  };
+  const advisorBody = {
+    zh: "例如：请联系你的专属顾问，领取奖励。",
+    en: "e.g. Contact your advisor to claim your reward.",
+    vi: "VD: Liên hệ cố vấn để nhận thưởng.",
+  };
   if (eventKey === "FIRST_PURCHASE") {
     return {
       zh: {
         title: "例如：首次购买成功",
         reward: "例如：新人购机礼",
-        body: "例如：设备已经发放到你的账户。",
-        note: "例如：有问题可以随时联系客服。",
-        buttonLabel: "例如：查看我的设备",
+        body: byAdvisor ? advisorBody.zh : "例如：设备已经发放到你的账户。",
+        note: byAdvisor ? "例如：顾问还能帮你解决设备离线、账单和资金等问题。" : "例如：有问题可以随时联系客服。",
+        buttonLabel: page ? "例如：查看我的设备" : button.zh,
       },
       en: {
         title: "e.g. First purchase complete",
         reward: "e.g. New buyer gift",
-        body: "e.g. Your device has been added.",
-        note: "e.g. Contact support any time.",
-        buttonLabel: "e.g. View my devices",
+        body: byAdvisor ? advisorBody.en : "e.g. Your device has been added.",
+        note: byAdvisor ? "e.g. Your advisor can also help with billing." : "e.g. Contact support any time.",
+        buttonLabel: page ? "e.g. View my devices" : button.en,
       },
       vi: {
         title: "VD: Mua hàng lần đầu thành công",
         reward: "VD: Quà cho người mua mới",
-        body: "VD: Thiết bị đã vào tài khoản.",
-        note: "VD: Liên hệ hỗ trợ bất cứ lúc nào.",
-        buttonLabel: "VD: Xem thiết bị của tôi",
+        body: byAdvisor ? advisorBody.vi : "VD: Thiết bị đã vào tài khoản.",
+        note: byAdvisor ? "VD: Cố vấn cũng hỗ trợ về hóa đơn." : "VD: Liên hệ hỗ trợ bất cứ lúc nào.",
+        buttonLabel: page ? "VD: Xem thiết bị của tôi" : button.vi,
       },
     };
   }
@@ -244,50 +256,49 @@ function getPlaceholders(
       zh: {
         title: "例如：首次提现已到账",
         reward: "例如：首提加赠礼包",
-        body: "例如：首笔提现已完成，有疑问可以随时找专属客服。",
-        note: "例如：有疑问可以随时找专属客服。",
-        buttonLabel: "例如：联系专属客服",
+        body: byAdvisor ? advisorBody.zh : page ? "例如：首笔提现已完成。" : "例如：首笔提现已完成，有疑问可以随时找专属客服。",
+        note: byAdvisor ? "例如：顾问还能帮你解决设备离线、账单和资金等问题。" : "例如：有疑问可以随时找专属客服。",
+        buttonLabel: button.zh,
       },
       en: {
         title: "e.g. First withdrawal complete",
         reward: "e.g. First withdrawal gift",
-        body: "e.g. Your first withdrawal is complete.",
+        body: byAdvisor ? advisorBody.en : "e.g. Your first withdrawal is complete.",
         note: "e.g. Reach out any time.",
-        buttonLabel: "e.g. Contact support",
+        buttonLabel: button.en,
       },
       vi: {
         title: "VD: Rút tiền lần đầu thành công",
         reward: "VD: Quà rút tiền lần đầu",
-        body: "VD: Lệnh rút đầu tiên đã hoàn tất.",
+        body: byAdvisor ? advisorBody.vi : "VD: Lệnh rút đầu tiên đã hoàn tất.",
         note: "VD: Liên hệ bất cứ khi nào bạn cần.",
-        buttonLabel: "VD: Liên hệ hỗ trợ riêng",
+        buttonLabel: button.vi,
       },
     };
   }
 
   const level = eventKey.replace("VRANK_", "");
-  const byAdvisor = targetType === "IM";
   return {
     zh: {
       title: `例如：恭喜成为 ${level} 用户`,
       reward: `例如：${level} 升级礼包`,
       body: byAdvisor ? `例如：请联系你的专属顾问，领取 ${level} 升级奖励。` : `例如：你已经升到 ${level}。`,
       note: byAdvisor ? "例如：顾问还能帮你解决设备离线、账单和资金等问题。" : "例如：有问题可以随时联系客服。",
-      buttonLabel: byAdvisor ? "例如：联系专属顾问" : targetType === "PAGE" ? "例如：去看看" : "例如：联系专属客服",
+      buttonLabel: button.zh,
     },
     en: {
       title: `e.g. You've reached ${level}`,
       reward: `e.g. ${level} upgrade gift pack`,
-      body: byAdvisor ? "e.g. Contact your advisor to claim your reward." : `e.g. You are now ${level}.`,
+      body: byAdvisor ? advisorBody.en : `e.g. You are now ${level}.`,
       note: byAdvisor ? "e.g. Your advisor can also help with billing." : "e.g. Contact support any time.",
-      buttonLabel: byAdvisor ? "e.g. Contact your advisor" : targetType === "PAGE" ? "e.g. Take a look" : "e.g. Contact support",
+      buttonLabel: button.en,
     },
     vi: {
       title: `VD: Chúc mừng bạn đã đạt ${level}`,
       reward: `VD: Gói quà nâng cấp ${level}`,
-      body: byAdvisor ? "VD: Liên hệ cố vấn để nhận thưởng." : `VD: Bạn đã lên ${level}.`,
+      body: byAdvisor ? advisorBody.vi : `VD: Bạn đã lên ${level}.`,
       note: byAdvisor ? "VD: Cố vấn cũng hỗ trợ về hóa đơn." : "VD: Liên hệ hỗ trợ bất cứ lúc nào.",
-      buttonLabel: byAdvisor ? "VD: Liên hệ cố vấn" : targetType === "PAGE" ? "VD: Xem ngay" : "VD: Liên hệ hỗ trợ",
+      buttonLabel: button.vi,
     },
   };
 }

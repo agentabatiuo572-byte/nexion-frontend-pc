@@ -1,5 +1,8 @@
 "use client";
 import { permName } from "@/lib/admin/rbac-labels";
+import { NOTICE_EVENT_KEYS, NOTICE_LANGUAGES, NOTICE_TEXT_FIELDS } from "@/lib/admin/i9-important-notice-contract";
+import { isSupportImTool } from "@/lib/admin/support-im";
+import { I9_EVENT_META, I9_FIELD_LABELS, I9_IM_TOOL_META, I9_LANG_LABELS, I9_TARGET_LABELS } from "../i-tabs/i9-editor";
 import { GIFT_CODE_GATE } from "@/lib/admin/j1-gates";
 import { BANK_WITHDRAW_ENABLE_OP } from "@/lib/admin/withdrawal-config-approval";
 import { approvalShownObject } from "@/lib/admin/a2-approval-summary";
@@ -920,6 +923,31 @@ const AUDIT_CONFIG_KEY_NAMES: Record<string, string> = {
   "platform.experience.interface_languages": "界面语言 · App 里可选", "platform.experience.operating_languages": "界面语言 · 发布时必填",
 };
 
+function contentAuditRows(changes: A2AuditLogRow["contentChanges"]): DiffRow[] {
+  if (!changes) return [];
+  const rows: DiffRow[] = [];
+  function text(field: string, value: unknown) {
+    if (field === "targetType" && (value === "PAGE" || value === "IM" || value === "SUPPORT_CHAT")) return I9_TARGET_LABELS[value];
+    if (field === "imTool" && isSupportImTool(value)) return I9_IM_TOOL_META[value].label;
+    if (field === "enabledAt" && typeof value === "string") return bizTime(value, value);
+    if (typeof value === "boolean") return value ? "已启用" : "已停用";
+    if (value === null || value === "") return "（留空）";
+    return typeof value === "string" || typeof value === "number" ? String(value) : "—";
+  }
+  function add(key: string, label: string, before: unknown, after: unknown) {
+    if (before !== undefined || after !== undefined) rows.push({ key, label, before: text(key, before), after: text(key, after) });
+  }
+  const labels = { version: "版本", enabled: "状态", enabledAt: "启用时间", validDays: "有效天数", targetType: "按钮去向", imTool: "IM 工具", imLink: "IM 链接", pageRoute: "站内页面" };
+  for (const [key, label] of Object.entries(labels)) add(key, label, changes.before[key], changes.after[key]);
+  // 长文案另记一条审计，主记录不含 content 时不推断为空。
+  const fieldOf = (value: unknown, key: string): unknown => value && typeof value === "object" ? (value as Record<string, unknown>)[key] : undefined;
+  for (const lang of NOTICE_LANGUAGES) {
+    const before = fieldOf(changes.before.content, lang), after = fieldOf(changes.after.content, lang);
+    for (const field of NOTICE_TEXT_FIELDS) add(`${lang}.${field}`, `${I9_LANG_LABELS[lang]}${I9_FIELD_LABELS[field]}`, fieldOf(before, field), fieldOf(after, field));
+  }
+  return rows;
+}
+
 /** 配置键、接口路径、页面编号、全大写或驼峰的代码：只给技术同事看，不当对象编号显示。 */
 const INTERNAL_OBJECT_ID = /^\/|^[A-Za-z][\w-]*(?:\.[\w-]+)+$|^[A-Z]+(?:_[A-Z0-9]+)*$|^[a-z0-9]+(?:_[a-z0-9]+)+$|^[a-z]+[A-Z]\w*$|^[A-M]\d{1,2}$/;
 
@@ -940,6 +968,11 @@ function logObject(l: A2AuditLogRow): { kind?: string; id?: string; raw?: string
     if (name !== l.obj) return { id: name, raw: l.obj };
   }
   const type = l.resourceType?.trim() ?? "", rid = l.resourceId?.trim() ?? "";
+  if (l.action === "I9_IMPORTANT_NOTICE_TEMPLATE_SAVED") {
+    const key = NOTICE_EVENT_KEYS.find(event => event === rid);
+    if (key) return { kind: AUDIT_RESOURCE_NAMES.IMPORTANT_NOTICE_TEMPLATE, id: I9_EVENT_META[key].fullName, raw: l.obj };
+  }
+  if (l.action === "M5_SUPPORT_AGENT_PROFILE_CHANGED" && rid) return { kind: "客服", id: `#${rid}`, raw: l.obj };
   if (l.action === "C6_REGISTRATION_RISK_PARAM_UPDATED") {
     const name = auditActionFieldLabel(l.action, rid || l.obj) ?? l.actionLabel;
     if (name) return { id: name, raw: l.obj };
@@ -4123,6 +4156,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
   const shownLogE1Evidence = shownLog ? e1LogEvidence(shownLog) : undefined;
   const shownLogApproved = shownLogE1Evidence?.approved;
   const shownLogE1 = shownLogE1Evidence?.sides;
+  const contentRows = contentAuditRows(shownLog?.contentChanges);
   const shownLogDelta = shownLog ? logDeltaText(shownLog) : undefined;
   const logIndex = shownLog ? logPageRows.findIndex((l) => l.id === shownLog.id) : -1;
   const needIdem = shownLog ? shownLog.action.includes("withdraw") || shownLog.action.includes("balance") || shownLog.action.includes("operation_confirmed") : false;
@@ -4299,7 +4333,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
             // 对象是「类型 · 编号」，编号可能是整串 UUID：不用不换行的 a2-code，在「·」后面折行，不把抽屉撑出横向滚动。
             { label: "对象", value: F_BATCH_DIGEST.test(shownLog.obj) || fBatchLogItems(shownLog) ? "整批调整的团队参数" : [shownLogObject?.kind, shownLogObject?.id].filter(Boolean).join(" · ") },
             ...(shownLogApproved?.ticket ? [{ label: "审批单", value: shownLogApproved.ticket }] : []),
-            ...(fBatchLogItems(shownLog) || shownLogE1 ? [] : [{ label: "前值 → 后值", value: shownLogApproved?.price ? `${shownLogApproved.price}；${E1_PRICE_ONLY}` : <span data-mono>{shownLogDelta}</span> }]),
+            ...(fBatchLogItems(shownLog) || shownLogE1 || contentRows.length ? [] : [{ label: "前值 → 后值", value: shownLogApproved?.price ? `${shownLogApproved.price}；${E1_PRICE_ONLY}` : <span data-mono>{shownLogDelta}</span> }]),
             { label: "操作理由", value: shownLog.reason || "—" },
             // 专属会话发送记录带强提醒标记时加一行；row.strongReminder 由后续代码项从记录详情解析。
             ...(shownLog.strongReminder ? [{ label: "强提醒", value: "是" }] : []),
@@ -4307,6 +4341,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
             ...(shownLog.a2OperationId ? [{ label: "关联审批单", value: <span data-mono>{shownLog.a2OperationId}</span> }] : []),
           ]} />
           {fBatchLogItems(shownLog) && <A2BatchReview items={fBatchLogItems(shownLog)!} />}
+          {contentRows.length > 0 && <DiffList rows={contentRows} restTitle="其余内容" emptyNote="这些项没有改动" />}
           {shownLogE1 && <A2ChangeReview before={shownLogE1.before} after={shownLogE1.after} operationCode={shownLogE1.operationCode} />}
           {/* 折叠关着时摘要只写里面有哪几项，不露编号（OP-154、DP-30、DP-04）。 */}
           <Fold inset title="技术信息" summary={shownLogTech.map(({ k }) => k).join("、")}>

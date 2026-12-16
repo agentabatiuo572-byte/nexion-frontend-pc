@@ -29,6 +29,8 @@ export const ADMIN_ERROR_MESSAGES: Record<string, string> = {
   USER_PRESENCE_FILTER_INVALID: "在线状态有误，请重新选择后查询。",
   C1_SPONSOR_STORAGE_UNAVAILABLE: "浏览器存不下这次操作，本次没有发送。请检查存储设置后重试。",
   APP_TEXT_CHINESE_NOT_ALLOWED: "显示给 App 用户的文字不能包含中文，请改成英文",
+  I8_RESPONSE_INVALID: "收到的数据不完整，已停止显示。请重试。",
+  I8_COMMAND_STORAGE_UNAVAILABLE: "浏览器没能记下这次操作，本次没有发送。请允许本站保存数据后重试。",
   WEBSITE_CONFIG_REQUIRED: "缺少官网配置，本次没有发布。请刷新页面，核对配置后再发布。",
   TARGET_VERSION_REQUIRED: "没有选择要回滚的版本，本次没有回滚。请重新选择版本。",
   WEBSITE_REVISION_NOT_FOUND: "找不到所选的官网配置版本，本次没有回滚。请刷新版本记录后重新选择。",

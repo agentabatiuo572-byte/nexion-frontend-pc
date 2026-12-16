@@ -87,7 +87,7 @@ export function M5PendingWrites({ rows, explain, restricted, submitting = false 
               ? <StatusTag tone="neutral" icon={CircleHelp} explain="原请求超过 24 小时，不能再重试。">已过期</StatusTag>
               : <StatusTag tone="warn" icon={CircleHelp}>结果未知</StatusTag>}</span>
             <span className="m5-pending-actions">{row.actions}</span>
-            {row.note && <span className="m5-pending-note" role="status">{row.note}</span>}
+            {(row.note || row.expired) && <span className="m5-pending-note" role="status">{row.note ?? "已超过 24 小时，不能再重试，请到「操作记录与审批」按对象和提交时间核对。"}</span>}
           </li>
         ))}
       </ul>}

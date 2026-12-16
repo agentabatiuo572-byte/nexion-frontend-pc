@@ -42,6 +42,8 @@ const VIEWS = "app/components/domain-views";
 const MIGRATED = [
   // B6 日报备注与导出、L7 下载统计导出、H6 礼品码批次操作均保留原命令供查回。
   "app/_console/overview/daily-report/operations.ts",
+  // I8 官网发布、回滚、图片上传写前落盘，结果未知时保留原命令供核对。
+  "lib/admin/i8-website-client.ts",
   "app/components/domain-views/l-tabs/use-l7-export.ts",
   "app/components/domain-views/h-tabs/h6-create-host.tsx",
   "app/components/domain-views/h-tabs/h6-detail-actions.ts",
