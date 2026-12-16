@@ -13,6 +13,8 @@ import type { Toast, ToastKind } from "@/lib/store/ui";
 import { useUI } from "@/lib/store/ui";
 
 const EMPTY_TOASTS: Toast[] = [];
+/** 每条提示由哪个 host（弹窗 id 或 "page"）播报过：弹窗关掉后页面接着显示同一条时只显示、不再播报（CP-70、DT-12）。 */
+const announcedBy = new Map<string, string>();
 /** 兜底防线：正常由 AnimatePresence.onExitComplete 在 0.22s 退场结束后解除阻塞。 */
 const EXIT_FALLBACK_MS = 350;
 
@@ -50,6 +52,7 @@ export function ToastHost({ dialogId }: { dialogId?: string }) {
   useEffect(() => {
     setLiveReady(true);
   }, []);
+  const hostKey = dialogId ?? "page";
 
   // 退场动画期间暂缓渲染新到达的提示，等旧提示退场完（onExitComplete）再入场，避免新旧提示同屏重叠；
   // 出现、停留、退场时长保持不变。
@@ -79,9 +82,16 @@ export function ToastHost({ dialogId }: { dialogId?: string }) {
     return () => clearTimeout(timer);
   }, [exiting, displayed]);
 
+  useEffect(() => {
+    if (!active || !liveReady) return;
+    for (const t of displayed) if (!announcedBy.has(t.id)) announcedBy.set(t.id, hostKey);
+    const live = new Set(toasts.map((t) => t.id));
+    for (const id of announcedBy.keys()) if (!live.has(id)) announcedBy.delete(id);
+  }, [active, liveReady, displayed, toasts, hostKey]);
+
   if (!active && dialogId) return null;
   const hasVisual = active && (displayed.length > 0 || exiting);
-  const liveToasts = active && liveReady ? displayed : EMPTY_TOASTS;
+  const liveToasts = active && liveReady ? displayed.filter((t) => (announcedBy.get(t.id) ?? hostKey) === hostKey) : EMPTY_TOASTS;
   const statusToasts = liveToasts.filter((t) => t.kind !== "error");
   const alertToasts = liveToasts.filter((t) => t.kind === "error");
 

@@ -592,7 +592,7 @@ export function M6Leaderboard() {
   const ongoing = board === "customers" || (rangeAvailable ? period.to >= today : !periodFiltered);
   const emptyWhen = ongoing ? "当前范围暂无参榜客服。有服务资格的客服会在下一版榜单发布后出现在这里。" : "当前范围没有参榜客服。";
   const emptyNext = filtered
-    ? <span className="m6-empty"><span>{emptyWhen}</span><button type="button" className="rd-link" disabled={rereading} onClick={clearFilters}>清除筛选</button></span>
+    ? <span className="m6-empty"><span>没有符合条件的参榜客服。</span><button type="button" className="rd-link" disabled={rereading} onClick={clearFilters}>清除筛选</button></span>
     : `${emptyWhen}${hasOtherPeriod ? `可换个${rangeAvailable ? "时间段" : "月份"}再看。` : ""}`;
   const emptyText = !data ? undefined : query.keyword
     ? <span className="m6-empty">{provisional ? "参榜名单待核，" : ""}没有匹配「{query.keyword}」的客服。{data?.generation === "LEGACY" ? "按显示名或完整的客服账号编号查找。" : "按客服显示名查找。"}<button type="button" className="rd-link" disabled={rereading} onClick={clearSearch}>清除搜索</button></span>
