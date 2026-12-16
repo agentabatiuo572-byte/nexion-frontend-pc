@@ -245,7 +245,7 @@ function ConsoleShellFrame({ children }: { children: React.ReactNode }) {
       try {
         const verified = await currentAdminSession();
         if (verified) {
-          auth.cancelLogout(verified, "退出未完成，请重试。");
+          auth.cancelLogout(verified);
           setBootstrapState("authenticated");
         } else signOut(true);
       } catch {

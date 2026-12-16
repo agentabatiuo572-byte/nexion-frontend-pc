@@ -46,7 +46,7 @@ interface AdminAuthState {
   logoutError: string | null;
   signIn: (auth: ConfirmedAuth) => void;
   beginLogout: () => void;
-  cancelLogout: (auth: ConfirmedAuth, message: string) => void;
+  cancelLogout: (auth: ConfirmedAuth) => void;
   beginLogoutVerification: () => void;
   failLogoutUnknown: (message: string) => void;
   signOut: (confirmedLogout?: boolean) => void;
@@ -103,7 +103,7 @@ export const useAdminAuth = create<AdminAuthState>()((set) => ({
       logoutError: null,
     }));
   },
-  cancelLogout: (auth, message) => set(state => confirmedSession(state, auth, message)),
+  cancelLogout: (auth) => set(state => confirmedSession(state, auth, "退出未完成，请重试。")),
   beginLogoutVerification: beginAdminLogoutVerification,
   failLogoutUnknown: (message) => {
     set({
