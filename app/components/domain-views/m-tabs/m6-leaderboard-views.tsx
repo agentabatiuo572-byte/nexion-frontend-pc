@@ -5,6 +5,7 @@
  * 数字写法：金额按后端原值，千分位，去掉补的末尾 0，同一组按最多的小数位对齐（至少两位），不舍入、不缩写；人数千分位。
  */
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import * as Tooltip from "@radix-ui/react-tooltip";
 import { ListOrdered, Trophy } from "lucide-react";
 import { BlockState, Button, Cell, Explain, Fact, Facts, Notice, Panel, Select, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr } from "@/app/components/rd";
 import type { SupportBoardCount, SupportBoardKey, SupportBoardQualification, SupportBoardRow } from "./support-leaderboard";
@@ -144,6 +145,58 @@ export function QualificationTag({ row, always = false }: { row: SupportBoardRow
 
 /* ---------------- 前三名 ---------------- */
 
+/** 前三名卡：组名最多两行换行，超长省略时悬停和键盘聚焦看全文（ST-04、CP-35），不增额外 Tab 停靠点。 */
+function PodiumCard({ row, onOpen }: { row: SupportBoardRow; onOpen: (id: string) => void }) {
+  const account = agentAccount(row);
+  const groupLabel = row.groupName || "待分组";
+  const groupRef = useRef<HTMLSpanElement>(null);
+  const [groupCut, setGroupCut] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const [dismissed, setDismissed] = useState(false);
+
+  useEffect(() => {
+    const node = groupRef.current;
+    if (!node) return;
+    const measure = () => setGroupCut(node.scrollHeight > node.clientHeight + 1 || node.scrollWidth > node.clientWidth + 1);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [groupLabel]);
+
+  // 账号单独一行，完整显示；回包有账号时名字在卡内换行，不省略（B259）。账号和名字相同时只写名字这一份（data-whole），它也要完整。
+  const card = (
+    <button
+      type="button"
+      className="m6-podium-card"
+      onClick={() => onOpen(row.id)}
+      aria-label={`${agentText(row)}，${groupLabel}，${rankText(row)}，查看成绩`}
+      onFocus={() => { setFocused(true); setDismissed(false); }}
+      onBlur={() => setFocused(false)}
+    >
+      <span className="m6-podium-rank">{row.isTied && <small>并列第</small>}<b>{row.rank}</b></span>
+      <Avatar row={row} size="lg" />
+      <span className="m6-podium-name" data-account={row.account ? "" : undefined} data-whole={row.account && !account ? "" : undefined}>{row.name}</span>
+      {account && <span className="m6-podium-account">{account}</span>}
+      <span className="m6-podium-group">
+        <span ref={groupRef} className="m6-podium-group-name" title={groupCut ? groupLabel : undefined}>{groupLabel}</span>
+        <QualificationTag row={row} />
+      </span>
+    </button>
+  );
+
+  return (
+    <li data-rank={row.rank ?? undefined}>
+      <Tooltip.Provider>
+        <Tooltip.Root open={groupCut && focused && !dismissed} onOpenChange={(open) => { if (!open) setDismissed(true); }}>
+          <Tooltip.Trigger asChild onPointerMove={(event) => event.preventDefault()} onFocus={(event) => event.preventDefault()}>{card}</Tooltip.Trigger>
+          <Tooltip.Portal><Tooltip.Content className="rd-tip rd-cell-tip" data-keyboard="" sideOffset={6}>{groupLabel}</Tooltip.Content></Tooltip.Portal>
+        </Tooltip.Root>
+      </Tooltip.Provider>
+    </li>
+  );
+}
+
 /** 前三名卡只写名次、姓名和组，不写成绩：成绩只在全部排名里写一次（ST-74、DP-61）。 */
 export function Podium({ rows, total, status, onOpen, onViewAll, viewAllDisabled, positiveOnly = false, board, participants = 0 }: {
   rows: SupportBoardRow[];
@@ -163,19 +216,7 @@ export function Podium({ rows, total, status, onOpen, onViewAll, viewAllDisabled
   const rest = positiveOnly && rows.length > 0 && rows.length < 3
     ? board === "customers" ? "其余客服还没有绑定客户" : "其余客服这段时间还没有业绩" : undefined;
   const list = <ol className="m6-podium" data-count={rows.length}>
-        {rows.map((row) => {
-          const account = agentAccount(row);
-          // 账号单独一行，完整显示；回包有账号时名字在卡内换行，不省略（B259）。账号和名字相同时只写名字这一份（data-whole），它也要完整。
-          return <li key={row.id} data-rank={row.rank ?? undefined}>
-            <button type="button" className="m6-podium-card" onClick={() => onOpen(row.id)} aria-label={`${agentText(row)}，${rankText(row)}，查看成绩`}>
-              <span className="m6-podium-rank">{row.isTied && <small>并列第</small>}<b>{row.rank}</b></span>
-              <Avatar row={row} size="lg" />
-              <span className="m6-podium-name" data-account={row.account ? "" : undefined} data-whole={row.account && !account ? "" : undefined}>{row.name}</span>
-              {account && <span className="m6-podium-account">{account}</span>}
-              <span className="m6-podium-group">{row.groupName || "待分组"}<QualificationTag row={row} /></span>
-            </button>
-          </li>;
-        })}
+        {rows.map((row) => <PodiumCard key={row.id} row={row} onOpen={onOpen} />)}
       </ol>;
   // 「查看…」放在标题行右侧，不加箭头（VS-06）。
   return <Panel title="前三名" className="m6-podium-panel"

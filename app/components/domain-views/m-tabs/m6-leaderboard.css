@@ -51,7 +51,9 @@
 .m6-page .m6-podium-name[data-account] { white-space: normal; overflow-wrap: anywhere; }
 .m6-page .m6-podium-card:has(> .m6-podium-account) { grid-template-areas: "avatar rank" "avatar name" "avatar account" "group group" "value value"; }
 .m6-page .m6-podium-account { grid-area: account; min-width: 0; color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); overflow-wrap: anywhere; }
-.m6-page .m6-podium-group { grid-area: group; display: flex; align-items: center; gap: var(--rd-space-2); min-width: 0; margin-top: var(--rd-space-2); color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 组名最多两行换行，资格标签不裁切；超长省略时悬停和键盘聚焦看全文（ST-04）。 */
+.m6-page .m6-podium-group { grid-area: group; display: flex; flex-wrap: wrap; align-items: center; gap: var(--rd-space-1) var(--rd-space-2); min-width: 0; margin-top: var(--rd-space-2); color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
+.m6-page .m6-podium-group-name { max-width: 100%; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .m6-page .m6-podium-value { grid-area: value; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--rd-space-1); margin-top: var(--rd-space-1); }
 .m6-page .m6-podium-value b { font-size: var(--rd-text-title); line-height: var(--rd-lh-title); font-weight: var(--rd-weight-semibold); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .m6-page .m6-podium-value small { color: var(--rd-text-3); font-size: var(--rd-text-aux); }
