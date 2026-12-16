@@ -204,7 +204,7 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
     const generation = mLoadCoordinator.current.beginFullLoad();
     const liveReads: typeof m1LiveReads.current = {};
     m1LiveReads.current = liveReads;
-    if (tab === "M1") setLiveSourceRefreshing({});
+    if (tab === "M1" || tab === "M3") setLiveSourceRefreshing({});
     const isCurrent = () => currentAuthEpoch.current === authEpoch
       && mLoadCoordinator.current.isFullLoadCurrent(generation);
     // A targeted re-read may finish before the remaining full-load tasks.
@@ -243,7 +243,8 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
   const refreshLiveSource = useCallback(async (source: M1LiveSource) => {
     const auth = useAdminAuth.getState();
     const permission = source === "conversations" ? "service_m3_read" : "service_m1_read";
-    if (tab !== "M1" || auth.authEpoch !== authEpoch || !auth.session?.authorities.includes(permission)) return;
+    if (tab !== "M1" && !(tab === "M3" && source === "roster")) return;
+    if (auth.authEpoch !== authEpoch || !auth.session?.authorities.includes(permission)) return;
     const reads = m1LiveReads.current;
     const read = reads[source] ?? (reads[source] = {});
     if (read.pending) return read.pending;

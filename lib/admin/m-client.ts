@@ -583,7 +583,7 @@ function supportWorkbenchQueryString(query: Record<string, string | number | und
   return text ? `?${text}` : "";
 }
 
-const CONTENT_API_TIMEOUT_MS = 8_000;
+export const CONTENT_API_TIMEOUT_MS = 8_000;
 
 export function explicitMContentRejectionCode(error: unknown): string | undefined {
   if (!(error instanceof MContentReadError)) return;

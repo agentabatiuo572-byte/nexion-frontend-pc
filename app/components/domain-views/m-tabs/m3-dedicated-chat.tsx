@@ -26,7 +26,7 @@ import { isDeterministicRejection } from "@/lib/admin/outcome-classification";
 import { userNicknameText } from "@/lib/admin/brand-copy";
 import { supportClient, isSupportFundDenial, isSupportScopeDenial, isSupportSessionExpired, supportAssignmentChanged, supportCustomerNotFound, querySupportMessage, SupportClientError, readSupportPoolCustomer, isIndeterminateSupportError, supportAttachmentUnavailableText, supportSessionBusy, agentSwitchText, SUPPORT_SESSION_ROLE_LABEL, type SupportAttachmentPolicy, type SupportCustomerDetail, type SupportReadMode, type SupportSessionHold } from "@/lib/admin/m-support-client";
 import { readStrongReminderDowngrade, supportStrongReminderRejection, type SupportMessageResult } from "@/lib/admin/m-support-client";
-import { fetchMConversationDetail, markM3MessagePageRead, resolveMConversationContinuation, fetchMConversationTimeoutPolicy, updateMConversationTimeoutPolicy, parseMConversationTimeoutPolicy, type ConversationTimeoutPolicy } from "@/lib/admin/m-client";
+import { CONTENT_API_TIMEOUT_MS, fetchMConversationDetail, markM3MessagePageRead, resolveMConversationContinuation, fetchMConversationTimeoutPolicy, updateMConversationTimeoutPolicy, parseMConversationTimeoutPolicy, type ConversationTimeoutPolicy } from "@/lib/admin/m-client";
 import { businessClock, businessStamp, businessZone, parseBusinessTime } from "@/lib/admin/business-time";
 import { RETRY_EXPIRED_TEXT, createPendingMutationStore, isPendingCommandOwnedBy, isRetryExpired, type PendingMutationRecord } from "@/lib/admin/pending-mutation-store";
 import { shouldSendOnEnter } from "@/lib/keyboard-submit";
@@ -312,15 +312,17 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
   useEffect(() => {
     const controller = new AbortController(), generation = ++reviewGeneration.current;
     setReviewScope(null); setReviewScopeError("");
-    if (adminId) void supportClient.overview({ signal: controller.signal }).then(({ scope }) => {
-      if (controller.signal.aborted || generation !== reviewGeneration.current || scope.actorId !== adminId) return;
+    const deadline = AbortSignal.timeout(CONTENT_API_TIMEOUT_MS);
+    if (adminId) void supportClient.overview({ signal: AbortSignal.any([controller.signal, deadline]) }).then(({ scope }) => {
+      if (controller.signal.aborted || generation !== reviewGeneration.current) return;
+      if (scope.actorId !== adminId) throw new Error("SUPPORT_READ_SCOPE_INVALID");
       setDeniedScopeIdentity(null);
       setReviewScope({ identity: scopeIdentity, mode: scope.mode });
     }).catch((cause: unknown) => {
       if (controller.signal.aborted || generation !== reviewGeneration.current) return;
       setReviewScope(null);
       if (cause instanceof SupportClientError && (cause.status === 403 || cause.apiCode === 403)) setDeniedScopeIdentity(scopeIdentity);
-      else setReviewScopeError(displayAdminReadError(cause));
+      else setReviewScopeError(displayAdminReadError(deadline.aborted ? "CONTENT_API_TIMEOUT" : cause));
     });
     const invalidate = () => { controller.abort(); reviewGeneration.current++; setReviewScope(null); setScopeRetry(value => value + 1); };
     window.addEventListener("support-scope-invalidated", invalidate);
@@ -462,8 +464,13 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
   const myAgent = agents.find((agent) => agent.adminId === adminId);
   const scopeMode = reviewScope?.identity === scopeIdentity ? reviewScope.mode : undefined;
   const canReviewAll = scopeMode === "MANAGED" || scopeMode === "ALL";
-  const qualificationUnknown = scopeMode === undefined || session?.role !== "superadmin" && session?.role !== "super"
+  const rosterUnavailable = session?.role !== "superadmin" && session?.role !== "super"
     && Boolean(session?.authorities?.includes("service_m1_read")) && ctx.pget("I.support.agentsAvailable") !== "1";
+  const rosterStatus = ctx.pget("I.support.agentsError");
+  const rosterError = rosterUnavailable && rosterStatus && rosterStatus !== "none"
+    ? ctx.pget("I.support.agentsReadError") || "客服名单没有读出来，请稍后重试。" : "";
+  const qualificationUnknown = scopeMode === undefined || rosterUnavailable;
+  const qualificationError = reviewScopeError || rosterError;
   const lastAuthorizedSnapshot = useRef(snapshotRevision);
   useLayoutEffect(() => {
     if (!conversationsAvailable || qualificationUnknown || snapshotRevision === lastAuthorizedSnapshot.current) return;
@@ -2415,7 +2422,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
     { key: "archive", label: "批量归档", disabledReason: !canWriteM3 ? "当前账号只能查看会话" : !filtered.some(canSelectArchive) ? filtered.map(row => archiveMemberBlock(archiveMembers(row))).find(Boolean) ?? "这个列表里没有能归档的客户：只能归档本人客户，有待回复的要先回复" : undefined, onSelect: () => setArchiveMode(true) },
   ];
   const alertsOn = alertPrefs.sound || alertPrefs.desktop;
-  const baseBlocked = !canWriteM3 ? "当前账号只能查看会话" : readDenied ? "当前账号看不到客户会话" : qualificationUnknown ? reviewScopeError ? "当前可见范围没读到，重试后再操作" : "正在确认你的专属客服身份" : undefined;
+  const baseBlocked = !canWriteM3 ? "当前账号只能查看会话" : readDenied ? "当前账号看不到客户会话" : qualificationUnknown ? qualificationError ? "当前可见范围没读到，重试后再操作" : "正在确认你的专属客服身份" : undefined;
   const noOwnCustomers = hasOwn ? undefined : !myAgent ? "当前账号不是专属客服，没有本人客户" : ownCustomers === 0 ? "你名下还没有客户。客户分配给你之后才能用，分配情况看「客服工作台」" : undefined;
   // 新建要有本人客户；已有批次和待确认的原操作照样能进去查（OP-93）。
   const bulkBlocked = hasBulkPending(adminId) || (bulkBatches ?? 0) > 0 ? undefined : baseBlocked ?? (bulkBatches === 0 ? noOwnCustomers : undefined);
@@ -2436,8 +2443,11 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
     {readDenied ? <BlockState state="denied" title="当前账号看不到客户会话" detail="这页只给客服、客服主管和超级管理员用。需要查看会话，请联系管理员调整账号。" />
       : !conversationsAvailable
       ? ctx.contentLoading && !convRetrying ? <Conclusion state="unknown">正在加载会话…</Conclusion> : <Panel><BlockState state="error" title="会话加载失败" detail={convError || ctx.pget("I.session.conversationsError") || serviceStatus} onRetry={() => void retryConversations()} retrying={convRetrying} afterRetryFocus={INBOX_TITLE} /></Panel>
-      : reviewScopeError
-        ? <Panel><BlockState state="error" title="当前可见范围加载失败" detail={reviewScopeError} onRetry={() => { setReviewScopeError(""); setScopeRetry(value => value + 1); }} /></Panel>
+      : qualificationError
+        ? <Panel><BlockState state="error" title="当前可见范围加载失败" detail={qualificationError} retrying={!reviewScopeError && ctx.liveSourceRefreshing.roster} onRetry={() => {
+            if (!reviewScopeError) return void ctx.refreshLiveSource("roster");
+            setReviewScopeError(""); setScopeRetry(value => value + 1);
+          }} /></Panel>
         : qualificationUnknown
           ? <Conclusion state="unknown">正在确认你的专属客服身份，稍后显示可查看的会话。</Conclusion>
           : waitingRows.length
@@ -2581,7 +2591,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
             ? conversationError ? <BlockState state="error" title="会话详情加载失败" detail={conversationError} onRetry={() => { void messagePages.retry(); }} /> : <BlockState state="loading" title="正在加载会话消息…" />
             : selected && paneMessages?.length
               ? paneMessages.map((message, index) => { const day = messageDay(message.ts); return <div key={message.id ?? `${message.ts}-${index}`} data-m3-message-id={message.id}>{day && day !== messageDay(paneMessages[index - 1]?.ts ?? 0) && <div className="m3s-day"><span>{day}</span></div>}<SupportMessage message={message} previous={paneMessages[index - 1]} newlyArrived={message.id !== undefined && newMessageIds.has(message.id)} customerId={String(selected.customerId)} customerAvatarRef={selected.customerAvatarRef} customerName={title} onRevoked={() => ctx.invalidateScope(selected.id, String(selected.customerId))} /></div>; })
-              : !conversationsAvailable || reviewScopeError ? <p className="m3s-blank">读不到消息</p> : <BlockState state="empty" title={requestedCustomerId ? "尚无进行中会话。核对归属后即可发送首次联系。" : selected ? historyComplete ? "这段会话尚无消息。" : "历史消息还没加载完，请稍候或点重试。" : "选择会话后查看消息。"} />}
+              : !conversationsAvailable || qualificationError ? <p className="m3s-blank">读不到消息</p> : <BlockState state="empty" title={requestedCustomerId ? "尚无进行中会话。核对归属后即可发送首次联系。" : selected ? historyComplete ? "这段会话尚无消息。" : "历史消息还没加载完，请稍候或点重试。" : "选择会话后查看消息。"} />}
         </div>
         <div className="m3s-composer">
           {detailError && (detailDenied ? <Notice tone="warn" title="你没有查看这位客户的权限" action={<a className="rd-link" href="/service/overview">返回我的客户</a>} />
@@ -2673,7 +2683,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
 
       <aside className="m3s-profile" aria-label="客户资料">
         <div className="m3s-profile-narrow"><h2>客户资料</h2><Button size="sm" onClick={() => setScreen("chat")}>返回会话</Button></div>
-        {selectedUnbound ? <BlockState state="empty" title="待分配专属客服，还没有维护状态。" /> : profileCustomerId ? <M3CustomerProfile key={`${authEpoch}:${profileCustomerId}`} ctx={ctx} customerId={profileCustomerId} source="M3" onShowLockedOperation={showLockedOperation} openRequest={profileOpen} transferEntry={!canReviewAll || canTransfer} conversation={selected ?? undefined} firstContactRobot={firstProfileCustomer?.robot} scopeVersion={profileScopeRevision} messageError={conversationError} onRetryMessages={() => { void messagePages.retry(); }} onHistory={no => { if (visible.some(convo => convo.id === no)) select(no); }} /> : !conversationsAvailable || reviewScopeError ? <p className="m3s-blank">读不到客户资料</p> : <BlockState state="empty" title={requestedCustomerId ? "客户归属尚未核对，资料暂时加载不出来。" : "选择客户后查看资料。"} />}
+        {selectedUnbound ? <BlockState state="empty" title="待分配专属客服，还没有维护状态。" /> : profileCustomerId ? <M3CustomerProfile key={`${authEpoch}:${profileCustomerId}`} ctx={ctx} customerId={profileCustomerId} source="M3" onShowLockedOperation={showLockedOperation} openRequest={profileOpen} transferEntry={!canReviewAll || canTransfer} conversation={selected ?? undefined} firstContactRobot={firstProfileCustomer?.robot} scopeVersion={profileScopeRevision} messageError={conversationError} onRetryMessages={() => { void messagePages.retry(); }} onHistory={no => { if (visible.some(convo => convo.id === no)) select(no); }} /> : !conversationsAvailable || qualificationError ? <p className="m3s-blank">读不到客户资料</p> : <BlockState state="empty" title={requestedCustomerId ? "客户归属尚未核对，资料暂时加载不出来。" : "选择客户后查看资料。"} />}
       </aside>
       {assignOpen && canAssign && selected?.customerId && <AssignAdvisorDialog key={`${scopeIdentity}:${selected.customerId}`} adminId={adminId} canWrite={canWriteAssignment} customerId={String(selected.customerId)} customerName={title} onClose={() => setAssignOpen(false)} onAssigned={name => { setAssignOpen(false); setActionError(""); setActionResult(`已确认原分配，专属客服为 ${name}。`); void ctx.refreshConversations().catch(() => setActionResult(`已确认原分配，专属客服为 ${name}。会话刷新失败，请刷新会话核对。`)); }} />}
       {bulkOpen && <SupportBulkComposer ctx={ctx} createBlocked={baseBlocked ?? noOwnCustomers} onClose={() => { setBulkOpen(false); setEntryCheck(value => value + 1); }} />}
