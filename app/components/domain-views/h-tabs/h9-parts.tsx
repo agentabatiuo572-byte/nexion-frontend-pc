@@ -192,7 +192,7 @@ export function H9RecoveryNotice({ rows, explain }: { rows: readonly H9RecoveryR
   );
 }
 
-/** 每块参数底下的操作行：左边写现在的状态（改了几项、哪里填错），右边是按钮。 */
+/** 「放弃改动」先确认，确认才丢掉这一块的草稿（OP-36、OP-38；同 K4）。 */
 export async function confirmDiscardChanges(discard: () => void) {
   if (await confirm({
     title: "放弃改动？",
@@ -202,6 +202,7 @@ export async function confirmDiscardChanges(discard: () => void) {
   })) discard();
 }
 
+/** 每块参数底下的操作行：左边写现在的状态（改了几项、哪里填错），右边是按钮。 */
 export function ModuleToolbar({ note, tone, children }: { note: ReactNode; tone?: "warn"; children: ReactNode }) {
   return (
     <div className="rd-toolbar h9-toolbar" data-end="">
