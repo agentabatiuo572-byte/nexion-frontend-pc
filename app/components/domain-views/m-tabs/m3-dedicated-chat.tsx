@@ -987,7 +987,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
       setScreen("chat");
     }
   }, [linkedConversationNo, linkedCustomerId]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (selectionRestored.current || !pickDefaultConversation || !conversationsAvailable || qualificationUnknown) return;
     selectionRestored.current = true;
     const saved = ctx.pget("I.session.ui.lastConvo") || savedSends.find(entry => entry.reply)?.reply?.conversationId;
@@ -995,7 +995,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
     const urlScoped = new URLSearchParams(window.location.search).has("scope");
     if (saved && visible.some(convo => convo.id === saved && !convo.archived) && (!urlScoped || scoped.some(convo => convo.id === saved))) { setRestoredId(saved); followSelection.current = true; }
   }, [conversationsAvailable, visible, ctx, qualificationUnknown, savedSends, pickDefaultConversation]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!followSelection.current || !conversationsAvailable || qualificationUnknown) return;
     const target = linkedConversationNo ? exactSelection : linkedCustomerId ? visible.find(convo => customerIdOf(convo) === linkedCustomerId)
       : requestedCustomerId ? visible.find(convo => customerIdOf(convo) === requestedCustomerId) : exactSelection;
