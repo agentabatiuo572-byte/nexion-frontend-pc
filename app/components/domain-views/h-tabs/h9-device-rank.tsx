@@ -23,7 +23,7 @@ import { joinRead } from "@/lib/admin/join-read";
 import { E6ReadTime, E6RefreshButton } from "../e-tabs/e6-section-refresh";
 import type { HCtx } from "./types";
 import type { RankSnapshot } from "./h9-overview";
-import { AppPreview, ConfirmFacts, H9RecoveryNotice, h9Status, ModuleToolbar, count, saveIssueKind, type H9ModuleEditor, type SaveIssueKind } from "./h9-parts";
+import { AppPreview, ConfirmFacts, H9RecoveryNotice, h9Status, confirmDiscardChanges, ModuleToolbar, count, saveIssueKind, type H9ModuleEditor, type SaveIssueKind } from "./h9-parts";
 
 const tierDrafts = (config: DeviceRankConfig): DeviceRankTierDraft[] => config.tiers.map((tier) => ({
   name: tier.name, sharePct: String(tier.sharePct), minTops: String(tier.minTops), maxTops: String(tier.maxTops),
@@ -308,7 +308,7 @@ export function H9DeviceRank({ ctx, onData, onDirty, leaveEditor, requestRefresh
       <ModuleToolbar note={note} tone={dirty && validation ? "warn" : undefined}>
         {canWrite && data && <>
           <Button size="sm" icon={<Plus size={14} aria-hidden />} disabledReason={rows.length >= 20 ? "最多 20 档" : undefined} disabled={locked} onClick={() => setRows((current) => [...current, { name: "", sharePct: "", minTops: "", maxTops: "" }])}>添加档位</Button>
-          <Button size="sm" disabled={locked || !dirty} onClick={() => data && accept(data)}>放弃改动</Button>
+          <Button size="sm" disabled={locked || !dirty} onClick={() => data && confirmDiscardChanges(() => accept(data))}>放弃改动</Button>
           <Button variant="primary" size="sm" loading={saving} loadingText="保存中…" disabledReason={saving ? undefined : saveBlock} disabled={!canWrite || !data} onClick={() => save()}>保存设备预估排名</Button>
         </>}
       </ModuleToolbar>

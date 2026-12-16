@@ -10,6 +10,7 @@ import {
   type A7MenuCreateInput,
   type A7MenuUpdateInput,
 } from "@/lib/admin/a7-client";
+import { updatePageTabRecord, usePageTabRecord } from "@/lib/nav/page-tab-record";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { OperationConfirmModal, useToast, type OperatorBriefKind } from "@/app/components/domain-views/design-kit";
 import "../a-domain.css";
@@ -162,7 +163,14 @@ export default function A7Menus() {
   const [overview, setOverview] = useState<A7MenuOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [expanded, setExpanded] = useState<Set<number>>(new Set());
+  const expandedIds = usePageTabRecord(({ account }) => account && account.adminId === actorId
+    ? account.entries.find(entry => entry.key === "/platform/menus")?.expandedMenuIds : undefined);
+  const expanded = useMemo(() => new Set(expandedIds), [expandedIds]);
+  const setExpanded = (ids: Set<number>) => {
+    if (actorId === undefined) return;
+    updatePageTabRecord(actorId, entries => entries.map(entry => entry.key === "/platform/menus"
+      ? { ...entry, expandedMenuIds: [...ids] } : entry));
+  };
   const [mode, setMode] = useState<FormMode>(null);
   const [confirmReq, setConfirmReq] = useState<ConfirmReq | null>(null);
   /** 查询原操作后记录还保留时，这一行写查到了什么；重试或解除后不再用。 */
@@ -198,12 +206,10 @@ export default function A7Menus() {
   useEffect(() => { if (overview) setReadAt(Date.now()); }, [overview]);
 
   const toggleExpand = (id: number) => {
-    setExpanded((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+    const next = new Set(expanded);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    setExpanded(next);
   };
 
   const tree = useMemo(() => overview?.tree ?? [], [overview]);

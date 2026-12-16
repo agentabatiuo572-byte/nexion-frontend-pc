@@ -43,6 +43,7 @@ function missionFormErrors(state: H3MissionForm, missionType: string, rewardErro
   const name = state.missionName?.trim() ?? "";
   if (!name) e.missionName = "请填写任务名称";
   else if (name.length > 128) e.missionName = `最多 128 字，现在 ${name.length} 字`;
+  else if (name.startsWith("{") || name.startsWith("[")) e.missionName = "任务名称不能以「{」或「[」开头";
   if (rewardError) e.rewardPoints = rewardError;
   if (!state.category?.trim()) e.category = "请选择任务类别";
   if (routeError) e.actionRoute = routeError;

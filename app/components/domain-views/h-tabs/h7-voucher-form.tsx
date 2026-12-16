@@ -69,11 +69,11 @@ export function formErrors(state: H7FormValue, original?: H7Voucher): Record<str
     const hint = precisionHint(state[key]);
     if (hint && !e[key]) e[key] = hint;
   }
-  const rawThreshold = state.minPurchaseUSD?.trim();
-  if (rawThreshold && !e.minPurchaseUSD) {
-    const threshold = Number(rawThreshold);
-    if (!Number.isFinite(threshold) || threshold < 0 || threshold > 10_000_000) {
-      e.minPurchaseUSD = `使用门槛要填 0–10,000,000 ${UNIT}`;
+  for (const key of ["minPurchaseUSD", "maxDiscountUSD"] as const) {
+    if (!state[key]?.trim() || e[key]) continue;
+    const amount = Number(state[key]);
+    if (!Number.isFinite(amount) || amount < 0 || amount > 10_000_000) {
+      e[key] = `${FIELD_LABEL[key]}要填 0–10,000,000 ${UNIT}`;
     }
   }
   const startAt = h7EditedDateMs(state.startDate, original?.startAt);
@@ -272,6 +272,7 @@ export function H7VoucherForm({ voucher, baseline, value, dirty, readFailed, con
 }) {
   const [attempted, setAttempted] = useState(false);
   const [thresholdLeft, setThresholdLeft] = useState(false);
+  const [maxDiscountLeft, setMaxDiscountLeft] = useState(false);
   const [datesLeft, setDatesLeft] = useState(false);
   const [folds, setFolds] = useState({ popup: false, stack: false });
   const typeLocked = !!voucher && voucher.issuedCount > 0;
@@ -312,7 +313,7 @@ export function H7VoucherForm({ voucher, baseline, value, dirty, readFailed, con
       <Drawer open wide data-h7-form="" onClose={onClose} busy={busy} keepOnControls={dirty || locked} title={voucher ? "编辑代金券" : "新增代金券"} sub={voucher?.name ?? "保存后立即生效"} icon={Ticket} tone="role-4"
         explain="左边填，右边随时看这张券最后是什么意思。点「下一步」后核对改动、写理由再保存；保存后立即生效，不走审批。"
         footer={<Decision note={attempted && missing.length ? `还有 ${missing.length} 项要改：${missing.join("；")}` : blocked ?? (voucher && changed.length ? `改了 ${changed.length} 项` : undefined)}
-          primary={<Button variant="primary" disabledReason={blocked ?? errors.dateRange ?? errors.minPurchaseUSD}
+          primary={<Button variant="primary" disabledReason={blocked ?? errors.dateRange ?? errors.minPurchaseUSD ?? errors.maxDiscountUSD}
             onBlockedClick={blocked ? undefined : () => setAttempted(true)} onClick={review}>下一步：核对并保存</Button>}
           others={<Button onClick={onClose} disabled={busy}>取消</Button>} />}>
         <div className="rd-split h7-form-split" data-detail="" data-preview="">
@@ -356,8 +357,8 @@ export function H7VoucherForm({ voucher, baseline, value, dirty, readFailed, con
                   {(control) => <NumberInput {...control} unit={UNIT} min={0} value={value.minPurchaseUSD}
                     onBlur={() => setThresholdLeft(true)} onChange={(e) => set("minPurchaseUSD", e.target.value)} />}
                 </Field>
-                {showMax && <Field label="最多减" hint="0＝不封顶" error={precisionHint(value.maxDiscountUSD)} help={percent ? "一单最多减这么多。" : "满减券也按它封顶。"}>
-                  {(control) => <NumberInput {...control} unit={UNIT} min={0} value={value.maxDiscountUSD} onChange={(e) => set("maxDiscountUSD", e.target.value)} />}
+                {showMax && <Field label="最多减" hint="0＝不封顶" error={precisionHint(value.maxDiscountUSD) ?? ((attempted || maxDiscountLeft) ? errors.maxDiscountUSD : undefined)} help={percent ? "一单最多减这么多。" : "满减券也按它封顶。"}>
+                  {(control) => <NumberInput {...control} unit={UNIT} min={0} value={value.maxDiscountUSD} onBlur={() => setMaxDiscountLeft(true)} onChange={(e) => set("maxDiscountUSD", e.target.value)} />}
                 </Field>}
               </div>
               <p className="rd-form-help">金额最多 6 位小数。</p>

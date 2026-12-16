@@ -21,7 +21,7 @@ import { L3_FINANCE_DETAIL_FIELDS as FINANCE_DETAIL_FIELDS, l3DetailCommands, ty
 import { currentAdminOperator } from "@/lib/admin/current-operator";
 import { displayAdminError, displayAdminReadError, formatAdminApiError } from "@/lib/admin/error-messages";
 import { captureFinanceExportSession, isUnmaskedFinanceExportForbidden } from "@/lib/admin/finance-export-masking";
-import { replayRejectionText, RETRY_REJECTED_TEXT } from "@/lib/admin/retry-rejected";
+import { replayRejectionText, RETRY_REJECTED_LABEL, RETRY_REJECTED_TEXT } from "@/lib/admin/retry-rejected";
 import { VerifiedReleaseButton } from "../verified-release";
 import { useExportReplayRelease } from "./use-export-replay-release";
 import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
@@ -564,7 +564,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
     const status = pendingDetail?.reportStatus;
     const replayRejected = pendingDetail && replayRejectionText(pendingDetail);
     return (
-      <Notice tone="warn" title={outcome.reportId ? "资金明细已创建，状态未知" : "资金明细导出结果未知"} actionBelow action={pendingDetail && <span className="rd-toolbar">
+      <Notice tone="warn" title={replayRejected ? `资金明细导出${RETRY_REJECTED_LABEL}` : outcome.reportId ? "资金明细已创建，状态未知" : "资金明细导出结果未知"} actionBelow action={pendingDetail && <span className="rd-toolbar">
           {pendingDetail.reportId
             ? <Button size="sm" loading={detailExporting} disabledReason={canQueryDetail ? undefined : formatAdminApiError("L3_DETAIL_QUERY_PERMISSION", "L3_DETAIL_QUERY_PERMISSION")} onClick={() => void queryDetail(pendingDetail)}>查询原操作</Button>
             : canOpenExportPage && <Link className="rd-link" href={EXPORT_PAGE}>到导出任务核对</Link>}

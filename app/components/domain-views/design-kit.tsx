@@ -665,6 +665,9 @@ export type PendingConfirmRecovery = {
   evidenceOnly?: boolean;
   queryLabel?: string;
   statusText?: string;
+  /** 按原操作重发时的按钮名和说明；不传时是「按原操作重试」和「按原操作重试会重新发送一次。」。 */
+  replayLabel?: string;
+  replayHelp?: string;
   /** 当前原操作的反馈；同一编号的后续回执可以更新它。 */
   outcomeMessage?: string;
   preserveReasonOnRejection?: boolean;
@@ -4408,14 +4411,14 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
   };
   const pendingReasonHelp = pendingRecovery?.statusText ?? (pendingRecovery?.state?.expired ? RETRY_EXPIRED_TEXT
     : pendingRecovery?.state && pendingRecovery.blockedReason ? pendingRecovery.blockedReason
-    : pendingRecovery?.state?.capability === "replay" ? "按原操作重试会重新发送一次。"
+    : pendingRecovery?.state?.capability === "replay" ? pendingRecovery.replayHelp ?? "按原操作重试会重新发送一次。"
     : inlineApproval?.expiredRequestRecovery === "reload"
     ? inlineApproval.readbackNote ? "原操作已过期，不能重发；请用「读取当前配置」核对。" : surface ? "原操作已过期，不能重发；请刷新页面核对当前值。" : "原操作已过期，不能重发，请刷新页面核对当前值。"
     : inlineApproval?.expiredRequestRecovery === "query"
       ? surface ? "原操作已过期，不能重发；请用「查询原操作」核对。" : "原操作已过期，不能重发，请查询原操作。"
       : inlineApproval?.queryOnly ? inlineApproval.readbackNote ? "可以读取当前配置核对。原操作不能重发。" : "只能查询原操作，不能重发。"
         : surface ? "按原内容和理由重发，不会重复执行。" : "原操作结果未知，理由已锁定。重试将继续原操作，不会重复执行。");
-  const submitLabel = pendingReason !== undefined || approvalRecovery === "retry" ? "按原操作重试" : needsEditPreview && !editReview ? "下一步" : readyReview?.confirmLabel ?? (approval ? "提交审批" : confirmLabelForValue?.(editValueOk ? newVal : undefined, businessValue) ?? confirmLabel);
+  const submitLabel = pendingReason !== undefined || approvalRecovery === "retry" ? pendingRecovery?.replayLabel ?? "按原操作重试" : needsEditPreview && !editReview ? "下一步" : readyReview?.confirmLabel ?? (approval ? "提交审批" : confirmLabelForValue?.(editValueOk ? newVal : undefined, businessValue) ?? confirmLabel);
   // 放大提示固定在关键信息层，先于所有填写项。
   const coverageFirst = surface && (!approval || rdApproval);
   // 事实区随输入变（比如改基准价时买入价写「现在 → 改后」）：新值填好才交给页面。

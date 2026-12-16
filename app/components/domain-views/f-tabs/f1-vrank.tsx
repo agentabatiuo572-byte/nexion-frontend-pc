@@ -591,12 +591,8 @@ export function F1Vrank({ ctx }: { ctx: FViewCtx }) {
     const rankFacts = (rankText: string, rank?: string) => (_value?: string, values?: BusinessFormValue) => {
       const rankFact = <Fact k="现在的等级">{rankText}</Fact>;
       if (rank !== "V7" || values?.targetV !== "V8" || values.direction !== "promote") return <Facts>{rankFact}</Facts>;
-      const ratesKnown = [v7?.purchaseL1Rate, v8?.purchaseL1Rate, v7?.purchaseL2Rate, v8?.purchaseL2Rate].every((value) => ratePct(value));
-      const salaryKnown = !!v7?.monthlySalaryUsdt?.trim() && !!v8?.monthlySalaryUsdt?.trim();
       return <Facts>
         <V8PromotionFacts v7={v7} v8={v8}>{rankFact}</V8PromotionFacts>
-        {!ratesKnown && <Fact k="好友购买奖励">未知</Fact>}
-        {!salaryKnown && <Fact k="月薪">未知</Fact>}
       </Facts>;
     };
     /** 读到了现在的等级，就当场挡住同级和方向相反的目标；没读到由批准时核对。 */
