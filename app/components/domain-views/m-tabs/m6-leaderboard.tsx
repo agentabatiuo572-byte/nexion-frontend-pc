@@ -479,7 +479,11 @@ export function M6Leaderboard() {
     : data?.stale ? "榜单数据已过期，最新一版发布后才能导出" : undefined;
   // 导出被挡后要等读到健康的一版才恢复（OP-128、PRD B258）：读取中沿用上一次读完时的原因，换榜单也一样。
   if (!reading) settledBlock.current = { identity, reason: boardBlock };
-  const exportBlocked = exportsPorts?.persona.exportBlocked ?? (reading ? settledBlock.current?.identity === identity ? settledBlock.current.reason : undefined : boardBlock);
+  const lastBlock = settledBlock.current?.identity === identity ? settledBlock.current.reason : undefined;
+  const verifyingMonth = rangeNeedsCalendar && (!!selectedMonth.current || range.preset === "lastMonth" && !dataStart);
+  const exportBlocked = exportsPorts?.persona.exportBlocked ?? (reading
+    ? lastBlock ?? (verifyingMonth ? "正在核对所选时间段…" : undefined)
+    : boardBlock);
   const gapText = gap === null ? "" : board === "netContribution" ? amountText(gap, places) : countText(gap) === "—" ? amountText(gap, 0) : countText(gap);
   const selfConfirmed = !!selfRow && selfRow.rankStatus === "confirmed" && selfRow.rank !== null;
   const rankRule = "名次按发布时的精确成绩从高到低排；成绩相同名次并列，下一名跳过（1、2、2、4）。"
