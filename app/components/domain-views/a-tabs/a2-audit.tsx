@@ -3235,13 +3235,23 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
             openActionConfirm(approveRequest(w));
             throw new Error(F4_PAYOUT_REVIEW_REQUIRED);
           }
+          const approvalUnconfirmed = "结果未知。批准已发出，这张单的最新状态没加载出来。先别重复批准，刷新后再核对。";
+          // 建号复核撞名：共用路径已读回审批单，不能拿批准的 409 当作结案依据。
+          if (w.operationCode === "a1_account_create") {
+            const latest = mainRef.current;
+            const failure = latest?.operationQueue.find(row => row.id === w.id)?.approvalFailureReason || code;
+            if (failure === "ADMIN_ALIAS_TAKEN" || failure === "ADMIN_USERNAME_EXISTS") {
+              blockAfterWrite(ticketStatus(latest, w.id)?.status === "rejected" ? displayAdminError(failure) : approvalUnconfirmed);
+              return false;
+            }
+          }
           // 放宽单课奖励范围批准时复核驳回：按本票 ID 读到 rejected 才结束批准、确认不可用；读回失败写结果未知（§3d N1）。
           if (w.operationCode === REWARD_RANGE_OP && ["LEARNING_COURSE_REVISION_CONFLICT", "LEARNING_REWARD_RANGE_COURSES_OUTSIDE"].includes(code)) {
             // 共用路径已按同单读过一次：已读到终态就用它，第二次读失败不把有证据的驳回降成「结果未知」（F20、OP-71）。
             let found = ticketStatus(mainRef.current, w.id);
             if (found?.status !== "rejected") { await loadMain().catch(() => undefined); found = ticketStatus(mainRef.current, w.id) ?? found; }
             const bare = (text: string) => text.replace(/\s*–\s*/, "–").replace(/\s*UVT$/, "");
-            blockAfterWrite(found?.status !== "rejected" ? "结果未知。批准已发出，这张单的最新状态没加载出来。先别重复批准，刷新后再核对。"
+            blockAfterWrite(found?.status !== "rejected" ? approvalUnconfirmed
               : code === "LEARNING_REWARD_RANGE_COURSES_OUTSIDE"
                 ? `复核未通过，未执行。批准时有课的奖励不在 ${bare(w.after)} UVT 里，这张单已驳回，范围还是 ${bare(w.before)} UVT。需发起人调好课程后重新提交。`
                 : "复核未通过，未执行。批准前范围已变化，这张单已驳回。需发起人按最新范围重新提交。");

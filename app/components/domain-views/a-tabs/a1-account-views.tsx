@@ -8,7 +8,8 @@ import { PERM_DISPLAY_NAMES, type PermCode } from "@/lib/admin/rbac-labels";
 import { useEffect, useState, type ReactNode } from "react";
 import { ArrowRight, CircleHelp, Clock3, Copy, Hourglass, KeyRound, MonitorSmartphone, PencilLine, UserCog, UserPlus, UserRound } from "lucide-react";
 import { AdminIdentityInline, adminIdentityToastText, ListTime, Button, Decision, Drawer, Explain, Fact, Facts, Field, Fold, Input, JudgmentPoints, Modal, Notice, Segments, Select, StatusTag, Timeline, type TimelineEntry } from "@/app/components/rd";
-import { adminIdentityFromParts, type AdminIdentity } from "@/lib/admin/admin-identity";
+import type { AdminIdentity } from "@/lib/admin/admin-identity";
+import { isA1Alias } from "@/lib/admin/a1-read-contract";
 import { domainOfPermission, pageLabelFromCode } from "@/lib/admin/perm-domain";
 import { F4_MATERIAL_PERMISSIONS } from "@/lib/admin/f4-ambassador-display";
 import { businessZone, businessZoneText, formatBusinessTimeCompact, parseBusinessTime } from "@/lib/admin/business-time";
@@ -17,31 +18,21 @@ import { avatarDrafts, avatarDraftFingerprint, newAccountAvatarTarget } from "@/
 import { APP_VISIBLE_TEXT_HINT, appVisibleTextError } from "@/lib/admin/content-language-rules";
 import { aApprovalPermissionText } from "@/lib/admin/a-approval-names";
 import { useAdminAuth } from "@/lib/store/admin-auth";
-import type { A1CreateAccountInput, A1Operator, A1Overview, A1PasswordResetResult, A1RoleDefinition, A1RoleHistory, A1UpdateAccountInput } from "@/lib/admin/a1-client";
+import type { A1CreateAccountInput, A1Operator, A1PasswordResetResult, A1RoleDefinition, A1UpdateAccountInput } from "@/lib/admin/a1-client";
 import { AccountAvatarPicker } from "./account-avatar-picker";
 import { SupportAvatar } from "../m-tabs/support-avatar";
 
-// TODO(alias-wire): 待 lib/admin/a1-client.ts 与 a1-read-contract.ts 加上花名与操作人身份字段后，直接改用客户端导出类型。
-export type A1RoleHistoryWithAlias = A1RoleHistory & { operatorIdentity?: AdminIdentity | null };
-export type A1OperatorWithAlias = A1Operator & { alias?: string | null; roleHistory?: A1RoleHistoryWithAlias[] };
-export type A1OverviewWithAlias = A1Overview & { aliasSupported?: boolean };
-export type A1CreateAccountInputWithAlias = A1CreateAccountInput & { alias?: string };
-
 /** 按 PRD 2 校验花名：去首尾空格后 1–8 个 Unicode 码点，仅限汉字（含扩展区）、英文字母和数字。 */
-// TODO(alias-wire): 如 lib/ 后续抽共用校验函数，替换此处实现。
-const ALIAS_CHAR_PATTERN = /^[\p{Script=Han}A-Za-z0-9]+$/u;
 export function aliasFormatError(raw: string, required = false): string | undefined {
   const value = raw.trim();
   if (!value) return required ? "请填写花名" : undefined;
   if ([...value].length > 8) return "花名最多 8 个字";
-  if (!ALIAS_CHAR_PATTERN.test(value)) return "花名只能用中文、英文字母和数字";
+  if (!isA1Alias(value)) return "花名只能用中文、英文字母和数字";
   return undefined;
 }
 
-/** 从 A1 账号构造 AdminIdentity：后端未下发 alias 键（undefined）时返回 undefined，页面保持改动前原样。 */
-export function operatorIdentity(op: A1OperatorWithAlias): AdminIdentity | undefined {
-  if (op.alias === undefined) return undefined;
-  return adminIdentityFromParts(operatorDisplayName(op), op.username?.trim() || "", op.alias);
+export function operatorIdentity(op: A1Operator) {
+  return op.nameIdentity;
 }
 
 /* ---------- 文字 ---------- */
@@ -278,7 +269,7 @@ export function AccountDetailDrawer({ account, roles, roleCodes, materialPermiss
   useEffect(() => setAllSessions(false), [account.id]);
   const shownSessions = allSessions ? sessions : sessions.slice(0, 3);
   const identity = operatorIdentity(account);
-  const history = (account.roleHistory ?? []) as A1RoleHistoryWithAlias[];
+  const history = account.roleHistory ?? [];
   const onlyCurrent = history.length > 0 && history.every((row) => row.source === "CURRENT_ASSIGNMENT");
   const entries: TimelineEntry[] = history.filter((row) => row.source !== "CURRENT_ASSIGNMENT").map((row, index) => ({
     id: `${row.changedAt || "none"}-${index}`,
@@ -360,7 +351,7 @@ export function AccountDetailDrawer({ account, roles, roleCodes, materialPermiss
 
 /* ---------- 新建、编辑抽屉 ---------- */
 
-type NaForm = A1CreateAccountInputWithAlias;
+type NaForm = A1CreateAccountInput;
 type EditAccountForm = A1UpdateAccountInput;
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

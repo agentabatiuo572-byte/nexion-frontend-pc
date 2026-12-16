@@ -127,6 +127,9 @@ export async function verifyAdminMfa(challengeId: string, code: string): Promise
   return normalizeLoginPayload(result.data);
 }
 
+/** 本人资料变更后，由外壳沿用会话复核流程更新当前账号。 */
+export const ADMIN_SESSION_REFRESH_EVENT = "nexion-admin-session-refresh";
+
 // merge 2026-08-06:结构取 main(signal + lifecycle epoch 防过期响应),网络出口取错误文案
 // 专项的 guardedFetch 咽喉(英文网络异常在此转中文,全 client 单一出口)。
 export async function currentAdminSession(options: { signal?: AbortSignal } = {}): Promise<LoginResult | null> {
