@@ -77,8 +77,8 @@ function ProfileImBlock({ im }: { im: PersonalImContactState }) {
     );
   }
 
-  const handleCopy = () => {
-    im.onCopyLink?.();
+  const handleCopy = async () => {
+    if (await im.onCopyLink?.() === false) return;
     setCopied(true);
     window.setTimeout(() => setCopied(false), 1400);
   };
@@ -116,8 +116,8 @@ function ProfileInviteBlock({ inviteCode }: { inviteCode: PersonalInviteCodeData
   const [qrOpen, setQrOpen] = useState(false);
   const [copiedKind, setCopiedKind] = useState<"code" | "link" | null>(null);
 
-  const markCopied = (kind: "code" | "link", fn?: () => void) => {
-    fn?.();
+  const markCopied = async (kind: "code" | "link", fn?: PersonalInviteCodeData["onCopyCode"]) => {
+    if (await fn?.() === false) return;
     setCopiedKind(kind);
     window.setTimeout(() => setCopiedKind((cur) => (cur === kind ? null : cur)), 1400);
   };
@@ -385,6 +385,7 @@ export function PersonalProfileCard({
   avatarRecovery,
   im,
   inviteCode,
+  errorMessage,
   onRetry,
   retrying,
   errorTitle = "我的名片加载失败",
@@ -499,12 +500,13 @@ export function PersonalProfileCard({
   }
 
   return (
-    <section className={className ? `sh-panel ${className}` : "sh-panel"} aria-label={title}>
+    <section id="sh-my-card" tabIndex={-1} className={className ? `sh-panel ${className}` : "sh-panel"} aria-label={title}>
       {header}
       {identityEl}
       {recoveryEl}
       <ProfileImBlock im={im} />
       <ProfileInviteBlock inviteCode={inviteCode} />
+      {errorMessage && <SupportInlineNote tone="danger" message={errorMessage} />}
     </section>
   );
 }

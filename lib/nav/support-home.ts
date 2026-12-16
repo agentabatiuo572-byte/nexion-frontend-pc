@@ -18,11 +18,15 @@ export function supportHomeVersion(session: Access | null | undefined, view?: st
 
 export const SUPPORT_OPPORTUNITIES = ["teamPaid", "paidNoInvites", "teamUnpaid", "pendingPayment", "growth7d"] as const;
 export type SupportOpportunity = typeof SUPPORT_OPPORTUNITIES[number];
+const PERFORMANCE_PERIODS = ["today", "week", "thisMonth", "lastMonth"] as const;
+const PERSONAL_FILTERS = ["all", "reply", "first", "due"] as const;
 export type SupportHomeState = {
   mode: ReturnType<typeof supportHomeVersion>;
   view?: "self";
   groupId?: string;
   opportunity?: SupportOpportunity;
+  performancePeriod?: typeof PERFORMANCE_PERIODS[number];
+  todoFilter?: typeof PERSONAL_FILTERS[number];
 };
 
 type Params = Pick<URLSearchParams, "getAll">;
@@ -41,27 +45,32 @@ function homeParams(params: Params) {
     view: view === "self" ? view : undefined,
     groupId: groupId && validId(groupId) ? groupId : undefined,
     opportunity: SUPPORT_OPPORTUNITIES.find(value => value === opportunity),
+    performancePeriod: PERFORMANCE_PERIODS.find(value => value === single(params, "performancePeriod")),
+    todoFilter: PERSONAL_FILTERS.find(value => value === single(params, "todoFilter")),
   } as const;
 }
 
 /** 单组还要由首页对照当次服务端组目录核验，网址不是授权。 */
 export function readSupportHomeState(session: Access | null | undefined, params: Params): SupportHomeState {
-  const { view, groupId, opportunity } = homeParams(params);
+  const { view, groupId, opportunity, performancePeriod, todoFilter } = homeParams(params);
   const mode = supportHomeVersion(session, view);
   if (mode === "ALL" || mode === "DEFAULT") return { mode };
   return {
     mode,
     view: mode === "PERSONAL" && session?.supportReadModes?.includes("MANAGED") ? view : undefined,
     groupId: mode === "MANAGED" ? groupId : undefined,
+    ...(mode === "PERSONAL" && { performancePeriod, todoFilter }),
     opportunity: opportunity === "pendingPayment" || session?.authorities.includes("service_customer_team_read") ? opportunity : undefined,
   };
 }
 
-export function supportHomeHref({ view, groupId, opportunity }: Omit<SupportHomeState, "mode">) {
+export function supportHomeHref({ view, groupId, opportunity, performancePeriod, todoFilter }: Omit<SupportHomeState, "mode">) {
   const params = new URLSearchParams();
   if (view) params.set("view", view);
   if (groupId) params.set("groupId", groupId);
   if (opportunity) params.set("opportunity", opportunity);
+  if (performancePeriod) params.set("performancePeriod", performancePeriod);
+  if (todoFilter) params.set("todoFilter", todoFilter);
   return params.size ? `/?${params}` : "/";
 }
 
@@ -75,7 +84,16 @@ export function supportHomeReturnHref(value: string | null) {
   return supportHomeHref(state);
 }
 
-type SessionTarget = { conversationNo: string } | { customerId: string; intent?: "maintenance" } | { tab: "unassigned" };
+export function replacePersonalFilter(patch: Pick<SupportHomeState, "performancePeriod" | "todoFilter">) {
+  const url = new URL(window.location.href);
+  for (const [key, value] of Object.entries(patch)) {
+    if (value) url.searchParams.set(key, value);
+    else url.searchParams.delete(key);
+  }
+  window.history.replaceState(null, "", url);
+}
+
+type SessionTarget = { conversationNo: string } | { customerId: string; intent?: "maintenance" } | { tab: "unassigned" | "inbox" };
 export function supportHomeSessionHref(state: SupportHomeState, reach: Reach, target: SessionTarget) {
   const path = "/service/sessions";
   if (state.mode === "DEFAULT" || !reach(path, "service_m3_read")) return null;
@@ -87,7 +105,7 @@ export function supportHomeSessionHref(state: SupportHomeState, reach: Reach, ta
     if (!validId(target.customerId) || (target.intent && !reach(path, "service_m3_write"))) return null;
     params.set("customerId", target.customerId);
     if (target.intent) params.set("intent", target.intent);
-  } else params.set("tab", target.tab);
+  } else if (target.tab === "unassigned") params.set("tab", target.tab);
   return `${path}?${params}`;
 }
 
@@ -106,7 +124,7 @@ export function supportHomeTeamHref(state: SupportHomeState, reach: Reach, custo
 }
 
 export type SupportHomeM1Entry =
-  | { view: "customers"; filter?: SupportCustomerFilter; assignmentSource?: "ADVISOR_CODE" | "INHERITED" | "ASSIGNED" | "MIGRATED";
+  | { view: "customers"; filter?: SupportCustomerFilter; customerId?: string; assignmentSource?: "ADVISOR_CODE" | "INHERITED" | "ASSIGNED" | "MIGRATED";
       opportunity?: SupportOpportunity; preset?: "service" | "funds" | "team" | "devices" }
   | { view: "todo"; filter?: TodoFilter; agentId?: string }
   | { view: "pool" | "team" | "my-data" };
@@ -134,6 +152,10 @@ export function supportHomeM1Href(state: SupportHomeState, reach: Reach, entry: 
       params.set("category", "BOUND");
     }
     params.set("filter", entry.filter ?? "ALL");
+    if (entry.customerId) {
+      if (!personal || !validId(entry.customerId)) return null;
+      params.set("customerId", entry.customerId);
+    }
     if (entry.assignmentSource) params.set("assignmentSource", entry.assignmentSource);
     const team = reach(path, "service_customer_team_read");
     if (entry.opportunity) {

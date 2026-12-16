@@ -8,6 +8,7 @@ import {
   SupportAvatarBadge,
   SupportBlockMessage,
   SupportIconTile,
+  SupportListTimeText,
   SupportNavLink,
 } from "../primitives";
 import type { PersonalRecentSessionsCardProps } from "./types";
@@ -136,7 +137,7 @@ export function PersonalRecentSessionsCard({
                 </span>
               </div>
               <div className="shp-rc-right">
-                <span>{item.lastTime}</span>
+                <SupportListTimeText value={item.lastTime} />
                 {Boolean(item.unreadCount && item.unreadCount > 0) && (
                   <span className="shp-unread">{fmtNum(item.unreadCount!)} 条未读</span>
                 )}

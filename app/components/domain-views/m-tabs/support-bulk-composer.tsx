@@ -69,6 +69,15 @@ const bulkPreviewError = (error: unknown) => error instanceof SupportClientError
   : error instanceof SupportClientError && error.status === 403 && error.backendMessage === "SUPPORT_WRITE_FORBIDDEN"
   ? "当前账号的群发操作权限已失效，已清除原客户名单和选择。请由具有群发权限的专属客服操作。"
   : displayAdminError(error);
+/** 首页只列本人的待核操作，不转交群发内容、理由或附件信息。 */
+export function bulkPendingSummaries(actorId: number) {
+  return [
+    ...commands.list().filter(row => row.actorId === actorId).map(({ commandKey, createdAt, action }) =>
+      ({ commandKey, createdAt, title: action ? mutationLabel(action) : "群发消息" })),
+    ...uploads.list().filter(row => row.actorId === actorId).map(({ commandKey, createdAt }) =>
+      ({ commandKey, createdAt, title: "上传群发图片" })),
+  ];
+}
 export const hasBulkPending=(actorId:number)=>commands.list().some(r=>r.actorId===actorId) || uploads.list().some(r=>r.actorId===actorId);
 export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClose:()=>void;createBlocked?:string}) {
   const session=useAdminAuth(s=>s.session),epoch=useAdminAuth(s=>s.authEpoch),actorId=session?.adminId??0;

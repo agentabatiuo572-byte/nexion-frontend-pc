@@ -42,14 +42,15 @@ function ownership(detail: SupportCustomerDetail) {
     maintenanceStatus: homeMaintenance(detail) };
 }
 
-function firstPayment(detail: SupportCustomerDetail): SupportQuickViewFirstPaymentData {
+type ListTime = (value: string) => NonNullable<SupportQuickViewFirstPaymentData["occurredAt"]>;
+function firstPayment(detail: SupportCustomerDetail, listTime?: ListTime): SupportQuickViewFirstPaymentData {
   const { first } = parseSupportCustomerStatistics(group(detail, "statistics"), "profile");
   if (first.status === "FAILED" || first.status === "UNAVAILABLE") throw new Error("首充记录加载失败，请稍后重试。");
   if (first.state === "UNKNOWN") return { kind: "unknown", unknownReason: "首充记录暂不完整" };
   if (first.status !== "AVAILABLE") supportContractMalformed("home.first.status");
   if (first.state === "NONE") return { kind: "none" };
   if (!first.kind || !first.succeededAt || !first.currency || first.amount === null) supportContractMalformed("home.first");
-  return { kind: "confirmed", occurredAt: formatBusinessTimeCompact(first.succeededAt, "—"),
+  return { kind: "confirmed", occurredAt: listTime?.(first.succeededAt) ?? formatBusinessTimeCompact(first.succeededAt, "—"),
     sourceLabel: first.kind === "DEPOSIT" ? "充值" : "购机", amountUsdt: first.amount, currency: first.currency };
 }
 
@@ -80,7 +81,7 @@ function funds(summary: SupportFundSummary | null): SupportQuickViewFundsData {
 }
 
 // 已下单并不证明还能付款，B312 前不出 pendingPayment。
-function orders({ orders, commerce }: User360Detail): SupportQuickViewOrdersData {
+function orders({ orders, commerce }: User360Detail, listTime?: ListTime): SupportQuickViewOrdersData {
   if (commerce?.sourceStatus !== "READY" || !Array.isArray(orders?.records)) throw new Error("订单加载失败");
   if (!orders.records.length) return { recentOrder: null };
   const latest = orders.records[0];
@@ -90,7 +91,7 @@ function orders({ orders, commerce }: User360Detail): SupportQuickViewOrdersData
   }
   const state = latest.state.toLowerCase();
   const group = ORDER_STATE_GROUPS.find(item => item.states.some(value => value === state));
-  return { recentOrder: { skuName: latest.skuName, amountUsdt: latest.amount, orderedAt: formatBusinessTimeCompact(latest.orderedAt, "—"),
+  return { recentOrder: { skuName: latest.skuName, amountUsdt: latest.amount, orderedAt: listTime?.(latest.orderedAt) ?? formatBusinessTimeCompact(latest.orderedAt, "—"),
     statusLabel: group ? stateLabel(state) : "状态未知", statusTone: !group || group.tone === "done" ? "neutral" : group.tone } };
 }
 
@@ -106,7 +107,7 @@ function teamData(team?: DetailTeam): SupportQuickViewTeamData {
     paidCount: view.total.paidCount.value, orderAmountUsdt: view.total.amountUsdt.value };
 }
 
-export function useSupportQuickView(scope: SupportHomeScope, onCustomerLost?: (id: string) => void, memberIds?: ReadonlySet<number>) {
+export function useSupportQuickView(scope: SupportHomeScope, onCustomerLost?: (id: string) => void, memberIds?: ReadonlySet<number>, listTime?: ListTime) {
   const [target, setTarget] = useState<{ key: string; customer: SupportCustomerIdentity }>();
   const [notice, setNotice] = useState(false);
   const customer = scope.customers && target?.key === scope.key ? target?.customer : undefined;
@@ -165,10 +166,10 @@ export function useSupportQuickView(scope: SupportHomeScope, onCustomerLost?: (i
         if (!info || typeof info.userNo !== "string" || (info.nickname !== null && typeof info.nickname !== "string")
           || (info.userLevel !== null && typeof info.userLevel !== "string") || (info.vRank !== null && typeof info.vRank !== "string")
           || (info.lastLoginAt !== null && typeof info.lastLoginAt !== "string")) supportContractMalformed("home.identity");
-        return { userLevel: info.userLevel, vRank: info.vRank, lastLoginAt: info.lastLoginAt ? formatBusinessTimeCompact(info.lastLoginAt, "时间待核验") : null };
+        return { userLevel: info.userLevel, vRank: info.vRank, lastLoginAt: info.lastLoginAt ? listTime?.(info.lastLoginAt) ?? formatBusinessTimeCompact(info.lastLoginAt, "时间待核验") : null };
       }),
-      ownership: section(detail, ownership), firstPayment: section(detail, firstPayment), devices: section(detail, devices),
-      orders: section(full, result => orders(result.profile)), funds: owned ? section(summary, funds) : undefined,
+      ownership: section(detail, ownership), firstPayment: section(detail, row => firstPayment(row, listTime)), devices: section(detail, devices),
+      orders: section(full, result => orders(result.profile, listTime)), funds: owned ? section(summary, funds) : undefined,
       team: canTeam ? section(full, result => teamData(result.team)) : undefined,
     },
     sessionAction: id ? customerSession(scope, id, "发消息") : undefined,
@@ -176,5 +177,7 @@ export function useSupportQuickView(scope: SupportHomeScope, onCustomerLost?: (i
     teamAction: teamHref ? { label: "团队分析", href: teamHref } : undefined,
   };
   return { quickView, openQuickView, outNotice: notice ? { onDismiss: () => setNotice(false) } : null,
-    asOf, statisticsAsOf, fundsAsOf, teamAsOf };
+    asOf, statisticsAsOf, fundsAsOf, teamAsOf, profileReadAt: full.readAt, teamMode: team?.mode,
+    profileGroups: row?.profile, loading: detail.retrying || full.retrying || summary.retrying,
+    fundFields: owned ? summary.data?.currencies.find(item => item.currency === "USDT") : undefined };
 }

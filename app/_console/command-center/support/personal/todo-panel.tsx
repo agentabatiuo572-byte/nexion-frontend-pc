@@ -396,10 +396,12 @@ export function PersonalTodoPanel({
   }
 
   /* ── 新客服：确证 0 绑定客户，突出我的邀请码（PRD §3.3） ── */
+  const notices = <TodoNotices timeoutPolicyError={timeoutPolicyError} staleNotice={staleNotice} reconnectNotice={reconnectNotice} />;
   if (status === "ready" && mode === "newAdvisor") {
     return (
       <section className={className ? `sh-panel ${className}` : "sh-panel"} aria-label={title}>
         {header}
+        {notices}
         <div className="shp-newbie">
           <SupportBlockMessage
             kind="empty"
@@ -427,6 +429,7 @@ export function PersonalTodoPanel({
         aria-label={title}
         role="status"
       >
+        {notices}
         <span className="shp-calm-ok" aria-hidden>
           <Check size={16} strokeWidth={2.2} />
         </span>
@@ -499,6 +502,7 @@ export function PersonalTodoPanel({
       <section className={className ? `sh-panel ${className}` : "sh-panel"} aria-label={title}>
         {header}
         {filterBar}
+        {notices}
         <SupportBlockMessage
           kind="error"
           icon={AlertTriangle}
@@ -589,7 +593,9 @@ export function PersonalTodoPanel({
 
               <span className="shp-wait" data-urgency={row.waitUrgency}>
                 <Hourglass size={12} aria-hidden />
-                <span>{row.waitText}</span>
+                <span title={typeof row.waitText === "string" ? undefined : row.waitText.full ?? undefined}>
+                  {typeof row.waitText === "string" ? row.waitText : row.waitText.short}
+                </span>
               </span>
 
               <div className="sh-ops">
@@ -617,7 +623,24 @@ export function PersonalTodoPanel({
     <section className={className ? `sh-panel ${className}` : "sh-panel"} aria-label={title}>
       {header}
       {filterBar}
+      {notices}
+      {body}
+      <div className="sh-foot">
+        <span className="sh-foot-hint">
+          按系统给的待办顺序：待回复在前{showList ? " · 露前 5 位" : ""}
+        </span>
+        <div className="sh-foot-end">
+          <SupportNavLink link={viewAllLink} />
+        </div>
+      </div>
+    </section>
+  );
+}
 
+function TodoNotices({ timeoutPolicyError, staleNotice, reconnectNotice }:
+  Pick<PersonalTodoPanelProps, "timeoutPolicyError" | "staleNotice" | "reconnectNotice">) {
+  return (
+    <>
       {timeoutPolicyError && (
         <SupportInlineNote
           tone="warn"
@@ -665,16 +688,6 @@ export function PersonalTodoPanel({
         </div>
       )}
 
-      {body}
-
-      <div className="sh-foot">
-        <span className="sh-foot-hint">
-          按系统给的待办顺序：待回复在前{showList ? " · 露前 5 位" : ""}
-        </span>
-        <div className="sh-foot-end">
-          <SupportNavLink link={viewAllLink} />
-        </div>
-      </div>
-    </section>
+    </>
   );
 }
