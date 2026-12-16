@@ -321,7 +321,7 @@ export function H7VoucherForm({ voucher, baseline, value, dirty, readFailed, con
             {conflict && !readFailed && <H4StaleNote readLatest={conflict} reading={reading} />}
             {readFailed && <Notice tone="warn" title={readFailed.title}
               action={<Button size="sm" loading={readFailed.retrying} onClick={readFailed.onRetry}>{conflict ? "读取最新" : "重试"}</Button>}>
-              {readFailed.detail}{readFailed.detail ? " " : ""}填的内容还在。
+              {readFailed.detail}填的内容还在。
             </Notice>}
             <MergeNotice report={mergeReport ?? null} title={mergeReport?.dropped.length ? `已读取最新内容，你填的有 ${mergeReport.dropped.length} 项用不上` : undefined} name={([key]) =>
               key === "type" && mergeReport?.latestType ? `类型（对方改成${mergeReport.latestType}）`

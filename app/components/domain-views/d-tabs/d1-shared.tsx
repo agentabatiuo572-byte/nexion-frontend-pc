@@ -392,7 +392,7 @@ export function PendingNotices({ items, disabled, concluded = [], hideBlockedRet
           const status = item.record ? fundRecoveryStatus({ record: item.record, outcome, expired, canRetry: !!item.retry && !retryBlock }) : undefined;
           const canClose = refused && item.record && fundInvestigationAccess(item.record).canSubmit
             && eCommandClosureOffer(outcome, expired).conclusions.length > 0;
-          const rejectedLine = canClose ? "重试被拒绝。先核实原操作，再点「核查结案」。" : "重试被明确拒绝；核对原操作后可以解除。";
+          const rejectedLine = canClose ? "重试被拒绝。先核实原操作，再点「核查结案」。" : "重试被明确拒绝；核实原操作后可以解除。";
           // 被拒后又查了原操作：查询失败或查到回执时按查到的写，标签和这句不再盖住它（OP-82、ST-34）。
           const showRefused = refused && (!item.record || !outcome || ("receipt" in outcome && outcome.receipt === null));
           // 查到原操作还在执行时不给解除（OP-93 第 6 条），等它有结论。

@@ -89,7 +89,7 @@ const STATUS: Record<string, { label: string; tone: StateTone; icon?: LucideIcon
   PENDING_CONFIRM: { label: "等待系统放行", tone: "neutral", icon: Clock3, explain: "改规则前提交的含隐私导出。现在导出不用审批，系统升级后自动变成可下载，不用处理。" },
   PENDING_SPLIT_CONFIRM: { label: "等待系统放行", tone: "neutral", icon: Clock3, explain: "改规则前提交的含隐私导出。现在导出不用审批，系统升级后自动变成可下载，不用处理。" },
   PENDING: { label: "待处理", tone: "neutral", explain: "还没开始生成。" },
-  GENERATING: { label: "生成中", tone: "progress", explain: "正常的导出创建时就生成好了；停在这里的不会自己变成可下载，请联系技术同事。" },
+  GENERATING: { label: "生成中", tone: "progress", explain: "正常的导出创建时就生成好了；停在这里的不会自己变成可下载，请联系值班人员。" },
   READY: { label: "可下载", tone: "ok", explain: "文件已生成。每次点「下载」签发一个只给你用、24 小时内有效的链接。" },
   EXPIRED: { label: "已过期", tone: "done", explain: "可以「重新发起」：用原来那份文件改回可下载，不重新取数。" },
   FAILED: { label: "生成失败", tone: "danger", explain: "可以「重新发起」：用原来那份文件改回可下载，不重新取数。" },
@@ -104,7 +104,7 @@ export function taskStatus(task: LExportTask, short = false): { label: string; t
   // 没有原文件或这类不能重新发起时，不写「可以重新发起」；原因在「最近一次说明」里。
   if (task.st === "FAILED" && !task.acts.includes("retry")) return { ...STATUS.FAILED, explain: "不能重新发起。" };
   if (task.st === "EXPIRED" && !task.acts.includes("retry")) return { ...STATUS.EXPIRED, explain: "不能重新发起，要用请重新导出一份。" };
-  return STATUS[task.st] ?? { label: short ? "未知" : "状态未知", tone: "warn", explain: `这个状态页面认不出（${task.st}），请刷新；仍然这样请联系技术同事。` };
+  return STATUS[task.st] ?? { label: short ? "未知" : "状态未知", tone: "warn", explain: `这个状态页面认不出（${task.st}），请刷新；仍然这样请联系值班人员。` };
 }
 
 export function TaskStatusTag({ task, unknown, held, rerun }: { task: LExportTask; unknown?: boolean; held?: "MASKING_CONFLICT" | "MASKING_UNCONFIRMED"; rerun?: RerunOutcome }) {

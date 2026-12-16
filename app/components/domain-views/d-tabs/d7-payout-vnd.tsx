@@ -428,7 +428,7 @@ export function D7PayoutVnd({ ctx, channelView, refreshTick }: {
       </>,
       facts: <div className="rd-stack">
         <DiffList rows={rows} />
-        {pendingTicket && !amplifies && <Notice tone="warn">{approvals.pendingUnverified ? `上次读取的放宽单 ${pendingTicket.id} 如果还在等批准，保存后它批准时会被拒，要重新发起。` : `保存后，在等批准的放宽单 ${pendingTicket.id} 批准时会被拒，要重新发起。`}</Notice>}
+        {pendingTicket && !amplifies && <Notice tone="warn">{approvals.pendingUnverified ? `上次加载的放宽单 ${pendingTicket.id} 如果还在等批准，保存后它批准时会被拒，要重新发起。` : `保存后，在等批准的放宽单 ${pendingTicket.id} 批准时会被拒，要重新发起。`}</Notice>}
       </div>,
       amplifies,
       coverage: amplifies ? coverage : undefined,
@@ -835,7 +835,7 @@ export function D7PayoutVnd({ ctx, channelView, refreshTick }: {
       const changes = withdrawalProposalChanges("D7", ticket);
       const submittedAt = parseBusinessTime(ticket.rawTs ?? "");
       return { key: ticket.id, object: `放宽单 ${ticket.id}`, createdAt: Number.isFinite(submittedAt) ? submittedAt : undefined, tag: <StatusTag tone="warn">{stale ? "上次待审批" : "待审批"}</StatusTag>,
-        line: `${proposalLine(changes)}${stale ? "上次读取的结果，正在刷新待批列表。" : approvals.queueLine}`,
+        line: `${proposalLine(changes)}${stale ? "上次加载的结果，正在刷新待批列表。" : approvals.queueLine}`,
         // 读不懂时这一行已经写了「拟改值没读到」，展开后不再写一遍（DT-12）。
         detail: changes ? proposalFacts(changes) : undefined };
     })} />;

@@ -1353,7 +1353,7 @@ function G4GenesisPage() {
       {confirmModal}
       {error && <Notice tone="warn" title="操作提示">{error}</Notice>}
       {refreshError && <Notice tone="warn" title={refreshError.writeConfirmed ? "操作已成功，页面刷新失败" : "概览读取失败"}
-        action={<Button size="sm" disabled={loading || !!busyKey} onClick={() => void reload()}>重试读取概览</Button>}>
+        action={<Button size="sm" disabled={loading || !!busyKey} onClick={() => void reload()}>重试</Button>}>
         <p>{refreshError.message} 下面是 {businessStamp(overview.readAt)}（{businessZone().label}）读到的数据，刷新成功前暂不能修改。</p>
       </Notice>}
       {conclusion}

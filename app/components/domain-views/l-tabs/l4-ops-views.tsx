@@ -142,7 +142,7 @@ export function DeviceReport({ data, scope, links, panel }: { data: L4Operations
   const by = bucketWord(data);
   return (
     <Panel {...panel} title="设备" sub={scope} actions={links}
-      explain={<><p>「这段时间」的数按所选时间段和阶段里的设备事件算；「读取那一刻」的数是现在的累计数，不随时间段变。</p><p>这页只能看，不处置设备。</p></>}>
+      explain={<><p>「这段时间」的数按所选时间段和阶段里的设备事件算；「加载那一刻」的数是现在的累计数，不随时间段变。</p><p>这页只能看，不处置设备。</p></>}>
       <div className="l4-stack">
         <div className="l4-groups">
           <section className="l4-group">
@@ -160,8 +160,8 @@ export function DeviceReport({ data, scope, links, panel }: { data: L4Operations
             ]} />
           </section>
           <section className="l4-group" data-now="">
-            <Sub explain="读取这页那一刻的累计数，不随时间段和阶段变。">读取那一刻</Sub>
-            <Nums label="读取那一刻的设备数" rows={[
+            <Sub explain="加载这页那一刻的累计数，不随时间段和阶段变。">加载那一刻</Sub>
+            <Nums label="加载那一刻的设备数" rows={[
               { key: "active", name: "在用设备", value: count(live.activeUserDevices), unit: "台", explain: "状态是在线、忙碌、活跃或运行中的用户设备，不含测试用户。按设备状态算，不是实时连通检查。" },
               { key: "tradein", name: "置换申请", value: count(live.tradeinApplications), unit: "笔", explain: "升级置换申请的累计数。" },
               { key: "tradeinDone", name: "已完成置换", value: count(live.completedTradeins), unit: "笔", explain: "已完成的升级置换累计数。" },
@@ -295,8 +295,8 @@ export function TeamReport({ data, scope, links, panel }: { data: L4OperationsDa
             ]} />
           </section>
           <section className="l4-group" data-now="">
-            <Sub explain="读取这页那一刻的累计数，不随时间段和阶段变。">读取那一刻</Sub>
-            <Nums label="读取那一刻的团队数" rows={[
+            <Sub explain="加载这页那一刻的累计数，不随时间段和阶段变。">加载那一刻</Sub>
+            <Nums label="加载那一刻的团队数" rows={[
               { key: "relations", name: "团队关系", value: count(data.liveFacts.teamRelationships), unit: "条", explain: "现在全部有效的团队成员关系累计条数，不按时间段、阶段筛。导出团队关系明细时按它判断有没有可导出的关系。" },
             ]} />
           </section>

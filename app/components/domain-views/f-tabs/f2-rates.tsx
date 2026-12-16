@@ -105,7 +105,7 @@ function f2LayerEditors(ctx: FViewCtx) {
   const sourcesUseFirstTwo = ranked || sourceUnknown;
   const noRateSource = (level: Layer) => sourceUnknown && (level === "L1" || level === "L2");
   const rankedLevel = (level: Layer) => ranked && (level === "L1" || level === "L2");
-  const missingRuleCopy = `批准时只更新已有的规则，没有规则的层会执行失败。${rates.length === 0 ? "七层都没有规则时，请用「首次配置」。" : "缺整层规则后台补不了，需要技术同事处理。"}`;
+  const missingRuleCopy = `批准时只更新已有的规则，没有规则的层会执行失败。${rates.length === 0 ? "七层都没有规则时，请用「首次配置」。" : "缺整层规则后台补不了，请联系值班人员处理。"}`;
   const rateEditor = (level: Layer): F2Confirm => {
     const rate = layerRate(rates, level);
     const current = rate?.usdtText ?? "";
@@ -281,7 +281,7 @@ export function F2Layers({ ctx, openConfirm, bootDraft, setBootDraft, onGoToDire
       {ctx.f2RankRangeError && <Notice tone="warn" title={ctx.f2RankRangeReadAt === null ? "九级购买奖励比例没读到" : f2StaleTitle(ctx.f2RankRangeReadAt)}
         action={<Button size="sm" loading={ctx.f2RankRangeLoading} onClick={() => void ctx.refreshF2RankRange()}>重试</Button>}>{ctx.f2RankRangeError}</Notice>}
       {rates.length === 0 ? <F2Bootstrap ctx={ctx} openConfirm={openConfirm} draft={bootDraft} setDraft={setBootDraft} cap={m.cap} />
-        : !complete ? <Notice tone="warn" title="七层规则不完整">{missing.length > 0 && `缺 ${missing.join("、")} 的整层规则，后台补不了，需要技术同事处理。`}{partValues && "已有的层缺比例或系数，在下表点这一层的按钮补上。"}配齐前不能启用整体结算。</Notice> : sourceUnknown ? null : (
+        : !complete ? <Notice tone="warn" title="七层规则不完整">{missing.length > 0 && `缺 ${missing.join("、")} 的整层规则，后台补不了，请联系值班人员处理。`}{partValues && "已有的层缺比例或系数，在下表点这一层的按钮补上。"}配齐前不能启用整体结算。</Notice> : sourceUnknown ? null : (
         <Figure width={420} stack="wide" graphic={
           <div className="f2-sum-graphic">
             {ranked ? <ScaleBar label="七层合计占订单" max={axisMax} range={sumRange ? { low: Number(sumRange.low), high: Number(sumRange.high) } : undefined} target={m.cap ?? undefined} tone="role-4"
@@ -319,7 +319,7 @@ export function F2Layers({ ctx, openConfirm, bootDraft, setBootDraft, onGoToDire
             const usdtPending = pendingFor(ctx, `F.unilevel.${level}`);
             const nexPending = pendingFor(ctx, `F.unilevel.nex.${level}`);
             const missingRuleReason = rate ? undefined : rates.length === 0
-              ? "这一层还没有规则，请用「首次配置」" : "这一层还没有规则，请联系技术同事";
+              ? "这一层还没有规则，请用「首次配置」" : "这一层还没有规则，请联系值班人员";
             const nexLocked = direct && m.l1NexReadonly;
             const splitReason = direct ? f2L1NexSplitReadonlyReason(ctx.f2DirectPolicy) : undefined;
             const splitActive = Boolean(splitReason);
@@ -343,8 +343,8 @@ export function F2Layers({ ctx, openConfirm, bootDraft, setBootDraft, onGoToDire
                 <Td><span className="f2-tags">
                   {rate && (settle === "off" || settle === "paused") && rate.nex !== null && pause !== "on" && pause !== "invalid" && (byRank || rate.usdt !== null) ? settle === "off" ? <StatusTag tone="neutral" icon={PowerOff} explain={byRank ? "整体结算启用后，这一层按受益人等级发放。" : "整体结算启用后，这一层按这里的比例发放。"}>未启用</StatusTag>
                     : <StatusTag tone="warn" icon={PauseCircle} explain="整体结算已暂停，这一层先不算；恢复后按这里的设置发。">整体已暂停</StatusTag>
-                    : !rate ? <StatusTag tone="neutral" explain={`这一层还没有规则，没有规则时这一层不发。${rates.length === 0 ? "七层都没有时，用上面的「首次配置」。" : "后台补不了，需要技术同事处理。"}`}>没有规则</StatusTag>
-                    : rate.usdt === null || rate.nex === null ? <StatusTag tone="warn" explain={`这一层的 ${rate.usdt === null ? "USDT 比例" : "UVT 系数"} 没配置，这页看不出这一层会怎么发。${(rate.usdt === null ? direct : nexLocked) ? "这一项后台不能改，需要技术同事处理。" : `点「${rate.usdt === null ? "改比例" : "改系数"}」补上，批准后生效。`}`}>规则不完整</StatusTag>
+                    : !rate ? <StatusTag tone="neutral" explain={`这一层还没有规则，没有规则时这一层不发。${rates.length === 0 ? "七层都没有时，用上面的「首次配置」。" : "后台补不了，请联系值班人员处理。"}`}>没有规则</StatusTag>
+                    : rate.usdt === null || rate.nex === null ? <StatusTag tone="warn" explain={`这一层的 ${rate.usdt === null ? "USDT 比例" : "UVT 系数"} 没配置，这页看不出这一层会怎么发。${(rate.usdt === null ? direct : nexLocked) ? "这一项后台不能改，请联系值班人员处理。" : `点「${rate.usdt === null ? "改比例" : "改系数"}」补上，批准后生效。`}`}>规则不完整</StatusTag>
                     : pause === "on" ? <StatusTag tone="warn" icon={PauseCircle} explain="之后新算的订单这一层记 0，不补发；已经算好的不变。">已暂停</StatusTag>
                     : pause === "off" ? settle === "unknown" ? <StatusTag tone="neutral" explain="整体结算状态没读到，这里只显示逐层设置。">已设为发放</StatusTag> : <StatusTag tone="neutral" icon={ShieldCheck}>发放中</StatusTag>
                       : pause === "invalid" ? <StatusTag tone="danger" explain={`存的是「${configuredValue(m.pauseValue(level))}」，不是暂停或发放。按层暂停里重新选一次。`}>配置无效</StatusTag>

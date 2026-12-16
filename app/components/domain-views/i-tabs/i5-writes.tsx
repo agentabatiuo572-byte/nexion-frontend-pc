@@ -95,7 +95,7 @@ const pendingWrites = createPendingMutationStore<I5Pending>({
 export const WRITE_LOCKED = "这一项有一次操作结果未知，先到页面上方处理";
 export const CONFLICT_TEXT = "这项刚被别人改过。";
 /** 查询成功、记录还没了结时展开处的一句：记录还在，这一项先不能改；下一步写在行上。 */
-const REPLAY_REJECTED_NEXT = "重试被明确拒绝；核对原因后可以解除。";
+const REPLAY_REJECTED_NEXT = "重试被明确拒绝；核实原因后可以解除。";
 const KEPT_NOTE = "已查询，记录继续保留；这一项暂时不能修改。";
 
 const PROPOSAL_STATUS: Record<string, string> = { pending: "待审批", approved: "已批准", rejected: "已驳回", withdrawn: "已撤回", expired: "已过期" };

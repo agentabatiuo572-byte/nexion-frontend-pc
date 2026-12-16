@@ -732,7 +732,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
     const queue = f3Queue.current;
     const knownPending = f3PendingFor(queue.rows, key) ?? pending.approval;
     if (plan.direction === "proposal") {
-      if (queue.owner !== current.adminId || queue.error) throw new Error("审批队列没有完整读到，请重试读取后再调整。");
+      if (queue.owner !== current.adminId || queue.error) throw new Error("审批队列没有完整读到，请重试后再调整。");
       if (knownPending) throw new Error("OBJECT_ALREADY_PENDING");
       const ticket = await sendF3(f3ConfigSlot(key), f3PayoutControlSpec(key, plan.before, plan.value, reason), snapshot);
       return { kind: "proposal", ticket } as const;

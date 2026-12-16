@@ -213,7 +213,7 @@ export function analyticsErrorText(error: unknown): string {
     const status = analyticsResponseStatus(error);
     if (status === 401) return "登录已失效，请重新登录。";
     if (status === 403) return "当前范围已无查看权限，请重新核对负责范围。";
-    if (status === 404) return "统计入口暂不可用，请联系技术人员核对服务。";
+    if (status === 404) return "统计入口暂不可用，请联系值班人员核对服务。";
     if (status === 409) return "数据或权限有变化，请从第一页重新加载。";
     if (status === 503) return ADMIN_ERROR_MESSAGES.SUPPORT_ANALYTICS_SOURCE_UNAVAILABLE;
   }

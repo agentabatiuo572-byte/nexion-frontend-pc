@@ -311,7 +311,7 @@ function ActivationChecks({ ctx, rows }: { ctx: FViewCtx; rows: ReturnType<typeo
         <p>提交申请和另一位超级管理员批准时都会再查一遍，以那时的数据为准。这里只列现在读到的，不代表一定能启用。</p>
         <p>未配置和配置为 0 分开判断；以提交和批准时系统的检查为准。</p>
         {rates.length === 0 ? <p>七层都没规则时，先在「每层分多少」首次配置。</p>
-          : LAYERS.some((level) => !layerRate(rates, level)) && <p>只缺几层时后台补不了，需要技术同事处理。</p>}
+          : LAYERS.some((level) => !layerRate(rates, level)) && <p>只缺几层时后台补不了，请联系值班人员处理。</p>}
       </>} /></p>
       <ul className="f2-checks-list">
         {rows.map((row) => (

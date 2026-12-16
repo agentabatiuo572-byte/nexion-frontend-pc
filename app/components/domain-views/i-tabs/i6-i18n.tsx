@@ -67,7 +67,7 @@ const listStamp = (full: string) => full.startsWith(`${businessDay().slice(0, 4)
 /** 提示条里的审批单号整体不断行（V01）：只在显示时加不换行的连接符，单号本身不变。 */
 const ticketNoBreak = (id: string) => `审\u2060批\u2060单\u00a0${id.replace(/-/g, "-\u2060")}`;
 const COURSE_APPROVAL_OPS = new Set(["i7_course_first_publish", "i7_course_version_publish", "i7_course_version_rollback", "i7_course_reward_adjust"]);
-const COURSE_APPROVALS_READ_FAILED = "审批进度读取失败";
+const COURSE_APPROVALS_READ_FAILED = "审批进度加载失败";
 const COURSE_APPROVALS_REFRESH_NEXT = "请点「刷新审批进度」重试。";
 /** 有奖励的课程激活和调奖：后端要另一位超级管理员，并有审批批准权限（A:124、G:717）。 */
 const APPROVER = "另一位超级管理员";
@@ -1479,7 +1479,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
           checkedRange = { min: nowRange.min, max: nowRange.max };
           throw new Error(`单课奖励范围刚改成 ${nowRange.min}–${nowRange.max} UVT，这次没有提交；按新范围核对奖励后再提交。`);
         }
-        if (i6DecimalCompare(v, nowRange.min) === -1 || i6DecimalCompare(v, nowRange.max) === 1) throw new Error(`请输入 ${nowRange.min}–${nowRange.max}`);
+        if (i6DecimalCompare(v, nowRange.min) === -1 || i6DecimalCompare(v, nowRange.max) === 1) throw new Error(`课程奖励须在 ${nowRange.min}–${nowRange.max} UVT 范围内，请修改奖励。`);
         const current = freshOverview.courses.find(course => course.id === c.id);
         if (!current || current.version !== c.v || current.revision !== c.revision || current.status !== c.status || current.rewardNex !== c.rewardRaw)
           throw new Error("这门课刚被改过，这次没有提交；关掉后重新打开核对。");
@@ -2641,7 +2641,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
   const pendingCourseCount = new Set([...courseApprovalRows.map(row => row.obj), ...courseRecords.filter(record => record.ticketStatus === "pending")
     .map(record => record.payload.kind === "proposal" ? record.payload.input.obj : "")].filter(Boolean)).size;
   // 结论给范围行实际能走的下一步。多个待处理项有不同动作时，按各行的提示核对（OP-152、OP-153）。
-  const rangeReleaseNext = "在下面「待处理的课程操作」里核对原操作的结果，再点「核实后解除」";
+  const rangeReleaseNext = "在下面「待处理的课程操作」里核实原操作的结果，再点「核实后解除」";
   const rangeDirectNext = rangeRejected ? rangeReleaseNext
     : rangeExpired ? rangeCanReadA2 ? "已超过 24 小时，不能再重试，到「操作记录与审批」核对" : "已超过 24 小时，不能再重试，请有审批查看权限的人核对"
     : "在下面「待处理的课程操作」里点「按原操作重试」";

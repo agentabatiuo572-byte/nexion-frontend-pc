@@ -52,7 +52,7 @@ function rangeDays(from: string, to: string) { return from === to ? from.slice(5
 function scopeValue(scope: string, groupId?: string) { return groupId ? `${scope}:${groupId}` : scope; }
 const INVALID_ADDRESS = "网址中的榜单查询条件无效，已恢复默认值。";
 /** 重读进行中，表内链接不可点时的原因（用 aria-disabled，焦点不掉，同 BUG-953 第 4 条）。 */
-const REREADING_REASON = "正在重新读取榜单，稍候再试";
+const REREADING_REASON = "正在刷新榜单，稍候再试";
 const UNSUPPORTED_ADDRESS = "当前系统暂时无法查看链接中的时间段，已返回本月榜单。";
 const SELECTOR_RECOVERING = "原来那一版榜单读不到了，正在从第一页加载最新一版…";
 const SELECTOR_RECOVERED = "原来那一版榜单读不到了，已从第一页加载最新一版。";

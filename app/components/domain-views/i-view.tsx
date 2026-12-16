@@ -221,7 +221,7 @@ export function IDomainView({ meta }: { meta: DomainViewMeta }) {
   const edit = mc?.courseRange === "reward" && mc.edit && courseRange ? {
     ...mc.edit, min: Number(courseRange.min), max: Number(courseRange.max), hint: `${courseRange.min}–${courseRange.max} UVT/人`,
     validate: (value: string) => i6DecimalCompare(value, courseRange.min) === -1 || i6DecimalCompare(value, courseRange.max) === 1
-      ? `请输入 ${courseRange.min}–${courseRange.max}` : undefined,
+      ? `课程奖励须在 ${courseRange.min}–${courseRange.max} UVT 范围内，请修改奖励。` : undefined,
   } : mc?.edit;
 
   const overlays = (

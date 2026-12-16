@@ -593,7 +593,7 @@ export function I2Nova({ ctx }: { ctx: ICtx }) {
           {t && (ch === SOCIAL_CHANNEL && hasRetiredPlaceholder(t.titleZh, t.bodyZh, t.titleVi, t.bodyVi, t.titleEn, t.bodyEn)
             ? <Fact k="变量" tone="danger">{`有已停用的 ${RETIRED_PLACEHOLDER}，发布会被拒：先编辑删掉`}</Fact>
             : hasRetiredPlaceholder(...Object.values(data?.templates.find((row) => row.channel === ch)?.translations ?? {}).flatMap((row) => [row.title, row.body]))
-              ? <Fact k="变量" tone="danger">{`旧译文里有已停用的 ${RETIRED_PLACEHOLDER}，发布会被拒；这页改不了，请联系技术同事`}</Fact> : null)}
+              ? <Fact k="变量" tone="danger">{`旧译文里有已停用的 ${RETIRED_PLACEHOLDER}，发布会被拒；这页改不了，请联系值班人员`}</Fact> : null)}
           <Fact k="频道状态" tone={n && !n.on ? "warn" : undefined}>{n ? (n.on ? "已启用" : "已停用，发布后要另外点「启用」") : "—"}</Fact>
         </Facts>
       ),
@@ -1258,7 +1258,7 @@ export function I2Nova({ ctx }: { ctx: ICtx }) {
     : missingTemplateCopy ? missingTemplateCopy.code === "en" ? "英语标题和正文都要填写。" : `填写${missingTemplateCopy.label}标题和正文`
         : UNREACHABLE_CTA.has(tplForm.cta) ? "「点击后去哪」已停用，请改选一个"
           : hasRetiredPlaceholder(tplForm.titleZh, tplForm.bodyZh, tplForm.titleVi, tplForm.bodyVi, tplForm.titleEn, tplForm.bodyEn) ? `删掉已停用的 ${RETIRED_PLACEHOLDER}`
-            : tplRetiredTranslations ? "旧译文里有已停用的变量，请联系技术同事" : undefined);
+            : tplRetiredTranslations ? "旧译文里有已停用的变量，请联系值班人员" : undefined);
   const currentTpl = detailTpl ? tplOf(detailTpl) ?? null : null;
   const currentEvent = detailEvent !== null ? visibleSocialEvents.find((event) => event.id === detailEvent) ?? null : null;
   const zone = businessZone().label;
@@ -1462,7 +1462,7 @@ export function I2Nova({ ctx }: { ctx: ICtx }) {
                 content="App 上没有这个页面，用户点了打不开。已发布的照常发送；草稿再保存前要改选一个。" />}</Fact>
             </Facts>
             {(social && used.includes(RETIRED_PLACEHOLDER) || retiredTranslations) && <Notice tone="warn">{
-              !social || !used.includes(RETIRED_PLACEHOLDER) ? `其他语言的旧译文里有已停用的 ${RETIRED_PLACEHOLDER}，这页改不了，保存和发布会被拒。请联系技术同事处理。`
+              !social || !used.includes(RETIRED_PLACEHOLDER) ? `其他语言的旧译文里有已停用的 ${RETIRED_PLACEHOLDER}，这页改不了，保存和发布会被拒。请联系值班人员处理。`
                 : tplStatus(t.ch) === "draft" ? `${RETIRED_PLACEHOLDER}（来源备注）已停用，保存和发布都会被拒，先编辑删掉。`
                   : `这版里有已停用的 ${RETIRED_PLACEHOLDER}（来源备注），可能发不出去。要换内容，归档、删除后新建模板。`}</Notice>}
             {!social && used.length > 0 && <Notice tone="warn">{tplStatus(t.ch) === "published"

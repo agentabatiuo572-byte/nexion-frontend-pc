@@ -310,7 +310,7 @@ export function useTeamMembers({
         }
         if (failure.kind === "changed") {
           if (!analysis && (scope === "c1" || embedded) && onTeamReadFailure) return;
-          setError("团队统计已更新，点「重试」重新读取最新统计。");
+          setError("团队统计已更新，点「重试」加载最新统计。");
           return;
         }
         setError(supportContractReadError(cause) ?? displayAdminReadError(cause));

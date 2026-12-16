@@ -209,7 +209,7 @@ export function TeamMembersDrawer({
                       <span className="tm-sum-a2">按当前邀请关系统计，和奖励结算记录不一定一致</span>
                       {showReadAtLine && readTime?.iso && (
                         <span className="tm-sum-a2 tm-sum-readat">
-                          {readAtLabel}读取于 <time dateTime={readTime.iso} title={readTime.full}>{readAtText}</time>（{zoneLabel}）
+                          {readAtLabel}加载于 <time dateTime={readTime.iso} title={readTime.full}>{readAtText}</time>（{zoneLabel}）
                         </span>
                       )}
                     </>

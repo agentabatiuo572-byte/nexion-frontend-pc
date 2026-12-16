@@ -249,7 +249,7 @@ function legForecast(rewards: Record<string, string | number>, delays: readonly 
   return `符合条件的新人礼${delayText(delays[0])}；有有效邀请人且符合条件的，零额邀请奖励${Number(delays[1]) === 0 ? "预计注册后立即尝试结算" : `预计注册满 ${delays[1]} 小时后结算`}，只记结算，不发钱。${round ? rounds : ""}`;
 }
 const LEG_NAME = { NEWCOMER: "新人礼", INVITER: "邀请奖励" } as const;
-const QUEUE_UNREAD = "审批队列没有完整读到，请重试读取后再调整。";
+const QUEUE_UNREAD = "审批队列没有完整读到，请重试后再调整。";
 const ELIGIBILITY_UNREAD = "没读到这位新人现在能不能结，重试读到后再结算";
 
 export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
@@ -823,7 +823,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
         {/* 只解冻原礼包时，影响句已写清会怎样，这里不再说一遍（视觉 F5）。 */}
         {targeted && !amounts.releaseOnly && <Fact k="这次会怎样">{checked ? <KeepText text={checked.outcome} phrases={["还没结的奖励"]} /> : "批准执行时逐项核对；不符合就不发"}</Fact>}
         {/* 「批准时按当时的名单」影响句已写，这里只给人数；结算顺序收进「批准后生效」的问号（量尺 D8：理由框打开即可见）。每位金额、最多几位、谁来批不删。 */}
-        {!targeted && <Fact k="等待结算">上次读取时 {countText(pendingNow)} 位</Fact>}
+        {!targeted && <Fact k="等待结算">上次加载时 {countText(pendingNow)} 位</Fact>}
         {originalSummary ? <Fact k="原结算说明">{originalSummary}</Fact> : <>
           <Fact k={targeted ? "新人礼" : "每位新人"}>{amounts.newcomer}</Fact>
           <Fact k={targeted ? "邀请奖励" : "每位邀请人"}>{amounts.inviter}</Fact>
@@ -1224,7 +1224,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
       {savedUnreadNotice}
       {!showSettlementConflictInModal && staleNotice}
       {queueError && <Notice tone="warn" title="审批队列读取失败"
-        action={<Button size="sm" disabled={loading} onClick={() => void load()}>重试读取</Button>}>{queueError}</Notice>}
+        action={<Button size="sm" disabled={loading} onClick={() => void load()}>重试</Button>}>{queueError}</Notice>}
 
       <ListBand label="结算情况" items={[
         {
@@ -1422,7 +1422,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
                   options={rewardSize.sizes.map(size => ({ value: String(size), label: `${size} 条/页` }))} />
               </span>
             )}
-            {data.settlementHasMore && <Button size="sm" disabled={loading || !readReady} loading={loadingMore} loadingText="正在加载…" onClick={() => void load(data.settlementNextCursor, true)}>{error ? "重试读取更早记录" : "读取更早记录"}</Button>}
+            {data.settlementHasMore && <Button size="sm" disabled={loading || !readReady} loading={loadingMore} loadingText="正在加载…" onClick={() => void load(data.settlementNextCursor, true)}>{error ? "重试" : "加载更早记录"}</Button>}
             {(auditHref || eventsHref || ledgerHref) && <div className="rd-links" aria-label="相关页面">
               <span>相关页面</span>
               {auditHref && <Link className="rd-link" href="/platform/audit" prefetch={false}>操作记录与审批</Link>}

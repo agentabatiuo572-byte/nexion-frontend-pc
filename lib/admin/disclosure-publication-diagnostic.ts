@@ -13,7 +13,7 @@ export function disclosurePublicationIssue(
   if (mapping.status.toLowerCase() !== "published") return null;
   const matches = versions.filter((item) => item.jurisdiction === mapping.code && item.version === mapping.version);
   if (matches.length === 0) return "版本列表里找不到这个生效版本，App 读不到这个适用范围的披露。请核对版本列表和生效版本设置。";
-  if (matches.length !== 1) return "版本列表里这个生效版本不止一个，请联系技术同事核查。";
+  if (matches.length !== 1) return "版本列表里这个生效版本不止一个，请联系值班人员核查。";
   const version = matches[0];
   if (!["published", "superseded"].includes(version.status.toLowerCase())) return "这个生效版本还没发布或已归档，App 读不到。请核对版本状态和生效版本设置。";
   const chapters = version.chapters;

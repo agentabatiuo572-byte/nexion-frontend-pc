@@ -1202,7 +1202,7 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
   const releaseModal = <>{release.dialog}{discardRecovery.dialog}</>;
   const staleNotice = stale && <Notice tone="warn" title={`没有保存：「${stale.title}」已被别人改过`}
     action={<Button size="sm" variant="ghost" onClick={() => setStale(null)}>知道了</Button>}>
-    你打开时是 {shownValue(stale.before)}，要改成 {shownValue(stale.after)}。{error || !model ? "最新值没读到；重试读取成功后，会带着你填的内容重新打开。" : "已读到最新值，你填的还在，核对后再提交。"}
+    你打开时是 {shownValue(stale.before)}，要改成 {shownValue(stale.after)}。{error || !model ? "最新值没读到；重试成功后，会带着你填的内容重新打开。" : "已读到最新值，你填的还在，核对后再提交。"}
   </Notice>;
 
   // 固定 key：重读失败换成整页失败状态时，开着的确认框不重挂，填的值和理由留着。
@@ -1744,7 +1744,7 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
             </tbody>
           </Table>}
         {unrecognizedBindings.length > 0 && <div className="h3-block-gap"><Notice tone="warn" title={`${unrecognizedBindings.length} 条完成条件无法识别`}>
-          <p>来源或「算谁完成」是后台不认得的旧值，这里只能查看，不能启停、修改或删除；请把条件编号发给技术同事核查：{unrecognizedBindings.map((binding, index) => <Fragment key={binding.bindingCode}>{index ? "、" : ""}<span data-mono="">{binding.bindingCode}</span></Fragment>)}。</p>
+          <p>来源或「算谁完成」是后台不认得的旧值，这里只能查看，不能启停、修改或删除；请把条件编号发给值班人员核查：{unrecognizedBindings.map((binding, index) => <Fragment key={binding.bindingCode}>{index ? "、" : ""}<span data-mono="">{binding.bindingCode}</span></Fragment>)}。</p>
         </Notice></div>}
         {orphans.length > 0 && <div className="h3-block-gap"><Notice tone="warn" title={`${orphans.length} 条启用的完成条件找不到对应的任务`}>
           <p>{orphans.every((binding) => binding.targetInTaskCatalog === false) ? "任务目录里没有它指向的任务。" : "这页只列新手任务和每周任务。"}先到后台核查这个任务编号的真实目标，再决定修改或删除；不按它补任务。</p>

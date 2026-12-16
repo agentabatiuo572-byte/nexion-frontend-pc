@@ -974,7 +974,7 @@ export function TeamMembersContent({
       {readAtTime && (
         <div className="tm-readat-note">
           <span>
-            {readAtSubject}读取于 <time dateTime={readAtTime.iso || undefined} title={readAtTime.full}>{readAtTime.short}</time>（{zoneLabel}），与上方团队统计截至时间分开。
+            {readAtSubject}加载于 <time dateTime={readAtTime.iso || undefined} title={readAtTime.full}>{readAtTime.short}</time>（{zoneLabel}），与上方团队统计截至时间分开。
           </span>
         </div>
       )}
