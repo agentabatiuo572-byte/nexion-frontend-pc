@@ -26,7 +26,9 @@ export type FundCheckCopy = {
   missingOrigin?: string;
 };
 /** proposal：原请求是提交审批申请，查到已执行只说明审批单建成了。 */
-export type FundSettled = { key: string; label: string; status: FundCommandInvestigation["originalStatus"]; proposal?: boolean; proposalConclusion?: string; batch?: FundCommandBatch };
+export type FundSettled = { key: string; label: string; status: FundCommandInvestigation["originalStatus"]; proposal?: boolean; proposalConclusion?: string; batch?: FundCommandBatch;
+  /** 页面按原号查回的整句结论（含工单号和业务结果）；有就代替通用句，记录解除后还看得到是哪张单、结果如何（OP-90、OP-91）。 */
+  text?: string };
 export type FundRecoveryRow = {
   key: string;
   /** 操作和对象，一行写得下。 */
@@ -226,7 +228,7 @@ export function FundRecoveryPanel({ rows, link, settled, onDismissSettled, settl
   const ended = labels.filter(label => label === "没有建成").length;
   const timed = rows.some(row => row.createdAt !== undefined);
   return <>
-    {settled?.map(item => <SettledLine key={item.key} label={item.label} text={settledText(item)} action={settledAction?.(item)}
+    {settled?.map(item => <SettledLine key={item.key} label={item.label} text={item.text ?? settledText(item)} action={settledAction?.(item)}
       onDismiss={onDismissSettled && (() => onDismissSettled(item.key))} />)}
     {rows.length > 0 && <div ref={box}><Notice tone="warn" title={<>{heading ?? recoveryTitle(rows.length - open - waiting - ended, waiting, ended, open)}<Explain label={about?.label ?? "结果未知怎么处理"} content={about?.content ?? RECOVERY_INTRO} />{timed && <span className="fund-rows-zone">时间为{businessZone().label}</span>}</>}>
       <ul className="fund-rows" aria-label={about?.list ?? "结果未知的操作"}>{visible.map(row => <RecoveryRow key={row.key} row={row} zoned={timed} />)}</ul>
