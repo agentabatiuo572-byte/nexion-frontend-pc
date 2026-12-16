@@ -42,7 +42,8 @@ export function TipSide({ side, align, children }: { side: TipPlacement; align?:
   return <TipSideContext.Provider value={{ side, align }}>{children}</TipSideContext.Provider>;
 }
 
-function WithReason({ reason, children }: { reason?: ReactNode; children: ReactNode }) {
+/** 不是 rd 按钮的可点元素（正文里的 rd-link）暂时不能点时，用它挂原因：悬停和键盘聚焦都看得到（DP-42）。一直包着，原因来去不换节点（BUG-746）。 */
+export function WithReason({ reason, children }: { reason?: ReactNode; children: ReactNode }) {
   const { side, align } = useContext(TipSideContext);
   const trigger = useRef<HTMLButtonElement>(null);
   // 键盘 Tab 打开的提示不接指针：盖住旁边的按钮时，鼠标点下去落在按钮上，一次点中（BUG-885、AD-043），提示照样留到焦点离开或按 Esc。

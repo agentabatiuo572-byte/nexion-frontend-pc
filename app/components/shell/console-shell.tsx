@@ -27,7 +27,7 @@ import { canAccessResolvedPath, defaultConsolePath, effectiveMenuPageName, findB
 import { teamPageName } from "@/lib/nav/team-analysis";
 import { useAdminTheme } from "@/app/components/rd/theme-switch";
 import { useAdminAuth } from "@/lib/store/admin-auth";
-import { useAdminUi } from "@/lib/store/admin-ui";
+import { useAdminUi, useSidebarGroups } from "@/lib/store/admin-ui";
 import { Sidebar } from "./sidebar";
 import { TopBar } from "./topbar";
 import { PageTransition } from "./page-transition";
@@ -243,8 +243,11 @@ function ConsoleShellFrame({ children }: { children: React.ReactNode }) {
     } catch {
       auth.beginLogoutVerification();
       try {
-        if (await currentAdminSession()) auth.cancelLogout("退出未完成，请重试。");
-        else signOut(true);
+        const verified = await currentAdminSession();
+        if (verified) {
+          auth.cancelLogout(verified);
+          setBootstrapState("authenticated");
+        } else signOut(true);
       } catch {
         auth.failLogoutUnknown("退出结果暂无法确认，请重新校验登录状态。");
       }
@@ -441,7 +444,7 @@ function ConsoleShellFrame({ children }: { children: React.ReactNode }) {
 
   function sessionGate() {
     if (logoutPending) return <AdminLogoutGate />;
-    if (logoutUnknown) return <AdminSessionRecoveryGate onRetry={() => void restoreAdminSession()} />;
+    if (logoutUnknown) return <AdminSessionRecoveryGate error={logoutError ?? undefined} onRetry={() => void restoreAdminSession()} />;
     if (sessionResolution === "anonymous") return <LoginGate onAuthenticated={enterAfterLogin} />;
     if (!mounted || bootstrapState === "checking") return <AdminSessionBootstrapGate />;
     if (bootstrapState === "error") return <AdminSessionRecoveryGate error={logoutError ?? undefined} onRetry={() => void restoreAdminSession()} onLogout={() => void logoutWithoutAccess()} />;
@@ -478,7 +481,7 @@ function SessionShell({ sessionKey, hidden, narrow, zoneKey, tabs, children }: {
   useEffect(() => setMobileNavOpen(false), [pathname, narrow]);
   const collapsedRaw = useAdminUi((s) => s.sidebarCollapsed);
   const collapsed = narrow ? !mobileNavOpen : collapsedRaw;
-  const expanded = useAdminUi((s) => s.expandedGroups);
+  const expanded = useSidebarGroups((s) => s.expandedGroups);
   const role = useAdminAuth((s) => s.role);
   const operator = useAdminAuth((s) => s.operator);
   const session = useAdminAuth((s) => s.session);

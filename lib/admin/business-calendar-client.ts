@@ -15,7 +15,7 @@ export type BusinessCalendarView = {
 };
 type ApiResult<T> = { code: number; message?: string; data?: T };
 const BASE = "/api/admin/platform/business-calendar";
-let latestCalendarRead = 0;
+let latestCalendarRead: Promise<BusinessCalendarView>;
 
 export function parseBusinessCalendar(raw: unknown): BusinessCalendarView {
   const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
@@ -44,16 +44,23 @@ async function request(path: string, init?: RequestInit): Promise<BusinessCalend
 
 /** Reads the calendar and publishes the current zone to every time label in the console. */
 export async function fetchBusinessCalendar(options: { signal?: AbortSignal } = {}): Promise<BusinessCalendarView> {
-  const sequence = ++latestCalendarRead;
   const epoch = adminAuthLifecycleEpoch();
-  const view = await request("", options);
-  options.signal?.throwIfAborted();
-  if (!adminReadCurrent(epoch)) throw new AdminAuthEpochChangedError();
-  // 各调用方仍拿到自己的日历，只有最后发出的读取能更新全站时区。
-  if (sequence === latestCalendarRead) {
+  latestCalendarRead = request("", options).then(view => {
+    options.signal?.throwIfAborted();
+    return view;
+  });
+  // 页面和外壳重叠读取时，旧请求也等最后一次结果，不能先按未发布的时区写网址。
+  for (;;) {
+    const read = latestCalendarRead;
+    const result = await read.then(view => ({ view }), (error: unknown) => ({ error }));
+    options.signal?.throwIfAborted();
+    if (!adminReadCurrent(epoch)) throw new AdminAuthEpochChangedError();
+    if (read !== latestCalendarRead) continue;
+    if ("error" in result) throw result.error;
+    const { view } = result;
     setBusinessZone({ zoneId: view.currentZoneId, label: view.currentZoneLabel, offset: view.currentOffset });
+    return view;
   }
-  return view;
 }
 
 export function zoneOptionLabel(option: BusinessZoneOption, offset?: string) {

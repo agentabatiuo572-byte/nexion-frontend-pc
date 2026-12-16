@@ -6,17 +6,14 @@
  * 不盖顶栏的搜索、覆盖率、时钟、面包屑，也不盖页面标签（S-08、DT-11）。
  * 抽屉开着时在抽屉左边那块居中（rd.css），不盖抽屉头。
  */
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { CheckCircle2, Info, AlertTriangle, XCircle, X } from "lucide-react";
 import type { Toast, ToastKind } from "@/lib/store/ui";
 import { useUI } from "@/lib/store/ui";
 
-const EMPTY_TOASTS: Toast[] = [];
 /** 每条提示由哪个 host（弹窗 id 或 "page"）播报过：弹窗关掉后页面接着显示同一条时只显示、不再播报（CP-70、DT-12）。 */
 const announcedBy = new Map<string, string>();
-/** 兜底防线：正常由 AnimatePresence.onExitComplete 在 0.22s 退场结束后解除阻塞。 */
-const EXIT_FALLBACK_MS = 350;
 
 function sameToasts(a: Toast[], b: Toast[]) {
   return a.length === b.length && a.every((item, index) => item === b[index]);
@@ -35,6 +32,8 @@ const KIND: Record<ToastKind, { varName: string; Icon: typeof Info }> = {
 
 export function ToastHost({ dialogId }: { dialogId?: string }) {
   const toasts = useUI((s) => s.toasts);
+  const start = useUI((s) => s.startToast);
+  const close = useUI((s) => s.closeToast);
   const dismiss = useUI((s) => s.dismissToast);
   const pause = useUI((s) => s.pauseToast);
   const resume = useUI((s) => s.resumeToast);
@@ -42,45 +41,47 @@ export function ToastHost({ dialogId }: { dialogId?: string }) {
   const active = dialogId === activeDialog;
   const visibleToasts = active
     ? (dialogId ? toasts.filter((toast) => toast.durationMs !== 0) : toasts)
-    : EMPTY_TOASTS;
+    : [];
 
-  const [displayed, setDisplayed] = useState<Toast[]>(visibleToasts);
-  const [exiting, setExiting] = useState(false);
+  const [displayed, setDisplayed] = useState<Toast[]>([]);
   // W3C ARIA22：读屏区域先空挂载进 DOM，再写入提示文字，避免 role=status 与文字同帧插入导致漏读。
   const [liveReady, setLiveReady] = useState(false);
 
+  // 叠放弹窗里被盖住的提示区不渲染读屏区；重新到顶时同样先空挂载，再写文字。
   useEffect(() => {
-    setLiveReady(true);
+    setLiveReady(active);
+  }, [active]);
+  // 减少动效设置下不做进场和退场位移（04 组件清单：减少动效时取消入场动画）。
+  const [reducedMotion, setReducedMotion] = useState(false);
+  useLayoutEffect(() => {
+    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const sync = () => setReducedMotion(media.matches);
+    sync();
+    media.addEventListener("change", sync);
+    return () => media.removeEventListener("change", sync);
   }, []);
   const hostKey = dialogId ?? "page";
 
-  // 退场动画期间暂缓渲染新到达的提示，等旧提示退场完（onExitComplete）再入场，避免新旧提示同屏重叠；
-  // 出现、停留、退场时长保持不变。
-  let nextDisplayed = displayed;
-  let nextExiting = exiting;
-  if (!active) {
-    nextDisplayed = EMPTY_TOASTS;
-    nextExiting = false;
-  } else {
-    const visibleIds = new Set(visibleToasts.map((t) => t.id));
-    const hasRemoved = displayed.some((t) => !visibleIds.has(t.id));
-    if (hasRemoved || exiting) {
-      const displayedIds = new Set(displayed.map((t) => t.id));
-      nextDisplayed = visibleToasts.filter((t) => displayedIds.has(t.id));
-      nextExiting = true;
-    } else {
-      nextDisplayed = visibleToasts;
-      nextExiting = false;
-    }
-  }
+  // 只等正常退场的卡。撤回时连同该卡的 AnimatePresence 一起卸载，不留退场副本。
+  const exiting = visibleToasts.some((t) => t.closing);
+  const nextDisplayed = visibleToasts.filter((t) => !t.closing && (!exiting || displayed.includes(t)));
   if (!sameToasts(displayed, nextDisplayed)) setDisplayed(nextDisplayed);
-  if (exiting !== nextExiting) setExiting(nextExiting);
 
-  useEffect(() => {
-    if (!exiting) return;
-    const timer = setTimeout(() => setExiting(false), EXIT_FALLBACK_MS);
-    return () => clearTimeout(timer);
-  }, [exiting, displayed]);
+  // 关框或切换提示区时卡片可能收不到 mouseleave，悬停只属于原提示区。
+  const hovered = useRef<string | null>(null);
+  useLayoutEffect(() => () => {
+    if (hovered.current) resume(hovered.current);
+    hovered.current = null;
+  }, [resume]);
+
+  // 入场提交到 DOM 才起计；增删其他卡不重置已开始的计时或悬停暂停。
+  useLayoutEffect(() => {
+    if (hovered.current && !displayed.some((t) => t.id === hovered.current)) {
+      resume(hovered.current);
+      hovered.current = null;
+    }
+    for (const t of displayed) start(t.id);
+  }, [displayed, resume, start]);
 
   useEffect(() => {
     if (!active || !liveReady) return;
@@ -91,7 +92,7 @@ export function ToastHost({ dialogId }: { dialogId?: string }) {
 
   if (!active && dialogId) return null;
   const hasVisual = active && (displayed.length > 0 || exiting);
-  const liveToasts = active && liveReady ? displayed.filter((t) => (announcedBy.get(t.id) ?? hostKey) === hostKey) : EMPTY_TOASTS;
+  const liveToasts = active && liveReady ? displayed.filter((t) => (announcedBy.get(t.id) ?? hostKey) === hostKey) : [];
   const statusToasts = liveToasts.filter((t) => t.kind !== "error");
   const alertToasts = liveToasts.filter((t) => t.kind === "error");
 
@@ -119,19 +120,20 @@ export function ToastHost({ dialogId }: { dialogId?: string }) {
             maxWidth: "var(--rd-toast-room, calc(100vw - 40px))",
           }}
         >
-          <AnimatePresence initial={false} onExitComplete={() => setExiting(false)}>
-            {displayed.map((t) => {
-              const { varName, Icon } = KIND[t.kind];
-              const c = `var(${varName})`;
-              return (
-                <motion.div
+          {visibleToasts.map((t) => {
+            if (!t.closing && !displayed.includes(t)) return null;
+            const { varName, Icon } = KIND[t.kind];
+            const c = `var(${varName})`;
+            return (
+              <AnimatePresence key={t.id} initial={liveReady} onExitComplete={() => dismiss(t.id)}>
+                {!t.closing && <motion.div
                   key={t.id}
-                  onMouseEnter={() => pause(t.id)}
-                  onMouseLeave={() => resume(t.id)}
-                  layout
-                  initial={{ opacity: 0, y: -10, scale: 0.98 }}
+                  onMouseEnter={() => { hovered.current = t.id; pause(t.id); }}
+                  onMouseLeave={() => { hovered.current = null; resume(t.id); }}
+                  layout={!reducedMotion}
+                  initial={reducedMotion ? false : { opacity: 0, y: -10, scale: 0.98 }}
                   animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: -10, scale: 0.98 }}
+                  exit={reducedMotion ? { opacity: 0, transition: { duration: 0 } } : { opacity: 0, y: -10, scale: 0.98 }}
                   transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
                   className={dialogId ? "pointer-events-auto flex items-start gap-2.5 rounded-[8px] p-3" : "pointer-events-auto flex items-start gap-2.5 rounded-[8px] px-3 py-2"}
                   style={{
@@ -157,17 +159,17 @@ export function ToastHost({ dialogId }: { dialogId?: string }) {
                   </div>
                   <button
                     type="button"
-                    onClick={() => dismiss(t.id)}
+                    onClick={() => close(t.id)}
                     aria-label="关闭"
                     className="shrink-0 rounded-[6px] p-0.5 transition-colors hover:bg-[var(--rd-panel-inner)]"
                     style={{ color: "var(--rd-text-3)", marginTop: 2 }}
                   >
                     <X size={14} />
                   </button>
-                </motion.div>
-              );
-            })}
-          </AnimatePresence>
+                </motion.div>}
+              </AnimatePresence>
+            );
+          })}
         </div>
       )}
     </>

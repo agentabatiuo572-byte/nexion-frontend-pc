@@ -80,12 +80,12 @@ function RoleSwitcher({ role, operator }: { role: AdminRole; operator: string })
       beginLogoutVerification();
       try {
         const auth = await currentAdminSession();
-        if (auth) cancelLogout("退出未完成，请重试");
+        if (auth) cancelLogout(auth);
         else {
           signOut(true);
         }
       } catch {
-        failLogoutUnknown("退出结果暂无法确认，已停止进入后台");
+        failLogoutUnknown("退出结果暂无法确认，已停止进入后台。");
       }
     } finally {
       logoutAttemptRef.current = false;
@@ -147,7 +147,7 @@ function RoleSwitcher({ role, operator }: { role: AdminRole; operator: string })
             </button>
             {logoutError && (
               <p className="rd-account-error" role="alert">
-                {logoutError}；你仍处于登录状态。
+                {logoutError}
               </p>
             )}
           </div>

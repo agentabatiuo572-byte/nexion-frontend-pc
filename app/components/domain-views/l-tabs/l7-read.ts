@@ -47,8 +47,10 @@ function sameDates(a: DateRange, b: DateRange) {
 export function useL7Reads() {
   const [timezone, setTimezone] = useState(() => businessZone().zoneId);
   const currentZone = useRef(timezone);
-  const [selection, setSelection] = useState(() => defaultSelection(businessDay(0, timezone)));
-  const [draft, setDraft] = useState<DateRange>(selection.query);
+  const [calendarAttempt, setCalendarAttempt] = useState(0);
+  const [initialSelection] = useState(() => defaultSelection(businessDay(0, timezone)));
+  const [selection, setSelection] = useState<Selection | null>(null);
+  const [draft, setDraft] = useState<DateRange>(initialSelection.query);
   const [dateError, setDateError] = useState<string | null>(null);
   const [body, setBody] = useState<L7BodyState>({ kind: "loading" });
   const [refreshing, setRefreshing] = useState(false);
@@ -117,13 +119,17 @@ export function useL7Reads() {
       setDateError(null);
       void load(next.query, "switch");
     }
-    void fetchBusinessCalendar({ signal: init.signal }).catch(() => undefined).then(() => {
+    void fetchBusinessCalendar({ signal: init.signal }).then(calendar => {
       if (init.signal.aborted) return;
-      currentZone.current = businessZone().zoneId;
+      currentZone.current = calendar.currentZoneId;
       setTimezone(currentZone.current);
       restore();
       window.addEventListener("popstate", restore);
       window.addEventListener("nexion-address-changed", restore);
+    }, error => {
+      if (!init.signal.aborted && !(error instanceof AdminAuthEpochChangedError)) {
+        setBody({ kind: "error", reason: displayAdminReadError(error) });
+      }
     });
     return () => {
       init.abort();
@@ -134,10 +140,13 @@ export function useL7Reads() {
       window.removeEventListener("popstate", restore);
       window.removeEventListener("nexion-address-changed", restore);
     };
-  }, [applySelection, load]);
+  }, [applySelection, load, calendarAttempt]);
 
   function refresh() {
-    if (!active.current && selected.current) void load(selected.current.query, "refresh");
+    if (!selected.current && body.kind === "error") {
+      setBody({ kind: "loading" });
+      setCalendarAttempt(attempt => attempt + 1);
+    } else if (!active.current && selected.current) void load(selected.current.query, "refresh");
   }
 
   function setQuery(query: L7Query, forceFirstPage = false) {
@@ -154,7 +163,8 @@ export function useL7Reads() {
   }
 
   return {
-    ...selection,
+    ...(selection ?? initialSelection),
+    calendarBlocked: selection ? undefined : body.kind === "error" ? displayAdminReadError("BUSINESS_CALENDAR_UNAVAILABLE") : "正在加载…",
     body, refreshing, dateError, timezone, today: businessDay(0, timezone), draft,
     refresh,
     changeDraft,

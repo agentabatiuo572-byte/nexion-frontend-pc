@@ -14,7 +14,7 @@ import { PanelLeftClose, PanelLeftOpen, LayoutGrid } from "lucide-react";
 import { canAccessResolvedPath, type AdminRole, type NavDomain } from "@/lib/nav/console-nav";
 import { B0_SUPPORT_TODO_PATH, b0Blocks, b0HasAnyBlock } from "@/lib/admin/b0-access";
 import { useAdminAuth } from "@/lib/store/admin-auth";
-import { useAdminUi } from "@/lib/store/admin-ui";
+import { useAdminUi, useSidebarGroups } from "@/lib/store/admin-ui";
 import { IconTile } from "@/app/components/rd/icon-tile";
 import { SidebarGroup } from "./sidebar-group";
 
@@ -96,8 +96,8 @@ export function Sidebar({
   }, [pathname]);
   const session = useAdminAuth((s) => s.session);
   const authorities = session?.authorities ?? [];
-  const toggleGroup = useAdminUi((s) => s.toggleGroup);
-  const setExpanded = useAdminUi((s) => s.setExpanded);
+  const toggleGroup = useSidebarGroups((s) => s.toggleGroup);
+  const setExpanded = useSidebarGroups((s) => s.setExpanded);
   const setSidebar = useAdminUi((s) => s.setSidebar);
   const toggleSidebar = useAdminUi((s) => s.toggleSidebar);
   const visibleL2Count = domains.reduce((total, domain) => total + domain.l2.length, 0);

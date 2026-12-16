@@ -120,7 +120,8 @@ main:has(.rd-page) { scrollbar-gutter: stable; }  /* 给滚动条留位，内容
 @keyframes rd-spin { to { transform: rotate(360deg); } }
 /* 链接不用品牌色：正文色加下划线（VS-06）。 */
 .rd-link { color: var(--rd-text); text-decoration: underline; text-decoration-color: var(--rd-text-3); text-underline-offset: 3px; }
-@media (hover: hover) and (pointer: fine) { .rd-link:hover { text-decoration-color: var(--rd-text); } }  /* 指上去下划线变实，看得出能点 */
+@media (hover: hover) and (pointer: fine) { .rd-link:not([aria-disabled="true"]):hover { text-decoration-color: var(--rd-text); } }  /* 指上去下划线变实，看得出能点 */
+.rd-link[aria-disabled="true"] { color: var(--rd-ink-3); text-decoration-color: currentColor; cursor: not-allowed; }  /* 暂时不能点的链接仍可聚焦（悬停看原因），变灰不变形 */
 
 /* ── 图标底 ── */
 .rd-tile { flex: none; display: inline-grid; place-items: center; width: var(--rd-tile-title); height: var(--rd-tile-title); border-radius: var(--rd-radius-tile); background: var(--tone-tile); color: var(--tone-tile-ink); }

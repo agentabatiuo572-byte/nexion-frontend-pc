@@ -92,6 +92,17 @@ export function useReportReads(onForbidden: (area: "read" | "calendar") => Promi
     setSnapshot(next);
   }
 
+  async function readCalendar(signal: AbortSignal) {
+    const config = await fetchBusinessCalendar({ signal });
+    signal.throwIfAborted();
+    if (!calendarRef.current) {
+      calendarRef.current = config;
+      setCalendar(config);
+      setToday(businessDay(0, config.currentZoneId));
+    }
+    return config;
+  }
+
   async function load(next: Selection, mode: "initial" | "switch" | "refresh", rereadCalendar = false) {
     active.current.abort();
     const request = new AbortController();
@@ -102,16 +113,15 @@ export function useReportReads(onForbidden: (area: "read" | "calendar") => Promi
       publishSnapshot(null);
       setLoadedClock(null);
       setBody({ kind: "loading", switching: mode === "switch" });
+    } else {
+      // 从读取失败重读（含备注抽屉补读到日历后）：等回包期间写加载中，不再留着旧的失败说明（ST-31）。
+      setBody(current => current.kind === "calendar-error" || current.kind === "error" ? { kind: "loading", switching: false } : current);
     }
     let config = calendarRef.current;
     if (!config || rereadCalendar) {
       try {
-        config = await fetchBusinessCalendar({ signal: request.signal });
+        config = await readCalendar(request.signal);
         if (request.signal.aborted) return false;
-        if (!calendarRef.current) {
-          calendarRef.current = config;
-          setCalendar(config);
-        }
       } catch (error) {
         if (!request.signal.aborted) {
           if ((error as { httpStatus?: number })?.httpStatus === 403) await forbiddenRef.current("calendar");
@@ -206,7 +216,7 @@ export function useReportReads(onForbidden: (area: "read" | "calendar") => Promi
       : custom.from < statisticsStart || custom.to > today ? `只能选 ${statisticsStart} 至今天的日期` : undefined)
     : undefined;
   return {
-    body, snapshot, calendar, today, statisticsStart, chosen, loadedClock, refreshing, refreshError, preset: selection.preset,
+    body, snapshot, calendar, readCalendar, today, statisticsStart, chosen, loadedClock, refreshing, refreshError, preset: selection.preset,
     customDraft: custom && { ...custom, min: statisticsStart, max: today ?? "", blocked: customBlocked },
     setCustom({ from, to }: DateRange) { setCustom({ from, to }); },
     selectPreset(preset: Preset) {

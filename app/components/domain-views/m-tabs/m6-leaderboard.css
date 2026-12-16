@@ -135,6 +135,7 @@
 .m6-page .m6-count-link { padding: 0; border: 0; background: none; font: inherit; cursor: pointer; }
 .m6-page .m6-empty { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: var(--rd-space-2); }
 .m6-page .m6-empty .rd-link { padding: 0; border: 0; background: none; font: inherit; cursor: pointer; }
+.m6-page .m6-empty .rd-link[aria-disabled="true"] { cursor: not-allowed; }
 
 /* 公开成绩抽屉：先是谁，再是业绩额和其余几项。 */
 .m6-page .m6-detail-who { display: flex; align-items: center; gap: var(--rd-space-3); }

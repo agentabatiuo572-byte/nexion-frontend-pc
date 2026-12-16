@@ -14,7 +14,7 @@ import { canAccessResolvedPath, defaultConsolePath, resolveVisibleDomains } from
 import Link from "next/link";
 import { LEADERBOARD_RANGE_CONTRACT, LEADERBOARD_RANGE_MAX_DAYS, LeaderboardRangeDataStartUnavailable, LeaderboardUpgrading, bindLeaderboardQuery, boundLeaderboardSelectorError, fetchLeaderboardAvatar, locateLeaderboardSelf, supportLeaderboardClient, type LeaderboardDetail, type LeaderboardPage, type LeaderboardQuery } from "@/lib/admin/support-leaderboard-client";
 import { supportPerformanceAnalyticsClient, type SupportAnalyticsMonth } from "@/lib/admin/support-analytics-client";
-import { BlockState, Button, Conclusion, Decision, Drawer, Explain, FilterBar, FilterField, Input, ListTime, Notice, PageHeader, PageTabs, RdPage, Segments, Select, useTabIds } from "@/app/components/rd";
+import { BlockState, Button, Conclusion, Decision, Drawer, Explain, FilterBar, FilterField, Input, ListTime, Notice, PageHeader, PageTabs, RdPage, Segments, Select, useTabIds, WithReason } from "@/app/components/rd";
 import { prioritizeExplicitPageScroll } from "@/app/components/shell/use-page-tab-scroll";
 import { toast, useUI } from "@/lib/store/ui";
 import type { SupportBoardKey, SupportBoardQuery, SupportBoardRow } from "./support-leaderboard";
@@ -51,6 +51,8 @@ function rangeDays(from: string, to: string) { return from === to ? from.slice(5
 
 function scopeValue(scope: string, groupId?: string) { return groupId ? `${scope}:${groupId}` : scope; }
 const INVALID_ADDRESS = "网址中的榜单查询条件无效，已恢复默认值。";
+/** 重读进行中，表内链接不可点时的原因（用 aria-disabled，焦点不掉，同 BUG-953 第 4 条）。 */
+const REREADING_REASON = "正在重新读取榜单，稍候再试";
 const UNSUPPORTED_ADDRESS = "当前系统暂时无法查看链接中的时间段，已返回本月榜单。";
 const SELECTOR_RECOVERING = "原来那一版榜单读不到了，正在从第一页加载最新一版…";
 const SELECTOR_RECOVERED = "原来那一版榜单读不到了，已从第一页加载最新一版。";
@@ -593,10 +595,10 @@ export function M6Leaderboard() {
   const ongoing = board === "customers" || (rangeAvailable ? period.to >= today : !periodFiltered);
   const emptyWhen = ongoing ? "当前范围暂无参榜客服。有服务资格的客服会在下一版榜单发布后出现在这里。" : "当前范围没有参榜客服。";
   const emptyNext = filtered
-    ? <span className="m6-empty"><span>没有符合条件的参榜客服。</span><button type="button" className="rd-link" disabled={rereading} onClick={clearFilters}>清除筛选</button></span>
+    ? <span className="m6-empty"><span>没有符合条件的参榜客服。</span><WithReason reason={rereading ? REREADING_REASON : undefined}><button type="button" className="rd-link" aria-disabled={rereading || undefined} aria-describedby={rereading ? "m6-reread-why" : undefined} onClick={() => { if (!rereading) clearFilters(); }}>清除筛选</button></WithReason><span id="m6-reread-why" hidden>{REREADING_REASON}</span></span>
     : `${emptyWhen}${hasOtherPeriod ? `可换个${rangeAvailable ? "时间段" : "月份"}再看。` : ""}`;
   const emptyText = !data ? undefined : query.keyword
-    ? <span className="m6-empty">{provisional ? "参榜名单待核，" : ""}没有匹配「{query.keyword}」的客服。{data?.generation === "LEGACY" ? "按显示名或完整的客服账号编号查找。" : "按客服显示名查找。"}<button type="button" className="rd-link" disabled={rereading} onClick={clearSearch}>清除搜索</button></span>
+    ? <span className="m6-empty">{provisional ? "参榜名单待核，" : ""}没有匹配「{query.keyword}」的客服。{data?.generation === "LEGACY" ? "按显示名或完整的客服账号编号查找。" : "按客服显示名查找。"}<WithReason reason={rereading ? REREADING_REASON : undefined}><button type="button" className="rd-link" aria-disabled={rereading || undefined} aria-describedby={rereading ? "m6-reread-why" : undefined} onClick={clearSearch}>清除搜索</button></WithReason><span id="m6-reread-why" hidden>{REREADING_REASON}</span></span>
     : provisional ? "这一版参榜名单待核。" : emptyNext;
   const detailIndex = visibleDetail ? rows.findIndex(row => row.id === visibleDetail.agentId) : -1;
   // 抽屉副标题写「名字 · 账号」：账号在这个抽屉里只写这一处（DT-12），读取中和读取失败时也看得到。
@@ -676,7 +678,8 @@ export function M6Leaderboard() {
               <RankingPanel sub={rangeAvailable && board === "firstPayment" && query.scope === "all" && superAdmin && !!excludedFirstPayments ? `另有 ${excludedFirstPayments} 位客户历史不全，未计入` : undefined} search={<form className="m6-search" role="search" onSubmit={search}>
                   <Input aria-label="查找客服" data-search="" placeholder={options?.generation === "LEGACY" ? "显示名或完整客服账号编号" : "客服显示名，如 Lin Ruoxi"} value={keyword} maxLength={200} disabled={!enabled} onChange={event => setKeyword(event.target.value)} />
                   <Button type="submit" disabled={!enabled || rereading}>查询</Button>
-                  {!!query.keyword && <Button variant="ghost" disabled={rereading} onClick={clearSearch}>清除搜索</Button>}
+                  {(keyword.trim() || undefined) !== query.keyword && <span className="rd-filter-unapplied" role="status">条件未应用</span>}
+                  {!!query.keyword && <Button variant="ghost" stableReason disabledReason={rereading ? REREADING_REASON : undefined} onClick={clearSearch}>清除搜索</Button>}
                 </form>}>
                 {/* 读取失败时查询控件（月份、币种、范围、搜索）照常留着，失败只在榜单这一块写（ST-15、ST-34）。 */}
                 {/* 数据升级中是单独一个状态，不写成「加载失败」；结论已写「数据正在升级」，这里只写下一步。 */}

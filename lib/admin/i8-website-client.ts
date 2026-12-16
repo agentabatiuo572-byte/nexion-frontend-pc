@@ -1,5 +1,7 @@
 "use client";
 
+import { guardedFetch, UNMAPPED_ADMIN_ERROR_TEXT } from "@/lib/admin/error-messages";
+
 export const WEBSITE_LOCALES = ["en", "vi", "zh", "es", "pt", "fr", "de", "ja", "ko"] as const;
 export type WebsiteLocale = (typeof WEBSITE_LOCALES)[number];
 
@@ -120,13 +122,13 @@ interface ApiEnvelope<T> {
 async function parseJson<T>(response: Response): Promise<T> {
   const payload = (await response.json().catch(() => null)) as ApiEnvelope<T> | null;
   if (!response.ok || !payload || payload.code !== 0) {
-    throw new Error(payload?.message || `请求失败（HTTP ${response.status}）`);
+    throw new Error(payload?.message || UNMAPPED_ADMIN_ERROR_TEXT);
   }
   return payload.data;
 }
 
 export async function fetchWebsiteOverview(): Promise<WebsiteOverviewResponse> {
-  const res = await fetch("/api/admin/content/website/overview", {
+  const res = await guardedFetch("/api/admin/content/website/overview", {
     method: "GET",
     cache: "no-store",
   });
@@ -137,7 +139,7 @@ export async function saveWebsiteConfig(
   config: WebsiteDynamicConfig,
   reason: string,
 ): Promise<WebsiteOverviewResponse> {
-  const res = await fetch("/api/admin/content/website/config", {
+  const res = await guardedFetch("/api/admin/content/website/config", {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ config, reason }),
@@ -149,7 +151,7 @@ export async function rollbackWebsiteConfig(
   targetVersion: number,
   reason: string,
 ): Promise<WebsiteOverviewResponse> {
-  const res = await fetch("/api/admin/content/website/rollback", {
+  const res = await guardedFetch("/api/admin/content/website/rollback", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ targetVersion, reason }),
@@ -166,7 +168,7 @@ export async function uploadWebsiteSkuImage(
   const form = new FormData();
   form.append("file", file);
   const qs = new URLSearchParams({ skuId, locale, slot });
-  const res = await fetch(`/api/admin/content/website/media?${qs.toString()}`, {
+  const res = await guardedFetch(`/api/admin/content/website/media?${qs.toString()}`, {
     method: "POST",
     headers: { "Idempotency-Key": `i8-sku-${skuId}-${locale}-${slot}-${Date.now()}` },
     body: form,
