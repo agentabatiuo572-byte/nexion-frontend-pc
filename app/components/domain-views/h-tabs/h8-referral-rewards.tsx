@@ -690,8 +690,8 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
           const reference = numeric && valid ? h8EffectiveRewardReference(value, multiplier) : null;
           const dir = direction(value);
           if (toggle || fixedValue !== undefined) return null;
-          // 填得不对时框里「请核对改后的值」已写明原因，按钮提示不再写一遍格式句（DT-12）。
-          if (value && !valid && (delay || numeric)) shown(delay ? DELAY_FORMAT : AMOUNT_FORMAT);
+          // 填得不对时框里「请核对改后的值」已写明原因，按钮提示只写「见框里的提示」，不再写一遍格式句（DT-12）。
+          if (value && !valid && (delay || numeric)) shown(delay ? DELAY_FORMAT : AMOUNT_FORMAT, "notice");
           // 现在值和新值合成一块，范围只写在输入框下面（VS-103）；改后会怎样按填的值代入（OP-146）。
           if (delay) return (
             <DiffField before={rawCurrent} unit="小时" label="改后"
