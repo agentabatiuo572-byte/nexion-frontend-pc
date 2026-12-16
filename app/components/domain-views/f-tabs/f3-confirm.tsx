@@ -39,7 +39,6 @@ export type F3Confirm = {
   edit?: EditSpec;
   businessForm?: BusinessFormSpec;
   submit: (reason: string, businessValue?: BusinessFormValue, newValue?: string) => Promise<void>;
-  done?: string;
 };
 
 export function F3ConfirmHost({ confirm, ctx, onClose }: { confirm: F3Confirm; ctx: FViewCtx; onClose: () => void }) {
@@ -92,7 +91,6 @@ export function F3ConfirmHost({ confirm, ctx, onClose }: { confirm: F3Confirm; c
           const issue = newValue !== undefined && confirm.edit?.validate?.(newValue);
           if (issue) throw new Error(issue);
           await ctx.runFContinuation(confirm.draft?.commandKey, () => confirm.submit(reason, businessValue, newValue));
-          if (confirm.done) ctx.toast(confirm.done);
           onClose();
         } catch (error) {
           // 错误交回确认框，由框里显示（没权限时框关掉、外壳提示），不再另弹轻提示，免得同一句同屏两次。

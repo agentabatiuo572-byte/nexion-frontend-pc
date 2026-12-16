@@ -77,7 +77,6 @@ export function f2ActivationDraftEditor(ctx: FViewCtx, intended: unknown): F2Con
       coverageCheck: "批准时检查兑付覆盖率，低于红线不会执行。",
       coverageLead: action === "ACTIVATE" ? "启用后平台开始按七层比例付团队奖励" : "恢复后平台继续按七层比例付团队奖励",
       submit: async (reason) => { await ctx.changeF2SevenLayerActivation(action, revision, policyVersion, reason); },
-      done: "已提交，等待审批后执行",
   };
 
 }
