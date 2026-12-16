@@ -97,7 +97,7 @@
 .rd-account-action { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; color: var(--rd-text-2); font: inherit; font-size: var(--rd-text-body); text-align: left; cursor: pointer; }
 .rd-account-action:hover { background: var(--rd-surface-hover); color: var(--rd-text); }
 .rd-account-action:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: -2px; }
-.rd-account-error { margin: 0; padding: 6px 8px; color: var(--rd-danger); font-size: var(--rd-text-body); line-height: var(--rd-lh-body); }
+.rd-account-error { margin: 0; padding: 6px 8px; white-space: normal; overflow-wrap: anywhere; color: var(--rd-danger); font-size: var(--rd-text-body); line-height: var(--rd-lh-body); }
 .rd-account-pending { margin-left: auto; color: var(--rd-warn); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }  /* 本人头像保存结果未知：菜单项后面一句，结果未知用橙黄（VS-107） */
 
 /* 告警抽屉 */
