@@ -74,6 +74,7 @@ export function I9ImportantNotices({ toast }: { toast: (text: string, kind?: Toa
   // 离开确认可以在保存读回后才执行原来的切换动作，此时要用读回的版本，而非点击时的闭包。
   const latest = useRef<NoticeOverview | null>(null);
   const overviewRead = useRef(0);
+  const overviewSettled = useRef(0);
   const [reading, setReading] = useState(true);
   const [loadedAt, setLoadedAt] = useState<string>();
   const [error, setError] = useState<string>();
@@ -162,15 +163,19 @@ export function I9ImportantNotices({ toast }: { toast: (text: string, kind?: Toa
   // 所有整页 GET 在发出时排同一个序。命令按套结清，只有最后一次读能换掉列表和禁写状态。
   async function readOverview(saved?: NoticeCommand) {
     const id = ++overviewRead.current;
+    // 被更晚的读取顶掉：那次已经回来就用它的结果，还没回来就告诉调用方先等。
+    const overtaken = () => overviewSettled.current > id ? latest.current : "superseded" as const;
     try {
       const data = await fetchNoticeOverview(actorId, saved);
       if (!current()) return;
-      if (id !== overviewRead.current) return "superseded";
+      if (id !== overviewRead.current) return overtaken();
+      overviewSettled.current = id;
       accept(data);
       return data;
     } catch (cause) {
       if (!current()) return;
-      if (id !== overviewRead.current) return "superseded";
+      if (id !== overviewRead.current) return overtaken();
+      overviewSettled.current = id;
       if (noticeFailure(cause).kind === "access") return deny(true);
       latest.current = null;
       if (saved) {
@@ -212,11 +217,12 @@ export function I9ImportantNotices({ toast }: { toast: (text: string, kind?: Toa
   }, [deadline]);
 
   async function saved(record: NoticeCommand) {
-    // 这次读回被更晚的读取顶掉时，命令照样结清，列表等那次更晚的读取。
+    // 这次读回被更晚的读取顶掉时，命令照样结清；更晚那次回来之前，这一套先锁住。
     const read = await readOverview(record);
     if (!current() || read === undefined) return;
     const data = read === "superseded" ? null : read;
     const key = record.base.eventKey;
+    if (read === "superseded") setStaleKeys(old => [...old, key]);
     if (record.queryOnly === "mismatch") {
       // 查回的是另一份内容，不能清掉本次未保存的编辑（包括已关掉抽屉的情况）。
       if (canWrite && record.action === "edit") {
