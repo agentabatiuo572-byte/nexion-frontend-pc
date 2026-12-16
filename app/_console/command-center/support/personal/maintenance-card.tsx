@@ -302,8 +302,7 @@ export function PersonalMaintenanceCard({
 
       {status === "ready" && !summary && activeMode === "summary" && (
         <div className="sh-load-row">
-          <Loader2 size={13} className="rd-spin" aria-hidden />
-          <span>尚未同步</span>
+          <span>未同步</span>
         </div>
       )}
 

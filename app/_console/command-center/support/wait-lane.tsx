@@ -1,6 +1,7 @@
 "use client";
 
 import { AlertTriangle, Clock3, Loader2, RefreshCw } from "lucide-react";
+import { fmtNum } from "@/lib/format";
 import { formatWaitMinutes } from "./primitives";
 import type { SupportWaitLaneProps, SupportWaitMark } from "./types";
 
@@ -55,7 +56,7 @@ export function SupportWaitLane({
   errorDetail,
   onRetry,
   retrying,
-  emptyText = "当前没有等待中的客户",
+  emptyText = "当前没有待回复的客户",
   unavailableText = "暂未开放",
   className,
 }: SupportWaitLaneProps) {
@@ -70,7 +71,7 @@ export function SupportWaitLane({
             {subLabel && <small>{subLabel}</small>}
           </span>
         )}
-        <div className="sh-skl" style={{ height: mini ? 24 : 38 }} aria-busy="true" aria-label="正在加载等待轴" />
+        <div className="sh-skl" style={{ height: mini ? 24 : 38 }} aria-busy="true" aria-label="正在加载等待轴…" />
       </div>
     );
   }
@@ -233,7 +234,7 @@ export function SupportWaitLane({
             style={{ height: trackHeight }}
           >
             <span>{max} 分以上</span>
-            <b>{overflowCount}</b>
+            <b>{fmtNum(overflowCount)}</b>
             <span>位</span>
           </div>
         )}

@@ -943,6 +943,14 @@
   color: var(--rd-ink);
 }
 
+.sh-sup-gname-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+}
+
 /* 双向淡实色排序条（VS-46：4px 高、无轨道、零轴竖线、正右翠负左绯、非零 >=4px、data-soft-flat） */
 .sh-sup-gtr {
   position: relative;

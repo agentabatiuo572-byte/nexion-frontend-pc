@@ -42,7 +42,7 @@ export function SupportListTimeText({
 }) {
   if (value === null || value === undefined) {
     return (
-      <span className="sh-nil" data-has-reason={unavailableReason ? "" : undefined} title={unavailableReason ?? "暂无数据"}>
+      <span className="sh-nil" data-has-reason={unavailableReason ? "" : undefined} title={unavailableReason}>
         —
       </span>
     );
@@ -51,7 +51,7 @@ export function SupportListTimeText({
     const trimmed = value.trim();
     if (!trimmed || trimmed === "—") {
       return (
-        <span className="sh-nil" data-has-reason={unavailableReason ? "" : undefined} title={unavailableReason ?? "暂无数据"}>
+        <span className="sh-nil" data-has-reason={unavailableReason ? "" : undefined} title={unavailableReason}>
           —
         </span>
       );
@@ -62,7 +62,7 @@ export function SupportListTimeText({
   if (!short || short === "—") {
     const reason = unavailableReason ?? (value.full && value.full !== "—" ? value.full : undefined);
     return (
-      <span className="sh-nil" data-has-reason={reason ? "" : undefined} title={reason ?? "暂无数据"}>
+      <span className="sh-nil" data-has-reason={reason ? "" : undefined} title={reason}>
         —
       </span>
     );
@@ -121,7 +121,7 @@ export function SupportMoney({
 }) {
   if (raw === null || raw === undefined || raw.trim() === "") {
     return (
-      <span className="sh-nil" title={unavailableReason ?? "暂无数据"}>
+      <span className="sh-nil" data-has-reason={unavailableReason ? "" : undefined} title={unavailableReason}>
         —
       </span>
     );
@@ -193,7 +193,7 @@ export function SupportCount({
 }) {
   if (value === null || value === undefined || !Number.isFinite(value)) {
     return (
-      <span className="sh-num" data-size={size} data-zero="" title={unavailableReason ?? "暂无数据"}>
+      <span className="sh-num" data-size={size} data-zero="" title={unavailableReason}>
         <span className="sh-num-i">—</span>
       </span>
     );
@@ -236,12 +236,22 @@ export function SupportAvatarBadge({
 export function SupportAgentName({
   agent,
   singleLine = false,
+  unavailableReason,
 }: {
   agent: SupportAgentIdentity | null | undefined;
   singleLine?: boolean;
+  unavailableReason?: string;
 }) {
   if (!agent || !agent.name) {
-    return <span className="sh-nil">—</span>;
+    return (
+      <span
+        className="sh-nil"
+        data-has-reason={unavailableReason ? "" : undefined}
+        title={unavailableReason}
+      >
+        —
+      </span>
+    );
   }
   const alias = agent.alias?.trim() || null;
   const account = agent.account?.trim() || null;

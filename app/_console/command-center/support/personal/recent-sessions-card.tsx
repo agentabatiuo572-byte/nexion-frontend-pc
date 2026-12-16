@@ -8,6 +8,7 @@ import {
   SupportAvatarBadge,
   SupportBlockMessage,
   SupportIconTile,
+  SupportInlineNote,
   SupportListTimeText,
   SupportNavLink,
 } from "../primitives";
@@ -24,6 +25,7 @@ export function PersonalRecentSessionsCard({
   readAt,
   viewAllLink,
   items,
+  staleMessage,
   emptyText = "暂无最近会话，可从「我的客户」发起会话",
   onRetry,
   retrying,
@@ -90,11 +92,21 @@ export function PersonalRecentSessionsCard({
     );
   }
 
+  const staleNote = staleMessage ? (
+    <SupportInlineNote
+      tone="warn"
+      message={staleMessage}
+      onRetry={onRetry}
+      retrying={retrying}
+    />
+  ) : null;
+
   const visible = items.slice(0, 5);
   if (status === "empty" || visible.length === 0) {
     return (
       <section className={className ? `sh-panel ${className}` : "sh-panel"} aria-label={title}>
         {header}
+        {staleNote}
         <SupportBlockMessage
           kind="empty"
           icon={MessageSquare}
@@ -109,12 +121,17 @@ export function PersonalRecentSessionsCard({
   return (
     <section className={className ? `sh-panel ${className}` : "sh-panel"} aria-label={title}>
       {header}
+      {staleNote}
       <div className="shp-rc">
         {visible.map((item) => {
           const preview =
             item.lastMessageKind === "IMAGE"
               ? "[图片]"
-              : item.lastMessagePreview?.trim() || "暂无消息预览";
+              : item.previewStatus === "loading"
+                ? ""
+                : item.previewStatus === "error"
+                  ? "消息预览加载失败"
+                  : item.lastMessagePreview?.trim() || "暂无消息预览";
           const inner = (
             <>
               <SupportAvatarBadge
@@ -132,7 +149,7 @@ export function PersonalRecentSessionsCard({
                     </span>
                   )}
                 </span>
-                <span className="shp-rc-msg" data-user-content="" title={preview}>
+                <span className="shp-rc-msg" data-user-content="" title={preview || undefined}>
                   {preview}
                 </span>
               </div>

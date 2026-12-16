@@ -205,7 +205,7 @@ export function ManagedGroupPerformance({
           {publishDelayNotice && (
             <span className="sh-sup-warnchip" title={publishDelayNotice}>
               <AlertTriangle size={12} aria-hidden />
-              <span>{publishDelayNotice}</span>
+              <span>当前显示上次发布的榜单</span>
             </span>
           )}
           {asOfText && <span className="sh-asof">{asOfText}</span>}
@@ -497,13 +497,27 @@ export function ManagedGroupPerformance({
                   ) : (
                     <b className="sh-sup-gname">{group.groupName}</b>
                   );
+                  const delayTagLabel = group.delay
+                    ? /失败|没有发布成功/.test(group.delay)
+                      ? "更新失败"
+                      : "发布延迟"
+                    : null;
                   return (
                     <tr
                       key={group.groupId}
                       data-interactive={isInteractive ? "" : undefined}
                       onClick={(event) => handleRowClickForward(event, group.href, group.onClick)}
                     >
-                      <td title={group.asOf ? [group.groupName, `截至 ${group.asOf}`, group.delay].filter(Boolean).join(" · ") : undefined}>{nameEl}</td>
+                      <td title={group.asOf ? [group.groupName, `截至 ${group.asOf}`, group.delay].filter(Boolean).join(" · ") : undefined}>
+                        <span className="sh-sup-gname-wrap">
+                          {nameEl}
+                          {delayTagLabel && (
+                            <span className="sh-tag" data-tone="warn" title={group.delay}>
+                              {delayTagLabel}
+                            </span>
+                          )}
+                        </span>
+                      </td>
                       <td>
                         <NetPerfBar raw={group.netUsdt} scale={groupScale} />
                       </td>
@@ -541,20 +555,23 @@ export function ManagedGroupPerformance({
             </span>
           </div>
           <div className="sh-table-wrap">
-            <table className="sh-ftab sh-sup-gtab">
-              <colgroup>
-                <col style={{ width: 68 }} />
-                {showRankChange && <col style={{ width: 86 }} />}
-                <col />
-                <col style={{ width: 190 }} />
-                <col style={{ width: 132 }} />
-                <col style={{ width: 136 }} />
-                <col style={{ width: 136 }} />
-                <col style={{ width: 84 }} />
-                <col style={{ width: 84 }} />
-              </colgroup>
+            <table className="sh-ftab sh-sup-gtab sh-grid-tab">
               <thead>
-                <tr>
+                <tr
+                  style={{
+                    gridTemplateColumns: [
+                      "68px",
+                      ...(showRankChange ? ["86px"] : []),
+                      "minmax(160px, 1fr)",
+                      "minmax(64px, 190px)",
+                      "132px",
+                      "136px",
+                      "136px",
+                      "84px",
+                      "84px",
+                    ].join(" "),
+                  }}
+                >
                   <th data-align="center">名次</th>
                   {showRankChange && <th>较昨天</th>}
                   <th>组员</th>
@@ -645,6 +662,19 @@ export function ManagedGroupPerformance({
                   return (
                     <tr
                       key={member.id}
+                      style={{
+                        gridTemplateColumns: [
+                          "68px",
+                          ...(showRankChange ? ["86px"] : []),
+                          "minmax(160px, 1fr)",
+                          "minmax(64px, 190px)",
+                          "132px",
+                          "136px",
+                          "136px",
+                          "84px",
+                          "84px",
+                        ].join(" "),
+                      }}
                       data-interactive={isInteractive ? "" : undefined}
                       onClick={(event) => handleRowClickForward(event, member.href, member.onClick)}
                     >

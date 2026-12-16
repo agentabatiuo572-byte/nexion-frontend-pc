@@ -42,7 +42,7 @@ const MAINTENANCE_LABEL: Record<SupportMaintenanceStatus, string> = {
 function renderQvFieldNil(reason?: string) {
   if (!reason) {
     return (
-      <span className="sh-nil" title="暂无数据">
+      <span className="sh-nil">
         —
       </span>
     );
@@ -60,7 +60,7 @@ function renderQvFieldNil(reason?: string) {
 function renderQvGridNil(reason?: string) {
   return (
     <>
-      <span className="sh-nil" data-has-reason={reason ? "" : undefined} title={reason ?? "暂无数据"}>
+      <span className="sh-nil" data-has-reason={reason ? "" : undefined} title={reason}>
         —
       </span>
       {reason && (
@@ -378,7 +378,7 @@ export function SupportQuickViewDrawer({
                 <div className="sh-qgrid-cell">
                   <span className="sh-qgrid-k">提现中</span>
                   {fundsData.withdrawing === undefined ? (
-                    renderQvGridNil(fundsData.withdrawingReason ?? "提现中读数不可用")
+                    renderQvGridNil(fundsData.withdrawingReason ?? "提现中暂时无法确认")
                   ) : fundsData.withdrawing === null ? (
                     <span className="sh-nil-val">无</span>
                   ) : (
@@ -509,7 +509,7 @@ export function SupportQuickViewDrawer({
                 </div>
               ) : (
                 <div className="sh-qline">
-                  <span className="sh-nil-val">暂无订单</span>
+                  <span className="sh-nil-val">无</span>
                 </div>
               )}
               {orderData.pendingPayment && (

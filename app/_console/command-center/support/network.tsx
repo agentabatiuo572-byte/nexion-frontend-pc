@@ -219,7 +219,7 @@ export function SupportCustomerNetwork({
     stats.some((s) => s.status === "ready" || s.status === "loading" || (s.status === undefined && s.count !== null));
 
   const effectiveOverviewStatus: SupportBlockStatus = overviewStatus ?? status;
-  const overviewErrorMsg = overviewErrorDetail ?? errorDetail ?? "客户概况加载失败，已读项照常显示";
+  const overviewErrorMsg = overviewErrorDetail ?? errorDetail ?? "客户概况加载失败，其余内容照常显示";
   const handleOverviewRetry = onRetryOverview ?? onRetry;
   const overviewRetrying = retryingOverview ?? retrying;
 
@@ -414,7 +414,11 @@ export function SupportCustomerNetwork({
           <SupportCount value={null} size="title" unavailableReason={devices.errorDetail ?? "名下设备加载失败"} />
         </div>
         <div className="sh-dev-right">
-          <span className="sh-dev-extra">{devices.errorTitle ?? "名下设备加载失败"}</span>
+          <span className="sh-dev-extra">
+            {devices.errorDetail
+              ? `${devices.errorTitle ?? "名下设备加载失败"} · ${devices.errorDetail.replace(/[。.]+$/, "")}`
+              : (devices.errorTitle ?? "名下设备加载失败")}
+          </span>
           {devices.onRetry && (
             <div>
               <button type="button" className="sh-btn" data-size="sm" disabled={devices.retrying} onClick={devices.onRetry}>
@@ -446,7 +450,7 @@ export function SupportCustomerNetwork({
         </div>
         <div className="sh-dev-right">
           {segSum > 0 && (
-            <div className="sh-segbar" role="img" aria-label="名下设备在线状态分布">
+            <div className="sh-segbar" role="img" aria-label="名下设备在网状态分布">
               {online > 0 && (
                 <i className="sh-dv-on" data-grad="" data-seg-value={online} style={{ width: `${(online / segSum) * 100}%` }} aria-hidden />
               )}

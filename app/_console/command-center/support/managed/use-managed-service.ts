@@ -53,15 +53,34 @@ function useSeatWall(scope: SupportHomeScope, roster: Roster, inbox: Inbox, foll
   }
   const href = m1Href(scope, { view: "todo" });
   const noMaintenanceCycle = follow.data?.noCycle;
+  const replyLoadFailed = !!inbox?.index.errorDetail && !inbox.index.data;
   const failed = [first.errorDetail && { label: "首次待联系", read: first },
     !noMaintenanceCycle && due.errorDetail && { label: "待维护", read: due }].filter(item => !!item);
-  const notice = failed.length ? {
-    message: failed.map(item => `${item.label}加载失败：${item.read.errorDetail}`).join("；"),
-    onRetry: () => failed.forEach(item => item.read.onRetry()), retrying: failed.some(item => item.read.retrying),
-  } : noMaintenanceCycle ? { message: "待维护写「—」：没设维护周期" } : undefined;
+  const noticeParts: string[] = [];
+  if (replyLoadFailed) {
+    noticeParts.push(failed.length
+      ? "会话加载失败，待回复和最久等待写「—」"
+      : "会话加载失败，待回复和最久等待写「—」；首次待联系、待维护照常");
+  }
+  if (noMaintenanceCycle) noticeParts.push("待维护写「—」：没设维护周期");
+  for (const item of failed) {
+    noticeParts.push(`${item.label}加载失败：${item.read.errorDetail!.replace(/[。.]+$/, "")}`);
+  }
+  const hasRetryableFailure = replyLoadFailed || failed.length > 0;
+  const notice = noticeParts.length ? {
+    tone: replyLoadFailed ? "danger" as const : "warn" as const,
+    message: noticeParts.join(" · "),
+    onRetry: hasRetryableFailure ? () => {
+      if (replyLoadFailed) inbox?.index.onRetry();
+      failed.forEach(item => item.read.onRetry());
+    } : undefined,
+    retrying: hasRetryableFailure
+      ? Boolean((replyLoadFailed && inbox?.index.retrying) || failed.some(item => item.read.retrying))
+      : undefined,
+  } : undefined;
   const props: ManagedSeatWallProps = {
     status: roster.status, errorDetail: roster.errorDetail, onRetry: roster.onRetry, retrying: roster.retrying,
-    showReplyMetrics: scope.m3, replyReadAt: inbox?.asOf, replyLoadFailed: !!inbox?.index.errorDetail && !inbox.index.data,
+    showReplyMetrics: scope.m3, replyReadAt: inbox?.asOf, replyLoadFailed,
     timeoutPolicy: policy && { remindMinutes: policy.warnMinutes, severeMinutes: policy.closeMinutes },
     noMaintenanceCycle, firstContactAsOf, dueMaintenanceAsOf: noMaintenanceCycle ? undefined : dueMaintenanceAsOf, notice,
     viewAll: href ? { label: "查看待跟进", href } : undefined,
@@ -94,7 +113,8 @@ function bannerProps(scope: SupportHomeScope, inbox: Inbox, roster: Roster, aler
   const policy = inbox.thresholds.data;
   const agents = new Map(roster.data?.agents.map(agent => [agent.adminId, agent]));
   return {
-    sub: "人数看下面的「现在」",
+    sub: "负责组会话按客户去重 · 人数见下方「现在」",
+    subTitle: "按负责组的全部会话算，一位客户只算一次；人数看下面的「现在」",
     unassignedAlert: unassigned && alertMinutes !== null ? { thresholdMinutes: alertMinutes, action: unassigned.action } : null,
     selfSevereAlert: self && { action: self.action },
     groupSevereAlert: group && policy && { thresholdMinutes: policy.closeMinutes, expanded, action: group.action },

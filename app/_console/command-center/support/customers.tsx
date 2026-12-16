@@ -44,8 +44,8 @@ function renderNil(reason?: string) {
     <span
       className="sh-nil"
       data-has-reason={reason ? "" : undefined}
-      title={reason ?? "暂无数据"}
-      aria-label={reason ? `暂无，${reason}` : undefined}
+      title={reason}
+      aria-label={reason}
     >
       —
     </span>
@@ -158,16 +158,16 @@ export function SupportCustomerListPreview({
   const columns: readonly { key: string; label: string; align?: "right"; width: number }[] =
     activeCombo === "funds"
       ? [
-          { key: "bal", label: "可用余额（USDT）", align: "right", width: 140 },
-          { key: "dep", label: "累计充值（USDT）", align: "right", width: 140 },
-          { key: "wd", label: "累计提现（USDT）", align: "right", width: 140 },
-          { key: "wip", label: "提现中（USDT）", align: "right", width: 170 },
+          { key: "bal", label: "可用余额（USDT）", align: "right", width: 128 },
+          { key: "dep", label: "累计充值（USDT）", align: "right", width: 128 },
+          { key: "wd", label: "累计提现（USDT）", align: "right", width: 128 },
+          { key: "wip", label: "提现中（USDT）", align: "right", width: 154 },
         ]
       : activeCombo === "team"
         ? [
-            { key: "dir", label: "团队 直接 · 间接", width: 140 },
-            { key: "paid", label: "付费 / 团队人数", width: 170 },
-            { key: "amt", label: "团队订单额（USDT）", align: "right", width: 150 },
+            { key: "dir", label: "团队 直接 · 间接", width: 128 },
+            { key: "paid", label: "付费 / 团队人数", width: 156 },
+            { key: "amt", label: "团队订单额（USDT）", align: "right", width: 140 },
           ]
         : activeCombo === "devices"
           ? [
@@ -175,10 +175,18 @@ export function SupportCustomerListPreview({
               { key: "online", label: "在网", align: "right", width: 110 },
             ]
           : [
-              { key: "mt", label: "维护状态", width: 130 },
-              { key: "act", label: "活跃状态", width: 100 },
-              { key: "todo", label: "待办类型", width: 190 },
+              { key: "mt", label: "维护状态", width: 116 },
+              { key: "act", label: "活跃状态", width: 84 },
+              { key: "todo", label: "待办类型", width: 186 },
             ];
+
+  const rowGridTemplate = [
+    "minmax(160px, 1fr)",
+    ...(showAdvisorColumn ? ["minmax(120px, 190px)"] : []),
+    ...columns.map((col) => `${col.width}px`),
+    "116px",
+    "148px",
+  ].join(" ");
 
   const renderDynamicCells = (row: SupportCustomerPreviewRow) => {
     if (activeCombo === "funds") {
@@ -339,18 +347,9 @@ export function SupportCustomerListPreview({
       )}
 
       <div className="sh-table-wrap">
-        <table className="sh-ftab">
-          <colgroup>
-            <col />
-            {showAdvisorColumn && <col style={{ width: 190 }} />}
-            {columns.map((col) => (
-              <col key={col.key} style={{ width: col.width }} />
-            ))}
-            <col style={{ width: 130 }} />
-            <col style={{ width: 156 }} />
-          </colgroup>
+        <table className="sh-ftab sh-grid-tab">
           <thead>
-            <tr>
+            <tr style={{ gridTemplateColumns: rowGridTemplate }}>
               <th>客户</th>
               {showAdvisorColumn && <th>专属客服</th>}
               {columns.map((col) => (
@@ -366,7 +365,7 @@ export function SupportCustomerListPreview({
             {visibleRows.map((row) => {
               const { customer } = row;
               return (
-                <tr key={customer.customerId}>
+                <tr key={customer.customerId} style={{ gridTemplateColumns: rowGridTemplate }}>
                   <td>
                     <div className="sh-cust">
                       <SupportAvatarBadge
@@ -377,13 +376,13 @@ export function SupportCustomerListPreview({
                       />
                       <div className="sh-cust-meta">
                         {row.onOpenQuickView ? (
-                          <button type="button" className="sh-cust-name" onClick={row.onOpenQuickView}>
+                          <button type="button" className="sh-cust-name" title={customer.name} onClick={row.onOpenQuickView}>
                             {customer.name}
                           </button>
                         ) : (
-                          <span className="sh-cust-name">{customer.name}</span>
+                          <span className="sh-cust-name" title={customer.name}>{customer.name}</span>
                         )}
-                        <span className="sh-code">{customer.code}</span>
+                        <span className="sh-code" title={customer.code}>{customer.code}</span>
                       </div>
                     </div>
                   </td>

@@ -4,6 +4,7 @@ import { RefreshCw } from "lucide-react";
 import { Button, PageHeader } from "@/app/components/rd";
 import { businessClock, businessListTime, businessZone } from "@/lib/admin/business-time";
 import { parseSupportGroup } from "@/lib/admin/m-support-enhancements";
+import { permName } from "@/lib/admin/rbac-labels";
 import { fundReasonText } from "@/lib/admin/support-funds";
 import { supportHomeProfileHref } from "@/lib/nav/support-home";
 import type { SupportHomeEntryProps } from "../home-context";
@@ -36,8 +37,16 @@ function Header({ home, managed, loading }: ManagedProps & { loading?: boolean }
       errorDetail: directory.errorDetail, onRetry: directory.onRetry, retrying: directory.retrying,
       allowAll: true,
     } : null} />;
+  const readOnlyParts = [
+    scope.m3 ? `回复会话需要「${permName("service_m3_write")}」权限` : null,
+    scope.m1 ? `分配客户需要「${permName("service_m1_write")}」权限` : null,
+  ].filter(Boolean);
+  const readOnlyText =
+    !scope.dual && !scope.write && !scope.assign && readOnlyParts.length > 0
+      ? `你只能查看；${readOnlyParts.join("，")}`
+      : undefined;
   return <PageHeader pageId="B0" title="今日概览" guideContent={home.guideContent} status={controls}
-    readOnly={!scope.dual && !scope.write && !scope.assign ? "你只能查看客服情况" : undefined}
+    readOnly={readOnlyText}
     meta={directory.readAt ? `${businessClock(directory.readAt)} 加载（${businessZone().label}）` : undefined}
     actions={<Button size="sm" variant="ghost" icon={<RefreshCw size={14} aria-hidden />} onClick={home.refresh}
       loading={loading || directory.retrying || home.operationsLoading || home.unboundPolicy.loading}>刷新</Button>} />;
@@ -121,11 +130,14 @@ function ManagedGroups(props: ManagedProps) {
   if (ready) return <ManagedBlocks key={scope.key} {...props} />;
   return <>
     <Header {...props} loading={props.profileLoading} />
-    {!scope.m1 && !directory.data && <ManagedNowPanel status={directory.status} errorTitle="负责范围加载失败"
+    {!scope.m1 && !directory.data && <ManagedNowPanel status={directory.status}
+      subtitle="当前 · 负责组的全部会话，一位客户只算一次"
+      errorTitle="负责范围加载失败"
       errorDetail={directory.errorDetail} onRetry={directory.onRetry} retrying={directory.retrying} />}
     {directory.data && (groups.length === 0 ? <ManagedNoGroupEmpty /> :
       <ManagedNoGroupEmpty title="原组已不在当前负责范围"
-        detail={scope.m1 ? "请重新选择分组。" : "请从侧栏重新进入「今日概览」。"} />)}
+        detail={scope.m1 ? "请重新选择负责组" : "请从侧栏重新进入「今日概览」"}
+        note="不会自动改看全部负责组的数据" />)}
   </>;
 }
 

@@ -7,6 +7,7 @@ import { M1StatisticDetails, type MaintenanceChoice, type StatisticSource } from
 import { businessClock, businessListTime, businessZone, subscribeBusinessZone } from "@/lib/admin/business-time";
 import { parseSupportGroup } from "@/lib/admin/m-support-enhancements";
 import { fundReasonText } from "@/lib/admin/support-funds";
+import { fmtNum } from "@/lib/format";
 import { supportHomeProfileHref } from "@/lib/nav/support-home";
 import { SupportCardsSection, SupportConclusionBanner, SupportCustomerListPreview, SupportCustomerNetwork,
   SupportOpportunities, SupportQuickViewDrawer, SupportQuickViewOutNotice } from "..";
@@ -102,7 +103,7 @@ function PersonalOverview({ home, scope }: { home: SupportHomeEntryProps; scope:
     {outNotice && <SupportQuickViewOutNotice {...outNotice} />}
     {queue.banner && <SupportConclusionBanner {...queue.banner} />}
     <PersonalRecoveryPanel items={account.recovery} timeZoneLabel={zone.label} defaultVisibleCount={3}
-      title={account.recovery.some(item => item.tagLabel) ? `${account.recovery.length} 项操作待核对` : undefined} />
+      title={account.recovery.some(item => item.tagLabel) ? `${fmtNum(account.recovery.length)} 项操作待核对` : undefined} />
     {boards && <div className="shp-grid-top">
       <PersonalRankCard {...boards.rank} />
       <PersonalPerformanceCard {...boards.performance} />

@@ -1,7 +1,9 @@
 "use client";
 
+import { useSyncExternalStore } from "react";
 import { UserPlus } from "lucide-react";
 import { Explain } from "@/app/components/rd";
+import { businessZone, subscribeBusinessZone } from "@/lib/admin/business-time";
 import { fmtNum } from "@/lib/format";
 import { SupportBlockMessage, SupportCount } from "./primitives";
 import type { SupportBindingsChartProps, SupportBindingsRange } from "./types";
@@ -10,6 +12,8 @@ const RANGE_OPTIONS: readonly { value: SupportBindingsRange; label: string }[] =
   { value: "7d", label: "近 7 天" },
   { value: "30d", label: "近 30 天" },
 ];
+
+const SKELETON_HEIGHTS_7D = [62, 58, 30, 70, 70, 48, 24] as const;
 
 /**
  * 期间新增绑定堆叠柱图（PRD §3.6 / §4.5，支持近 7 天 / 近 30 天切换）。
@@ -24,6 +28,7 @@ export function SupportBindingsChart({
   days,
   rangeFrom,
   rangeTo,
+  timeZoneLabel,
   publishedAt,
   explainNote,
   hideExplain = false,
@@ -37,6 +42,8 @@ export function SupportBindingsChart({
   unavailableDetail = "按天统计新增绑定及来源，开放后显示",
   className,
 }: SupportBindingsChartProps) {
+  const zone = useSyncExternalStore(subscribeBusinessZone, businessZone, businessZone);
+  const resolvedZoneLabel = timeZoneLabel ?? zone.label;
   const rangeLabel = range === "30d" ? "近 30 天" : "近 7 天";
 
   const header = (
@@ -67,10 +74,25 @@ export function SupportBindingsChart({
   );
 
   if (status === "loading") {
+    const sklCount = range === "30d" ? Math.max(days.length || 30, 14) : SKELETON_HEIGHTS_7D.length;
+    const sklDense = sklCount > 10;
+    const sklBars = Array.from(
+      { length: sklCount },
+      (_, idx) => SKELETON_HEIGHTS_7D[idx % SKELETON_HEIGHTS_7D.length],
+    );
     return (
       <div className={className ? `sh-zone2 ${className}` : "sh-zone2"} aria-busy="true">
         {header}
-        <div className="sh-skl" style={{ height: 158 }} />
+        <div
+          className="sh-skl-bars"
+          data-dense={sklDense ? "" : undefined}
+          style={{ gridTemplateColumns: `repeat(${sklCount}, minmax(0, 1fr))` }}
+          aria-hidden
+        >
+          {sklBars.map((h, idx) => (
+            <div key={idx} className="sh-skl-bar" style={{ height: `${h}%` }} />
+          ))}
+        </div>
       </div>
     );
   }
@@ -119,7 +141,7 @@ export function SupportBindingsChart({
   if (status === "empty" || days.length === 0 || totalSum === 0) {
     const zeroCopy =
       emptyText ??
-      (dateRangeText ? `${rangeLabel}没有新增绑定（${dateRangeText}，北京时间）` : `${rangeLabel}没有新增绑定`);
+      (dateRangeText ? `${rangeLabel}没有新增绑定（${dateRangeText}，${resolvedZoneLabel}）` : `${rangeLabel}没有新增绑定`);
     return (
       <div className={className ? `sh-zone2 ${className}` : "sh-zone2"}>
         {header}
@@ -185,7 +207,7 @@ export function SupportBindingsChart({
             {days.map((day, idx) => {
               const dayTotal = day.advisorCode + day.inherited + day.other;
               const isFocus = hasExplicitToday ? Boolean(day.isToday) : idx === days.length - 1;
-              const dayTitle = `${day.fullDate ?? day.dateLabel}：新增 ${dayTotal} 位（客服邀请码 ${day.advisorCode} · 邀请继承 ${day.inherited} · 其他 ${day.other}）`;
+              const dayTitle = `${day.fullDate ?? day.dateLabel}：新增 ${fmtNum(dayTotal)} 位（客服邀请码 ${fmtNum(day.advisorCode)} · 邀请继承 ${fmtNum(day.inherited)} · 其他 ${fmtNum(day.other)}）`;
               return (
                 <div
                   key={`${day.dateLabel}-${idx}`}
@@ -195,7 +217,7 @@ export function SupportBindingsChart({
                 >
                   {!dense && (
                     <span className="sh-bcol-val" data-zero={dayTotal === 0 ? "" : undefined}>
-                      {dayTotal}
+                      {fmtNum(dayTotal)}
                     </span>
                   )}
                   <div className="sh-stk">
@@ -230,7 +252,7 @@ export function SupportBindingsChart({
       </div>
       <span className="sh-bcap">
         <span>
-          {dateRangeText ? `${dateRangeText}（北京时间，含今天）· ` : ""}柱只看不点
+          {dateRangeText ? `${dateRangeText}（${resolvedZoneLabel}，含今天）· ` : ""}柱只看不点
         </span>
         {!hideExplain && <Explain label="新增绑定口径说明" content={explainContent} />}
       </span>

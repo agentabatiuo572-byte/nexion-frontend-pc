@@ -886,7 +886,7 @@ export function buildPersonalFixture(stateName: PersonalStateName): PersonalPrev
 
   const sessionLabel = hasM3Write ? "联系" : hasM3Read ? "查看会话" : undefined;
 
-  // 1. Banner (ST-67: 使用「已达到」与 >= 算法一致)
+  // 1. Banner (ST-67: 使用「已达」与 >= 算法一致)
   let banner: SupportConclusionBannerProps | null = null;
   if (!isLoading && hasM3Read) {
     if (stateName === "todo-failed") {
@@ -904,7 +904,7 @@ export function buildPersonalFixture(stateName: PersonalStateName): PersonalPrev
       const overdueCount = stateName === "many-waiting" ? 9 : 2;
       banner = {
         tone: "danger",
-        headline: `${overdueCount} 位客户等回复已达到 15 分钟`,
+        headline: `${overdueCount} 位客户等回复已达 15 分钟`,
         sub: "按本人范围的全部会话算，一位客户只算一次",
         action: {
           label: hasM3Write ? "去回复最久的一位" : "查看会话",

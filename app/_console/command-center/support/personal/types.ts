@@ -34,6 +34,8 @@ export interface PersonalRankCardProps {
   asOf?: string | null;
   /** Publish timestamp folded into the hover tooltip of "截至 HH:MM" (keeps viewport ? <= 4). */
   publishedAt?: string | null;
+  /** Optional business timezone label (defaults to configured businessZone().label). */
+  timeZoneLabel?: string;
   publishStatus?: PersonalPublishStatus;
   publishDetail?: string;
   /** Whole-board provisional state: renders "—" with "名次未定" tooltip instead of a numeric rank. */
@@ -288,6 +290,7 @@ export interface PersonalRecentSessionItem {
   avatarUrl?: string | null;
   lastMessagePreview?: string | null;
   lastMessageKind?: "TEXT" | "IMAGE" | "OTHER";
+  previewStatus?: "ready" | "loading" | "error";
   lastTime: SupportListTimeValue;
   unreadCount?: number;
   isRobot?: boolean;

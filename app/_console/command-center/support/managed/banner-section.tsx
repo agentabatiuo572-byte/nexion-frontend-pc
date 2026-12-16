@@ -122,11 +122,11 @@ export function ManagedSevereWaitList({
                 ) : (
                   <span className="sh-cust-name">{row.customer.name}</span>
                 )}
-                <span className="sh-code">{row.customer.code}</span>
+                <span className="sh-code" title={row.customer.code}>{row.customer.code}</span>
               </div>
               <div className="sh-sup-sev-ag">
                 <span className="sh-sup-sev-ag-k">专属客服</span>
-                <SupportAgentName agent={row.advisor} singleLine />
+                <SupportAgentName agent={row.advisor} singleLine unavailableReason="专属客服姓名未同步" />
               </div>
               <span className="sh-sup-wait" data-tone="danger">
                 <Hourglass size={12} aria-hidden />
@@ -147,7 +147,7 @@ export function ManagedSevereWaitList({
 /**
  * 2. 主管结论横幅与严重超时展开名单（PRD §4.1）。
  * 底层直接复用 ui-shared 的 SupportConclusionBanner；文案中不写人数（DP-61，人数见下方「现在」），
- * 阈值比较文案用「已达到」与 >= 一致（ST-67）；动作全由 props 控制（OP-133）。
+ * 阈值比较文案用「已达」与 >= 一致（ST-67）；动作全由 props 控制（OP-133）。
  */
 export function ManagedBannerSection({
   loading = false,
@@ -179,7 +179,7 @@ export function ManagedBannerSection({
   if (unassignedAlert) {
     segments.push({
       id: "unassigned",
-      text: `无人接待已达到 ${unassignedAlert.thresholdMinutes} 分钟提醒`,
+      text: `无人接待已达 ${unassignedAlert.thresholdMinutes} 分钟提醒`,
       action: unassignedAlert.action
         ? { variant: "danger", ...unassignedAlert.action }
         : undefined,
@@ -189,7 +189,7 @@ export function ManagedBannerSection({
   if (groupSevereAlert) {
     segments.push({
       id: "group-severe",
-      text: `组内有客户等回复已达到 ${groupSevereAlert.thresholdMinutes} 分钟`,
+      text: `组内有客户等回复已达 ${groupSevereAlert.thresholdMinutes} 分钟`,
       action: groupSevereAlert.action
         ? {
             variant: "secondary",

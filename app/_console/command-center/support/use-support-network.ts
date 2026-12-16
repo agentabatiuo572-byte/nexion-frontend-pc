@@ -16,8 +16,8 @@ export function useSupportNetwork(scope: SupportHomeScope) {
   const overviewAsOf = useHomeAsOf(overview.data?.evaluatedAt);
   const deviceAsOf = useHomeAsOf(devices.data?.asOf);
   const withdrawingAsOf = useHomeAsOf(withdrawing.data?.asOf);
-  const currentAsOf = [overviewAsOf, deviceAsOf && deviceAsOf !== overviewAsOf && `设备${deviceAsOf}`,
-    withdrawingAsOf && withdrawingAsOf !== overviewAsOf && `提现中${withdrawingAsOf}`].filter(Boolean).join(" · ");
+  const currentAsOf = [overviewAsOf, deviceAsOf && deviceAsOf !== overviewAsOf && `设备 ${deviceAsOf}`,
+    withdrawingAsOf && withdrawingAsOf !== overviewAsOf && `提现中 ${withdrawingAsOf}`].filter(Boolean).join(" · ");
   const data = overview.data;
   const link = (filter: "ALL" | "WINDOW_ACTIVE" | "DORMANT" | "WITHDRAWING") =>
     scope.m1 ? supportHomeM1Href(state, reach, { view: "customers", filter }) ?? undefined : undefined;

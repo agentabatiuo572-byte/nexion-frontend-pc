@@ -40,7 +40,7 @@ function preview(kind?: string, text?: string | null) {
   return text || undefined;
 }
 
-function useRecent(scope: SupportHomeScope, inbox: Inbox): PersonalRecentSessionsCardProps | null {
+function useRecent(scope: SupportHomeScope, inbox: Inbox, boundCustomers?: number | null): PersonalRecentSessionsCardProps | null {
   const index = inbox?.index;
   const rows = index?.data?.records.filter(row => !row.robot && !row.archived && row.type !== "ai" && row.ownerAdminId === scope.adminId)
     .sort((a, b) => b.lastTs - a.lastTs).slice(0, 5) ?? [];
@@ -49,14 +49,23 @@ function useRecent(scope: SupportHomeScope, inbox: Inbox): PersonalRecentSession
     signal => readInboxPreviews(ids, signal));
   if (!index) return null;
   const href = supportHomeSessionHref(scope.state, scope.reach, { tab: "inbox" });
+  const emptyText = boundCustomers === 0
+    ? "暂无最近会话，有绑定客户后可从这里快速回到会话"
+    : !scope.m1 || !scope.write
+      ? "暂无最近会话"
+      : undefined;
   return { status: index.data ? "ready" : index.status, errorDetail: index.errorDetail, retrying: index.retrying, onRetry: index.onRetry,
-    staleMessage: inbox?.staleMessage,
+    staleMessage: inbox?.staleMessage, emptyText,
     readAt: index.readAt ? businessClock(index.readAt) : undefined, viewAllLink: href ? { href, label: "查看会话" } : undefined,
     items: rows.map(row => {
       const text = texts.data?.find(item => item.id === row.previewId && item.conversationNo === row.id && item.version === row.version);
+      const hasOwnPreview = row.lastMessageKind === "IMAGE" || row.lastMessageKind === "SKU" || row.lastMessageKind === "LINK" || Boolean(row.lastPreview);
+      const previewStatus = !hasOwnPreview && row.previewId
+        ? texts.status === "loading" ? "loading" : texts.status === "error" ? "error" : "ready"
+        : undefined;
       return { conversationNo: row.id, customerName: homeCustomer(row.customerId!, row.customer).name,
         avatarUrl: row.customerAvatarRef, lastMessagePreview: preview(row.lastMessageKind, row.lastPreview || text?.lastMessage),
-        lastTime: businessListTime(row.lastTs),
+        previewStatus, lastTime: businessListTime(row.lastTs),
         unreadCount: row.unread, href: supportHomeSessionHref(scope.state, scope.reach, { conversationNo: row.id }) ?? undefined };
     }) };
 }
@@ -94,7 +103,7 @@ export function usePersonalQueue(scope: SupportHomeScope, home: SupportHomeEntry
   const data = todo.data?.page;
   const inbox = useSupportInbox(scope, { publishInbox: home.publishInbox, includeMessageKinds: true,
     focus: data?.rows[0], retryFailedTodo: todo.errorDetail ? todo.onRetry : undefined });
-  const recent = useRecent(scope, inbox);
+  const recent = useRecent(scope, inbox, data?.counts.boundCustomers);
   const prefs = useSupportAlertPrefs();
   const policy = inbox?.thresholds;
   const index = inbox?.index;

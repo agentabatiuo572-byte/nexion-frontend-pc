@@ -281,9 +281,16 @@
 }
 
 .sh-btn[data-variant="primary"] {
-  border-color: var(--rd-border-strong);
-  box-shadow: var(--rd-seg-shadow);
-  font-weight: 700;
+  border-color: var(--rd-ink);
+  background: var(--rd-ink);
+  color: var(--rd-surface);
+  font-weight: 600;
+}
+
+.sh-btn[data-variant="primary"]:hover:not(:disabled):not([aria-disabled="true"]) {
+  border-color: var(--rd-ink-2);
+  background: var(--rd-ink-2);
+  color: var(--rd-surface);
 }
 
 .sh-btn[data-variant="ghost"] {
@@ -1159,6 +1166,32 @@
   gap: 4px;
 }
 
+/* 加载态短柱骨架（LH-01：对齐 home-admin.html .skl-bars，单柱宽 ≤14px 避免 H2 框套框） */
+.sh-skl-bars {
+  display: grid;
+  gap: 14px;
+  align-items: end;
+  justify-items: center;
+  height: 150px;
+  padding: 0 var(--rd-space-2);
+}
+
+.sh-skl-bars[data-dense] {
+  gap: 3px;
+  padding: 0 var(--rd-space-1);
+}
+
+.sh-skl-bar {
+  width: 14px;
+  max-width: 100%;
+  border-radius: 4px 4px 1px 1px;
+  background: var(--rd-surface-hover);
+}
+
+.sh-skl-bars[data-dense] .sh-skl-bar {
+  width: 8px;
+}
+
 .sh-bcol {
   display: flex;
   flex-direction: column;
@@ -1270,6 +1303,43 @@
   table-layout: fixed;
 }
 
+/* 响应式网格表（LH-02）：让名字列保持 >=160px，窄屏先收业绩条 / 专属客服列 */
+.sh-ftab.sh-grid-tab {
+  display: block;
+}
+
+.sh-ftab.sh-grid-tab thead,
+.sh-ftab.sh-grid-tab tbody {
+  display: block;
+}
+
+.sh-ftab.sh-grid-tab tr {
+  display: grid;
+  align-items: stretch;
+  width: 100%;
+}
+
+.sh-ftab.sh-grid-tab th,
+.sh-ftab.sh-grid-tab td {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.sh-ftab.sh-grid-tab th[data-align="right"],
+.sh-ftab.sh-grid-tab td[data-align="right"] {
+  justify-content: flex-end;
+}
+
+.sh-ftab.sh-grid-tab th[data-align="center"],
+.sh-ftab.sh-grid-tab td[data-align="center"] {
+  justify-content: center;
+}
+
+.sh-ftab.sh-grid-tab .sh-cust {
+  width: 100%;
+}
+
 .sh-ftab th {
   height: 34px;
   text-align: left;
@@ -1348,6 +1418,11 @@ button.sh-cust-name:hover {
 }
 
 .sh-code {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--rd-ink-3);
   font-size: var(--rd-text-axis);
   line-height: var(--rd-lh-axis);

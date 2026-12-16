@@ -153,6 +153,8 @@ export interface SupportBindingsChartProps {
   /** Actual displayed start/end date text (e.g. "12-10", "12-16"). */
   rangeFrom?: string;
   rangeTo?: string;
+  /** Optional business timezone label (defaults to configured businessZone().label). */
+  timeZoneLabel?: string;
   /** Leaderboard publish stamp referenced in tooltip. */
   publishedAt?: string;
   /** Extra tooltip note (e.g. group attribution or 2026-11-20 truncation notice). */

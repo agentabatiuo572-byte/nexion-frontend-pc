@@ -32,7 +32,7 @@ const DEFAULT_SORT_HINTS: Record<SupportOpportunityTabKey, string> = {
 
 function renderNil(reason?: string) {
   return (
-    <span className="sh-nil" title={reason ?? "暂无数据"}>
+    <span className="sh-nil" data-has-reason={reason ? "" : undefined} title={reason}>
       —
     </span>
   );
@@ -67,10 +67,15 @@ export function SupportOpportunities({
   onRetry,
   retrying,
   unavailableTitle = "暂未开放",
-  unavailableDetail = "五个客户名单将陆续开放显示",
+  unavailableDetail,
   className,
 }: SupportOpportunitiesProps) {
   const tabListRef = useRef<HTMLDivElement>(null);
+  const resolvedUnavailableDetail =
+    unavailableDetail ??
+    (tabs.length >= 5 && tabs.every((t) => t.unavailable)
+      ? "五个客户名单将陆续开放显示"
+      : "这个名单开放后显示");
 
   const onTabKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (!onTabChange || tabs.length <= 1) return;
@@ -148,13 +153,13 @@ export function SupportOpportunities({
       />
       <div className="sh-cust-meta">
         {onOpenQuickView ? (
-          <button type="button" className="sh-cust-name" onClick={onOpenQuickView}>
+          <button type="button" className="sh-cust-name" title={customer.name} onClick={onOpenQuickView}>
             {customer.name}
           </button>
         ) : (
-          <span className="sh-cust-name">{customer.name}</span>
+          <span className="sh-cust-name" title={customer.name}>{customer.name}</span>
         )}
-        <span className="sh-code">{customer.code}</span>
+        <span className="sh-code" title={customer.code}>{customer.code}</span>
       </div>
     </div>
   );
@@ -177,7 +182,7 @@ export function SupportOpportunities({
         icon={Network}
         tone="magenta"
         title={unavailableTitle}
-        detail={unavailableDetail}
+        detail={resolvedUnavailableDetail}
         minHeight={230}
       />
     );

@@ -24,15 +24,15 @@ const DEFAULT_EXPLAIN =
 export function PersonalRecoveryPanel({
   status = "ready",
   title,
-  subtitle = "先查询原操作，再决定要不要重做",
+  subtitle,
   explain = DEFAULT_EXPLAIN,
   timeZoneLabel,
   items,
   defaultVisibleCount,
   onRetry,
   retrying,
-  errorTitle = "未决操作加载失败",
-  errorDetail = "其余内容照常显示；重试只重新核对未决操作记录",
+  errorTitle = "待核对操作加载失败",
+  errorDetail = "其余内容照常显示；重试只重新加载待核对操作记录",
   unavailableTitle = "暂未开放",
   unavailableDetail,
   className,
@@ -46,7 +46,19 @@ export function PersonalRecoveryPanel({
     return null;
   }
 
+  const allPendingCheck = items.length > 0 && items.every((item) => item.tagLabel === "待核对");
+  const hasMixed =
+    items.some((item) => item.tagLabel === "待核对") &&
+    items.some((item) => item.tagLabel !== "待核对");
   const resolvedTitle = title ?? `${fmtNum(items.length)} 项操作结果未知`;
+  const resolvedSubtitle =
+    subtitle ??
+    (allPendingCheck
+      ? "请刷新核对最新结果"
+      : hasMixed
+        ? "先核对或查询原操作，再决定要不要重做"
+        : "先查询原操作，再决定要不要重做");
+  const resolvedAriaLabel = allPendingCheck ? "待核对操作" : "结果未知";
 
   const header = (
     <div className="sh-hd">
@@ -54,8 +66,8 @@ export function PersonalRecoveryPanel({
         <SupportIconTile icon={AlertTriangle} tone="warn" />
         <span>{resolvedTitle}</span>
       </h2>
-      <Explain label="结果未知怎么处理" content={explain} />
-      {subtitle && <span className="sh-hd-sub">{subtitle}</span>}
+      <Explain label={allPendingCheck ? "待核对操作怎么处理" : "结果未知怎么处理"} content={explain} />
+      {resolvedSubtitle && <span className="sh-hd-sub">{resolvedSubtitle}</span>}
       <div className="sh-hd-end">
         {timeZoneLabel && <span className="sh-asof">时间为{timeZoneLabel}</span>}
       </div>
@@ -129,7 +141,7 @@ export function PersonalRecoveryPanel({
   };
 
   return (
-    <section className={className ? `shp-recov ${className}` : "shp-recov"} aria-label="结果未知">
+    <section className={className ? `shp-recov ${className}` : "shp-recov"} aria-label={resolvedAriaLabel}>
       {header}
       <div className="shp-recov-list">
         {visibleItems.map((item) => {
@@ -147,9 +159,9 @@ export function PersonalRecoveryPanel({
                     <span className="shp-recov-time"><SupportListTimeText value={item.submittedAt} /> 发出</span>
                   </span>
                   <span className="shp-recov-detail">{item.detail}</span>
-                  {(item.checkMessage || copyFailed === item.id) && (
+                  {item.checkMessage && (
                     <span className="shp-recov-check" role="status">
-                      {copyFailed === item.id ? "自动复制失败，请在技术信息里手动复制操作编号。" : item.checkMessage}
+                      {item.checkMessage}
                     </span>
                   )}
                 </div>
@@ -195,6 +207,11 @@ export function PersonalRecoveryPanel({
                     <Copy size={12} aria-hidden />
                     <span>{copiedId === item.id ? "已复制" : "复制"}</span>
                   </button>
+                  {copyFailed === item.id && (
+                    <span className="shp-recov-tech-err" role="alert">
+                      自动复制失败，请手动选择操作编号复制。
+                    </span>
+                  )}
                 </div>
               )}
             </div>

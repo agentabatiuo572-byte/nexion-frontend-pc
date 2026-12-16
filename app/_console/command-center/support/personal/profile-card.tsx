@@ -262,12 +262,12 @@ function ProfileInviteBlock({ inviteCode }: { inviteCode: PersonalInviteCodeData
                 onClick={inviteCode.onGenerate}
               >
                 {inviteCode.generating && <Loader2 size={12} className="rd-spin" aria-hidden />}
-                <span>{inviteCode.generating ? "正在生成…" : "生成邀请码"}</span>
+                <span>{inviteCode.generating ? "生成中…" : "生成邀请码"}</span>
               </button>
             )}
           </div>
         </div>
-        <span className="shp-icode-note">生成后可以复制邀请码、链接或二维码发给新用户</span>
+        <span className="shp-icode-note">生成后可以复制邀请码、链接或二维码发给新客户</span>
       </div>
     );
   }
