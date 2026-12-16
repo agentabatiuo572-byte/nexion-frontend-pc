@@ -312,12 +312,20 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
   const [deniedScopeIdentity, setDeniedScopeIdentity] = useState<string | null>(null);
   const scopeDenied = deniedScopeIdentity === scopeIdentity;
   const [scopeRetry, setScopeRetry] = useState(0);
+  const verifiedMode = inboxMode === "ALL" || inboxMode === "PERSONAL" || inboxMode === "MANAGED" ? inboxMode : undefined;
+  const initialMode = scopeRetry === 0 ? verifiedMode : undefined;
+  const awaitingInbox = !initialMode && !scopeRetry && ctx.contentLoading;
   const reviewGeneration = useRef(0);
   useEffect(() => {
     const controller = new AbortController(), generation = ++reviewGeneration.current;
-    setReviewScope(null); setReviewScopeError("");
+    setReviewScopeError("");
     const deadline = AbortSignal.timeout(CONTENT_API_TIMEOUT_MS);
-    if (adminId) void readInboxScope(AbortSignal.any([controller.signal, deadline])).then(scope => {
+    // The server just evaluated this mode for the same actor and auth epoch as the rows.
+    // Explicit invalidation and manual retries still require a fresh scope read.
+    if (adminId && initialMode) {
+      setDeniedScopeIdentity(null);
+      setReviewScope({ identity: scopeIdentity, mode: initialMode });
+    } else if (adminId && !awaitingInbox) void readInboxScope(AbortSignal.any([controller.signal, deadline])).then(scope => {
       if (controller.signal.aborted || generation !== reviewGeneration.current) return;
       if (scope.actorId !== adminId) throw new Error("SUPPORT_READ_SCOPE_INVALID");
       setDeniedScopeIdentity(null);
@@ -331,7 +339,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
     const invalidate = () => { controller.abort(); reviewGeneration.current++; setReviewScope(null); setScopeRetry(value => value + 1); };
     window.addEventListener("support-scope-invalidated", invalidate);
     return () => { controller.abort(); reviewGeneration.current++; window.removeEventListener("support-scope-invalidated", invalidate); };
-  }, [adminId, scopeIdentity, scopeRetry]);
+  }, [adminId, scopeIdentity, scopeRetry, initialMode, awaitingInbox]);
   useLayoutEffect(() => {
     if (scopeDenied && ctx.actionConfirm) ctx.closeActionConfirm?.(ctx.actionConfirm);
   }, [scopeDenied, ctx]);
@@ -466,9 +474,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
     catch { return []; }
   }, [ctx.params, ctx]);
   const myAgent = agents.find((agent) => agent.adminId === adminId);
-  const scopeMode = reviewScope?.identity === scopeIdentity
-    ? inboxMode === "ALL" || inboxMode === "PERSONAL" || inboxMode === "MANAGED" ? inboxMode : reviewScope.mode
-    : undefined;
+  const scopeMode = reviewScope?.identity === scopeIdentity ? verifiedMode ?? reviewScope.mode : undefined;
   const canReviewAll = scopeMode === "MANAGED" || scopeMode === "ALL";
   const rosterUnavailable = session?.role !== "superadmin" && session?.role !== "super"
     && Boolean(session?.authorities?.includes("service_m1_read")) && ctx.pget("I.support.agentsAvailable") !== "1";

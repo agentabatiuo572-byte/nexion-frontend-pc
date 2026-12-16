@@ -232,6 +232,9 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
     setMError(null);
     setMLoading(true);
     try {
+      // Start the required M3 bundle alongside the inbox instead of after the first response.
+      if (tab === "M3") void import("./m-tabs/m3-dedicated-chat").catch(error =>
+        console.warn("M3 module preload failed", error));
       const next = await fetchMContentData((partial) => {
         if (!isCurrent()) return;
         applySnapshot(partial);
