@@ -535,8 +535,8 @@ export function M6Leaderboard() {
   const filtered = board !== "customers" && periodFiltered || query.scope !== "all" || query.currency !== "USDT" || !!query.keyword;
   const clearDisabledReason = board === "customers" && periodFiltered
     ? rangeAvailable
-      ? "当前绑定客户不分时间段，没有可清除的筛选；切回业绩额或首充人数榜可清除时间段"
-      : "当前绑定客户不分月份，没有可清除的筛选；切回业绩额或首充人数榜可清除月份"
+      ? "当前绑定客户不分时间段，切回其他榜单可清除时间段"
+      : "当前绑定客户不分月份，切回其他榜单可清除月份"
     : "当前已是默认筛选条件";
   const clearFilters = () => {
     closeDetail(); setNotice(undefined); setKeyword("");
@@ -581,22 +581,11 @@ export function M6Leaderboard() {
   const pagerData = data ?? (reading && !scopeStale && shownPager.current?.identity === identity ? shownPager.current.data : undefined);
   const pages = pagerData ? Math.max(1, Math.ceil(pagerData.matched / pagerData.pageSize)) : 1;
   const hasOtherPeriod = board !== "customers" && (rangeAvailable || (options?.selectableMonths.length ?? 0) > 1);
-  const canBroadenScope = query.scope !== "all" && (scopeSelect.length > 1 || (managedOption?.groups.length ?? 0) > 1);
-  const emptyWhen = board === "customers"
-    ? "有具备客服资格的客服，或名下仍有待交接绑定客户的账号时，榜单发布新版后会显示在这里。"
-    : rangeAvailable
-      ? "所选时间段内有客服资格的客服（或有原贡献冲减、更正的历史客服），在榜单发布新版后会显示在这里。"
-      : "所选月份内有客服资格的客服（或有原贡献冲减的历史客服），在榜单发布新版后会显示在这里。";
-  const emptyGuide = filtered
-    ? canBroadenScope && hasOtherPeriod ? `可切换其他范围或${rangeAvailable ? "时间段" : "月份"}查看，或清除当前筛选。`
-      : canBroadenScope ? "可切换其他范围查看，或清除当前筛选。"
-      : hasOtherPeriod ? `可切换其他${rangeAvailable ? "时间段" : "月份"}查看，或清除当前筛选。`
-      : "可清除当前筛选。"
-    : hasOtherPeriod ? `可切换其他${rangeAvailable ? "时间段" : "月份"}查看，或稍后点右上角「刷新」。`
-    : "可切到其他榜单查看，或稍后点右上角「刷新」。";
+  // 空表说清什么时候会有人，再给一个下一步（ST-33、DP-42）：有筛选时就是「清除筛选」。
+  const emptyWhen = "当前范围暂无参榜客服。有客服资格的客服会在下一版榜单发布后出现在这里。";
   const emptyNext = filtered
-    ? <span className="m6-empty"><span>{`当前范围暂无参榜客服。${emptyWhen}${emptyGuide}`}</span><button type="button" className="rd-link" disabled={rereading} onClick={clearFilters}>清除筛选</button></span>
-    : `当前范围暂无参榜客服。${emptyWhen}${emptyGuide}`;
+    ? <span className="m6-empty"><span>{emptyWhen}</span><button type="button" className="rd-link" disabled={rereading} onClick={clearFilters}>清除筛选</button></span>
+    : `${emptyWhen}${hasOtherPeriod ? `可换个${rangeAvailable ? "时间段" : "月份"}再看。` : ""}`;
   const emptyText = !data ? undefined : query.keyword
     ? <span className="m6-empty">{provisional ? "参榜名单待核，" : ""}没有匹配「{query.keyword}」的客服。{data?.generation === "LEGACY" ? "按显示名或完整的客服账号编号查找。" : "按客服显示名查找。"}<button type="button" className="rd-link" disabled={rereading} onClick={clearSearch}>清除搜索</button></span>
     : provisional ? "这一版参榜名单待核。" : emptyNext;
