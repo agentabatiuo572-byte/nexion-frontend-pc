@@ -83,6 +83,10 @@
   white-space: nowrap;
 }
 
+.admin-topbar-operator[data-has-alias] {
+  max-width: 220px;
+}
+
 /* 1280 及以上显示搜索文字、覆盖率标签和 UTC 钟，低于 1280 收起。 */
 @media (max-width: 1279.98px) {
   .admin-topbar-search {
@@ -134,6 +138,9 @@
 @container admin-topbar (max-width: 1000px) {
   .admin-topbar-operator {
     max-width: 88px;
+  }
+  .admin-topbar-operator[data-has-alias] {
+    max-width: 136px;
   }
   .admin-topbar-crumb-ancestor,
   .admin-topbar-clock {

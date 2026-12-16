@@ -27,16 +27,23 @@ import { selfAvatarCommands } from "@/lib/admin/account-avatar-pending";
 import { currentAdminSession } from "@/lib/admin/auth-client";
 import { supportIdentityLabel } from "@/lib/admin/session-role";
 import { ThemeToggle } from "@/app/components/rd/theme-switch";
+import { AdminIdentityInline, adminIdentityFullText } from "@/app/components/rd";
+import { adminIdentityFromParts } from "@/lib/admin/admin-identity";
 import { B0_SUPPORT_TODO_PATH, b0Blocks, b0HasAnyBlock } from "@/lib/admin/b0-access";
 import "./topbar.css";
 
 // 只在点了「更换本人头像」时才加载抽屉和确认框。
 const ShellSelfAvatar = dynamic(() => import("./self-avatar-host"), { ssr: false });
 
-function RoleSwitcher({ role, operator }: { role: AdminRole; operator: string }) {
+function RoleSwitcher({ role, operator, username, alias }: { role: AdminRole; operator: string; username?: string; alias?: string | null }) {
+  const sessionUsername = useAdminAuth((s) => s.session?.username);
   const supportReadModes = useAdminAuth((s) => s.session?.supportReadModes);
   const supportLabel = supportIdentityLabel(role, supportReadModes);
   const identityLabel = (supportLabel && role !== "support" ? `${roleLabel(role)} · ${supportLabel}` : supportLabel) ?? roleLabel(role);
+  const accountName = (username ?? sessionUsername ?? "").trim();
+  const identity = alias === undefined ? undefined : adminIdentityFromParts(operator, accountName || operator, alias);
+  const hasAlias = Boolean(identity?.alias);
+  const fullIdentityText = identity ? adminIdentityFullText(identity, operator) : operator;
   const [open, setOpen] = useState(false);
   // 后端只给有专属客服或客服主管资格的账号换本人头像（客服或超管角色，PERSONAL、MANAGED 两种读法就是这两种资格）；只有 ALL 的超管不显示入口（OP-124）。
   const canChangeAvatar = supportReadModes?.some((mode) => mode === "PERSONAL" || mode === "MANAGED") ?? false;
@@ -109,11 +116,12 @@ function RoleSwitcher({ role, operator }: { role: AdminRole; operator: string })
         onClick={() => setOpen((v) => !v)}
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={`当前登录账号 ${operator}，打开账号菜单`}
+        aria-label={`当前登录账号 ${fullIdentityText}，打开账号菜单`}
+        title={identity ? fullIdentityText : undefined}
         className="admin-topbar-account rd-top-item flex items-center gap-2 whitespace-nowrap"
       >
-        <span className="admin-topbar-operator hidden sm:inline" title={operator}>
-          {operator}
+        <span className="admin-topbar-operator hidden sm:inline" data-has-alias={hasAlias ? "" : undefined} title={fullIdentityText}>
+          {hasAlias ? <AdminIdentityInline identity={identity} fallback={operator} compact clip showTitle={false} /> : operator}
         </span>
         <UserRound className="admin-topbar-account-icon" size={17} aria-hidden />
         <span className="admin-topbar-account-role rd-role">{identityLabel}</span>
@@ -131,7 +139,9 @@ function RoleSwitcher({ role, operator }: { role: AdminRole; operator: string })
           <div className="rd-account-menu absolute right-0 top-full mt-2 w-56 overflow-hidden" style={{ zIndex: "calc(var(--admin-z-topbar) + 1)" }}>
             <p className="rd-account-caption">当前登录账号</p>
             <div className="rd-account-who">
-              <div className="whitespace-normal break-words">{operator}</div>
+              <div className="whitespace-normal break-words">
+                <AdminIdentityInline identity={identity} fallback={operator} />
+              </div>
               <span className="rd-role">{identityLabel}</span>
             </div>
             {canChangeAvatar && (
@@ -264,12 +274,18 @@ function SupportInboxPill({ pending, sessionsReachable }: { pending: SupportPend
 export function TopBar({
   role,
   operator,
+  username,
+  alias,
   domains,
   authorities,
   servicePending,
 }: {
   role: AdminRole;
   operator: string;
+  /** 可选登录名，与花名一起拼三段全文；不传时回退到 session.username。 */
+  username?: string;
+  /** TODO(alias-wire): 接登录会话里的 alias；undefined 表示旧后端（与改动前一致），null 表示未设花名。 */
+  alias?: string | null;
   domains: NavDomain[];
   authorities: string[];
   servicePending: SupportPendingCount;
@@ -297,7 +313,7 @@ export function TopBar({
         <ThemeToggle adminId={adminId} />
         {sessionsReachable || pending ? <SupportInboxPill pending={pending} sessionsReachable={sessionsReachable} /> : null}
         {!supportOnly && <NotificationBell />}
-        <RoleSwitcher role={role} operator={operator} />
+        <RoleSwitcher role={role} operator={operator} username={username} alias={alias} />
       </div>
     </header>
   );

@@ -9,12 +9,14 @@ import { useSyncExternalStore, type ReactNode } from "react";
 import type { AdminIdentity } from "@/lib/admin/admin-identity";
 import { maskAuditActor } from "@/lib/admin/audit-actor";
 import { businessZone, formatBusinessTimeFull, parseBusinessTime, subscribeBusinessZone } from "@/lib/admin/business-time";
+import { AdminIdentityInline } from "./admin-identity";
 import { ListTime } from "./list-time";
 
 export interface TimelineEntry {
   id: string;
   action: ReactNode;
   actor: string;
+  /** 后台账号身份（PRD 4.1）：有效时按「显示名 · 花名 · 登录名」显示；undefined 或 null 照旧走 actor。 */
   actorIdentity?: AdminIdentity | null;
   /** 操作人的登录账号，紧跟名字、弱化成灰色小字（「名字 · 账号」）；和名字相同时不传，名字为空时 actor 传空串。账号完整显示、不打码（用户 2026-12-03 定），名字照旧打码。 */
   account?: string;
@@ -49,7 +51,9 @@ export function Timeline({ entries, label = "操作记录", precision = "minute"
                 : precision === "second"
                 ? <time dateTime={entry.at}>{formatBusinessTimeFull(entry.at)}{entry === zoned && `（${zone.label}）`}</time>
                 : <span><ListTime value={entry.at} />{entry === zoned && `（${zone.label}）`}</span>}
-              {entry.account === undefined && entry.self === undefined
+              {entry.actorIdentity
+                ? <span><AdminIdentityInline identity={entry.actorIdentity} fallback={maskAuditActor(entry.actor)} />{entry.self && "（你）"}</span>
+                : entry.account === undefined && entry.self === undefined
                 ? <span>{maskAuditActor(entry.actor)}</span>
                 : <span>{entry.actor && <span className="rd-timeline-actor">{maskAuditActor(entry.actor)}</span>}{entry.account && <span className="rd-weak">{entry.actor && " · "}{entry.account}</span>}{entry.self && "（你）"}</span>}
               {entry.role && <span>{entry.role}</span>}
