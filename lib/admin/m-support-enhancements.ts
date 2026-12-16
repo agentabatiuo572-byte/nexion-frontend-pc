@@ -111,7 +111,15 @@ export function parseRandomPreview(v: unknown): RandomPreview {
   const expiresAt = new Date(unzoned ? `${unzoned[1]}T${unzoned[2]}Z` : rawExpiry).toISOString();
   return { id: text(r.id), count: total, rulesVersion: count(r.rulesVersion, "version"), expiresAt, customers: selected, excluded: rows(r.excluded).map(v => { const e = obj(v, "excluded"); return { customerId: id(e.customerId, "id"), reason: text(e.reason) }; }) };
 }
-export function parseBulkJob(v: unknown): BulkJob {
+// 只在群发批次的响应边界换成批次错误，不改变共用校验器在其他页面的含义。
+function bulkResponse<T>(parse: (value: unknown) => T) {
+  return (value: unknown): T => {
+    try { return parse(value); }
+    catch { throw new Error("SUPPORT_BULK_RESPONSE_INVALID"); }
+  };
+}
+export const parseBulkJob = bulkResponse(readBulkJob);
+function readBulkJob(v: unknown): BulkJob {
   const r = obj(v, "bulk.job"); const raw = obj(r.counts, "counts");
   const counts = Object.fromEntries(["total", "pending", "sent", "failed", "skipped", "cancelled", "unknown"].map(k => [k, count(raw[k], k)])) as BulkJob["counts"];
   if (counts.total !== counts.pending + counts.sent + counts.failed + counts.skipped + counts.cancelled || counts.unknown > counts.pending) throw new Error("SUPPORT_BULK_COUNT_INVALID");
@@ -259,9 +267,9 @@ export const supportEnhancements = {
   bulkPreview: (input: { filters: BulkFilters; customerIds: string[]; excludedIds: string[]; selectionMode: string }, signal?: AbortSignal) => supportRequest(`${bulk}/preview`, parseBulkPreview, { method: "POST", body: JSON.stringify({ ...input, customerIds: input.customerIds.map(v => supportWireId(v, "customer")), excludedIds: input.excludedIds.map(v => supportWireId(v, "excluded")) }), signal }),
   bulkCandidates: (filters: BulkFilters, pageNum: number, signal?: AbortSignal) => supportRequest(`${bulk}/candidates`, parseBulkCandidatePage, { method: "POST", body: JSON.stringify({ filters, pageNum: count(pageNum, "pageNum"), pageSize: 10 }), signal }),
   bulkCreate: (input: BulkContent, key: string) => supportRequest(bulk, parseBulkJob, json("POST", input, key)),
-  bulkJobs: (pageNum: number, signal?: AbortSignal, pageSize = 10) => supportRequest(`${bulk}${query({ pageNum, pageSize })}`, v => page(v, parseBulkJob), { signal }),
+  bulkJobs: (pageNum: number, signal?: AbortSignal, pageSize = 10) => supportRequest(`${bulk}${query({ pageNum, pageSize })}`, bulkResponse(v => page(v, readBulkJob)), { signal }),
   bulkJob: (batchId: string, signal?: AbortSignal) => supportRequest(`${bulk}/${encodeURIComponent(batchId)}`, parseBulkJob, { signal }),
-  bulkRecipients: (batchId: string, pageNum: number, signal?: AbortSignal, pageSize = 10) => supportRequest(`${bulk}/${encodeURIComponent(batchId)}/recipients${query({ pageNum, pageSize })}`, v => page(v, parseRecipient), { signal }),
+  bulkRecipients: (batchId: string, pageNum: number, signal?: AbortSignal, pageSize = 10) => supportRequest(`${bulk}/${encodeURIComponent(batchId)}/recipients${query({ pageNum, pageSize })}`, bulkResponse(v => page(v, parseRecipient)), { signal }),
   bulkMutate: (batchId: string, action: "cancel" | "retry", input: { expectedVersion: number; reason: string }, key: string) => supportRequest(`${bulk}/${encodeURIComponent(batchId)}/${action}`, parseBulkJob, json("POST", { ...input, expectedVersion: count(input.expectedVersion, "version") }, key)),
   bulkUpload: (file: File, clientUploadId: string, key: string, signal?: AbortSignal) => { const body = new FormData(); body.set("file", file); body.set("clientUploadId", clientUploadId); return supportRequest(`${bulk}/attachments`, v => { const r = obj(v, "asset"); if (r.status !== "READY") throw new Error("SUPPORT_ASSET_NOT_READY"); return { assetId: text(r.assetId) }; }, { method: "POST", body, headers: { "Idempotency-Key": key }, signal }); },
   randomPreview: (customers: Array<{ id: string; poolVersion: number }>, reason?: string) => supportRequest("/support-agents/assignments/random-preview", parseRandomPreview, { method: "POST", body: JSON.stringify({ customers: customers.map(c => ({ id: supportWireId(c.id, "id"), poolVersion: count(c.poolVersion, "poolVersion") })), reason }) }),

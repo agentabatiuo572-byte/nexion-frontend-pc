@@ -600,6 +600,7 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
       const refusal = missingAttachment ? "ATTACHMENT_NOT_FOUND" : submitted && status !== 404 ? explicitRejectionCode(e) : undefined;
       if(refusal&&(!recover||record.action&&record.batchId||missingAttachment))rejectSubmission(record,displayAdminError(e),recover?refusal:undefined);
       else if(record.replayRejection)(record.action ? setMutationFailure : setError)(replayFailure(record)+displayAdminReadError(e));
+      else if(submitted&&e instanceof Error&&e.message==="SUPPORT_BULK_RESPONSE_INVALID")setError(displayAdminReadError(e)+bulkUnknown);
       else if(!submitted)setError(displayAdminReadError(e));
       else setError(requestedStrong?(recover?bulkUnknown:firstUnknown):displayAdminError(e));
     }finally{if(saved===stamp.current)setBusy(false);}

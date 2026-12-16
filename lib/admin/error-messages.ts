@@ -1252,6 +1252,7 @@ export const ADMIN_ERROR_MESSAGES: Record<string, string> = {
   SUPPORT_DECIMAL_INVALID: "资金金额暂时无法确认，请停止相关操作并重新加载。",
   SUPPORT_NET_COVERAGE_INVALID: "净贡献金额暂时无法确认，请刷新后重试。",
   SUPPORT_SELECTION_COUNT_INVALID: "客户名单人数不一致，请重新核对原选择。",
+  SUPPORT_BULK_RESPONSE_INVALID: "群发批次没有读出来，请稍后重试。",
   SUPPORT_BULK_COUNT_INVALID: "群发逐客计数不一致，请重新加载原批次结果。",
   SUPPORT_BULK_SCOPE_INVALID: "群发可见范围无法核对，请重新加载原批次。",
   SUPPORT_BULK_STATE_INVALID: "群发状态和待处理人数不一致，请重新加载原批次。",
