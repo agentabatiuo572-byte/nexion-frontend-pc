@@ -920,9 +920,11 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
                           </div>
                         </Td>
                         <Td>
+                          {/* 一格两行（ST-04）：第一行只放一个状态（不接待 > 暂停接新单 > 开放接待，暂停接新单本身就是开放中），第二行是转交。 */}
                           <span className="m5-tags">
-                            {agent.enabled ? <StatusTag tone="ok" icon={CheckCircle2}>开放接待</StatusTag> : <StatusTag tone="done" icon={CircleOff}>不接待</StatusTag>}
-                            {agent.busy && <StatusTag tone="warn" icon={PauseCircle}>暂停接新单</StatusTag>}
+                            {!agent.enabled ? <StatusTag tone="done" icon={CircleOff}>不接待</StatusTag>
+                              : agent.busy ? <StatusTag tone="warn" icon={PauseCircle}>暂停接新单</StatusTag>
+                                : <StatusTag tone="ok" icon={CheckCircle2}>开放接待</StatusTag>}
                           </span>
                           {!agent.transferable && <span className="rd-note">不接受转交</span>}
                         </Td>
