@@ -7,7 +7,7 @@
  * 抽屉开着时在抽屉左边那块居中（rd.css），不盖抽屉头。
  */
 import { useEffect, useState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { CheckCircle2, Info, AlertTriangle, XCircle, X } from "lucide-react";
 import type { Toast, ToastKind } from "@/lib/store/ui";
 import { useUI } from "@/lib/store/ui";
@@ -49,9 +49,12 @@ export function ToastHost({ dialogId }: { dialogId?: string }) {
   // W3C ARIA22：读屏区域先空挂载进 DOM，再写入提示文字，避免 role=status 与文字同帧插入导致漏读。
   const [liveReady, setLiveReady] = useState(false);
 
+  // 叠放弹窗里被盖住的提示区不渲染读屏区；重新到顶时同样先空挂载，再写文字。
   useEffect(() => {
-    setLiveReady(true);
-  }, []);
+    setLiveReady(active);
+  }, [active]);
+  // 减少动效设置下不做进场和退场位移（04 组件清单：减少动效时取消入场动画）。
+  const reducedMotion = useReducedMotion();
   const hostKey = dialogId ?? "page";
 
   // 退场动画期间暂缓渲染新到达的提示，等旧提示退场完（onExitComplete）再入场，避免新旧提示同屏重叠；
@@ -128,10 +131,10 @@ export function ToastHost({ dialogId }: { dialogId?: string }) {
                   key={t.id}
                   onMouseEnter={() => pause(t.id)}
                   onMouseLeave={() => resume(t.id)}
-                  layout
-                  initial={{ opacity: 0, y: -10, scale: 0.98 }}
+                  layout={!reducedMotion}
+                  initial={reducedMotion ? false : { opacity: 0, y: -10, scale: 0.98 }}
                   animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: -10, scale: 0.98 }}
+                  exit={reducedMotion ? { opacity: 0, transition: { duration: 0 } } : { opacity: 0, y: -10, scale: 0.98 }}
                   transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
                   className={dialogId ? "pointer-events-auto flex items-start gap-2.5 rounded-[8px] p-3" : "pointer-events-auto flex items-start gap-2.5 rounded-[8px] px-3 py-2"}
                   style={{

@@ -313,12 +313,12 @@ export function RankingTable({ board, movement: showMovement = true, state, perf
       <Avatar row={row} />
       <span className="m6-identity-text">
         <span className="sl-person-name"><Button variant="ghost" size="sm" className="m6-name" title={full} data-whole={row.account && !account ? "" : undefined} onClick={() => onOpen(row.id)}><span className="rd-cell-clip">{row.name}</span></Button>{self && <span className="m6-me">我</span>}</span>
-        {(account || note !== undefined) && <span className="rd-note">{account && <><span className="m6-account">{account}</span>{note !== undefined && <span className="m6-account-sep">·</span>}</>}{note}</span>}
+        {(account || note !== undefined) && <span className="rd-note">{account && <><span className="m6-account">{account}</span>{note !== undefined && <span className="m6-account-sep">·</span>}</>}{note !== undefined && <span className="m6-identity-note">{note}</span>}</span>}
       </span>
     </span>} />;
   };
   const viewButton = (row: SupportBoardRow) => <Td sticky="end"><Button size="sm" onClick={() => onOpen(row.id)}>查看成绩<span className="rd-sr-only">：{agentText(row)}</span></Button></Td>;
-  const groupNote = (row: SupportBoardRow) => <>{row.groupName || "待分组"}<QualificationTag row={row} /></>;
+  const groupNote = (row: SupportBoardRow) => <><span className="m6-group">{row.groupName || "待分组"}</span><QualificationTag row={row} /></>;
   const mineGap = mine && previousGapText(extra(mine.id), board);
   /** 名次格第二行的名次变化：普通行和「我的成绩」共用；movement 为 false 时整项不写。 */
   const moveNote = (row: SupportBoardRow) => {

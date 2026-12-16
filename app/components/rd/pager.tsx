@@ -166,8 +166,8 @@ export function Pager({
           <Select aria-label={`${sizeLabel ?? label}每页${unit}数`} value={String(pageSize)} disabled={loading} onChange={(value) => onPageSize(Number(value))}
             options={sizes.map((size) => ({ value: String(size), label: `${size} ${unit}/页` }))} />
         </span>}
-        <Button size="sm" aria-label={`${label} 上一页`} aria-disabled={loading || page <= 1} onClick={() => onPage(page - 1)}>上一页</Button>
-        <Button size="sm" aria-label={`${label} 下一页`} aria-disabled={nextDisabled} onClick={() => onPage(page + 1)}>下一页</Button>
+        <Button size="sm" aria-label={`${label} 上一页`} stableReason disabledReason={loading ? loadingLabel ?? "正在加载" : page <= 1 ? "已经是第一页" : undefined} onClick={() => onPage(page - 1)}>上一页</Button>
+        <Button size="sm" aria-label={`${label} 下一页`} stableReason disabledReason={nextDisabled ? loading ? loadingLabel ?? "正在加载" : "已经是最后一页" : undefined} onClick={() => onPage(page + 1)}>下一页</Button>
         {jump && (
           <span className="rd-pager-jump">
             <label htmlFor={jumpId} className="rd-pager-jump-label">跳至</label>
