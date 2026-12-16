@@ -1193,6 +1193,8 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
         kind: "multi-field",
         onFieldChange: (_key, next) => { store.set(next); return next; },
         feedback: (values) => {
+          // 有一档空着时只由必填在那一档下报，不算合计、不报格式（OP-15、OP-17、DT-12）；填齐后照旧校验。
+          if (tiers.some((tier) => !probabilityText(tier, values).trim())) return { message: "", invalid: false };
           const decimal = tiers.every((tier) => /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/.test(probabilityText(tier, values).trim()));
           const total = tiers.reduce((sum, tier) => sum + Math.round(Number(probabilityText(tier, values)) * 10000), 0) / 10000;
           const invalid = !decimal || total !== 100;

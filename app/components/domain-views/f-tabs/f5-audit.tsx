@@ -548,8 +548,9 @@ export function F5Audit({ ctx, exportCount }: { ctx: FViewCtx; exportCount?: { r
       </Facts>,
       businessForm: {
         kind: "multi-field",
-        feedback: values => f5AnomalyChanged(Number(values.sigma), Number(values.ratio), sigma, ratio)
-          ? { invalid: false, message: "" } : { invalid: true, field: "sigma", live: true, message: F5_ANOMALY_UNCHANGED },
+        // 两项都没改不是哪一项填错：字段不标红，确认按钮禁用，原因只写在按钮提示里（OP-18、VS-103）。
+        requireAnyChange: values => f5AnomalyChanged(Number(values.sigma), Number(values.ratio), sigma, ratio),
+        unchangedMessage: F5_ANOMALY_UNCHANGED,
         fields: [
           { key: "sigma", label: "金额偏离（倍标准差 σ）", current: sigma, inputKind: "number", min: 2, max: 5, step: 0.5, required: true, help: "2–5，步长 0.5；越小异常越多" },
           { key: "ratio", label: "L1–L7 比例偏离（%）", current: ratio, inputKind: "number", min: 10, max: 50, step: 1, required: true, help: "这里填 10–50 的整数；越小异常越多" },

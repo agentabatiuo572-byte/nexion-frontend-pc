@@ -7,7 +7,7 @@
  * 跨域跳转用 next/navigation。导航/外壳仍沿用本项目 shell。
  */
 import { businessZone } from "@/lib/admin/business-time";
-import { Fragment, isValidElement, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type CSSProperties, type FocusEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { Fragment, isValidElement, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type CSSProperties, type Dispatch, type FocusEvent, type KeyboardEvent as ReactKeyboardEvent, type SetStateAction } from "react";
 import { useRouter } from "next/navigation";
 import { BellRing } from "lucide-react";
 import { AutoGloss } from "@/app/components/kit/gloss";
@@ -862,7 +862,47 @@ function businessFieldVisible(field: MultiFieldSpec["fields"][number], value: Bu
     && (!hiddenWhen || (value[hiddenWhen.key] ?? "") !== hiddenWhen.equals);
 }
 
-/** 每个字段自己填得对不对，字段下和灰按钮的提示用同一句（VS-107）。跨字段的 feedback 已报错时不再报范围，同一件事只写一处（VS-105）。 */
+/** 业务表单里离开过哪些字段（OP-15：离开过这一项才报错）。确认框持有它，才知道字段下现在亮着哪些错误（DT-12）。 */
+export type BusinessFormLeft = { form: boolean; fields: Record<string, boolean> };
+const NOTHING_LEFT: BusinessFormLeft = { form: false, fields: {} };
+
+/** multi-field 这次画出来的字段：按条件显示的，和只在往目标里新增时才要填的。 */
+function multiFieldShownFields(spec: MultiFieldSpec, value: BusinessFormValue) {
+  return spec.fields.filter((field) => {
+    if (!businessFieldVisible(field, value)) return false;
+    if (!field.requiredWhenAddedTo) return true;
+    const target = spec.fields.find((candidate) => candidate.key === field.requiredWhenAddedTo);
+    if (!target) return false;
+    const initial = (target.current ?? "").split(",").map((item) => item.trim()).filter(Boolean);
+    const next = (value[target.key] ?? "").split(",").map((item) => item.trim()).filter(Boolean);
+    return next.some((item) => !initial.includes(item));
+  });
+}
+
+/** multi-field 一项必填却空着时字段下写的话。按钮提示和清单里这件事写裸字段名，确认框按字段认出它已亮在字段下（DT-12）。 */
+function multiFieldEmptyError(field: MultiFieldSpec["fields"][number]): string {
+  if (field.inputKind === "asset-upload") return `请上传${field.label}`;
+  if (field.inputKind === "checkbox") return "请勾选这一项";
+  return field.inputKind === "select" || field.inputKind === "multi-select" ? `请选择${field.label}` : `请填写${field.label}`;
+}
+
+/** 焦点只是在一个下拉里走动，不算离开字段（OP-15）：从下拉自己的触发器进它控制的选项列表，或在列表的选项之间、从选项出来（选项不是字段，离开看触发器）。
+ * 从别的字段直接用鼠标按开另一个下拉时，焦点从原字段直接进了那个下拉的列表，原字段照样算离开。 */
+function focusMovesInsideListbox(event: FocusEvent<Element>) {
+  if (event.target.closest('[role="listbox"]')) return true;
+  const list = event.relatedTarget instanceof Element ? event.relatedTarget.closest('[role="listbox"]') : null;
+  return !!list?.id && event.target.getAttribute("aria-controls") === list.id;
+}
+
+/** multi-field 一项字段下现在亮着的错误：离开过这一项或点过提交才报（OP-15、VS-107），指向这一项的跨字段校验也按这一项自己离开过算；live 的不等。确认框用同一个判断，亮着的不再写进按钮提示（DT-12）。传 value 时必填项空着也报（改版页面）。 */
+function multiFieldShownError(spec: MultiFieldSpec, key: string, issues: Record<string, string>, feedback: ReturnType<NonNullable<MultiFieldSpec["feedback"]>> | undefined, attempted: boolean, left: BusinessFormLeft, value?: BusinessFormValue) {
+  const field = spec.fields.find((f) => f.key === key);
+  const targeted = feedback?.invalid && feedback.field === key ? feedback.message : undefined;
+  const empty = value && field && (field.required !== false || field.requiredWhenAddedTo) && !(value[key] ?? "").trim() ? multiFieldEmptyError(field) : undefined;
+  return (attempted || left.fields[key] ? issues[key] || targeted || empty : feedback?.live ? targeted : undefined) || undefined;
+}
+
+/** 每个字段自己填得对不对，字段下和 missingBusinessFields 用同一句，确认框按这句认出它已亮在字段下（DT-12）。跨字段的 feedback 已报错时不再报范围，同一件事只写一处（VS-105）。 */
 function multiFieldIssues(spec: MultiFieldSpec, state: BusinessFormValue): Record<string, string> {
   const issues: Record<string, string> = {};
   const feedback = spec.feedback?.(state);
@@ -947,7 +987,7 @@ export type BusinessFormSpec =
   // 通用多字段配置:一个「调整」按钮 → 一个弹窗里编辑 N 个带标签的值(各值独立 backend-replaceable,
   // 配合 EOp "param-multi" + McSpec.paramKeys 把每字段写到自己的 param key)。
   // ascending=true 时校验 number 字段严格递增(如 分段月界 早末<中末<总月数)。
-  | { kind: "multi-field"; title?: string; hint?: string; /** 跨字段校验。传 field 时写在那一项下面，不传写在表单最后。 */ feedback?: (value: BusinessFormValue) => { message: string; invalid: boolean; field?: string; /** 写在那一项下，不等失焦或点提交（App 可见文字含中文）。 */ live?: boolean }; amplifies?: (value: BusinessFormValue) => boolean; ascending?: boolean; /** 传函数时由调用方判断是否有改动。 */ requireAnyChange?: boolean | ((value: BusinessFormValue) => boolean); reasonMax?: number; onFieldChange?: (key: string, next: BusinessFormValue) => BusinessFormValue; fields: { key: string; label: string; current?: string; placeholder?: string; inputKind?: "number" | "text" | "select" | "multi-select" | "date" | "datetime-local" | "asset-upload" | "checkbox"; options?: string[]; mustChoose?: boolean; /** 二选一、三选一的 select：改版页面画成分段，选项常显，不收进下拉。 */ segments?: boolean; optionLabels?: Record<string, string>; /** 仅普通下拉支持，分段控件不支持。禁用的选项照常列出但置灰，原因写进 optionLabels。 */ disabledOptions?: string[]; /** 单选下拉改成搜索选择（CP-58），选项超过一屏时用；只在 RdPage 里生效，占位用 placeholder，empty 是没有匹配时的话。 */ searchSelect?: { empty: string }; searchable?: boolean; showDiff?: boolean; required?: boolean; requiredWhenAddedTo?: string; visibleWhen?: BusinessFieldCondition; hiddenWhen?: BusinessFieldCondition; min?: number; max?: number; step?: number; minLength?: number; maxLength?: number; pattern?: string; patternMessage?: string; help?: string; /** 这一项是什么、怎么填：收进字段名旁的提示图标（DP-06），只在 RdPage 里显示。 */ explain?: ReactNode; warning?: (value: BusinessFormValue) => string | undefined; uploadPurpose?: "vietqr-receipt"; uploadDomain?: string; uploadUsage?: string; uploadOperator?: string; uploadTarget?: H4UploadTarget; accept?: string; wide?: boolean; warnAbove?: number; warnText?: string }[] }
+  | { kind: "multi-field"; title?: string; hint?: string; /** 跨字段校验。传 field 时写在那一项下面，不传写在表单最后。 */ feedback?: (value: BusinessFormValue) => { message: string; invalid: boolean; field?: string; /** 写在那一项下，不等失焦或点提交（App 可见文字含中文）。 */ live?: boolean }; amplifies?: (value: BusinessFormValue) => boolean; ascending?: boolean; /** 传函数时由调用方判断是否有改动。 */ requireAnyChange?: boolean | ((value: BusinessFormValue) => boolean); /** 没改动时按钮提示里写的话（OP-18）；不传写「至少一个字段须发生变化」。 */ unchangedMessage?: string; reasonMax?: number; onFieldChange?: (key: string, next: BusinessFormValue) => BusinessFormValue; fields: { key: string; label: string; current?: string; placeholder?: string; inputKind?: "number" | "text" | "select" | "multi-select" | "date" | "datetime-local" | "asset-upload" | "checkbox"; options?: string[]; mustChoose?: boolean; /** 二选一、三选一的 select：改版页面画成分段，选项常显，不收进下拉。 */ segments?: boolean; optionLabels?: Record<string, string>; /** 仅普通下拉支持，分段控件不支持。禁用的选项照常列出但置灰，原因写进 optionLabels。 */ disabledOptions?: string[]; /** 单选下拉改成搜索选择（CP-58），选项超过一屏时用；只在 RdPage 里生效，占位用 placeholder，empty 是没有匹配时的话。 */ searchSelect?: { empty: string }; searchable?: boolean; showDiff?: boolean; required?: boolean; requiredWhenAddedTo?: string; visibleWhen?: BusinessFieldCondition; hiddenWhen?: BusinessFieldCondition; min?: number; max?: number; step?: number; minLength?: number; maxLength?: number; pattern?: string; patternMessage?: string; help?: string; /** 这一项是什么、怎么填：收进字段名旁的提示图标（DP-06），只在 RdPage 里显示。 */ explain?: ReactNode; warning?: (value: BusinessFormValue) => string | undefined; uploadPurpose?: "vietqr-receipt"; uploadDomain?: string; uploadUsage?: string; uploadOperator?: string; uploadTarget?: H4UploadTarget; accept?: string; wide?: boolean; warnAbove?: number; warnText?: string }[] }
   | { kind: "weekly-task-edit"; subject?: string; currentCond?: string; currentReward?: string; currentStatus?: string; statusOptions?: string[]; currentCompletionType?: string; currentCompletionEvent?: string; completionTypeOptions?: string[] }
   | { kind: "monthly-task-edit"; subject?: string; currentTheme?: string; currentAge?: string; currentReward?: string; currentGoals?: string; currentStatus?: string; statusOptions?: string[] }
   | { kind: "voucher-config"; subject?: string; applicableSkuOptions?: string[]; applicableSkuLabels?: Record<string, string>; currentName?: string; currentType?: string; typeLocked?: boolean; currentAmountUSD?: string; currentPercent?: string; currentMinPurchaseUSD?: string; currentMaxDiscountUSD?: string; currentIssuanceLimit?: string; currentApplicableSkus?: string; currentAudience?: string; currentStartDate?: string; currentEndDate?: string; currentClaimSurfaces?: string; currentPopupEnabled?: string; currentPopupCadenceEnabled?: string; currentPopupDelayMs?: string; currentPopupCooldownHours?: string; currentPopupMaxPerSession?: string; currentStackWithTrial?: string; currentStackWithOthers?: string; currentSplittable?: string; currentStatus?: string }
@@ -1510,13 +1550,20 @@ export function initBusinessForm(spec?: BusinessFormSpec): BusinessFormValue {
 
 const DISCLOSURE_JURISDICTION_CODE = /^[A-Z][A-Z0-9_-]{1,15}$/;
 const DISCLOSURE_JURISDICTION_CODE_HELP = "以字母开头，2–16 位字母、数字、下划线或短横线";
+/** multi-field 两项都没改时，按钮提示里默认写的话（OP-18）。 */
+const NO_CHANGE_MISSING = "至少一个字段须发生变化";
+const BUSINESS_FIELD_NAMES: Record<string,string> = { title: "标题", body: "正文", tier: "等级", audience: "受众", schedule: "时间安排", budget: "预算", no: "章节编号", description: "说明", structure: "内容结构", exportType: "导出类型", fields: "导出字段", piiLevel: "隐私信息级别", maskPolicy: "脱敏方式", recipient: "接收人", ticket: "关联工单", jurisdictionCode: "适用地区代码", jurisdictionName: "适用地区名称", jurisdiction: "适用地区", countryCodes: "适用国家/地区", version: "版本", languageScope: "语言范围", effectiveDate: "生效日期", requiresReack: "是否要求重新确认", zh: "中文正文", vi: "越南语正文", zhTitle: "中文标题", enTitle: "英文标题", viTitle: "越南语标题", zhBody: "中文正文", enBody: "英文正文", viBody: "越南语正文", bodyZh: "中文正文", bodyEn: "英文正文", bodyVi: "越南语正文", titleZh: "中文标题", titleEn: "英文标题", titleVi: "越南语标题" };
+
+/** 缺项里写的字段名：旧表单的英文键名换成中文。确认框按它认出 multi-field 里空着的那一项已亮在字段下。 */
+function businessFieldName(label: string): string {
+  return label.replace(/\b[A-Za-z][A-Za-z0-9]*\b/g, (field) => BUSINESS_FIELD_NAMES[field] ?? field);
+}
 
 function missingBusinessFields(spec: BusinessFormSpec | undefined, state: BusinessFormValue): string[] {
   if (!spec) return [];
   const missing: string[] = [];
   const needs = (key: string, label: string) => {
-    const names: Record<string,string> = { title: "标题", body: "正文", tier: "等级", audience: "受众", schedule: "时间安排", budget: "预算", no: "章节编号", description: "说明", structure: "内容结构", exportType: "导出类型", fields: "导出字段", piiLevel: "隐私信息级别", maskPolicy: "脱敏方式", recipient: "接收人", ticket: "关联工单", jurisdictionCode: "适用地区代码", jurisdictionName: "适用地区名称", jurisdiction: "适用地区", countryCodes: "适用国家/地区", version: "版本", languageScope: "语言范围", effectiveDate: "生效日期", requiresReack: "是否要求重新确认", zh: "中文正文", vi: "越南语正文", zhTitle: "中文标题", enTitle: "英文标题", viTitle: "越南语标题", zhBody: "中文正文", enBody: "英文正文", viBody: "越南语正文", bodyZh: "中文正文", bodyEn: "英文正文", bodyVi: "越南语正文", titleZh: "中文标题", titleEn: "英文标题", titleVi: "越南语标题" };
-    if (!state[key]?.trim()) missing.push(label.replace(/\b[A-Za-z][A-Za-z0-9]*\b/g, (field) => names[field] ?? field));
+    if (!state[key]?.trim()) missing.push(businessFieldName(label));
   };
   if (spec.kind === "role-select") {
     needs("role", "目标角色");
@@ -1783,8 +1830,8 @@ function missingBusinessFields(spec: BusinessFormSpec | undefined, state: Busine
     const feedback = spec.feedback?.(state);
     if (feedback?.invalid) missing.push(feedback.message);
     const isVisible = (field: (typeof spec.fields)[number]) => businessFieldVisible(field, state);
-    // 搜索选择字段：跨字段校验已对这一项报错（比如「请选择商品」）时不再另列字段名，同一件事只说一次（VS-105）；其他字段照旧。
-    spec.fields.filter((f) => isVisible(f) && f.required !== false && !(f.searchSelect && feedback?.invalid && feedback.field === f.key)).forEach((f) => needs(f.key, f.label));
+    // 跨字段校验已对这一项报错（比如「请选择商品」「请填写名称」）时不再另列字段名，同一件事只说一次（VS-105）。
+    spec.fields.filter((f) => isVisible(f) && f.required !== false && !(feedback?.invalid && feedback.message && feedback.field === f.key)).forEach((f) => needs(f.key, f.label));
     missing.push(...Object.values(multiFieldIssues(spec, state)));
     spec.fields.filter((f) => f.requiredWhenAddedTo).forEach((f) => {
       const target = spec.fields.find((candidate) => candidate.key === f.requiredWhenAddedTo);
@@ -1803,7 +1850,7 @@ function missingBusinessFields(spec: BusinessFormSpec | undefined, state: Busine
         ? spec.requireAnyChange(state)
         : spec.fields.filter(isVisible).some((field) =>
           normalize(field, state[field.key]) !== normalize(field, field.current));
-      if (!changed) missing.push("至少一个字段须发生变化");
+      if (!changed) missing.push(spec.unchangedMessage ?? NO_CHANGE_MISSING);
     }
     const nums = spec.fields.filter((f) => isVisible(f) && f.inputKind === "number").map((f) => ({ f, n: Number(state[f.key]) }));
     const hasInvalidNumber = nums.some(({ n }) => !Number.isFinite(n));
@@ -1939,12 +1986,15 @@ function businessNewValue(spec: BusinessFormSpec | undefined, state: BusinessFor
   return undefined;
 }
 
-export function BusinessFormBlock({ spec, value, attempted = false, onChange, onSelectionChange, onUploadStateChange }: { spec: BusinessFormSpec; value: BusinessFormValue; /** 点过提交：multi-field 的校验提示刚打开不报，失焦或点过提交才报（VS-107）。 */ attempted?: boolean; onChange: (next: BusinessFormValue) => void; onSelectionChange?: (next: BusinessFormValue) => void; onUploadStateChange: (key: string, state: "uploading" | "failed" | undefined) => void }) {
+export function BusinessFormBlock({ spec, value, attempted = false, onChange, onSelectionChange, onUploadStateChange, leftState }: { spec: BusinessFormSpec; value: BusinessFormValue; /** 点过提交：multi-field 的校验提示刚打开不报，失焦或点过提交才报（VS-107）。 */ attempted?: boolean; onChange: (next: BusinessFormValue) => void; onSelectionChange?: (next: BusinessFormValue) => void; onUploadStateChange: (key: string, state: "uploading" | "failed" | undefined) => void; /** 确认框传进来的「离开过哪些字段」：框据此知道字段下亮着哪些错误，按钮提示不再写一遍（DT-12）。不传时自己记。 */ leftState?: [BusinessFormLeft, Dispatch<SetStateAction<BusinessFormLeft>>] }) {
   // 改版页面里必填写星号（CP-52），不写红色的「· 必填」。
   const surface = useRdSurface();
   const formId = useId();
-  const [formLeft, setFormLeft] = useState(false);
-  const [leftFields, setLeftFields] = useState<Record<string, boolean>>({});
+  const ownLeft = useState<BusinessFormLeft>(NOTHING_LEFT);
+  const [left, setLeft] = leftState ?? ownLeft;
+  const { form: formLeft, fields: leftFields } = left;
+  const setFormLeft = (next: boolean) => setLeft((current) => current.form === next ? current : { ...current, form: next });
+  const setLeftFields = (update: (fields: Record<string, boolean>) => Record<string, boolean>) => setLeft((current) => ({ ...current, fields: update(current.fields) }));
   const [multiSelectSearch, setMultiSelectSearch] = useState<Record<string, string>>({});
   /** 搜索选择框里正在打的字；没在打字时框里显示已选项的名称。打的字不进表单值。 */
   const [searchTyping, setSearchTyping] = useState<Record<string, string | undefined>>({});
@@ -2081,22 +2131,12 @@ export function BusinessFormBlock({ spec, value, attempted = false, onChange, on
   };
 
   if (spec.kind === "multi-field") {
-    const visibleFields = spec.fields.filter((field) => {
-      if (!businessFieldVisible(field, value)) return false;
-      if (!field.requiredWhenAddedTo) return true;
-      const target = spec.fields.find((candidate) => candidate.key === field.requiredWhenAddedTo);
-      if (!target) return false;
-      const initial = (target.current ?? "").split(",").map((item) => item.trim()).filter(Boolean);
-      const next = (value[target.key] ?? "").split(",").map((item) => item.trim()).filter(Boolean);
-      return next.some((item) => !initial.includes(item));
-    });
+    const visibleFields = multiFieldShownFields(spec, value);
     // 改版页面不写「填写设置」：框的标题已经说了，小标题和字段名叠在一起（VS-104）。
     const legend = spec.title ?? (surface ? undefined : "填写设置");
     const feedback = spec.feedback?.(value);
     const issues = surface ? multiFieldIssues(spec, value) : {};
-    // 指向搜索选择字段的跨字段报错按这一项自己离开过才报：焦点还在框里打字时不提前报（OP-15、VS-107）；其他字段照旧。
-    const leftFor = (key: string) => spec.fields.some((f) => f.key === key && f.searchSelect) ? !!leftFields[key] : formLeft;
-    const fieldError = (key: string) => (attempted || leftFields[key] ? issues[key] : undefined) ?? (feedback?.invalid && feedback.field === key && (attempted || leftFor(key) || feedback.live) ? feedback.message : undefined);
+    const fieldError = (key: string) => multiFieldShownError(spec, key, issues, feedback, attempted, left, surface ? value : undefined);
     // 只有一项时占满一行，不留半边空。
     const alone = surface && visibleFields.length === 1;
     const fieldName = (f: (typeof spec.fields)[number]) => <>
@@ -2104,6 +2144,7 @@ export function BusinessFormBlock({ spec, value, attempted = false, onChange, on
       {surface && f.explain && <Explain label={`${f.label}的说明`} content={f.explain} />}
     </>;
     const onFormBlur = (event: FocusEvent<HTMLDivElement>) => {
+      if (focusMovesInsideListbox(event)) return;
       setFormLeft(true);
       const key = event.target.id.startsWith(`${formId}-`) ? event.target.id.slice(formId.length + 1) : "";
       if (key) setLeftFields((current) => current[key] ? current : { ...current, [key]: true });
@@ -2128,7 +2169,9 @@ export function BusinessFormBlock({ spec, value, attempted = false, onChange, on
               const picked = (value[f.key] ?? "").split(",").map((item) => item.trim()).filter(Boolean);
               const options = f.options ?? [];
               return (
-                <div key={f.key} className="rd-form-field" style={span} data-proof={`multi-select-${f.key}`}>
+                // 勾选组按字段 id 记不到失焦：焦点离开整组才算离开这一项（OP-15）。
+                <div key={f.key} className="rd-form-field" style={span} data-proof={`multi-select-${f.key}`}
+                  onBlur={(event) => { if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setLeftFields((current) => current[f.key] ? current : { ...current, [f.key]: true }); }}>
                   <RdCheckGroup legend={<span>{f.label}{f.required !== false ? <span className="rd-form-required" aria-hidden="true">*</span> : <span className="rd-form-hint">选填</span>}</span>}
                     explain={f.explain} help={options.length === 0 ? "当前没有可选项" : help}>
                     {options.map((option) => (
@@ -2204,6 +2247,7 @@ export function BusinessFormBlock({ spec, value, attempted = false, onChange, on
                   {assetUploading[f.key] ? "正在上传并校验图片…" : assetNames[f.key] ? `已上传：${assetNames[f.key]}` : (f.help ?? "请上传清晰的银行回单截图")}
                 </div>
                 {assetErrors[f.key] && <div role="alert" className="rd-form-error">{assetErrors[f.key]}</div>}
+                {!assetErrors[f.key] && !assetUploading[f.key] && error && <div role="alert" className="rd-form-error">{error}</div>}
                 {!assetUploading[f.key] && (value[f.key] || assetNames[f.key] || assetErrors[f.key]) && (
                   <div><RdButton size="sm" onClick={(event) => {
                     event.preventDefault();
@@ -3989,9 +4033,17 @@ export type OperationApproval = {
   completionCopy?: string;
 };
 
+/** 自己画的业务表单什么时候报错（OP-15、VS-107）：控件的 id 用 id(key)，确认框按 id 记离开过哪一项；shows(key) 是这一项离开过或点过提交，shows() 是整组离开过或点过提交。 */
+export type OwnFormField = { id: (key: string) => string; shows: (key?: string) => boolean;
+  /** 必填项空着且离开过这一项或点过提交时，返回字段下写的话（不传 message 写「请填写…」），并把缺项里的裸字段名记为已标出（DT-12）；其他情况返回 undefined。每次画表单每项只调一次。 */
+  empty: (key: string, message?: string) => string | undefined };
+
 export type InlineOperationApproval = {
   resolve: (value: BusinessFormValue, editValue: string) => OperationApproval | undefined;
-  renderForm?: (value: BusinessFormValue, onChange: (value: BusinessFormValue) => void, locked: boolean, approval: boolean) => ReactNode;
+  /** 页面自己画业务表单。shown：框里这次实际写着的校验句（字段下、组下，或审批提示已写明的同一件事），每句调一次，要和业务表单校验（feedback、字段的范围或格式）写的一字不差；
+   * 确认框只把交回的从按钮提示里去掉，没交回的照旧写在按钮提示（DT-12）。
+   * field：错误刚打开不画，按 field.shows 离开这一项或点过提交才画、才交回；按钮照旧按校验即时禁用，没画出来的原文留在按钮提示。 */
+  renderForm?: (value: BusinessFormValue, onChange: (value: BusinessFormValue) => void, locked: boolean, approval: boolean, shown: (message: string) => void, field: OwnFormField) => ReactNode;
   recover: (reason: string, value: BusinessFormValue, editValue: string) => Promise<boolean>;
   recoverLabel?: string;
   readbackNote?: string;
@@ -4064,6 +4116,10 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
   const [attempted, setAttempted] = useState(false);
   const [reasonLeft, setReasonLeft] = useState(false);
   const [editLeft, setEditLeft] = useState(false);
+  const businessLeftState = useState<BusinessFormLeft>(NOTHING_LEFT);
+  const [businessLeft, setBusinessLeft] = businessLeftState;
+  // 页面自己画的表单也按控件记离开过哪一项（OP-15）：控件 id 带这个前缀。
+  const ownFormId = useId();
   const [openedForm, setOpenedForm] = useState(() => JSON.stringify([newVal, businessValue]));
   const [approvalRecovery, setApprovalRecovery] = useState<"lookup" | "retry" | null>(inlineApproval?.pending ? inlineApproval.initialRecovery ?? "lookup" : null);
   const [lastScope, setLastScope] = useState(inputScope);
@@ -4091,6 +4147,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
     setAttempted(false);
     setReasonLeft(false);
     setEditLeft(false);
+    setBusinessLeft(NOTHING_LEFT);
     setOpenedForm(JSON.stringify([nextVal, nextBusinessValue]));
     setApprovalRecovery(inlineApproval?.pending ? inlineApproval.initialRecovery ?? "lookup" : null);
   }
@@ -4177,12 +4234,45 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
   const reasonExtra = requireReason && pendingReason === undefined ? validateReason?.(reason) : undefined;
   const reasonOk = !checkReasonPolicy || (visibleLength >= reasonMin && (reasonMax === undefined || reasonLength <= reasonMax) && !reasonExtra);
   const businessMissing = missingBusinessFields(activeBusinessForm, businessValue);
-  // 表单自己写了校验提示的，理由下面的清单不再写一遍（VS-105）。
   const formFeedback = surface && activeBusinessForm?.kind === "multi-field" ? activeBusinessForm.feedback?.(businessValue) : undefined;
-  // 已经写在字段下的不再列一遍。
-  const shownInFields = surface && activeBusinessForm?.kind === "multi-field" ? [...Object.values(multiFieldIssues(activeBusinessForm, businessValue)), ...(formFeedback?.invalid ? [formFeedback.message] : [])]
-    : surface && activeBusinessForm?.kind === "disclosure-jurisdiction" ? [appVisibleTextError(businessValue.name, "适用范围名称") ?? ""] : [];
-  const listedMissing = businessMissing.filter((message) => !shownInFields.includes(message));
+  // 图片上传失败时，BusinessFormBlock 画的字段下已写着失败原因（格式、大小或接口报错）；inlineApproval 自己画表单时这里不知道，不算。
+  const failedUploadFields = activeBusinessForm?.kind === "multi-field" && !inlineApproval?.renderForm ? multiFieldShownFields(activeBusinessForm, businessValue).filter((f) => f.inputKind === "asset-upload" && uploadStates[f.key] === "failed") : [];
+  // 自己画表单的页面边画边交回框里写着的校验句（DT-12）：只有交回的算已显示，没交回的照旧写在按钮提示。
+  const ownFormErrors: string[] = [];
+  const ownForm = activeBusinessForm && inlineApproval?.renderForm ? inlineApproval.renderForm(businessValue, setBusinessValue, formLocked, !!approval, (message) => { ownFormErrors.push(message); }, {
+    id: (key) => `${ownFormId}-${key}`,
+    shows: (key) => attempted || (key === undefined ? businessLeft.form : !!businessLeft.fields[key]),
+    empty: (key, message) => {
+      const field = activeBusinessForm?.kind === "multi-field" ? activeBusinessForm.fields.find((f) => f.key === key) : undefined;
+      if (!field || field.required === false || (businessValue[key] ?? "").trim() || !(attempted || businessLeft.fields[key])) return undefined;
+      ownFormErrors.push(businessFieldName(field.label));
+      return message ?? multiFieldEmptyError(field);
+    },
+  }) : undefined;
+  const onOwnFormBlur = (event: FocusEvent<HTMLFieldSetElement>) => {
+    if (focusMovesInsideListbox(event)) return;
+    const key = event.target.id.startsWith(`${ownFormId}-`) ? event.target.id.slice(ownFormId.length + 1) : "";
+    setBusinessLeft((current) => ({ form: true, fields: key && !current.fields[key] ? { ...current.fields, [key]: true } : current.fields }));
+  };
+  // BusinessFormBlock 画的表单：字段下和整组下面现在写着的，按缺项的写法列出。必填项空着按字段认：字段下写「请填写…」，缺项里是裸字段名。
+  const blockForm = surface && !inlineApproval?.renderForm ? activeBusinessForm : undefined;
+  const blockIssues = blockForm?.kind === "multi-field" ? multiFieldIssues(blockForm, businessValue) : {};
+  const shownInForm = (blockForm?.kind === "multi-field" ? [
+    // 带搜索或增删对比的多选不在字段下画错误；图片还在上传时字段下只写进度。这两种不算已亮出。
+    ...multiFieldShownFields(blockForm, businessValue).filter((f) => !(f.inputKind === "multi-select" && (f.searchable || f.showDiff)) && uploadStates[f.key] !== "uploading").flatMap((f) => {
+      const error = multiFieldShownError(blockForm, f.key, blockIssues, formFeedback, attempted, businessLeft, businessValue);
+      return error || uploadStates[f.key] === "failed" ? [error, businessFieldName(f.label)] : [];
+    }),
+    // 不指向某一项的跨字段错误写在整组下面，时机和 BusinessFormBlock 一样。
+    formFeedback?.invalid && !formFeedback.field && (attempted || businessLeft.form) ? formFeedback.message : undefined,
+  ] : blockForm?.kind === "disclosure-jurisdiction" ? [
+    appVisibleTextError(businessValue.name, "适用范围名称"),
+    blockForm.mode === "create" && (attempted || businessLeft.fields.code) ? DISCLOSURE_JURISDICTION_CODE_HELP : undefined,
+  ] : []).filter((message): message is string => !!message);
+  const unchangedMessage = activeBusinessForm?.kind === "multi-field" && activeBusinessForm.requireAnyChange ? activeBusinessForm.unchangedMessage ?? NO_CHANGE_MISSING : undefined;
+  // 点过提交后理由下面「请检查以下内容」只列框里别处没写的。自己画的表单不列：哪一句画在哪里只有页面知道，没交回的原文留在按钮提示。
+  // 没改动不算填错，只写在按钮提示里（OP-18、VS-103）。
+  const listedMissing = surface && inlineApproval?.renderForm ? [] : businessMissing.filter((message) => !shownInForm.includes(message) && !(surface && message === unchangedMessage));
   const submittedValue = spec?.submitEditValue
     ? newVal
     : businessNewValue(activeBusinessForm, businessValue) ?? newVal;
@@ -4191,6 +4281,8 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
   const reviewBlock = editReview?.kind === "loading" ? "正在加载…" : editReview?.kind === "conflict" ? "请先加载最新" : editReview?.kind === "error" ? editReview.message : undefined;
   const sameAsCurrent = !!spec?.disallowCurrent && !!newVal.trim() && (newVal.trim() === spec.current?.trim() || (kind === "number" && compareEditDecimals(newVal, spec.current ?? "") === 0));
   const uploadBlocked = Object.values(uploadStates).some(Boolean);
+  // 卡住提交的只有字段下已写明原因的上传失败时，不再出提示条（DT-12）；还在上传、或失败的字段下没写原因的照旧出。
+  const uploadFailedShown = Object.entries(uploadStates).every(([key, state]) => !state || failedUploadFields.some((f) => f.key === key));
   // 对象状态变了或已不在：框里只留橙黄提示和「取消」（VS-107），不再画过期的改动和理由框。
   const finalConflict = !!readConflict && !readConflict.review && readConflict.final;
   const canConfirm = !blockedReason && !buttonDisabledReason && !readConflict && !readingConflict && !recoveryQueryOnly && (retryApproval || pendingReason !== undefined ? !submitting && !approvalOnlyLookup && !inlineApproval?.disabledReason && !pendingRecovery?.blockedReason && !pendingRecovery?.state?.replayBlock
@@ -4200,20 +4292,41 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
   const showReasonError = !reasonOk && !retryApproval && !readConflict && !editConflict && (!surface || attempted || reasonLeft);
   const showEditError = !surface || attempted || editLeft;
   const reasonShort = visibleLength < reasonMin ? `还差 ${reasonMin - visibleLength} 字` : reasonExtra ?? `操作理由不能超过 ${reasonMax} 字。`;
+  // 改值这一项字段下现在亮着的错误（OP-15、VS-103：填错时错误顶替范围那一行）。
+  const editFieldError = !spec || retryApproval ? undefined
+    : editReview?.kind === "error" && editReview.rejected ? editReview.message
+    : showEditError && sameAsCurrent ? "新值和当前值一样，改了才能保存。"
+    : showEditError && editIssue ? editIssue
+    : showEditError && !editValueOk && kind === "number" && (newVal || numberBad) ? `${editNumberError(spec)}。`
+    : attempted && !editValueOk && !newVal.trim() && !numberBad ? `填写${spec.label ?? "新值"}。`
+    : undefined;
+  // 框里已经亮着的条件，按钮提示不再写一遍，同一个原因只说一处（DT-12）：改值和理由的字段错误、业务表单的字段错误、点过提交后理由下面「请检查以下内容」那一行。
+  // 字段还没报错时（刚打开、没离开过）原因只在按钮提示里（OP-126、VS-103）；略去了亮着的，提示就写「先改好标出的项」，按钮灰着总说得出为什么。
+  const editShown = surface && !compareEdit && !!editFieldError;
+  const editRejectedShown = editShown && editReview?.kind === "error" && editReview.rejected;
+  const businessShown = [...shownInForm, ...ownFormErrors, ...(surface && attempted ? listedMissing.slice(0, 4) : [])];
+  const reasonShown = !reasonOk && showReasonError;
+  // 页面画在字段下的错误（ownFormErrors）都是标出的项，哪怕缺项里写的是同组另一句。
+  const markedShown = editShown || reasonShown || ownFormErrors.length > 0 || businessMissing.some((message) => businessShown.includes(message));
+  // 框里已经写着的原因（提示条、核对区块、理由字段名旁的「正在加载」），按钮提示只写「见框里的提示」，同一个原因只说一处（DT-12）；业务阻断本来就常显在框里（OP-126）。
+  // 框里没写出来的照旧写原文：读取冲突的提示条顶替了业务阻断、带标题的审批说明里低于红线只列了数字、重试时理由规则读失败不画提示条、对比改值被拒不在字段下。
+  const inNotice = "见框里的提示";
+  const coverageShown = !approval || rdApproval ? showProposalPreview : !approval.heading || coverageUnknown;
   // 按钮灰着时缺什么写在按钮的提示里（OP-126）。
-  const missing: ReactNode[] = canConfirm || submitting ? [] : blockedReason ? [blockedReason] : readConflict ? [readConflict.review ? readConflict.review.disabledReason ?? "请先加载最新" : displayAdminReadError(readConflict)] : pendingRecovery?.blockedReason ? [pendingRecovery.blockedReason]
+  const missing: ReactNode[] = canConfirm || submitting ? [] : blockedReason ? [readConflict?.review ? blockedReason : inNotice] : readConflict ? [readConflict.review || submitError ? inNotice : displayAdminReadError(readConflict)] : pendingRecovery?.blockedReason ? [pendingRecovery.blockedReason]
     : buttonDisabledReason ? [buttonDisabledReason] : [
-    !reasonPolicyReady && (reasonPolicyError ?? "正在加载"),
-    covBlocked && coverageBlockText,
-    approval?.disabledReason,
-    inlineApproval?.disabledReason,
-    businessSelectionLoading && "正在加载",
-    reviewBlock,
-    uploadBlocked && "图片还没上传好",
-    !editValueOk && (editIssue ? editIssue : sameAsCurrent ? "和当前值一样，没有改动" : kind === "number" && (newVal.trim() || numberBad) ? editNumberError(spec!) : `填写${spec?.label ?? "新值"}`),
-    ...businessMissing.map((message) => message.replace(/。+$/, "")),
-    !reasonOk && (visibleLength < reasonMin ? `操作理由${reasonShort}` : reasonShort.replace(/。$/, "")),
-  ].filter(Boolean);
+    !reasonPolicyReady && (reasonPolicyError && retryApproval ? reasonPolicyError : inNotice),
+    covBlocked && (coverageShown ? inNotice : coverageBlockText),
+    approval?.disabledReason && inNotice,
+    inlineApproval?.disabledReason && inNotice,
+    businessSelectionLoading && inNotice,
+    !editRejectedShown && reviewBlock && (editReview?.kind === "error" && editReview.rejected ? reviewBlock : inNotice),
+    uploadBlocked && (uploadFailedShown ? "先改好标出的项" : inNotice),
+    markedShown && "先改好标出的项",
+    !editValueOk && !(editShown && !editRejectedShown) && (editIssue ? editIssue : sameAsCurrent ? "和当前值一样，没有改动" : kind === "number" && (newVal.trim() || numberBad) ? editNumberError(spec!) : `填写${spec?.label ?? "新值"}`),
+    ...businessMissing.filter((message) => !businessShown.includes(message)).map((message) => message.replace(/。+$/, "")),
+    !reasonOk && !reasonShown && (visibleLength < reasonMin ? `操作理由${reasonShort}` : reasonShort.replace(/。$/, "")),
+  ].filter((item, index, list) => item && list.indexOf(item) === index);
   const closeOnPermissionDenied = (error: unknown) => {
     if (!isPermissionDenied(error)) return false;
     announcePermissionDenied(permissionDeniedDetail);
@@ -4556,13 +4669,13 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
       {coverageFirst && !shownFacts && coverageNotice}
       {surface && content}
       {activeBusinessForm && (
-        <fieldset disabled={formLocked} style={{ border: 0, padding: 0, marginInline: 0, minWidth: 0 }}>
-        {inlineApproval?.renderForm ? inlineApproval.renderForm(businessValue, setBusinessValue, formLocked, !!approval) : (
-          <BusinessFormBlock spec={activeBusinessForm} value={businessValue} attempted={attempted} onChange={setBusinessValue} onSelectionChange={(next) => void handleBusinessSelectionChange(next)} onUploadStateChange={(key, state) => setUploadStates((current) => ({ ...current, [key]: state }))} />
+        <fieldset disabled={formLocked} style={{ border: 0, padding: 0, marginInline: 0, minWidth: 0 }} onBlur={inlineApproval?.renderForm ? onOwnFormBlur : undefined}>
+        {inlineApproval?.renderForm ? ownForm : (
+          <BusinessFormBlock spec={activeBusinessForm} value={businessValue} attempted={attempted} onChange={setBusinessValue} leftState={businessLeftState} onSelectionChange={(next) => void handleBusinessSelectionChange(next)} onUploadStateChange={(key, state) => setUploadStates((current) => ({ ...current, [key]: state }))} />
         )}
         </fieldset>
       )}
-      {uploadBlocked && (surface
+      {uploadBlocked && !uploadFailedShown && (surface
         ? <div role="alert" className="rd-confirm-alert"><RdNotice tone="warn">{Object.values(uploadStates).includes("uploading") ? "图片正在上传，请完成后再提交。" : "图片上传失败，请重新上传或明确清除图片后再提交。"}</RdNotice></div>
         : <div role="alert" className="itint" style={{ marginTop: 8 }}>
         {Object.values(uploadStates).includes("uploading") ? "图片正在上传，请完成后再提交。" : "图片上传失败，请重新上传或明确清除图片后再提交。"}
@@ -4587,13 +4700,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
             hint={spec.hint}
             state={!readyReview && spec.direction && editValueOk && newVal.trim() && !sameAsCurrent ? spec.direction(newVal) : undefined}
             note={showProposalPreview && !readyReview && spec.preview && editValueOk ? spec.preview(newVal) : undefined}
-            error={retryApproval ? undefined
-              : editReview?.kind === "error" && editReview.rejected ? editReview.message
-              : showEditError && sameAsCurrent ? "新值和当前值一样，改了才能保存。"
-              : showEditError && editIssue ? editIssue
-              : showEditError && !editValueOk && kind === "number" && (newVal || numberBad) ? `${editNumberError(spec)}。`
-              : attempted && !editValueOk && !newVal.trim() && !numberBad ? `填写${spec.label ?? "新值"}。`
-              : undefined}
+            error={editFieldError}
           >
             {(control) => kind === "select" || kind === "toggle" ? (
               <ChipRadioGroup id={control.id} label={editFieldLabel} describedBy={control["aria-describedby"]} value={newVal} options={opts} optionLabels={spec.optionLabels}

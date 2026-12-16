@@ -99,7 +99,9 @@ export function DiffList({ rows, emptyNote, restTitle = "其余设置", named = 
   );
 }
 
-export function DiffField({ before, after, unit, beforeLabel = "现在", label = "改后", size = "key", stack, hint, explain, state, note, error, children }: {
+export function DiffField({ id: fixedId, before, after, unit, beforeLabel = "现在", label = "改后", size = "key", stack, hint, explain, state, note, error, children }: {
+  /** 调用方已有的控件 id（比如按 id 记失焦的表单）；不传自动生成。 */
+  id?: string;
   /** 现在的值。读不到当前值时不传，只剩新值输入。 */
   before?: ReactNode;
   /** 只读的改后值（比如核对后后端算出的实额）：传了就不放输入框，这一块只写「现在 → 改后」，改后用进行中蓝、500（VS-103）。 */
@@ -121,7 +123,8 @@ export function DiffField({ before, after, unit, beforeLabel = "现在", label =
   error?: ReactNode;
   children?: ReactNode | ((control: FieldControlProps) => ReactNode);
 }) {
-  const id = useId();
+  const autoId = useId();
+  const id = fixedId ?? autoId;
   const described = [error ? `${id}-error` : hint ? `${id}-hint` : "", note ? `${id}-note` : ""].filter(Boolean).join(" ") || undefined;
   return (
     <div className="rd-change" data-size={size} data-stack={stack ? "" : undefined}>

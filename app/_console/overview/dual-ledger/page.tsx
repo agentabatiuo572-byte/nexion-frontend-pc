@@ -37,7 +37,7 @@ import { HELD_LIABILITY_CATEGORIES, LIABILITY_EXPLANATIONS, liabilityDisplayName
 import { businessListTime, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
 import { fmtConfigPct, fmtNum, fmtPct } from "@/lib/format";
-import { OperationConfirmModal, useToast, type BusinessFormValue } from "@/app/components/domain-views/design-kit";
+import { OperationConfirmModal, useToast, type BusinessFormValue, type OwnFormField } from "@/app/components/domain-views/design-kit";
 import { useReach } from "@/lib/nav/use-reach";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { formatCoverageNumber, smallCoverageDistance } from "./coverage-format";
@@ -1069,20 +1069,35 @@ export default function DualLedgerPage() {
   );
 
   // ---------- 弹窗 ----------
-  const thresholdForm = (value: BusinessFormValue, onChange: (value: BusinessFormValue) => void, locked: boolean, approval: boolean) => {
-    if (!thresholdBaseline) return null;
-    const { valuationReliable, noLiabilities, coverageRatio } = dialogFacts;
+  // 红线、健康线下各写的错误；业务表单的跨字段校验用同一句，确认框按它认出已写在字段下（DT-12）。
+  const thresholdErrors = (value: BusinessFormValue) => {
     const red = value.redlinePct?.trim() ? Number(value.redlinePct) : Number.NaN;
     const healthy = value.healthyPct?.trim() ? Number(value.healthyPct) : Number.NaN;
-    const redBad = value.redlinePct?.trim() && (!Number.isFinite(red) || red < 80 || red > 150) ? "红线要填 80–150，最多一位小数。" : undefined;
-    const healthyBad = value.healthyPct?.trim() && (!Number.isFinite(healthy) || healthy < 100 || healthy > 200) ? "健康线要填 100–200，最多一位小数。" : undefined;
+    // 步长 0.1：最多一位小数（末尾补的 0 不算），和共用表单的步长校验一致（OP-15）。
+    const oneDecimal = (raw: string) => /^\d+(?:\.\d0*)?$/.test(raw.trim());
+    const redBad = value.redlinePct?.trim() && (!Number.isFinite(red) || red < 80 || red > 150 || !oneDecimal(value.redlinePct)) ? "红线要填 80–150，最多一位小数。" : undefined;
+    const healthyBad = value.healthyPct?.trim() && (!Number.isFinite(healthy) || healthy < 100 || healthy > 200 || !oneDecimal(value.healthyPct)) ? "健康线要填 100–200，最多一位小数。" : undefined;
     const order = !redBad && !healthyBad && Number.isFinite(red) && Number.isFinite(healthy) && healthy <= red ? "健康线要高于红线。" : undefined;
+    return { red, healthy, redBad, healthyBad, healthyError: healthyBad ?? order };
+  };
+  const thresholdForm = (value: BusinessFormValue, onChange: (value: BusinessFormValue) => void, locked: boolean, approval: boolean, shown: (message: string) => void, check: OwnFormField) => {
+    if (!thresholdBaseline) return null;
+    const { valuationReliable, noLiabilities, coverageRatio } = dialogFacts;
+    const { red, healthy, redBad, healthyBad, healthyError } = thresholdErrors(value);
+    // 离开这一项或点过提交才画（OP-15）；两线顺序错写在健康线下，按健康线自己的离开算，只写这一处。
+    const redShown = check.shows("redlinePct") ? redBad : undefined;
+    const healthyShown = check.shows("healthyPct") ? healthyError : undefined;
+    if (redShown) shown(redShown);
+    if (healthyShown) shown(healthyShown);
+    // 空着：离开这一项或点过提交后在字段下用范围句催填（错误顶替了范围，范围要写全，VS-103），按钮不再列字段名（OP-15、DT-12）。
+    const redError = redShown ?? check.empty("redlinePct", "红线要填 80–150，最多一位小数。");
+    const healthyFieldError = healthyShown ?? check.empty("healthyPct", "健康线要填 100–200，最多一位小数。");
     const redChanged = Number.isFinite(red) && !redBad && round2(red) !== thresholdBaseline.redlinePct;
     const healthyChanged = Number.isFinite(healthy) && !healthyBad && round2(healthy) !== thresholdBaseline.healthyPct;
     const lowering = redChanged && round2(red) < thresholdBaseline.redlinePct;
     return (
       <div className="rd-stack">
-        <DiffField before={pointsText(thresholdBaseline.redlinePct)} beforeLabel={factWhen} unit="%" label="红线" hint="80–150，步长 0.1" error={redBad}
+        <DiffField id={check.id("redlinePct")} before={pointsText(thresholdBaseline.redlinePct)} beforeLabel={factWhen} unit="%" label="红线" hint="80–150，步长 0.1" error={redError}
           explain="覆盖率低于红线时，提现审核不能放行，会让平台多付钱的调整也会被拒。"
           state={redChanged ? (lowering
             ? <StatusTag tone="warn">放宽 · 批准后生效</StatusTag>
@@ -1092,7 +1107,7 @@ export default function DualLedgerPage() {
             : `红线从 ${fmtConfigPct(thresholdBaseline.redlinePct)} 提到 ${fmtConfigPct(round2(red))}：覆盖率低于 ${fmtConfigPct(round2(red))} 就停止放行提现，比现在更早触发。`) : undefined}>
           {(control) => <NumberInput {...control} aria-label="红线 (%)" unit="%" min={80} max={150} step={0.1} disabled={locked || !canConfigureThresholds} value={value.redlinePct ?? ""} onChange={(event) => onChange({ ...value, redlinePct: event.target.value })} />}
         </DiffField>
-        <DiffField size="body" before={pointsText(thresholdBaseline.healthyPct)} beforeLabel={factWhen} unit="%" label="健康线" hint="100–200，步长 0.1，要高于红线" error={healthyBad ?? order}
+        <DiffField id={check.id("healthyPct")} size="body" before={pointsText(thresholdBaseline.healthyPct)} beforeLabel={factWhen} unit="%" label="健康线" hint="100–200，步长 0.1，要高于红线" error={healthyFieldError}
           explain="覆盖率低于健康线算警戒。已确认的告警要等系统读到覆盖率回到健康线以上才会清掉。"
           state={healthyChanged ? <StatusTag tone="progress">{approval ? "批准后生效" : "立即生效"}</StatusTag> : undefined}
           note={healthyChanged ? `健康线从 ${fmtConfigPct(thresholdBaseline.healthyPct)} 改到 ${fmtConfigPct(round2(healthy))}：覆盖率低于 ${fmtConfigPct(round2(healthy))} 就提示警戒，回到它以上才算恢复。` : undefined}>
@@ -1221,6 +1236,10 @@ export default function DualLedgerPage() {
               title: "覆盖率阈值",
               hint: "红线可设 80%–150%，健康线可设 100%–200%，健康线须高于红线。",
               requireAnyChange: true,
+              feedback: (value) => {
+                const { redBad, healthyError } = thresholdErrors(value);
+                return { message: redBad ?? healthyError ?? "", invalid: !!(redBad ?? healthyError), field: redBad ? "redlinePct" : "healthyPct" };
+              },
               fields: [
                 { key: "redlinePct", label: "红线 (%)", current: String(mc.baseline.redlinePct), inputKind: "number", min: 80, max: 150, step: 0.1, required: true, showDiff: true },
                 { key: "healthyPct", label: "健康线 (%)", current: String(mc.baseline.healthyPct), inputKind: "number", min: 100, max: 200, step: 0.1, required: true, showDiff: true },
