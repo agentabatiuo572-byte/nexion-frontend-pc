@@ -20,6 +20,7 @@ export interface AdminSession {
   adminId: number;
   username: string;
   operator: string;
+  alias?: string | null;
   operatorIdentity?: AdminIdentity | null;
   role: AdminRole;
   roleCode?: string;

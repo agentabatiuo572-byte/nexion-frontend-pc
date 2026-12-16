@@ -180,13 +180,14 @@ export async function changeAdminPassword(currentPassword: string, newPassword: 
 function normalizeLoginPayload(payload: LoginPayload): LoginResult {
   if (!payload.session) throw new Error("ADMIN_SESSION_INVALID");
   const { role, roleCode, effectiveMenus, effectiveMenuNodes, menuCodes } = payload.session;
+  const operatorIdentity = adminIdentityFromParts(payload.session.operator, payload.session.username, payload.session.alias);
   const result: LoginResult = {
     tokenType: payload.tokenType || "Bearer",
     session: {
       adminId: payload.session.adminId,
       username: payload.session.username,
       operator: payload.session.operator || payload.session.username,
-      operatorIdentity: adminIdentityFromParts(payload.session.operator, payload.session.username, payload.session.alias),
+      ...(operatorIdentity && { alias: operatorIdentity.alias, operatorIdentity }),
       role: normalizeAdminRole(payload.session.roleCode || payload.session.role),
       roleCode: payload.session.roleCode,
       authorities: payload.session.authorities ?? [],
