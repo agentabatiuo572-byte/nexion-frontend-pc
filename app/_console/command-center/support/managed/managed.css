@@ -1,0 +1,1188 @@
+/*
+ * 主管版今日概览独有块样式（视觉合同 support-home-v3.html + DESIGN-CORE v3.1 + VS-46）。
+ * 严格约束：
+ * 1. 只使用 tokens.css 已有的 --rd-* 变量，不定义页面私有变量，不写裸色值或裸字号。
+ * 2. 第 1 层外卡（.sh-panel）16px 圆角 + 1px 细边；所有第 2 层内嵌子舱、账本条、严重超时舱、
+ *    组合计焦点舱、名片邀请码舱一律 border: 0，靠底色阶分层（VS-72）。
+ * 3. 单条淡实色排序条（[data-soft-flat]）按 --rd-soft-flat（65%）混进面板底色，不叠渐变，
+ *    正值从零轴往右画翠绿，负值从零轴往左画绯红，非零段渲染宽 ≥4px（VS-46）。
+ */
+
+/* ── 1. 页头视角与负责组切换（PRD §2.1 / §4.1） ── */
+.sh-sup-hdr {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--rd-space-3);
+  flex-wrap: wrap;
+}
+
+.sh-sup-scope {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: var(--rd-control-h);
+  padding: 0 10px 0 9px;
+  border-radius: var(--rd-radius-control);
+  border: 1px solid var(--rd-cta-border);
+  background: var(--rd-cta-bg);
+  color: var(--rd-ink);
+  font-family: var(--rd-font);
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+  cursor: pointer;
+  white-space: nowrap;
+  max-width: 100%;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.sh-sup-scope:hover:not(:disabled) {
+  background: var(--rd-cta-hover);
+}
+
+.sh-sup-scope:disabled {
+  cursor: default;
+  color: var(--rd-ink-3);
+}
+
+.sh-sup-scope-k {
+  color: var(--rd-ink-3);
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
+}
+
+.sh-sup-scope-val {
+  font-weight: 600;
+  color: var(--rd-ink);
+}
+
+.sh-sup-scope-sub {
+  color: var(--rd-ink-3);
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sh-sup-scope-menu {
+  min-width: 220px;
+  max-width: 320px;
+  padding: var(--rd-space-1);
+}
+
+.sh-sup-scope-opt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--rd-space-2);
+  width: 100%;
+  min-height: var(--rd-control-h);
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--rd-radius-tag);
+  background: transparent;
+  color: var(--rd-ink);
+  font-family: var(--rd-font);
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+  text-align: left;
+  cursor: pointer;
+}
+
+.sh-sup-scope-opt:hover,
+.sh-sup-scope-opt:focus-visible {
+  background: var(--rd-hover);
+  outline: none;
+}
+
+.sh-sup-scope-opt[aria-selected="true"] {
+  background: var(--rd-selected);
+  font-weight: 600;
+}
+
+.sh-sup-scope-opt-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.sh-sup-scope-opt-sub {
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
+  font-weight: 400;
+  color: var(--rd-ink-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sh-sup-scope-opt-cnt {
+  color: var(--rd-ink-3);
+  font-size: var(--rd-text-axis);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex: none;
+}
+
+/* ── 无负责组空态（PRD §4） ── */
+.sh-sup-nogroup {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--rd-space-3);
+  min-height: 400px;
+  padding: var(--rd-space-6);
+  text-align: center;
+  color: var(--rd-ink-2);
+  font-size: var(--rd-text-body);
+  line-height: var(--rd-lh-body);
+}
+
+.sh-sup-nogroup-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: var(--rd-r-panel);
+  background: var(--rd-role-3-bg);
+  color: var(--rd-role-3);
+}
+
+.sh-sup-nogroup-title {
+  font-size: var(--rd-text-kpi);
+  line-height: var(--rd-lh-kpi);
+  font-weight: 700;
+  color: var(--rd-ink);
+}
+
+.sh-sup-nogroup-note {
+  font-size: var(--rd-text-note);
+  line-height: var(--rd-lh-note);
+  color: var(--rd-ink-3);
+}
+
+/* ── 2. 结论横幅与严重超时展开名单（PRD §4.1） ── */
+.sh-sup-banner-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rd-space-3);
+  min-width: 0;
+}
+
+.sh-sup-sevlist {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rd-space-1);
+  padding: 10px var(--rd-space-3) 6px;
+  border-radius: var(--rd-r-tile);
+  background: var(--rd-rose-soft);
+  border: 0;
+  min-width: 0;
+}
+
+.sh-sup-sev-row {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) minmax(0, 1fr) 96px auto;
+  gap: var(--rd-space-3);
+  align-items: center;
+  min-height: 46px;
+  padding: var(--rd-space-1) var(--rd-space-1);
+  box-shadow: inset 0 1px 0 var(--rd-rose-border);
+  min-width: 0;
+}
+
+.sh-sup-sev-row[data-first] {
+  box-shadow: none;
+}
+
+.sh-sup-sev-who {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: var(--rd-lh-axis);
+}
+
+.sh-sup-sev-ag {
+  display: flex;
+  align-items: center;
+  gap: var(--rd-space-2);
+  min-width: 0;
+  font-size: var(--rd-text-note);
+  line-height: var(--rd-lh-note);
+  color: var(--rd-ink-2);
+}
+
+.sh-sup-sev-ag-k {
+  color: var(--rd-ink-3);
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
+  white-space: nowrap;
+  flex: none;
+}
+
+.sh-sup-wait {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--rd-space-1);
+  font-size: var(--rd-text-note);
+  line-height: var(--rd-lh-note);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--rd-ink-2);
+}
+
+.sh-sup-wait[data-tone="danger"] {
+  color: var(--rd-rose);
+}
+
+.sh-sup-wait[data-tone="warn"] {
+  color: var(--rd-amber);
+}
+
+/* ── 3. 接待现场「现在」（PRD §4.2） ── */
+.sh-sup-now-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.32fr) minmax(0, 0.84fr);
+  gap: var(--rd-space-3);
+  align-items: stretch;
+  min-width: 0;
+}
+
+.sh-sup-now-grid[data-layout="no-ledger"] {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.32fr);
+}
+
+.sh-sup-now-grid[data-layout="compact-ledger"] {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.32fr) minmax(0, 0.6fr);
+}
+
+.sh-sup-now-grid[data-layout="single-session"] {
+  grid-template-columns: minmax(0, 1.32fr) minmax(0, 0.84fr);
+}
+
+.sh-sup-now-grid[data-layout="ledger-only"] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.sh-sup-ch {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px var(--rd-space-3);
+  border-radius: var(--rd-r-tile);
+  background: var(--rd-surface-subtle);
+  border: 0;
+  min-width: 0;
+}
+
+.sh-sup-ch[data-tone="alert"] {
+  background-color: var(--rd-focal-neg-base);
+  background-image: var(--rd-focal-neg-bg);
+}
+
+.sh-sup-ch[data-tone="calm"] {
+  background-color: var(--rd-focal-pos-base);
+  background-image: var(--rd-focal-pos-bg);
+}
+
+.sh-sup-ch[data-tone="fail"] {
+  grid-column: span 2;
+  align-items: center;
+  justify-content: center;
+  gap: var(--rd-space-2);
+  padding: var(--rd-space-4);
+  text-align: center;
+  background: var(--rd-rose-soft);
+}
+
+.sh-sup-ch[data-tone="fail"][data-span="1"] {
+  grid-column: span 1;
+}
+
+.sh-sup-ch-k {
+  display: flex;
+  align-items: center;
+  gap: var(--rd-space-2);
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+  font-weight: 600;
+  color: var(--rd-ink);
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.sh-sup-ch-end {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--rd-space-2);
+}
+
+.sh-sup-ch-n {
+  display: flex;
+  align-items: baseline;
+  gap: var(--rd-space-3);
+  min-height: 30px;
+  flex-wrap: wrap;
+}
+
+.sh-sup-ch-msg {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--rd-space-1);
+  flex: 1;
+  min-height: 56px;
+  color: var(--rd-ink-2);
+  font-size: var(--rd-text-note);
+  line-height: var(--rd-lh-note);
+}
+
+.sh-sup-ch-msg-title {
+  color: var(--rd-ink);
+  font-size: var(--rd-text-body);
+  line-height: var(--rd-lh-body);
+  font-weight: 700;
+}
+
+.sh-sup-ch-ok {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--rd-space-2);
+  color: var(--rd-emerald);
+  font-size: var(--rd-text-body);
+  line-height: var(--rd-lh-body);
+  font-weight: 700;
+}
+
+.sh-sup-sevchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--rd-r-pill);
+  border: 1px solid var(--rd-rose-border);
+  background: var(--rd-rose-soft);
+  color: var(--rd-rose);
+  font-family: var(--rd-font);
+  font-size: var(--rd-text-note);
+  line-height: var(--rd-lh-note);
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.sh-sup-sevchip b {
+  font-size: var(--rd-text-body);
+  font-variant-numeric: tabular-nums;
+}
+
+.sh-sup-sevchip[data-interactive] {
+  cursor: pointer;
+}
+
+.sh-sup-sevchip[data-interactive]:hover {
+  background: var(--rd-danger-bg-strong);
+}
+
+.sh-sup-sevchip[data-none] {
+  border-color: var(--rd-border);
+  background: var(--rd-surface);
+  color: var(--rd-ink-2);
+}
+
+/* 右侧 3 行账本（待分配 / 待跟进 / 可接待专属客服） */
+.sh-sup-led {
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--rd-r-tile);
+  background: var(--rd-surface-subtle);
+  border: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.sh-sup-led[data-horizontal] {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+}
+
+.sh-sup-led-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto 14px;
+  gap: 10px;
+  align-items: center;
+  flex: 1;
+  min-height: 44px;
+  padding: 6px var(--rd-space-3);
+  color: inherit;
+  text-decoration: none;
+  background: transparent;
+  border: 0;
+  text-align: left;
+}
+
+.sh-sup-led-row + .sh-sup-led-row {
+  box-shadow: inset 0 1px 0 var(--rd-border);
+}
+
+.sh-sup-led[data-horizontal] .sh-sup-led-row + .sh-sup-led-row {
+  box-shadow: inset 1px 0 0 var(--rd-border);
+}
+
+.sh-sup-led-row[data-interactive]:hover {
+  background: var(--rd-surface-hover);
+}
+
+.sh-sup-led-hit {
+  position: static;
+  display: inline-flex;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.sh-sup-led-hit::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.sh-sup-led-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  min-width: 0;
+  line-height: var(--rd-lh-axis);
+}
+
+.sh-sup-led-k {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--rd-space-1);
+  font-size: var(--rd-text-note);
+  line-height: var(--rd-lh-note);
+  font-weight: 600;
+  color: var(--rd-ink-2);
+  white-space: nowrap;
+}
+
+.sh-sup-led-explain {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+}
+
+.sh-sup-led-val {
+  display: inline-flex;
+  align-items: baseline;
+  white-space: nowrap;
+}
+
+.sh-sup-led-of {
+  margin-left: var(--rd-space-1);
+  font-size: var(--rd-text-note);
+  line-height: var(--rd-lh-note);
+  font-weight: 500;
+  color: var(--rd-ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.sh-sup-led-chev {
+  color: var(--rd-ink-3);
+  flex: none;
+}
+
+/* 零等待平静收口条（sup-zero） */
+.sh-sup-calmstrip {
+  display: flex;
+  align-items: center;
+  gap: var(--rd-space-3);
+  min-height: 56px;
+  padding: var(--rd-space-2) 14px;
+  border-radius: var(--rd-r-tile);
+  background-color: var(--rd-focal-pos-base);
+  background-image: var(--rd-focal-pos-bg);
+  border: 0;
+  flex-wrap: wrap;
+}
+
+.sh-sup-calm-ok {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--rd-r-pill);
+  background: var(--rd-surface);
+  color: var(--rd-emerald);
+  flex: none;
+}
+
+.sh-sup-calm-title {
+  font-size: var(--rd-text-body);
+  line-height: var(--rd-lh-body);
+  font-weight: 700;
+  color: var(--rd-ink);
+}
+
+.sh-sup-calm-end {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: var(--rd-space-2);
+  flex-wrap: wrap;
+}
+
+.sh-sup-cs-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--rd-radius-control);
+  background: var(--rd-surface);
+  color: var(--rd-ink-2);
+  font-family: var(--rd-font);
+  font-size: var(--rd-text-note);
+  line-height: var(--rd-lh-note);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.sh-sup-cs-item[data-interactive] {
+  cursor: pointer;
+}
+
+.sh-sup-cs-item[data-interactive]:hover {
+  background: var(--rd-surface-hover);
+}
+
+.sh-sup-cs-item b {
+  color: var(--rd-ink);
+  font-size: var(--rd-text-body);
+  font-variant-numeric: tabular-nums;
+}
+
+.sh-sup-cs-t {
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
+  color: var(--rd-ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 兼任提醒行（PRD §4.2） */
+.sh-sup-selfline {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 6px var(--rd-space-3);
+  border: 0;
+  border-radius: var(--rd-r-tile);
+  background: var(--rd-role-3-bg);
+  color: var(--rd-ink);
+  font-family: var(--rd-font);
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+  text-decoration: none;
+  text-align: left;
+  width: 100%;
+  flex-wrap: wrap;
+}
+
+.sh-sup-selfline[data-interactive] {
+  cursor: pointer;
+}
+
+.sh-sup-selfline-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  background: var(--rd-surface);
+  color: var(--rd-role-3);
+  flex: none;
+}
+
+.sh-sup-selfline b {
+  font-variant-numeric: tabular-nums;
+}
+
+.sh-sup-selfline-wait {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--rd-ink-2);
+}
+
+.sh-sup-selfline-wait[data-tone="danger"] {
+  color: var(--rd-rose);
+}
+
+.sh-sup-selfline-wait[data-tone="warn"] {
+  color: var(--rd-amber);
+}
+
+.sh-sup-selfline-end {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: var(--rd-text-note);
+  font-weight: 600;
+  color: var(--rd-ink-2);
+}
+
+/* ── 4. 组员接待轻名单（PRD §4.3：无头像无色卡，多列从上往下排） ── */
+.sh-sup-wlist {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  column-gap: 28px;
+  min-width: 0;
+}
+
+.sh-sup-wrow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 14px;
+  gap: var(--rd-space-3);
+  align-items: center;
+  min-height: 48px;
+  padding: 6px;
+  border: 0;
+  border-top: 1px solid var(--rd-border);
+  background: transparent;
+  color: inherit;
+  font-family: var(--rd-font);
+  font-size: var(--rd-text-note);
+  line-height: var(--rd-lh-note);
+  text-align: left;
+  text-decoration: none;
+  min-width: 0;
+}
+
+.sh-sup-wrow[data-no-chev] {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.sh-sup-wrow[data-first] {
+  border-top: 0;
+}
+
+.sh-sup-wrow[data-interactive] {
+  cursor: pointer;
+}
+
+.sh-sup-wrow[data-interactive]:hover {
+  background: var(--rd-surface-subtle);
+  border-radius: var(--rd-radius-tag);
+}
+
+.sh-sup-wrow-s {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  line-height: var(--rd-lh-note);
+  white-space: nowrap;
+}
+
+.sh-sup-wrow-l1 {
+  color: var(--rd-ink-2);
+  font-size: var(--rd-text-note);
+  line-height: var(--rd-lh-note);
+}
+
+.sh-sup-wrow-l1 b {
+  color: var(--rd-ink);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.sh-sup-wrow-l2 {
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
+  color: var(--rd-ink-3);
+}
+
+.sh-sup-wrow-l2 b {
+  color: var(--rd-ink-2);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.sh-sup-sep {
+  font-style: normal;
+  margin: 0 5px;
+  color: var(--rd-ink-3);
+}
+
+.sh-sup-wleg {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--rd-space-3);
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
+  color: var(--rd-ink-2);
+  flex-wrap: wrap;
+}
+
+.sh-sup-wleg-group {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--rd-space-2);
+}
+
+.sh-sup-wleg-times {
+  color: var(--rd-ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── 5. 组业绩（PRD §4.4） ── */
+.sh-sup-gperf {
+  gap: 14px;
+}
+
+.sh-sup-warnchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: var(--rd-r-pill);
+  background: var(--rd-amber-soft);
+  color: var(--rd-amber);
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.sh-sup-ghero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) repeat(3, minmax(0, 1fr));
+  border-radius: 14px;
+  background-color: var(--rd-focal-pos-base);
+  background-image: var(--rd-focal-pos-bg);
+  border: 0;
+  min-width: 0;
+}
+
+.sh-sup-ghero[data-sign="neg"] {
+  background-color: var(--rd-focal-neg-base);
+  background-image: var(--rd-focal-neg-bg);
+}
+
+.sh-sup-ghero[data-sign="flat"] {
+  background-color: var(--rd-focal-flat-base);
+  background-image: var(--rd-focal-flat-bg);
+}
+
+.sh-sup-ghero-cell {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--rd-space-1);
+  padding: 14px var(--rd-space-5);
+  min-width: 0;
+}
+
+.sh-sup-ghero-cell + .sh-sup-ghero-cell {
+  box-shadow: inset 1px 0 0 var(--rd-border);
+}
+
+.sh-sup-ghero-k {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--rd-text-note);
+  line-height: var(--rd-lh-note);
+  font-weight: 600;
+  color: var(--rd-ink-2);
+  white-space: nowrap;
+}
+
+.sh-sup-ghero-sub {
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
+  color: var(--rd-ink-3);
+}
+
+.sh-sup-hero-net[data-sign="pos"] .sh-num-i {
+  color: var(--rd-emerald);
+}
+
+.sh-sup-dot-in {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--rd-r-pill);
+  background: var(--rd-emerald-bar);
+  flex: none;
+}
+
+.sh-sup-dot-out {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--rd-r-pill);
+  background: var(--rd-rose-bar);
+  flex: none;
+}
+
+.sh-sup-tot-off {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr) auto;
+  gap: var(--rd-space-3);
+  align-items: center;
+  padding: var(--rd-space-3) 14px;
+  border-radius: var(--rd-r-tile);
+  background: var(--rd-amber-soft);
+  box-shadow: inset 4px 0 0 var(--rd-amber-bar);
+  border: 0;
+}
+
+.sh-sup-tot-off-title {
+  display: block;
+  font-size: var(--rd-text-body);
+  line-height: var(--rd-lh-body);
+  font-weight: 700;
+  color: var(--rd-ink);
+}
+
+.sh-sup-tot-off-sub {
+  display: block;
+  font-size: var(--rd-text-note);
+  line-height: var(--rd-lh-note);
+  color: var(--rd-ink-2);
+}
+
+.sh-sup-gsec {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rd-space-1);
+  min-width: 0;
+}
+
+.sh-sup-gtab td {
+  height: 44px;
+}
+
+.sh-sup-gtab tbody tr[data-interactive] {
+  cursor: pointer;
+}
+
+.sh-sup-gtab tbody tr[data-interactive]:hover td {
+  background: var(--rd-surface-subtle);
+}
+
+.sh-sup-gtab th[data-align="center"],
+.sh-sup-gtab td[data-align="center"] {
+  text-align: center;
+}
+
+.sh-sup-rk {
+  font-weight: 700;
+  color: var(--rd-ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.sh-sup-rk[data-top] {
+  color: var(--rd-role-1);
+}
+
+.sh-sup-rc {
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
+  font-weight: 600;
+  color: var(--rd-ink-3);
+  white-space: nowrap;
+}
+
+.sh-sup-rc[data-dir="up"] {
+  color: var(--rd-emerald);
+}
+
+.sh-sup-gm {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.sh-sup-row-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.sh-sup-row-link:hover .sh-an-display,
+.sh-sup-row-link:hover .sh-sup-gname {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.sh-sup-gname {
+  font-weight: 700;
+  color: var(--rd-ink);
+}
+
+/* 双向淡实色排序条（VS-46：4px 高、无轨道、零轴竖线、正右翠负左绯、非零 >=4px、data-soft-flat） */
+.sh-sup-gtr {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 12px;
+}
+
+.sh-sup-gtr-axis {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1.5px;
+  background: var(--rd-chart-axis);
+}
+
+.sh-sup-gtr-bar {
+  position: absolute;
+  top: 4px;
+  height: 4px;
+}
+
+.sh-sup-gtr-bar[data-sign="pos"][data-soft-flat] {
+  background-color: color-mix(in srgb, var(--rd-emerald-bar) var(--rd-soft-flat), var(--rd-surface));
+  background-image: none;
+  border-radius: 0 var(--rd-r-pill) var(--rd-r-pill) 0;
+}
+
+.sh-sup-gtr-bar[data-sign="neg"][data-soft-flat] {
+  background-color: color-mix(in srgb, var(--rd-rose-bar) var(--rd-soft-flat), var(--rd-surface));
+  background-image: none;
+  border-radius: var(--rd-r-pill) 0 0 var(--rd-r-pill);
+}
+
+.sh-sup-inc-cell {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--rd-space-3);
+  min-width: 0;
+}
+
+/* ── 6. 兼任主管「我的名片」横卡（PRD §4.6 / §3.8） ── */
+.sh-sup-mes {
+  display: grid;
+  grid-template-columns: minmax(0, 0.92fr) minmax(0, 1fr) minmax(0, 1.12fr);
+  gap: var(--rd-space-5);
+  align-items: center;
+  min-width: 0;
+}
+
+.sh-sup-me {
+  display: flex;
+  align-items: center;
+  gap: var(--rd-space-3);
+  min-width: 0;
+}
+
+.sh-sup-me-meta {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rd-space-1);
+  min-width: 0;
+}
+
+.sh-sup-me-name {
+  font-size: var(--rd-text-section);
+  line-height: var(--rd-lh-section);
+  font-weight: 700;
+  color: var(--rd-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sh-sup-me-role {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--rd-space-1);
+  align-self: flex-start;
+  height: 22px;
+  padding: 0 var(--rd-space-2);
+  border-radius: var(--rd-r-pill);
+  background: var(--rd-role-3-bg);
+  color: var(--rd-role-3);
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.sh-sup-me-act {
+  margin-left: auto;
+  flex: none;
+}
+
+.sh-sup-me-im {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.sh-sup-kv {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  min-height: 36px;
+  font-size: var(--rd-text-note);
+  line-height: var(--rd-lh-note);
+  min-width: 0;
+}
+
+.sh-sup-kv-k {
+  color: var(--rd-ink-3);
+  white-space: nowrap;
+}
+
+.sh-sup-kv-v {
+  color: var(--rd-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.sh-sup-icode {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rd-space-2);
+  padding: var(--rd-space-3) 14px;
+  border-radius: var(--rd-r-tile);
+  background: var(--rd-role-2-bg);
+  border: 0;
+  min-width: 0;
+}
+
+.sh-sup-icode-row {
+  display: flex;
+  align-items: center;
+  gap: var(--rd-space-3);
+  min-width: 0;
+}
+
+.sh-sup-icode-k {
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
+  font-weight: 700;
+  color: var(--rd-role-2);
+  white-space: nowrap;
+  flex: none;
+}
+
+.sh-sup-icode-code {
+  font-size: var(--rd-text-kpi);
+  line-height: var(--rd-lh-kpi);
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--rd-role-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sh-sup-icode-link {
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
+  color: var(--rd-ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.sh-sup-icode-acts {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+/* ── 响应式断点 ── */
+@media (max-width: 1200px) {
+  .sh-sup-ghero {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .sh-sup-ghero-cell:nth-child(3) {
+    box-shadow: inset 0 1px 0 var(--rd-border);
+  }
+  .sh-sup-ghero-cell:nth-child(4) {
+    box-shadow: inset 1px 0 0 var(--rd-border), inset 0 1px 0 var(--rd-border);
+  }
+  .sh-sup-now-grid,
+  .sh-sup-now-grid[data-layout="no-ledger"],
+  .sh-sup-now-grid[data-layout="compact-ledger"],
+  .sh-sup-now-grid[data-layout="single-session"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sh-sup-ch[data-tone="fail"] {
+    grid-column: span 1;
+  }
+  .sh-sup-wlist {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: auto !important;
+  }
+  .sh-sup-wrow[data-first] {
+    border-top: 1px solid var(--rd-border);
+  }
+  .sh-sup-wrow:nth-child(-n + 2) {
+    border-top: 0;
+  }
+  .sh-sup-mes {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--rd-space-4);
+  }
+}
+
+@media (max-width: 820px) {
+  .sh-sup-ghero {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sh-sup-ghero-cell + .sh-sup-ghero-cell {
+    box-shadow: inset 0 1px 0 var(--rd-border);
+  }
+  .sh-sup-wlist {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sh-sup-wrow:nth-child(2) {
+    border-top: 1px solid var(--rd-border);
+  }
+  .sh-sup-sev-row {
+    grid-template-columns: 28px minmax(0, 1fr) auto;
+  }
+  .sh-sup-sev-ag {
+    grid-column: 2 / span 2;
+  }
+}

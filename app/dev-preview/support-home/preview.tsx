@@ -8,19 +8,17 @@
  */
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { ChevronDown, RefreshCw, Users } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { Button, PageHeader, RdPage } from "@/app/components/rd";
 import { Sidebar } from "@/app/components/shell/sidebar";
 import { TopBar } from "@/app/components/shell/topbar";
 import { CONSOLE_NAV } from "@/lib/nav/console-nav";
 import {
-  SupportBlockMessage,
   SupportCardsSection,
   SupportConclusionBanner,
   SupportCustomerListPreview,
   SupportCustomerNetwork,
   SupportExtraOpsSlot,
-  SupportInlineNote,
   SupportOpportunities,
   SupportQuickViewDrawer,
   SupportQuickViewOutNotice,
@@ -31,6 +29,17 @@ import {
   type SupportOpportunityTabKey,
   type SupportQuickViewData,
 } from "@/app/_console/command-center/support";
+import {
+  ManagedBannerSection,
+  ManagedDualMeCard,
+  ManagedGroupPerformance,
+  ManagedHeaderControls,
+  ManagedNoGroupEmpty,
+  ManagedNowPanel,
+  ManagedSeatWall,
+  type ManagedPerfPeriod,
+  type ManagedViewKey,
+} from "@/app/_console/command-center/support/managed";
 import {
   MANAGED_STATE_SET,
   buildManagedFixture,
@@ -327,6 +336,13 @@ function ManagedPreviewSample({ stateName }: { stateName: ManagedStateName }) {
   const [oppTab, setOppTab] = useState<SupportOpportunityTabKey>(fixture.opportunities.activeTab);
   const [drawerOpen, setDrawerOpen] = useState(fixture.quickView.initialOpen);
   const [drawerCustomer, setDrawerCustomer] = useState<SupportCustomerIdentity | null>(null);
+  const [activeView, setActiveView] = useState<ManagedViewKey>("managed");
+  const [selectedGroupId, setSelectedGroupId] = useState<string | null>(
+    fixture.exclusive.headerControls.groupScope?.selectedGroupId ?? null,
+  );
+  const [severeOpen, setSevereOpen] = useState(fixture.exclusive.severeInitialOpen);
+  const [perfPeriod, setPerfPeriod] = useState<ManagedPerfPeriod>(fixture.exclusive.groupPerformance.period);
+  const [totalRecovered, setTotalRecovered] = useState(false);
 
   const shellNav = useMemo(
     () => buildSupportDomains(fixture.hasM1, fixture.hasM3Read, true),
@@ -396,29 +412,106 @@ function ManagedPreviewSample({ stateName }: { stateName: ManagedStateName }) {
     ? ("unavailable" as const)
     : fixture.opportunities.tabStatus;
 
-  const headerStatus = (
-    <>
-      {fixture.dualView && (
-        <div className="sh-seg" role="radiogroup" aria-label="视角">
-          <button type="button" role="radio" aria-checked={true}>
-            负责组
-          </button>
-          <button type="button" role="radio" aria-checked={false}>
-            我本人
-          </button>
-        </div>
-      )}
-      {!fixture.noGroup && fixture.hasM1 && (
-        <button type="button" className="sh-btn" data-size="md">
-          <Users size={14} aria-hidden />
-          <span className="sh-muted">负责组</span>
-          <b>{fixture.scopeLabel}</b>
-          {fixture.scopeSub && <span className="sh-muted">{fixture.scopeSub}</span>}
-          <ChevronDown size={13} aria-hidden />
-        </button>
-      )}
-    </>
-  );
+  const headerControlsProps = {
+    viewSwitch: fixture.exclusive.headerControls.viewSwitch
+      ? {
+          ...fixture.exclusive.headerControls.viewSwitch,
+          active: activeView,
+          onChange: setActiveView,
+        }
+      : null,
+    groupScope: fixture.exclusive.headerControls.groupScope
+      ? {
+          ...fixture.exclusive.headerControls.groupScope,
+          selectedGroupId,
+          onSelectGroup: setSelectedGroupId,
+        }
+      : null,
+  };
+
+  const baseBanner = fixture.exclusive.bannerSection;
+  const bannerSectionProps = {
+    ...baseBanner,
+    groupSevereAlert: baseBanner.groupSevereAlert
+      ? {
+          ...baseBanner.groupSevereAlert,
+          expanded: severeOpen,
+          action: {
+            label: severeOpen ? "收起" : "查看",
+            onClick: () => setSevereOpen((prev) => !prev),
+            variant: "secondary" as const,
+            expanded: severeOpen,
+          },
+        }
+      : null,
+    severeList: baseBanner.severeList
+      ? {
+          ...baseBanner.severeList,
+          open: severeOpen && !baseBanner.loading && !baseBanner.sessionFailure,
+          rows: fixture.exclusive.severeRows.map((row) => ({
+            ...row,
+            onOpenQuickView: () => openQuickView(row.customer),
+          })),
+          onClose: () => setSevereOpen(false),
+        }
+      : null,
+  };
+
+  const activePeriodSample = fixture.exclusive.groupPerfByPeriod[perfPeriod];
+  const basePerf = fixture.exclusive.groupPerformance;
+  const isTotalStillHidden = Boolean(basePerf.totalHidden && perfPeriod === "month" && !totalRecovered);
+  const groupPerfProps = {
+    ...basePerf,
+    period: perfPeriod,
+    onPeriodChange: setPerfPeriod,
+    total: basePerf.provisional
+      ? null
+      : isTotalStillHidden
+        ? null
+        : totalRecovered && perfPeriod === "month"
+          ? { netUsdt: "55606.60", depositUsdt: "128940.00", withdrawUsdt: "73333.40", firstChargeCount: 38 }
+          : activePeriodSample.total,
+    totalHidden: isTotalStillHidden,
+    onRetryTotal: isTotalStillHidden ? () => setTotalRecovered(true) : undefined,
+    groups:
+      totalRecovered && perfPeriod === "month"
+        ? activePeriodSample.groups.map((g) =>
+            g.incomplete
+              ? {
+                  ...g,
+                  incomplete: false,
+                  netUsdt: "13359.70",
+                  depositUsdt: "32420.00",
+                  withdrawUsdt: "19060.30",
+                  firstChargeCount: 11,
+                }
+              : g,
+          )
+        : activePeriodSample.groups,
+    members: activePeriodSample.members,
+    totalMemberCount: activePeriodSample.members.length,
+  };
+
+  const baseNow = fixture.exclusive.nowPanel;
+  const nowPanelProps = {
+    ...baseNow,
+    groupReply: baseNow.groupReply
+      ? {
+          ...baseNow.groupReply,
+          severeAction: baseNow.groupReply.severeAction
+            ? {
+                ...baseNow.groupReply.severeAction,
+                expanded: severeOpen,
+                onClick: () => setSevereOpen((prev) => !prev),
+              }
+            : undefined,
+        }
+      : null,
+  };
+
+  const dualCards = fixture.exclusive.dualMeCard
+    ? [<ManagedDualMeCard key="dual-me" {...fixture.exclusive.dualMeCard} />]
+    : [];
 
   return (
     <div
@@ -463,7 +556,7 @@ function ManagedPreviewSample({ stateName }: { stateName: ManagedStateName }) {
             <PageHeader
               pageId="B0"
               title="今日概览"
-              status={headerStatus}
+              status={<ManagedHeaderControls {...headerControlsProps} />}
               meta={fixture.loadedAt ?? undefined}
               actions={
                 <Button size="sm" variant="ghost" icon={<RefreshCw size={14} aria-hidden />}>
@@ -473,19 +566,12 @@ function ManagedPreviewSample({ stateName }: { stateName: ManagedStateName }) {
             />
 
             {fixture.noGroup ? (
-              <section className="sh-panel" aria-label="无负责组">
-                <SupportBlockMessage
-                  kind="empty"
-                  icon={Users}
-                  tone="violet"
-                  title="你还没有负责的组"
-                  detail="由超级管理员为你分配负责组后，这里显示负责组的业绩、组员和接待情况；首页不会改看全员的数据"
-                  minHeight={360}
-                />
-              </section>
+              <ManagedNoGroupEmpty />
             ) : (
               <>
-                {fixture.banner && <SupportConclusionBanner {...fixture.banner} />}
+                <ManagedBannerSection {...bannerSectionProps} />
+
+                <ManagedGroupPerformance {...groupPerfProps} />
 
                 <SupportCustomerNetwork {...networkProps} />
 
@@ -504,34 +590,11 @@ function ManagedPreviewSample({ stateName }: { stateName: ManagedStateName }) {
 
                 <div className="sh-extra-ops">
                   <div className="sh-tier-divider">接待现场</div>
-                  <section className="sh-panel" aria-label="现在等待轴预览">
-                    <div className="sh-hd">
-                      <h2 className="sh-hd-title">现在 · 等待轴</h2>
-                      <span className="sh-hd-sub">
-                        共用等待轴组件（无人接待 / 组内待回复完整舱位与组员接待由 ui-sup 接入）
-                      </span>
-                    </div>
-                    <div className="sh-cards-grid" data-cols="2">
-                      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                        <span className="sh-zlab-title">无人接待</span>
-                        <SupportWaitLane {...fixture.unassignedLane} />
-                        {fixture.unassignedThresholdNote && (
-                          <SupportInlineNote message={fixture.unassignedThresholdNote} onRetry={() => {}} />
-                        )}
-                      </div>
-                      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                        <span className="sh-zlab-title">组内待回复</span>
-                        <SupportWaitLane {...fixture.groupReplyLane} />
-                      </div>
-                    </div>
-                  </section>
+                  <ManagedNowPanel {...nowPanelProps} />
+                  {fixture.exclusive.seatWall && <ManagedSeatWall {...fixture.exclusive.seatWall} />}
                 </div>
 
-                <SupportCardsSection
-                  cards={fixture.cardSlotTitles.map((slotTitle) => (
-                    <ExclusiveSlotCard key={slotTitle} title={slotTitle} hint="兼任常开卡片槽位（ui-sup）" />
-                  ))}
-                />
+                <SupportCardsSection cards={dualCards} />
 
                 <SupportExtraOpsSlot>{null}</SupportExtraOpsSlot>
 
