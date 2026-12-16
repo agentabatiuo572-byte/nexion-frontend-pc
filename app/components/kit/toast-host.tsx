@@ -6,8 +6,8 @@
  * 不盖顶栏的搜索、覆盖率、时钟、面包屑，也不盖页面标签（S-08、DT-11）。
  * 抽屉开着时在抽屉左边那块居中（rd.css），不盖抽屉头。
  */
-import { useEffect, useLayoutEffect, useState } from "react";
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import { CheckCircle2, Info, AlertTriangle, XCircle, X } from "lucide-react";
 import type { Toast, ToastKind } from "@/lib/store/ui";
 import { useUI } from "@/lib/store/ui";
@@ -52,7 +52,14 @@ export function ToastHost({ dialogId }: { dialogId?: string }) {
     setLiveReady(active);
   }, [active]);
   // 减少动效设置下不做进场和退场位移（04 组件清单：减少动效时取消入场动画）。
-  const reducedMotion = useReducedMotion();
+  const [reducedMotion, setReducedMotion] = useState(false);
+  useLayoutEffect(() => {
+    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const sync = () => setReducedMotion(media.matches);
+    sync();
+    media.addEventListener("change", sync);
+    return () => media.removeEventListener("change", sync);
+  }, []);
   const hostKey = dialogId ?? "page";
 
   // 只等正常退场的卡。撤回时连同该卡的 AnimatePresence 一起卸载，不留退场副本。
@@ -60,10 +67,21 @@ export function ToastHost({ dialogId }: { dialogId?: string }) {
   const nextDisplayed = visibleToasts.filter((t) => !t.closing && (!exiting || displayed.includes(t)));
   if (!sameToasts(displayed, nextDisplayed)) setDisplayed(nextDisplayed);
 
-  // 入场提交到 DOM 才起计；切换提示区或增删其他卡不重置已开始的计时。
+  // 关框或切换提示区时卡片可能收不到 mouseleave，悬停只属于原提示区。
+  const hovered = useRef<string | null>(null);
+  useLayoutEffect(() => () => {
+    if (hovered.current) resume(hovered.current);
+    hovered.current = null;
+  }, [resume]);
+
+  // 入场提交到 DOM 才起计；增删其他卡不重置已开始的计时或悬停暂停。
   useLayoutEffect(() => {
+    if (hovered.current && !displayed.some((t) => t.id === hovered.current)) {
+      resume(hovered.current);
+      hovered.current = null;
+    }
     for (const t of displayed) start(t.id);
-  }, [displayed, start]);
+  }, [displayed, resume, start]);
 
   useEffect(() => {
     if (!active || !liveReady) return;
@@ -110,8 +128,8 @@ export function ToastHost({ dialogId }: { dialogId?: string }) {
               <AnimatePresence key={t.id} initial={liveReady} onExitComplete={() => dismiss(t.id)}>
                 {!t.closing && <motion.div
                   key={t.id}
-                  onMouseEnter={() => pause(t.id)}
-                  onMouseLeave={() => resume(t.id)}
+                  onMouseEnter={() => { hovered.current = t.id; pause(t.id); }}
+                  onMouseLeave={() => { hovered.current = null; resume(t.id); }}
                   layout={!reducedMotion}
                   initial={reducedMotion ? false : { opacity: 0, y: -10, scale: 0.98 }}
                   animate={{ opacity: 1, y: 0, scale: 1 }}
