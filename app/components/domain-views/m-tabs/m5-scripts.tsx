@@ -586,9 +586,21 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
   const checkedProfile = (adminId: number) => {
     const current = agentPageData?.records.find(agent => agent.adminId === adminId);
     const overview = supportAgents.find(agent => agent.adminId === adminId);
-    if (!current || !overview || profileRestriction(current) || profileRestriction(overview) || current.version !== overview.version) return;
-    return current;
+    // 从别的页的待确认操作恢复时，这位客服可能不在当前页；分页已读到就用全量名册那份。
+    if (!overview || !agentPageData || profileRestriction(overview)
+      || current && (profileRestriction(current) || current.version !== overview.version)) return;
+    return current ?? overview;
   };
+  // 全量名册读成功、两路都没有这个人，才是不在可读范围；读取失败不算。
+  const profileGone = (adminId: number) => agentsListed && !supportAgents.some(agent => agent.adminId === adminId)
+    && !agentPageData?.records.some(agent => agent.adminId === adminId);
+  const openProfileGone = Boolean(modalProfile && profileGone(modalProfile.adminId));
+  useEffect(() => {
+    if (!openProfileGone) return;
+    setProfileAgent(null);
+    setProfileRecovery(undefined);
+    toast(profileRecovery ? "这位客服已不在你的范围，原操作的结果还没确认。" : "这位客服已不在你的范围，刚才的改动没有保存。", "warn");
+  }, [openProfileGone]);
   const profileBlock = (profile: M5ProfileSnapshot) => {
     const current = checkedProfile(profile.adminId);
     if (!current) return "名册没读到，或这位客服已不在你的范围";
@@ -1055,7 +1067,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
     </Panel>
   </>;
 
-  const visibleCommands = canReadProfiles ? pendingCommands : pendingCommands.filter(row => !row.m5?.profile);
+  const visibleCommands = pendingCommands.filter(row => !row.m5?.profile || canReadProfiles && !profileGone(row.m5.profile.adminId));
   const hiddenProfiles = pendingCommands.length - visibleCommands.length;
   const pendingRows = visibleCommands.map(record => {
     const command = record.m5;
@@ -1100,7 +1112,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
   });
   return (
     <>
-      <M5PendingWrites rows={[...pendingRows, ...bindingRows]} restricted={hiddenProfiles ? `有 ${hiddenProfiles} 条客服接待设置的操作结果还没确认，你现在没有查看名册的权限，恢复权限后再处理。` : undefined} />
+      <M5PendingWrites rows={[...pendingRows, ...bindingRows]} restricted={hiddenProfiles ? `有 ${hiddenProfiles} 条客服接待设置的操作结果还没确认，${canReadProfiles ? "对应的客服已不在你的范围，恢复后再处理。" : "你现在没有查看名册的权限，恢复权限后再处理。"}` : undefined} />
       {releasingBinding && <MReleaseModal target={{ action: releasingBinding.name, object: releasingBinding.change, createdAt: releasingBinding.record.createdAt, rejection: releasingBinding.record.replayRejection }}
         where="被拒说明不了原操作有没有生效。" next={showPoolLink && <>还在等分配的客户可以手动分：<a className="rd-link" href="/service/overview?view=pool">到客服工作台「待分配」</a></>} onCancel={() => setReleasingBinding(undefined)} onConfirm={() => {
           const released = ctx.releaseRejectedSharedWrite(releasingBinding.record);
@@ -1113,7 +1125,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
       {pane("content", content)}
       {pane("channels", channels)}
       </> : fallback}
-      {modalProfile && canReplayProfiles && <AgentProfileModal agent={modalProfile} agents={supportAgents} currentAdminId={currentAdminId} pending={profileRecovery}
+      {modalProfile && canReplayProfiles && !openProfileGone && <AgentProfileModal agent={modalProfile} agents={supportAgents} currentAdminId={currentAdminId} pending={profileRecovery}
         latestAgent={rosterWritable && !writePending ? checkedProfile(modalProfile.adminId) : undefined}
         canRetryPending={profileRecovery?.m5 && canRetry(profileRecovery.m5)}
         retryBlock={profileRecovery?.m5 && profileRetryBlock(profileRecovery.m5)}
