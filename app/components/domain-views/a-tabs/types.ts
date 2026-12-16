@@ -26,6 +26,8 @@ export type A4ActionConfirmReq = Parameters<DCtx["openActionConfirm"]>[0] & {
   requiresH5ApprovalCoverage?: boolean;
   approvalWriteBlock?: string;
   buttonDisabledReason?: string;
+  /** 无需填写操作理由的直接写入传 false（EX-21 改花名等）。 */
+  requireReason?: boolean;
   /** 标题前的图标：不传时改值框用滑杆、其余用盾牌；业务表单里改一个值的框传 "sliders"（VS-101）。 */
   icon?: IconName;
 };

@@ -717,7 +717,7 @@ type EditReviewState =
   | { kind: "ready"; result: EditReviewResult }
   | { kind: "error"; message: string; attempt: EditReviewAttempt; rejected: boolean }
   | { kind: "conflict" };
-export type EditSpec = { kind?: "number" | "text" | "select" | "toggle"; label?: string; current?: string; /** current 不是现在读到的值时（比如恢复原操作时带的是提交那一刻的值）写它是什么，只改显示的名字。 */ currentLabel?: string; /** Display-only current value; comparisons and requests use current. */ displayCurrent?: string; initialValue?: string; unit?: string; options?: string[]; optionLabels?: Record<string, ReactNode>; disabledOptions?: string[]; min?: number; max?: number; maxDecimals?: number; ignoreTrailingDecimalZeros?: boolean; step?: number; /** Keyboard increment when it differs from the accepted numeric precision. */ inputStep?: number; disallowCurrent?: boolean; /** 清空也是合法的新值时写这个选项的名字，比如「不设上限」。要人点它才算清空，框里什么都没填或填坏了都不算。 */ emptyOption?: string; /** 怎么填，只在 RdPage 里显示（CP-87）。 */ hint?: ReactNode; /** 改了会怎样，随输入变化，只在 RdPage 里显示。 */ preview?: (value: string) => ReactNode; /** 改了才出现的方向标签（VS-103）：放宽、收紧，传 StatusTag；只在 RdPage 里显示，不传不显示。 */ direction?: (value: string) => ReactNode; /** 进入核对后才读取权威前后值。 */ review?: EditReview; /** 范围之外的校验，比如和别的参数的关系：返回原因就不能提交，写在字段下。 */ validate?: (value: string) => string | undefined; amplifiesWhen?: "increase" | "decrease" | { from: string; to: string } | ((value: string) => boolean); submitEditValue?: boolean };
+export type EditSpec = { kind?: "number" | "text" | "select" | "toggle"; label?: string; placeholder?: string; emptyMessage?: string; sameMessage?: string; liveValidate?: boolean; current?: string; /** current 不是现在读到的值时（比如恢复原操作时带的是提交那一刻的值）写它是什么，只改显示的名字。 */ currentLabel?: string; /** Display-only current value; comparisons and requests use current. */ displayCurrent?: string; initialValue?: string; unit?: string; options?: string[]; optionLabels?: Record<string, ReactNode>; disabledOptions?: string[]; min?: number; max?: number; maxDecimals?: number; ignoreTrailingDecimalZeros?: boolean; step?: number; /** Keyboard increment when it differs from the accepted numeric precision. */ inputStep?: number; disallowCurrent?: boolean; /** 清空也是合法的新值时写这个选项的名字，比如「不设上限」。要人点它才算清空，框里什么都没填或填坏了都不算。 */ emptyOption?: string; /** 怎么填，只在 RdPage 里显示（CP-87）。 */ hint?: ReactNode; /** 改了会怎样，随输入变化，只在 RdPage 里显示。 */ preview?: (value: string) => ReactNode; /** 改了才出现的方向标签（VS-103）：放宽、收紧，传 StatusTag；只在 RdPage 里显示，不传不显示。 */ direction?: (value: string) => ReactNode; /** 进入核对后才读取权威前后值。 */ review?: EditReview; /** 范围之外的校验，比如和别的参数的关系：返回原因就不能提交，写在字段下。 */ validate?: (value: string) => string | undefined; amplifiesWhen?: "increase" | "decrease" | { from: string; to: string } | ((value: string) => boolean); submitEditValue?: boolean };
 export type BusinessFormValue = Record<string, string>;
 type RoleOption = { key: string; label: string; scope?: string };
 type PermissionRole = { key: string; label: string; current: string };
@@ -4201,7 +4201,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
   const showEditError = !surface || attempted || editLeft;
   const reasonShort = visibleLength < reasonMin ? `还差 ${reasonMin - visibleLength} 字` : reasonExtra ?? `操作理由不能超过 ${reasonMax} 字。`;
   // 按钮灰着时缺什么写在按钮的提示里（OP-126）。
-  const missing: ReactNode[] = canConfirm || submitting ? [] : blockedReason ? [blockedReason] : readConflict ? [readConflict.review ? readConflict.review.disabledReason ?? "请先加载最新" : displayAdminReadError(readConflict)] : pendingRecovery?.blockedReason ? [pendingRecovery.blockedReason]
+  const missing: ReactNode[] = canConfirm || submitting ? [] : blockedReason ? [buttonDisabledReason ?? blockedReason] : readConflict ? [readConflict.review ? readConflict.review.disabledReason ?? "请先加载最新" : displayAdminReadError(readConflict)] : pendingRecovery?.blockedReason ? [pendingRecovery.blockedReason]
     : buttonDisabledReason ? [buttonDisabledReason] : [
     !reasonPolicyReady && (reasonPolicyError ?? "正在加载"),
     covBlocked && coverageBlockText,
@@ -4210,7 +4210,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
     businessSelectionLoading && "正在加载",
     reviewBlock,
     uploadBlocked && "图片还没上传好",
-    !editValueOk && (editIssue ? editIssue : sameAsCurrent ? "和当前值一样，没有改动" : kind === "number" && (newVal.trim() || numberBad) ? editNumberError(spec!) : `填写${spec?.label ?? "新值"}`),
+    !editValueOk && (editIssue ? editIssue : sameAsCurrent ? (spec?.sameMessage ?? "和当前值一样，没有改动") : kind === "number" && (newVal.trim() || numberBad) ? editNumberError(spec!) : (spec?.emptyMessage ?? `填写${spec?.label ?? "新值"}`)),
     ...businessMissing.map((message) => message.replace(/。+$/, "")),
     !reasonOk && (visibleLength < reasonMin ? `操作理由${reasonShort}` : reasonShort.replace(/。$/, "")),
   ].filter(Boolean);
@@ -4578,7 +4578,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
             after={reviewedAmounts ? <>{reviewedAmounts[1][1]}<span className="rd-change-unit">{reviewedAmounts[1][2]}</span></> : readyReview.comparison.after}
             size={kind === "number" || reviewedAmounts ? "key" : "body"} stack={!reviewedAmounts && kind !== "number" && Math.max(readyReview.comparison.before.length, readyReview.comparison.after.length) > 14} />}
           <DiffField
-            before={hideComparison || readyReview ? undefined : reviewBaseline ? reopened?.before : spec.current ? editCurrent(spec, kind).text : undefined}
+            before={hideComparison || readyReview ? undefined : reviewBaseline ? reopened?.before : (spec.current || spec.displayCurrent !== undefined) ? editCurrent(spec, kind).text : undefined}
             beforeLabel={staleOpenValues ? `${reopened ? "上次读到" : "打开时"}（已被改过）` : spec.currentLabel}
             unit={editCurrent(spec, kind).unit}
             label={editFieldLabel}
@@ -4589,10 +4589,10 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
             note={showProposalPreview && !readyReview && spec.preview && editValueOk ? spec.preview(newVal) : undefined}
             error={retryApproval ? undefined
               : editReview?.kind === "error" && editReview.rejected ? editReview.message
-              : showEditError && sameAsCurrent ? "新值和当前值一样，改了才能保存。"
-              : showEditError && editIssue ? editIssue
+              : (showEditError || (spec.liveValidate && !!newVal.trim())) && sameAsCurrent ? (spec.sameMessage ?? "新值和当前值一样，改了才能保存。")
+              : (showEditError || (spec.liveValidate && !!newVal.trim())) && editIssue ? editIssue
               : showEditError && !editValueOk && kind === "number" && (newVal || numberBad) ? `${editNumberError(spec)}。`
-              : attempted && !editValueOk && !newVal.trim() && !numberBad ? `填写${spec.label ?? "新值"}。`
+              : (attempted || (spec.liveValidate && editLeft)) && !editValueOk && !newVal.trim() && !numberBad ? (spec.emptyMessage ?? `填写${spec.label ?? "新值"}。`)
               : undefined}
           >
             {(control) => kind === "select" || kind === "toggle" ? (
@@ -4602,7 +4602,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
               {kind === "number" ? (
                 <RdNumberInput {...control} key={emptyChosen ? "empty" : "value"} aria-label="目标新值" unit={spec.unit} min={spec.min} max={spec.max} step={spec.inputStep ?? spec.step} value={newVal} disabled={formLocked || emptyChosen} aria-invalid={showEditError && !editValueOk && (!!newVal || numberBad) ? true : undefined} onChange={(e) => setNewVal(e.target.value)} onInput={(e) => setNumberBad(e.currentTarget.validity.badInput)} onBlur={() => setEditLeft(true)} />
               ) : (
-                <input {...control} className="rd-input" aria-label="目标新值" type="text" disabled={formLocked} value={newVal} onChange={(e) => changeReviewedValue(e.target.value)} onBlur={() => setEditLeft(true)} placeholder="输入新值" />
+                <input {...control} className="rd-input" aria-label={spec.label ?? "目标新值"} type="text" disabled={formLocked} value={newVal} onChange={(e) => changeReviewedValue(e.target.value)} onBlur={() => setEditLeft(true)} placeholder={spec.placeholder ?? "输入新值"} />
               )}
               {spec.emptyOption && <Chip tab sel={emptyChosen} disabled={formLocked} onClick={() => { setEmptyChosen(!emptyChosen); setNewVal(""); setNumberBad(false); }}>{spec.emptyOption}</Chip>}
             </>}

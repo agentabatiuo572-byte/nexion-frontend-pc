@@ -4,8 +4,8 @@ import { operatorCopyText } from "@/lib/admin/operator-copy";
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { KeyRound, LogOut, PencilLine, RefreshCw, ShieldCheck, ShieldUser, UserCog, UserMinus, UserPlus, Headset, UsersRound, LockKeyhole, Clock3 } from "lucide-react";
-import { BlockState, Button, Cell, Check, ConfigList, ConfigRow, Conclusion, Explain, Fact, Facts, Change, Field, FieldWarning, Fold, Input, ListBand, MoreMenu, Notice, PageHeader, Pager, Panel, Select, StatusDistributionBar, StatusTag, Table, TableMessage, Td, Th, Tr, type MoreMenuItem } from "@/app/components/rd";
+import { KeyRound, LogOut, PencilLine, RefreshCw, Search, ShieldCheck, ShieldUser, Tag, UserCog, UserMinus, UserPlus, Headset, UsersRound, LockKeyhole, Clock3 } from "lucide-react";
+import { AdminIdentityCell, AdminIdentityInline, adminIdentityFullText, adminIdentityToastText, BlockState, Button, Cell, Check, ConfigList, ConfigRow, Conclusion, ConflictBar, Explain, Fact, Facts, Change, Field, FieldWarning, Fold, Input, ListBand, MoreMenu, Notice, PageHeader, Pager, Panel, Select, StatusDistributionBar, StatusTag, Table, TableMessage, Td, Th, Tr, type MoreMenuItem } from "@/app/components/rd";
 import { readAdminSessionBaseline } from "@/lib/admin/session-baseline";
 import { businessClock, businessStamp, businessZone } from "@/lib/admin/business-time";
 import { useAdminAuth } from "@/lib/store/admin-auth";
@@ -42,9 +42,22 @@ import { SupportAvatar } from "../m-tabs/support-avatar";
 import { SupportQualificationEditor, canManageSupportQualifications } from "../m-tabs/m1-group-management";
 import {
   A1RecoveryNotice, AccountDetailDrawer, AccountListTime, AvatarRecoveryModal, EditAccountDrawer, NewAccountDrawer, PasswordResetDrawer,
-  approvalTag, approverFacts, credentialStatusText, directTag, expiredTag, minuteText, operatorDisplayLabel, operatorDisplayName, approvalPendingTag,
-  permSummary, roleName, unknownTag, zoneNote, isHighRiskCode, HIGH_RISK_EXPLAIN, PermGroups, type A1AccountAction, type A1RecoveryRow,
+  aliasFormatError, approvalTag, approverFacts, credentialStatusText, directTag, expiredTag, minuteText, operatorDisplayLabel, operatorDisplayName, operatorIdentity, approvalPendingTag,
+  permSummary, roleName, unknownTag, zoneNote, isHighRiskCode, HIGH_RISK_EXPLAIN, PermGroups,
+  type A1AccountAction, type A1CreateAccountInputWithAlias, type A1OperatorWithAlias, type A1OverviewWithAlias, type A1RecoveryRow,
 } from "./a1-account-views";
+
+// TODO(alias-wire): 改花名结果未知的持久化与幂等记录由 Codex 接入 lib/admin/a1-pending.ts（OP-91～96、PRD 3.2）。
+type AliasPendingPlaceholder = {
+  commandKey: string;
+  account: A1OperatorWithAlias;
+  expectedAlias: string | null;
+  newAlias: string;
+  createdAt: number;
+  expiresAt: number;
+  replayRejection?: string;
+  readbackFailed?: boolean;
+};
 
 type SecurityBaselineMeta = {
   key: string;
@@ -125,6 +138,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
   const authorities = useAdminAuth((s) => s.session?.authorities ?? []);
   const canPropose = authorities.includes("platform_a2_write");
   const canCreateAccount = isSuperAdmin && authorities.includes("platform_a1_write");
+  const canChangeAlias = isSuperAdmin && authorities.includes("platform_a1_write");
   const canEditAccount = authorities.includes("platform_a1_write") && canPropose;
   const canChangeRole = authorities.includes("platform_a1_account_role_change") && canPropose;
   const canReset2fa = authorities.includes("platform_a1_account_2fa_reset") && canPropose;
@@ -169,8 +183,13 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
   const [editAccountTarget, setEditAccountTarget] = useState<A1Operator | null>(null);
   const [passwordReset, setPasswordReset] = useState<A1PasswordResetResult | null>(null);
   const [permissionDraft, setPermissionDraft] = useState({ code: "", name: "", path: "", type: "WRITE" as "READ" | "WRITE", amplifies: false });
-  // 以下只管界面：列表筛选、临时密码来自新建还是重置。
+  // 以下只管界面：列表筛选、关键词搜索、新建重名提示、改花名待确认占位、临时密码来自新建还是重置。
   const [filter, setFilter] = useState<ListFilter>("all");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [createAliasTaken, setCreateAliasTaken] = useState(false);
+  // TODO(alias-wire): 替换为 lib/admin/a1-pending.ts 中的改花名待确认持久化记录。
+  const [aliasPendingRecords, setAliasPendingRecords] = useState<AliasPendingPlaceholder[]>([]);
+  const aliasPendingFor = (accountId: string) => aliasPendingRecords.find((record) => record.account.id === accountId);
   const [passwordFromCreate, setPasswordFromCreate] = useState(false);
   const [recheckIntent, setRecheckIntent] = useState<A1Intent | null>(null);
   const needsRecheck = useRef(false);
@@ -246,6 +265,9 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
     ...roles,
   ], [roles]);
   const operators = overview?.operators ?? [];
+  // TODO(alias-wire): 接 lib/admin/a1-read-contract.ts 解析出的 aliasSupported（原始回包有 alias 键即支持，全为 null 也算支持；PRD 7.4）。
+  const aliasSupported = (overview as A1OverviewWithAlias | null)?.aliasSupported
+    ?? operators.some((op) => (op as A1OperatorWithAlias).alias !== undefined);
   const currentOperator = useMemo(() => {
     const id = currentAdminId === null ? null : String(currentAdminId);
     return id ? operators.find((op) => op.id === id) ?? null : null;
@@ -301,9 +323,20 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
   const disabledOps = operators.filter((op) => op.status !== "enabled");
   const enabledSupers = enabledOps.filter((op) => op.role === "super");
   const onlineAccounts = operators.filter((op) => op.sessions > 0).length;
-  const listed = filter === "all" ? operators
+  const statusFiltered = filter === "all" ? operators
     : filter === "ok" ? okOps : filter === "unbound" ? unboundOps : filter === "disabled" ? disabledOps : operators.filter((op) => op.role === "super");
+  // TODO(alias-wire): 列表关键词筛选逻辑由 Codex 确认并接线（PRD 第 5 节：显示名、花名、登录名，不区分大小写，包含即算匹配，和安全状态筛选同时生效，回到第一页；页头统计不变）。
+  const trimmedSearch = aliasSupported ? searchQuery.trim().toLowerCase() : "";
+  const listed = trimmedSearch
+    ? statusFiltered.filter((op) => {
+      const alias = (op as A1OperatorWithAlias).alias ?? "";
+      return op.name.toLowerCase().includes(trimmedSearch)
+        || op.username.toLowerCase().includes(trimmedSearch)
+        || alias.toLowerCase().includes(trimmedSearch);
+    })
+    : statusFiltered;
   const pickFilter = (next: ListFilter) => { setFilter((current) => current === next ? "all" : next); setPage(0); };
+  const clearListFilters = () => { setFilter("all"); setSearchQuery(""); setPage(0); };
 
   const totalPages = Math.max(1, Math.ceil(listed.length / perPage));
   const safePage = Math.min(page, totalPages - 1);
@@ -645,6 +678,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
     const viewRoles = restoring.current?.snapshot.roles ?? roles;
     const displayName = operatorDisplayName(op);
     const displayLabel = operatorDisplayLabel(op);
+    const identity = operatorIdentity(op);
     const currentName = roleName(viewRoles, op.role);
     const allowedRoles = governanceFrozen ? roleOptions.filter((role) => role.key === op.role || role.key === "super") : roleOptions;
     // 打开时把每个能选的角色的增减算好：恢复原操作时 codesOf 按提交那一刻的权限快照算，渲染时那份快照已经不在 restoring 里。
@@ -656,7 +690,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
     }));
     openOperation((picked = "") => ({ kind: "role", account: op, picked }), { briefKind: "security",
       action: `变更角色 · ${displayName}`,
-      title: `改角色 · ${displayName}`,
+      title: `改角色 · ${adminIdentityToastText(identity, displayName)}`,
       detail: "",
       icon: "sliders",
       amplifies: false,
@@ -688,7 +722,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
         return (
           <>
             <Facts>
-              <Fact k="账号">{displayLabel}</Fact>
+              <Fact k="账号"><AdminIdentityInline identity={identity} fallback={displayLabel} /></Fact>
               <Fact k="角色">{picked ? <Change from={currentName} to={roleName(viewRoles, picked)} /> : currentName}</Fact>
               {approverFacts(A_APPROVAL_PERMISSION_NAMES.platform_a1_account_role_change)}
               <Fact k="权限变化" tone={change && change.diff.gained > 0 ? "warn" : undefined}>
@@ -751,7 +785,9 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
     });
   };
 
-  const reset2fa = (op: A1Operator) => openOperation({ kind: "2fa", account: op }, { briefKind: "security",
+  const reset2fa = (op: A1Operator) => {
+    const identity = operatorIdentity(op);
+    openOperation({ kind: "2fa", account: op }, { briefKind: "security",
     action: `重置两步验证 · ${operatorDisplayName(op)}`,
     title: "重置两步验证",
     detail: "",
@@ -761,7 +797,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
     confirmLabel: "提交审批",
     facts: (
       <Facts>
-        <Fact k="账号">{operatorDisplayLabel(op)}</Fact>
+        <Fact k="账号"><AdminIdentityInline identity={identity} fallback={operatorDisplayLabel(op)} /></Fact>
         <Fact k="两步验证"><Change from="已绑定" to="待重新绑定" /></Fact>
         <Fact k="在线设备">{op.sessions} 台，批准后全部下线</Fact>
         {approverFacts(A_APPROVAL_PERMISSION_NAMES.platform_a1_account_2fa_reset)}
@@ -773,7 +809,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
     },
     businessForm: {
       kind: "identity-verify",
-      subject: operatorDisplayLabel(op),
+      subject: adminIdentityFullText(identity, operatorDisplayLabel(op)),
       channels: ["视频核实", "当面核实", "回拨预留工作号"],
       ticketHint: "如 SEC-20260618-001",
     },
@@ -796,8 +832,11 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
       });
     },
   });
+  };
 
-  const resetPassword = (op: A1Operator) => openOperation({ kind: "password", account: op }, { briefKind: "security",
+  const resetPassword = (op: A1Operator) => {
+    const identity = operatorIdentity(op);
+    openOperation({ kind: "password", account: op }, { briefKind: "security",
     action: `重置密码 · ${operatorDisplayName(op)}`,
     title: "重置密码",
     detail: "",
@@ -807,7 +846,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
     confirmLabel: "确认重置密码",
     facts: (
       <Facts>
-        <Fact k="账号">{operatorDisplayLabel(op)}</Fact>
+        <Fact k="账号"><AdminIdentityInline identity={identity} fallback={operatorDisplayLabel(op)} /></Fact>
         <Fact k="登录名"><span data-mono>{op.username || "读不到"}</span></Fact>
         <Fact k="在线设备">{op.sessions} 台，确认后马上全部下线</Fact>
         <Fact k="两步验证">不变</Fact>
@@ -819,17 +858,18 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
     },
     businessForm: {
       kind: "identity-verify",
-      subject: operatorDisplayLabel(op),
+      subject: adminIdentityFullText(identity, operatorDisplayLabel(op)),
       channels: ["视频核实", "当面核实", "回拨预留工作号"],
       ticketHint: "如 SEC-20260618-001",
     },
     run: async (reason, _value, businessValue) => {
       const verify = `核验 ${businessValue?.channel ?? "—"} · ${businessValue?.verifiedAt || "—"} · 工单 ${businessValue?.ticket || "—"}`;
       await submitRequest({ kind: "password", accountId: op.id, expectedVersion: op.version, reason: `${reason}；${verify}`, operator });
-      toast(`${operatorDisplayName(op)} 密码已重置 · 临时密码只展示在当前弹窗`);
+      toast(`${adminIdentityToastText(identity, operatorDisplayName(op))} 密码已重置 · 临时密码只展示在当前弹窗`);
       return true;
     },
   });
+  };
 
   const editAccount = (op: A1Operator, form: A1UpdateAccountInput) => {
     const usernameChanged = form.username !== (op.username || "").trim().toLowerCase();
@@ -852,7 +892,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
       confirmLabel: "提交审批",
       facts: (
         <Facts>
-          <Fact k="账号">{operatorDisplayLabel(op)}</Fact>
+          <Fact k="账号"><AdminIdentityInline identity={operatorIdentity(op)} fallback={operatorDisplayLabel(op)} /></Fact>
           {usernameChanged && <Fact k="登录名"><Change from={op.username || "读不到"} to={form.username} /></Fact>}
           {form.displayName !== operatorDisplayName(op) && <Fact k="显示名"><Change from={operatorDisplayName(op)} to={form.displayName} /></Fact>}
           {(form.email ?? "") !== (op.email || "") && <Fact k="工作邮箱"><Change from={op.email || "未填写"} to={form.email || "未填写"} /></Fact>}
@@ -917,7 +957,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
       confirmLabel: "提交审批",
       facts: (
         <Facts>
-          <Fact k="账号" tone={isSelf ? "danger" : undefined}>{operatorDisplayLabel(op)}{isSelf ? "（你自己）" : ""}</Fact>
+          <Fact k="账号" tone={isSelf ? "danger" : undefined}><AdminIdentityInline identity={operatorIdentity(op)} fallback={operatorDisplayLabel(op)} />{isSelf ? "（你自己）" : ""}</Fact>
           <Fact k="角色">{roleName(restoring.current?.snapshot.roles ?? roles, op.role)}，停用后保留</Fact>
           <Fact k="状态"><Change from="已启用" to="已停用" /></Fact>
           <Fact k="在线设备">{op.sessions} 台，批准后全部下线</Fact>
@@ -968,7 +1008,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
     confirmLabel: "提交审批",
     facts: (
       <Facts>
-        <Fact k="账号">{operatorDisplayLabel(op)}</Fact>
+        <Fact k="账号"><AdminIdentityInline identity={operatorIdentity(op)} fallback={operatorDisplayLabel(op)} /></Fact>
         <Fact k="状态"><Change from="已停用" to="已启用" /></Fact>
         <Fact k="角色">{roleName(restoring.current?.snapshot.roles ?? roles, op.role)}，不变</Fact>
         <Fact k="两步验证">{op.tfa ? "已绑定，不变" : "未绑定，登录时先绑定"}</Fact>
@@ -1015,7 +1055,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
       confirmLabel: "提交审批",
       facts: (
         <Facts>
-          <Fact k="账号">{operatorDisplayLabel(op)}</Fact>
+          <Fact k="账号"><AdminIdentityInline identity={operatorIdentity(op)} fallback={operatorDisplayLabel(op)} /></Fact>
           <Fact k="在线设备">现在 {op.sessions} 台，批准时在线的全部下线</Fact>
           <Fact k="密码和两步验证">不变，可以马上重新登录</Fact>
           {approverFacts()}
@@ -1122,9 +1162,10 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
     });
   };
 
-  const createFacts = (form: A1CreateAccountInput, includeAvatar = form.role === "support") => (
+  const createFacts = (form: A1CreateAccountInputWithAlias, includeAvatar = form.role === "support") => (
     <Facts>
       <Fact k="显示名">{form.displayName}</Fact>
+      {aliasSupported && <Fact k="花名">{form.alias?.trim() || "—"}</Fact>}
       <Fact k="登录名"><span data-mono>{form.username}</span></Fact>
       <Fact k="工作邮箱">{form.email || "未填写"}</Fact>
       <Fact k="角色">{roleName(restoring.current?.snapshot.roles ?? roles, form.role)} · {permSummary(form.role ? (restoring.current?.snapshot.permissionReady ?? permissionDiffReady) ? codesOf(form.role) : null : [])}</Fact>
@@ -1132,7 +1173,8 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
     </Facts>
   );
 
-  const createAccount = (form: A1CreateAccountInput) => {
+  const createAccount = (form: A1CreateAccountInputWithAlias) => {
+    const formAlias = aliasSupported ? form.alias?.trim() : undefined;
     if (restoring.current ? restoring.current.intent.kind === "create" && restoring.current.intent.approval : governanceFrozen) {
       const definition = findHighOp("a1_account_create")!;
       openOperation({ kind: "create", form, approval: true }, { briefKind: "security",
@@ -1148,15 +1190,28 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
           check: "批准时登录名或邮箱已被占用会被拒绝；恢复期只能新建超级管理员。",
         },
         run: async (reason) => {
-          await propose(toast, {
-            action: definition.action, obj: form.username, before: "账号尚未创建",
-            after: `${form.displayName} · ${roleName(restoring.current?.snapshot.roles ?? roles, form.role)}`, type: definition.type,
-            amplifies: false, gate: { roles: [] }, gateLabel: definition.gateLabel,
-            reason, sourceDomain: "A1",
-            command: definition.buildCommand({ ...form }), target: definition.buildTarget({ ...form }),
-          });
-          setNaOpen(false);
-          setRecoveredForm(null);
+          try {
+            // TODO(alias-wire): 建号审批参数在 lib/admin/high-ops-registry.ts 支持 alias 后，由 Codex 确认透传（没填不带 alias）。
+            await propose(toast, {
+              action: definition.action, obj: form.username, before: "账号尚未创建",
+              after: `${form.displayName} · ${roleName(restoring.current?.snapshot.roles ?? roles, form.role)}`, type: definition.type,
+              amplifies: false, gate: { roles: [] }, gateLabel: definition.gateLabel,
+              reason, sourceDomain: "A1",
+              command: definition.buildCommand({ ...form }), target: definition.buildTarget({ ...form }),
+            });
+            setCreateAliasTaken(false);
+            setNaOpen(false);
+            setRecoveredForm(null);
+          } catch (error) {
+            // TODO(alias-wire): 后端返回 409 ADMIN_ALIAS_TAKEN 时回抽屉标红「花名已被使用」并保留已填内容（PRD 3.1）。
+            const backendMessage = (error as { backendMessage?: string } | null)?.backendMessage;
+            if (backendMessage === "ADMIN_ALIAS_TAKEN") {
+              setCreateAliasTaken(true);
+              ctx.closeActionConfirm?.();
+              return false;
+            }
+            throw error;
+          }
         },
       });
       return;
@@ -1176,15 +1231,29 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
         check: "登录名或邮箱已被占用、角色不可用时会提示失败；按原操作重试不会建第二个账号。",
       },
       run: async (reason) => {
-        const result = await submitRequest({ kind: "create", input: {
-          username: form.username, displayName: form.displayName, email: form.email, avatarAssetId: form.avatarAssetId,
-          avatarGender: form.avatarGender, useDefaultAvatar: form.useDefaultAvatar, role: form.role,
-        }, reason, operator });
-        setNaOpen(false);
-        setRecoveredForm(null);
-        toast(`${form.displayName} 已创建，首次登录需绑定两步验证并修改密码`);
-        if (result.kind === "create" && form.useDefaultAvatar && !result.account.avatarAssetId) toast("账号已创建，但默认头像暂缺，请在账号资料里上传头像。不要重复创建账号。");
-        return true;
+        try {
+          // TODO(alias-wire): createA1Account 的 input 在 lib/admin/a1-client.ts 加上 alias?: string 后，非空时传 alias，未填时不带该键（PRD 3.1）。
+          const result = await submitRequest({ kind: "create", input: {
+            username: form.username, displayName: form.displayName, email: form.email, avatarAssetId: form.avatarAssetId,
+            avatarGender: form.avatarGender, useDefaultAvatar: form.useDefaultAvatar, role: form.role,
+          }, reason, operator });
+          setCreateAliasTaken(false);
+          setNaOpen(false);
+          setRecoveredForm(null);
+          const createdName = formAlias ? `${form.displayName} · ${formAlias}` : form.displayName;
+          toast(`${createdName} 已创建，首次登录需绑定两步验证并修改密码`);
+          if (result.kind === "create" && form.useDefaultAvatar && !result.account.avatarAssetId) toast("账号已创建，但默认头像暂缺，请在账号资料里上传头像。不要重复创建账号。");
+          return true;
+        } catch (error) {
+          // TODO(alias-wire): 后端返回 409 ADMIN_ALIAS_TAKEN 时关闭确认框，抽屉保留已填内容并在花名字段下提示「花名已被使用」（PRD 3.1）。
+          const backendMessage = (error as { backendMessage?: string } | null)?.backendMessage;
+          if (backendMessage === "ADMIN_ALIAS_TAKEN") {
+            setCreateAliasTaken(true);
+            ctx.closeActionConfirm?.();
+            return false;
+          }
+          throw error;
+        }
       },
     });
   };
@@ -1238,7 +1307,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
       confirmLabel: "确认让这台设备下线",
       facts: (
         <Facts>
-          <Fact k="账号">{operatorDisplayLabel(target)}</Fact>
+          <Fact k="账号"><AdminIdentityInline identity={operatorIdentity(target)} fallback={operatorDisplayLabel(target)} /></Fact>
           <Fact k="设备">{session?.device || "未知设备"}</Fact>
           <Fact k="IP"><span data-mono>{session?.ipAddress || "读不到"}</span></Fact>
           <Fact k="最近活动">{minuteText(session?.lastSeenAt)}</Fact>
@@ -1257,7 +1326,122 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
     });
   };
 
-  // 每个账号能做的事：行尾菜单和详情抽屉用同一份，按钮上写明为什么不能做。
+  const changeAliasBlockReason = (op: A1Operator) => {
+    if (!canChangeAlias) return "需要超级管理员和账号管理权限";
+    if (mutatingAction) return "正在提交，请稍候";
+    if (!overviewReady) return errorMessage(new Error("A1_FRESH_OVERVIEW_REQUIRED"));
+    const pending = pendingFor({ kind: "password", account: op });
+    if (pending) {
+      return pending.ticket?.status === "pending"
+        ? "这个账号有待审批的操作，审批结束后才能改"
+        : errorMessage(new Error("A1_ORIGINAL_OPERATION_PENDING"));
+    }
+    if (aliasPendingFor(op.id)) return errorMessage(new Error("A1_ORIGINAL_OPERATION_PENDING"));
+    return null;
+  };
+
+  /**
+   * 改花名／设置花名确认框（EX-21、OP-12、OP-18、OP-19、OP-64、OP-93、OP-97）：
+   * 直接在确认框里填，不放理由框、不走审批；当前花名（没有写「—」）和新花名并排，新值留空。
+   */
+  const openRenameAlias = (op: A1OperatorWithAlias, replayRecord?: AliasPendingPlaceholder) => {
+    const isReplay = Boolean(replayRecord);
+    const initialHasAlias = Boolean(replayRecord ? replayRecord.expectedAlias : op.alias?.trim());
+    const buildAliasConfirmReq = (
+      latestOp: A1OperatorWithAlias,
+      overrides?: Partial<A4ActionConfirmReq>,
+    ): A4ActionConfirmReq => {
+      const currentAlias = replayRecord ? replayRecord.expectedAlias : (latestOp.alias?.trim() || null);
+      const hasAlias = Boolean(currentAlias);
+      const req: A4ActionConfirmReq = {
+        briefKind: "security",
+        action: "修改账号花名",
+        title: isReplay ? (initialHasAlias ? "重试改花名" : "重试设置花名") : (hasAlias ? "改花名" : "设置花名"),
+        detail: "",
+        icon: "sliders",
+        requireReason: false,
+        amplifies: false,
+        effect: directTag(),
+        confirmLabel: hasAlias ? "确认改花名" : "确认设置花名",
+        facts: (
+          <Facts>
+            <Fact k="账号">
+              <AdminIdentityInline identity={operatorIdentity(latestOp)} fallback={operatorDisplayLabel(latestOp)} />
+            </Fact>
+          </Facts>
+        ),
+        statedBrief: {
+          impact: "确认后立即生效，不影响登录。",
+          check: "花名只在后台显示，不能与其他账号重名；设过以后只能改，不能清空。",
+        },
+        edit: {
+          kind: "text",
+          currentLabel: "当前花名",
+          current: currentAlias ?? "",
+          displayCurrent: currentAlias ?? "—",
+          initialValue: replayRecord?.newAlias ?? "",
+          label: "新花名",
+          placeholder: "输入新花名",
+          hint: "1–8 个字，只能用中文、英文字母和数字",
+          disallowCurrent: hasAlias,
+          liveValidate: true,
+          emptyMessage: "请填写花名",
+          sameMessage: "新花名和当前花名相同，没有改动",
+          validate: (value) => aliasFormatError(value, true),
+          submitEditValue: true,
+        },
+        content: isReplay ? <p className="a1-help">按原内容重发，不会重复执行。</p> : undefined,
+        inputsFrozen: isReplay,
+        getPendingReason: isReplay ? () => "" : undefined,
+        getPendingRecovery: isReplay && replayRecord ? () => ({
+          expiresAt: replayRecord.expiresAt,
+          blockedReason: replayRecord.expiresAt <= Date.now()
+            ? RETRY_EXPIRED_TEXT
+            : !canChangeAlias
+              ? "需要超级管理员和账号管理权限"
+              : undefined,
+          replayLabel: "按原操作重试",
+        }) : undefined,
+        run: async (_reason, newValue) => {
+          const nextAlias = (replayRecord?.newAlias ?? newValue ?? "").trim();
+          const formatErr = aliasFormatError(nextAlias, true);
+          if (formatErr) throw new Error(formatErr);
+          const showStaleConflict = () => {
+            openActionConfirm(buildAliasConfirmReq(latestOp, {
+              inputsFrozen: true,
+              buttonDisabledReason: "请先加载最新",
+              blockedReason: (
+                <ConflictBar
+                  message="花名已被其他人修改"
+                  onRead={async () => {
+                    const refreshed = await refreshOverview(true);
+                    const updated = refreshed?.operators.find((item) => item.id === latestOp.id) as A1OperatorWithAlias | undefined;
+                    if (!updated) throw new Error("ACCOUNT_VERSION_STALE");
+                    // 不改 formKey：弹窗保持挂载，当前花名与账号事实刷新为最新，保留用户输入的新花名（OP-97）。
+                    openActionConfirm(buildAliasConfirmReq(updated));
+                  }}
+                />
+              ),
+            }));
+          };
+          // TODO(alias-wire): 接入 PATCH /api/admin/platform/accounts/{accountId}/alias（带 expectedAlias 与 Idempotency-Key，PRD 3.2、7.2）：
+          // 1. 发出前持久化原操作（命令号、账号、expectedAlias、newAlias、操作人、提交时间），存不了就不发；
+          // 2. 409 ADMIN_ALIAS_TAKEN -> 抛出「花名已被使用」（框不关，保留用户输入）；
+          // 3. 409 ADMIN_ALIAS_STALE -> 调用 showStaleConflict() 并 return false；
+          // 4. 409 OBJECT_LOCKED_BY_A2 -> 抛出「这个账号有待审批的操作，审批结束后才能改」；
+          // 5. 断网 / 超时 / 5xx -> 写入 A1 待确认条（只给「按原操作重试」），冻结该账号其余操作；
+          // 6. 成功 -> 首次 toast(`花名已改为 ${nextAlias}`, "success")，重试 toast(`原操作已成功：花名已改为 ${nextAlias}`, "success")，重读 A1 列表；改本人时同时重读会话更新顶栏；重读失败时待确认条只给「刷新」不再重发。
+          void showStaleConflict;
+          throw new Error("改花名接口尚未接入（等待逻辑接线）。");
+        },
+        ...overrides,
+      };
+      return req;
+    };
+    openActionConfirm(buildAliasConfirmReq(op));
+  };
+
+  // 每个账号能做的事：行尾菜单和详情抽屉用同一份（改花名只放在详情里，不放进行菜单和编辑资料），按钮上写明为什么不能做。
   const busyReason = mutatingAction ? "正在提交，请稍候" : !overviewReady ? errorMessage(new Error("A1_FRESH_OVERVIEW_REQUIRED")) : null;
   const accountActions = (op: A1Operator): A1AccountAction[] => {
     const enabled = op.status === "enabled";
@@ -1279,8 +1463,29 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
       );
     }
     const pending = pendingFor({ kind: "password", account: op });
+    const aliasPending = aliasPendingFor(op.id);
+    const lockReason = pending
+      ? pending.ticket?.status === "pending" ? "已提交，等待审批后执行" : errorMessage(new Error("A1_ORIGINAL_OPERATION_PENDING"))
+      : aliasPending ? errorMessage(new Error("A1_ORIGINAL_OPERATION_PENDING")) : null;
     return list.filter(action => action.key !== "role" || canChangeRole)
-      .map(action => ({ ...action, disabledReason: action.disabledReason ?? (pending ? pending.ticket?.status === "pending" ? "已提交，等待审批后执行" : errorMessage(new Error("A1_ORIGINAL_OPERATION_PENDING")) : null) }));
+      .map(action => ({ ...action, disabledReason: action.disabledReason ?? lockReason }));
+  };
+  /** 详情抽屉的账号操作：支持花名时在「编辑资料」后放单独的「改花名／设置花名」入口（PRD 3.2）。 */
+  const detailActions = (op: A1OperatorWithAlias): A1AccountAction[] => {
+    const base = accountActions(op);
+    if (!aliasSupported) return base;
+    const hasAlias = Boolean(op.alias?.trim());
+    const aliasEntry: A1AccountAction = {
+      key: "alias",
+      label: hasAlias ? "改花名" : "设置花名",
+      verb: hasAlias ? "改花名" : "设置花名",
+      icon: Tag,
+      mode: "direct",
+      impact: "只在后台显示，确认后立即生效，不影响登录",
+      disabledReason: changeAliasBlockReason(op),
+      onSelect: () => openRenameAlias(op),
+    };
+    return [base[0], aliasEntry, ...base.slice(1)];
   };
   /** 账号行上的「等批准」标记：和操作菜单的「已提交，等待审批后执行」用同一个判断。 */
   const PENDING_KIND: Partial<Record<A1Intent["kind"], string>> = { profile: "资料修改", role: "改角色", "2fa": "重置两步验证", disable: "停用", enable: "启用", logout: "撤销全部登录" };
@@ -1412,13 +1617,13 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
       key: record.commandKey,
       name,
       change: request.kind === "proposal"
-        ? intent.kind === "logout" ? <>{operatorDisplayLabel(intent.account)} · <Change from={`${intent.account.sessions} 台在线`} to="全部下线" /></>
-          : intent.kind === "disable" ? <>{operatorDisplayLabel(intent.account)} · <Change from="已启用" to="已停用" /></>
-          : intent.kind === "enable" ? <>{operatorDisplayLabel(intent.account)} · <Change from="已停用" to="已启用" /></>
+        ? intent.kind === "logout" ? <><AdminIdentityInline identity={operatorIdentity(intent.account)} fallback={operatorDisplayLabel(intent.account)} /> · <Change from={`${intent.account.sessions} 台在线`} to="全部下线" /></>
+          : intent.kind === "disable" ? <><AdminIdentityInline identity={operatorIdentity(intent.account)} fallback={operatorDisplayLabel(intent.account)} /> · <Change from="已启用" to="已停用" /></>
+          : intent.kind === "enable" ? <><AdminIdentityInline identity={operatorIdentity(intent.account)} fallback={operatorDisplayLabel(intent.account)} /> · <Change from="已停用" to="已启用" /></>
           : intent.kind === "create" ? <><span data-mono>{intent.form.username}</span> · <Change from={request.input.beforeValue} to={request.input.afterValue} /></>
-          : <>{"account" in intent ? `${operatorDisplayLabel(intent.account)} · ` : ""}<Change from={request.input.beforeValue} to={request.input.afterValue} /></>
+          : <>{"account" in intent ? <><AdminIdentityInline identity={operatorIdentity(intent.account)} fallback={operatorDisplayLabel(intent.account)} /> · </> : ""}<Change from={request.input.beforeValue} to={request.input.afterValue} /></>
         : intent.kind === "create" ? <>{intent.form.displayName} · <span data-mono>{intent.form.username}</span> · {roleName(record.snapshot.roles, intent.form.role)} · {intent.form.email || "未填邮箱"}</>
-        : intent.kind === "permission" ? `${intent.draft.code} · ${intent.draft.name}` : operatorDisplayLabel(intent.account),
+        : intent.kind === "permission" ? `${intent.draft.code} · ${intent.draft.name}` : <AdminIdentityInline identity={operatorIdentity(intent.account)} fallback={operatorDisplayLabel(intent.account)} />,
       submittedAt: record.createdAt,
       note: replayRejection ? `后台已拒绝重试，请先核实原操作。${expired ? RETRY_EXPIRED_TEXT : ""}` : expired ? RETRY_EXPIRED_TEXT
         : record.ticket?.status === "pending" ? undefined : record.received ? "请查询原操作，核对当前业务记录。"
@@ -1438,7 +1643,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
     const intent = record.intent;
     recoveryRows.push({
       key: record.commandKey, name: PROPOSAL_NAME[intent.kind] ?? (intent.kind === "permission" ? "登记新权限" : intent.kind === "password" ? "重置密码" : intent.kind === "session" ? "让这台设备下线" : "新建账号"),
-      change: intent.kind === "create" ? intent.form.username : "account" in intent ? operatorDisplayLabel(intent.account) : intent.draft.code,
+      change: intent.kind === "create" ? intent.form.username : "account" in intent ? <AdminIdentityInline identity={operatorIdentity(intent.account)} fallback={operatorDisplayLabel(intent.account)} /> : intent.draft.code,
       submittedAt: record.createdAt, tag: <StatusTag tone="neutral">未执行</StatusTag>,
       actions: <Button size="sm" disabledReason={recoveredDraftBlock(record)} onClick={() => openRecoveredDraft(record)}>重新确认</Button>,
     });
@@ -1519,10 +1724,61 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
       </>,
     });
   }
+  // TODO(alias-wire): 待改花名接入 a1PendingCommands 后，此处改为从持久化记录渲染（PRD 3.2：只给「按原操作重试」，重读失败只给「刷新」）。
+  for (const record of aliasPendingRecords) {
+    const expired = record.expiresAt <= Date.now();
+    const name = record.expectedAlias ? "改花名" : "设置花名";
+    const retryBlock = !canChangeAlias ? "需要超级管理员和账号管理权限" : mutatingAction ? "正在提交，请稍候" : undefined;
+    recoveryRows.push({
+      key: record.commandKey,
+      name,
+      change: (
+        <>
+          <AdminIdentityInline identity={operatorIdentity(record.account)} fallback={operatorDisplayLabel(record.account)} />
+          {" · "}
+          <Change from={record.expectedAlias ?? "—"} to={record.newAlias} />
+        </>
+      ),
+      submittedAt: record.createdAt,
+      note: record.readbackFailed
+        ? `原操作已成功：花名已改为 ${record.newAlias}，但最新列表没读到。点「刷新」更新，不要重发。`
+        : record.replayRejection
+          ? `后台已拒绝重试，请先核实原操作。${expired ? RETRY_EXPIRED_TEXT : ""}`
+          : expired
+            ? RETRY_EXPIRED_TEXT
+            : retryBlock ?? "按原操作重试会重新发送一次。",
+      tag: record.readbackFailed
+        ? <StatusTag tone="ok">已生效</StatusTag>
+        : expired
+          ? expiredTag(RETRY_EXPIRED_TEXT)
+          : unknownTag("direct", retryBlock ?? "提交时没收到确定结果，可能已经生效。24 小时内可以按原操作重试，不会重复执行。"),
+      actions: record.readbackFailed ? (
+        <Button size="sm" onClick={() => void refreshOverview(true)}>刷新</Button>
+      ) : (
+        <>
+          {!expired && !record.replayRejection && (
+            <Button size="sm" disabledReason={retryBlock} onClick={() => openRenameAlias(record.account, record)}>按原操作重试</Button>
+          )}
+          {record.replayRejection && (
+            <Button
+              size="sm"
+              onClick={() => confirmLocalRelease(record, name, () => {
+                setAliasPendingRecords((list) => list.filter((item) => item.commandKey !== record.commandKey));
+                return true;
+              })}
+            >
+              核实后解除
+            </Button>
+          )}
+        </>
+      ),
+    });
+  }
+  const aliasReadbackCount = aliasPendingRecords.filter((record) => record.readbackFailed).length;
   const pendingCount = recoveryRows.filter(row => recoveryOperations.some(record => record.commandKey === row.key && record.ticket?.status === "pending")).length;
-  const unknownCount = recoveryRows.length - pendingCount - availableDrafts.length - permissionVerifications.length;
-  // 原操作未执行（留作草稿）、权限已登记（只差核对能不能看到）都已有结论，和其他页的恢复条一样算「已有结论」。
-  const recovery = <><A1RecoveryNotice title={recoveryTitle(unknownCount, pendingCount, availableDrafts.length + permissionVerifications.length)} rows={recoveryRows} />
+  const unknownCount = recoveryRows.length - pendingCount - availableDrafts.length - permissionVerifications.length - aliasReadbackCount;
+  // 原操作未执行（留作草稿）、权限已登记（只差核对能不能看到）、改花名已生效待刷新都已有结论，和其他页的恢复条一样算「已有结论」。
+  const recovery = <><A1RecoveryNotice title={recoveryTitle(unknownCount, pendingCount, availableDrafts.length + permissionVerifications.length + aliasReadbackCount)} rows={recoveryRows} />
     {avatarRecovery !== null && <AvatarRecoveryModal target={avatarRecovery} onClose={() => setAvatarRecovery(null)} />}{qualificationTarget && <SupportQualificationEditor adminId={qualificationTarget.id} kind={qualificationTarget.kind} writeBlockedReason={!overviewReady ? errorMessage(new Error("A1_FRESH_OVERVIEW_REQUIRED")) : governanceFrozen ? "有效的超级管理员不足 2 人，暂时不能改资格" : undefined} onClose={() => setQualificationTarget(null)} onChanged={() => void refreshOverview(true)} />}</>;
 
   if (loading && !overview) {
@@ -1575,7 +1831,8 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
             ? { state: "ok" as const, text: "后台账号安全正常，有效的超级管理员正好 2 人", hint: "再停用或降级一位会被拦下。" }
             : { state: "ok" as const, text: `后台账号安全正常：有效的超级管理员 ${effectiveSupers} 人，启用账号都已绑定两步验证`, hint: undefined };
 
-  const detailIndex = detailAccount ? pageRows.findIndex((row) => row.id === detailAccount.id) : -1;
+  const activeDetailAccount = detailAccount ? operators.find((op) => op.id === detailAccount.id) ?? detailAccount : null;
+  const detailIndex = activeDetailAccount ? pageRows.findIndex((row) => row.id === activeDetailAccount.id) : -1;
   const roleCodesOf = (op: A1Operator) => permissionDiffReady ? codesOf(op.role) : null;
 
   return (
@@ -1648,7 +1905,25 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
             { key: "unbound", label: "启用但未绑定两步验证", value: unboundOps.length, text: `${unboundOps.length} 个`, tone: "warn", onSelect: () => pickFilter("unbound") },
             { key: "disabled", label: "已停用", value: disabledOps.length, text: `${disabledOps.length} 个`, tone: "done", onSelect: () => pickFilter("disabled") },
           ]} emptyText="暂无运营账号" />
-          {filter !== "all" && <span className="a1-filter-note">只看{FILTER_TEXT[filter]} · {listed.length} 个<Button size="sm" variant="ghost" onClick={() => { setFilter("all"); setPage(0); }}>显示全部</Button></span>}
+          {aliasSupported && (
+            <div className="a1-search">
+              <Search size={14} className="a1-search-icon" aria-hidden />
+              <Input
+                type="search"
+                className="a1-search-input"
+                aria-label="搜索显示名、花名或登录名"
+                placeholder="搜索显示名、花名或登录名"
+                value={searchQuery}
+                onChange={(e) => { setSearchQuery(e.target.value); setPage(0); }}
+              />
+            </div>
+          )}
+          {(filter !== "all" || Boolean(trimmedSearch)) && (!aliasSupported || listed.length > 0) && (
+            <span className="a1-filter-note">
+              {filter !== "all" ? `只看${FILTER_TEXT[filter]} · ${listed.length} 个` : `找到 ${listed.length} 个账号`}
+              <Button size="sm" variant="ghost" onClick={clearListFilters}>{aliasSupported ? "清除筛选" : "显示全部"}</Button>
+            </span>
+          )}
         </div>
         {permissionDiffError && (
           <div className="a1-inset"><Notice tone="warn" title="角色权限没有读到，暂时不能改角色" action={<Button size="sm" onClick={() => void refreshOverview(true)}>重试</Button>}>{permissionDiffError.replace(/。$/, "")}。其他账号操作不受影响。</Notice></div>
@@ -1658,12 +1933,17 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
           <tbody>
             {pageRows.map((op) => {
               const self = currentAdminId !== null && operatorAccountId(op.id) === currentAdminId;
+              const identity = operatorIdentity(op);
               return (
-                <Tr key={op.id} selected={detailAccount?.id === op.id} onOpen={() => setDetailAccount(op)} aria-label={`查看账号详情 ${operatorDisplayName(op)}`}>
+                <Tr key={op.id} selected={activeDetailAccount?.id === op.id} onOpen={() => setDetailAccount(op)} aria-label={`查看账号详情 ${adminIdentityFullText(identity, operatorDisplayName(op))}`}>
                   <Td>
                     <span className="a1-who">
                       <SupportAvatar name={operatorDisplayName(op)} path={op.avatarAssetId?`/api/admin/platform/accounts/${op.id}/avatar`:undefined} version={op.avatarVersion??undefined}/>
-                      <Cell main={<>{operatorDisplayName(op)}{self && <span className="a1-self">你</span>}</>} sub={<span data-mono>{op.username || "登录名读不到"}</span>} title={operatorDisplayLabel(op)} />
+                      <AdminIdentityCell
+                        identity={identity}
+                        after={self ? <span className="a1-self">你</span> : undefined}
+                        fallback={<Cell main={<>{operatorDisplayName(op)}{self && <span className="a1-self">你</span>}</>} sub={<span data-mono>{op.username || "登录名读不到"}</span>} title={operatorDisplayLabel(op)} />}
+                      />
                     </span>
                   </Td>
                   <Td><Cell main={roleName(restoring.current?.snapshot.roles ?? roles, op.role)} sub={permissionDiffReady ? permSummary(codesOf(op.role)) : undefined} /></Td>
@@ -1671,11 +1951,20 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
                   <Td><Cell main={<span className="a1-status">{op.status === "enabled" ? "已启用" : <StatusTag tone="done">已停用</StatusTag>}{pendingTag(op)}</span>} sub={op.credentialDeliveryStatus === "PASSWORD_CHANGE_REQUIRED" ? credentialStatusText(op.credentialDeliveryStatus) : undefined} /></Td>
                   <Td align="right"><Cell num main={<AccountListTime value={op.lastLogin} />} /></Td>
                   <Td align="right"><span className="a1-sessions-count" data-empty={op.sessions > 0 ? undefined : ""}>{op.sessions > 0 ? `${op.sessions.toLocaleString("en-US")} 台` : "无"}</span></Td>
-                  <Td sticky="end" data-fit=""><MoreMenu label={`账号操作 ${operatorDisplayLabel(op)}`} items={menuItems(op)} /></Td>
+                  <Td sticky="end" data-fit=""><MoreMenu label={`账号操作 ${adminIdentityFullText(identity, operatorDisplayLabel(op))}`} items={menuItems(op)} /></Td>
                 </Tr>
               );
             })}
-            {!pageRows.length && <TableMessage columns={7}>{filter === "all" ? "暂无运营账号" : `没有${FILTER_TEXT[filter]}的账号`}</TableMessage>}
+            {!pageRows.length && (
+              <TableMessage columns={7}>
+                {aliasSupported && (filter !== "all" || Boolean(trimmedSearch)) ? (
+                  <span className="a1-empty-filter">
+                    <span>没有符合条件的账号</span>
+                    <Button size="sm" variant="ghost" onClick={clearListFilters}>清除筛选</Button>
+                  </span>
+                ) : filter === "all" ? "暂无运营账号" : `没有${FILTER_TEXT[filter]}的账号`}
+              </TableMessage>
+            )}
           </tbody>
         </Table>
         {listed.length > 0 && <Pager label="运营账号" total={listed.length} page={safePage + 1} pageSize={perPage} sizes={[10, 20, 50]} onPage={(next) => setPage(next - 1)} onPageSize={(size) => { setPerPage(size); setPage(0); }} />}
@@ -1728,34 +2017,37 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
           codesByRole={permissionDiffReady ? permissionCodesByRole : null}
           recoveryMode={governanceFrozen}
           disabled={!!mutatingAction}
+          aliasSupported={aliasSupported}
+          aliasTakenError={createAliasTaken}
+          onClearAliasTaken={() => setCreateAliasTaken(false)}
           initialForm={recoveredForm?.kind === "create" ? recoveredForm.form : undefined}
           originalCommandKey={recoveredForm?.kind === "create" ? recoveredForm.commandKey : undefined}
-          onClose={() => { setNaOpen(false); setRecoveredForm(null); }}
+          onClose={() => { setNaOpen(false); setRecoveredForm(null); setCreateAliasTaken(false); }}
           onSubmit={createAccount}
         />
       )}
-      {detailAccount && (
+      {activeDetailAccount && (
         <AccountDetailDrawer
-          account={detailAccount}
+          account={activeDetailAccount}
           roles={roles}
-          roleCodes={roleCodesOf(detailAccount)}
-          materialPermissionCodes={permissionDiffReady ? permissionCodesByRole[detailAccount.role] ?? [] : null}
-          isSelf={currentAdminId !== null && operatorAccountId(detailAccount.id) === currentAdminId}
-          sessionRevokeBlockReason={busyReason ?? forceLogoutBlockReason(detailAccount)}
-          editBlockReason={profileEditBlockReason}
-          actions={accountActions(detailAccount)}
+          roleCodes={roleCodesOf(activeDetailAccount)}
+          materialPermissionCodes={permissionDiffReady ? permissionCodesByRole[activeDetailAccount.role] ?? [] : null}
+          isSelf={currentAdminId !== null && operatorAccountId(activeDetailAccount.id) === currentAdminId}
+          sessionRevokeBlockReason={busyReason ?? (aliasPendingFor(activeDetailAccount.id) ? errorMessage(new Error("A1_ORIGINAL_OPERATION_PENDING")) : forceLogoutBlockReason(activeDetailAccount))}
+          editBlockReason={profileEditBlockReason ?? (aliasPendingFor(activeDetailAccount.id) ? errorMessage(new Error("A1_ORIGINAL_OPERATION_PENDING")) : null)}
+          actions={detailActions(activeDetailAccount)}
           busy={Boolean(mutatingAction)}
           nav={detailIndex >= 0 ? {
             hasPrev: detailIndex > 0, hasNext: detailIndex < pageRows.length - 1,
-            onPrev: () => setDetailAccount(pageRows[detailIndex - 1] ?? detailAccount),
-            onNext: () => setDetailAccount(pageRows[detailIndex + 1] ?? detailAccount),
+            onPrev: () => setDetailAccount(pageRows[detailIndex - 1] ?? activeDetailAccount),
+            onNext: () => setDetailAccount(pageRows[detailIndex + 1] ?? activeDetailAccount),
           } : undefined}
           onClose={() => setDetailAccount(null)}
           onEdit={() => {
-            setEditAccountTarget(detailAccount);
+            setEditAccountTarget(activeDetailAccount);
             setDetailAccount(null);
           }}
-          onRevokeSession={(sessionId) => revokeOneSession(detailAccount, sessionId)}
+          onRevokeSession={(sessionId) => revokeOneSession(activeDetailAccount, sessionId)}
         />
       )}
       {editAccountTarget && (

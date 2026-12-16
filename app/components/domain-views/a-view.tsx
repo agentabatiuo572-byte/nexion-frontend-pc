@@ -126,6 +126,8 @@ export function ADomainView({ meta }: { meta: DomainViewMeta }) {
           businessForm={actionConfirmReq.businessForm}
           reasonMin={actionConfirmReq.reasonMin}
           reasonMax={actionConfirmReq.reasonMax}
+          requireReason={actionConfirmReq.requireReason}
+          inputsFrozen={actionConfirmReq.inputsFrozen}
           effect={actionConfirmReq.effect}
           confirmLabel={actionConfirmReq.confirmLabel}
           confirmTone={actionConfirmReq.confirmTone}

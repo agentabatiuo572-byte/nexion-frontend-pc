@@ -548,6 +548,9 @@ function SessionShell({ sessionKey, hidden, narrow, zoneKey, tabs, children }: {
         <TopBar
           role={role}
           operator={operator}
+          username={session?.username}
+          // TODO(alias-wire): 接 lib/store/admin-auth.ts 的 session.alias（登录会话回包）
+          alias={(session as (typeof session & { alias?: string | null }) | null)?.alias}
           domains={domains}
           authorities={authorities}
           servicePending={servicePending}
