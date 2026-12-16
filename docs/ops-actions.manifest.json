@@ -74,6 +74,7 @@
     "I4": ["OPS-I-04", "OPS-I-08"],
     "I5": ["OPS-I-05", "OPS-I-10", "OPS-I-19"],
     "I6": ["OPS-I-06", "OPS-I-07"],
+    "I9": ["OPS-I-22"],
     "J1": ["OPS-J-01"],
     "J2": ["OPS-J-02", "OPS-J-07"],
     "J3": ["OPS-J-03", "OPS-J-08"],
@@ -2688,6 +2689,17 @@
         }
       ],
       "note": "B154：params 恰好 min/max/expectedRevision，target I/learning_reward_range/active；结果未知按 OP-93 甲档先按原 key 查原票，明确 404 才按原操作重试。"
+    },
+    {
+      "id": "OPS-I-22",
+      "domain": "I",
+      "object": "重要消息弹窗模板(I9)",
+      "action": "整套保存、启用、停用；查无原操作后按原内容重试",
+      "status": "built",
+      "view": "i-tabs/i9-important-notices.tsx",
+      "batch": "B303",
+      "restActions": ["saveNoticeTemplate", "replayNoticeCommand"],
+      "note": "整套 PUT 带版本和理由，成功后读回；版本冲突由操作者刷新核对。结果未知锁定本套，先查本人回执，明确查无且未过 24 小时才可原样重试。"
     },
     {
       "id": "OPS-I-13",

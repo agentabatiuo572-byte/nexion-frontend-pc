@@ -112,7 +112,7 @@ function navPreview(tree: readonly A7MenuTreeNode[]) {
   }
   // 预览模拟拥有全部菜单和对应读取权限的账号。
   const domains = resolveVisibleDomains({ role: "super", menuCodes: codes, menuNodes: nodes,
-    authorities: ["service_m1_read", "overview_b5_read", "bi_l5_read", "finance_d1_read", "finance_d2_read", "finance_d5_read", "finance_d7_read", H6_PERMISSIONS.read],
+    authorities: ["service_m1_read", "overview_b5_read", "bi_l5_read", "finance_d1_read", "finance_d2_read", "finance_d5_read", "finance_d7_read", H6_PERMISSIONS.read, "content_i9_read"],
   });
   const shownPages = new Set<string>();
   const shownDomains = new Set<string>();

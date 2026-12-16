@@ -4,6 +4,8 @@ import { explicitRejectionCode } from "@/lib/admin/explicit-rejection";
 import type { M4FaqCommand } from "./m4-faq-command";
 import { m4FaqCommandOrigin } from "./m4-faq-command";
 import type { M5Command } from "./m5-command";
+import type { SupportImTool } from "./support-im";
+import { readSupportImPair } from "./support-im-pair";
 import { formatBusinessTimeFull, parseBusinessTime } from "@/lib/admin/business-time";
 import { compareM3Messages } from "./m3-message-order";
 import { currentAdminOperator } from "@/lib/admin/current-operator";
@@ -477,6 +479,9 @@ export type MSupportAgent = {
   assignedUserCount: number;
   avatarAssetId?: string;
   avatarVersion?: number;
+  imTool: SupportImTool | null;
+  imLink: string | null;
+  imEditable: boolean;
   version: number;
   updatedAt?: string;
 };
@@ -1512,7 +1517,9 @@ function supportServiceType(value: string): MSupportServiceType | null {
 }
 
 function adaptSupportAgent(row: Record<string, unknown>): MSupportAgent {
-  if (!Number.isSafeInteger(row.adminId) || Number(row.adminId) <= 0
+  const im = readSupportImPair(row);
+  if (!im || typeof row.imEditable !== "boolean"
+    || !Number.isSafeInteger(row.adminId) || Number(row.adminId) <= 0
     || row.id !== String(row.adminId)
     || typeof row.name !== "string" || !row.name.trim()
     || typeof row.assignmentEligible !== "boolean"
@@ -1536,6 +1543,8 @@ function adaptSupportAgent(row: Record<string, unknown>): MSupportAgent {
         ? "DEDICATED"
         : "GENERAL";
   return {
+    ...im,
+    imEditable: row.imEditable,
     id: str(row.id, adminId ? `agent-${adminId}` : agentIdForName(name)),
     adminId,
     name,
@@ -1761,7 +1770,10 @@ export async function sendM5Command(command: M5Command, commandKey: string): Pro
     const expectedCap = input.maxConcurrentUnlimited === true ? null : input.maxConcurrent;
     if (result.adminId !== command.profile.adminId || result.version !== command.profile.version + 1
       || result.maxConcurrent !== expectedCap || result.enabled !== input.enabled || result.transferable !== input.transferable || result.busy !== input.busy
-      || JSON.stringify(result.tags) !== JSON.stringify(input.tags)) throw new Error("M5_SESSION_TEMPLATE_PROTOCOL_INVALID");
+      || JSON.stringify(result.tags) !== JSON.stringify(input.tags)
+      || (Object.hasOwn(input, "imTool") && (result.imTool !== input.imTool || result.imLink !== input.imLink))) {
+      throw new Error("M5_PROFILE_RECEIPT_INVALID");
+    }
   } else if (command.request.path.includes("/categories/")) {
     if (result.type !== "advisor" || result.enabled !== input.enabled) throw new Error("M5_SESSION_TEMPLATE_PROTOCOL_INVALID");
   } else if (command.request.path.includes("/advisor-policy/")) {

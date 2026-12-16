@@ -29,6 +29,19 @@ export const ADMIN_ERROR_MESSAGES: Record<string, string> = {
   USER_PRESENCE_FILTER_INVALID: "在线状态有误，请重新选择后查询。",
   C1_SPONSOR_STORAGE_UNAVAILABLE: "浏览器存不下这次操作，本次没有发送。请检查存储设置后重试。",
   APP_TEXT_CHINESE_NOT_ALLOWED: "显示给 App 用户的文字不能包含中文，请改成英文",
+  IMPORTANT_NOTICE_TEMPLATE_INVALID: "这套模板有内容不符合规则，本次没有保存。请检查标出的项目。",
+  IMPORTANT_NOTICE_TEMPLATE_STALE_VERSION: "这套模板刚被别人改过，本次没有保存。请加载最新内容后核对。",
+  IMPORTANT_NOTICE_TEMPLATE_NOT_FOUND: "找不到这套模板，请刷新列表。",
+  I9_RESPONSE_INVALID: "收到的数据不完整，已停止显示。",
+  I9_COMMAND_STORAGE_UNAVAILABLE: "浏览器没能记下这次操作，本次没有发送。请允许本站保存数据后重试。",
+  I9_RESULT_UNKNOWN: "结果尚未确认，请先查询原操作，不要重复提交。",
+  I9_COMMAND_MISMATCH: "这次内容和原操作不同，没有按这次内容保存。请先查询原操作。",
+  I9_COMMAND_REJECTED: "原操作没有保存，请核对内容后重新确认。",
+  I9_NOT_EXECUTED: "原操作未执行，请核对内容后重新确认。",
+  ADMIN_REQUIRED: "登录身份未确认，请重新登录。",
+  COMMAND_ROUTE_NOT_FOUND: "暂时无法查询原操作，原记录继续保留。请联系值班人员。",
+  COMMAND_METHOD_NOT_ALLOWED: "暂时无法查询原操作，原记录继续保留。请联系值班人员。",
+  COMMAND_BACKEND_UNAVAILABLE: "暂时无法查询原操作，原记录继续保留。请稍后重试。",
   NOTIFICATION_CAMPAIGN_COPY_NOT_SAVED: "通知草稿的写入结果未确认，请保留原内容重试，系统会沿用原操作编号。",
   PLATFORM_OPERATING_LANGUAGES_NOT_SAVED: "其他设置已保存，但发布必填语言没有按你的选择保存；请刷新后核对，再重新保存。",
   SESSION_TEMPLATE_I18N_ENGLISH_PUBLICATION_REQUIRED: "对应的词条还没发布。请先到「多语言与课程」发布这条话术或模板的词条，词条英文要与正文一致，再回来发布。",
@@ -3011,6 +3024,9 @@ export const ADMIN_ERROR_MESSAGES: Record<string, string> = {
   SUPPORT_AGENT_EXPECTED_VERSION_REQUIRED: "接待配置缺少有效版本，请重新加载客服名册后再改。",
   SUPPORT_AGENT_POSITION_TOO_LONG: "客服职务文字超过 64 字，请核对原接待资料。",
   SUPPORT_AGENT_PROFILE_VERSION_CONFLICT: "这位客服的接待设置已被修改，请重新加载客服名册后核对。",
+  SUPPORT_AGENT_IM_LINK_INVALID: "IM 链接格式不对，请按所选工具的格式填写。",
+  SUPPORT_AGENT_IM_FORBIDDEN: "你不能修改这位客服的 IM 工具和链接，请刷新名册核对。",
+  M5_PROFILE_RECEIPT_INVALID: "客服接待设置的保存结果尚未确认，请按原操作重试。",
   SUPPORT_SEAT_ASSIGNMENT_FORBIDDEN: "当前账号不能修改这位客服的接待设置，请核对负责组和管理资格。",
   SUPPORT_SEAT_ASSIGNMENT_SELF_FORBIDDEN: "客服主管不能修改自己的接待设置，请由超级管理员处理。",
   SUPPORT_SEAT_MANAGER_ASSIGNMENT_SUPER_ONLY: "主管席位的接待设置只能由超级管理员修改。",
@@ -4266,6 +4282,38 @@ function eventRuleIncompleteMessage(code: string, data: unknown): string | undef
   return `${parts.join("；")}。${must.length || half.length ? "到「既有活动」卡片底部逐格补。" : "补齐后再开启。"}`;
 }
 
+function noticeTemplateMessage(code: string, data: unknown) {
+  if (!data || typeof data !== "object" || !("field" in data) || typeof data.field !== "string") return;
+  const field = data.field;
+  const text = /^content\.(zh|en|vi)\.(title|reward|body|note|buttonLabel)$/.exec(field);
+  const languages = { zh: "中文", en: "英文", vi: "越南语" };
+  const labels = { title: "标题", reward: "奖励", body: "正文", note: "说明", buttonLabel: "按钮文字" };
+  const language = text && languages[text[1] as keyof typeof languages];
+  const label = text && `${language}${labels[text[2] as keyof typeof labels]}`;
+  if (code === "APP_TEXT_CHINESE_NOT_ALLOWED" && label && text?.[1] !== "zh") {
+    return `${label}不能有中文字，请改用${language}。`;
+  }
+  if (code !== "IMPORTANT_NOTICE_TEMPLATE_INVALID" || !("reason" in data)) return;
+  switch (data.reason) {
+    case "CONTENT_INCOMPLETE":
+      if (field === "reason") return "操作理由不符合要求，请改写后再确认。";
+      if (field === "expectedVersion" || field === "enabled") return "模板信息不完整，本次没有保存。请刷新列表后核对。";
+      if (field === "imTool") return "请选择兜底 IM 工具。";
+      if (field === "imLink") return "请填写兜底 IM 链接。";
+      if (label) return `${label}不符合内容规则，请检查后再保存。`;
+      break;
+    case "TEXT_TOO_LONG":
+      if (field === "reason") return "操作理由过长，去掉首尾空白后不能超过 200 个字符。";
+      if (label) return `${label}过长，请缩短后再保存。`;
+      break;
+    case "DAYS_OUT_OF_RANGE": return "有效天数要填 1–30 的整数。";
+    case "TARGET_NOT_ALLOWED": return "按钮去向和模板不符，请核对去向和对应的设置。";
+    case "REWARD_NOT_ALLOWED": return "资金类弹窗不能填写奖励，请刷新后核对模板。";
+    case "IM_LINK_INVALID": return "兜底 IM 工具和链接不匹配，请核对链接格式。";
+    case "PAGE_NOT_ALLOWED": return "原页面已不可选，换一个页面或改去向。";
+  }
+}
+
 export function formatAdminApiError(
   message: string | null | undefined,
   fallback: string,
@@ -4275,6 +4323,10 @@ export function formatAdminApiError(
   const raw = (message || fallback || "").trim();
   if (!raw) return "操作失败，请稍后重试。";
 
+  if (raw === "IMPORTANT_NOTICE_TEMPLATE_INVALID" || raw === "APP_TEXT_CHINESE_NOT_ALLOWED") {
+    const notice = noticeTemplateMessage(raw, data);
+    if (notice) return notice;
+  }
   const eventDetails = eventRuleIncompleteMessage(raw, data);
   if (eventDetails) return eventDetails;
   if (raw === "APP_TEXT_CHINESE_NOT_ALLOWED" && data && typeof data === "object"
@@ -4355,6 +4407,7 @@ const ADMIN_READ_ERROR_MESSAGES: Record<string, string> = {
   CONTENT_BACKEND_REDIRECT_BLOCKED: "内容服务返回了无法使用的跳转，暂时读不到数据，请联系值班人员。",
   CONTENT_ROUTE_NOT_FOUND: "这个入口暂时读不到内容，请联系值班人员。",
   CONTENT_BACKEND_UNAVAILABLE: SERVICE_DOWN_READ,
+  PLATFORM_OPERATING_LANGUAGES_INVALID: "发布必填语言暂时读不到，请在「系统配置」核对语言设置后重试。",
   PLATFORM_BACKEND_TIMEOUT: SERVICE_DOWN_READ,
   D2_RESPONSE_INVALID: "收到的数据不完整，已停止显示。",
   H3_RESPONSE_INVALID: "用户任务数据格式不对，没读到，请重试。",
@@ -4426,7 +4479,7 @@ export function displayAdminError(error: unknown): string {
     if ("details" in error) {
       const eventDetails = eventRuleIncompleteMessage(error.backendMessage, error.details);
       if (eventDetails) return eventDetails;
-      if (error.backendMessage === "APP_TEXT_CHINESE_NOT_ALLOWED") {
+      if (error.backendMessage === "APP_TEXT_CHINESE_NOT_ALLOWED" || error.backendMessage === "IMPORTANT_NOTICE_TEMPLATE_INVALID") {
         return formatAdminApiError(error.backendMessage, "", "write", error.details);
       }
     }

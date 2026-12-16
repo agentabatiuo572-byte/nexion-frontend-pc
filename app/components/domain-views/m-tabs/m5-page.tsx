@@ -7,6 +7,7 @@
  */
 import { permName } from "@/lib/admin/rbac-labels";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { RefreshCw } from "lucide-react";
 import { BlockState, Button, Conclusion, Explain, ListBand, Notice, PageHeader, PageTabs, useTabIds, type ListBandItem } from "@/app/components/rd";
 import { businessClock, businessZone, formatBusinessTime } from "@/lib/admin/business-time";
@@ -25,8 +26,21 @@ export function M5Page({ ctx, permission, permissionUnknown, hasData, loading, l
 }) {
   const manager = permission !== "agent";
   const canWriteM5 = useAdminAuth((s) => Boolean(s.session?.authorities.includes("service_m5_write")));
-  const [tab, setTab] = useState<M5Tab>(manager ? "rules" : "content");
+  const canReadRoster = useAdminAuth(s => manager && !!s.session?.authorities.includes("service_m1_read"));
+  const requestedTab = useSearchParams().get("tab");
+  const [tab, setTab] = useState<M5Tab>(() => {
+    if (requestedTab === "content" || requestedTab === "channels") return requestedTab;
+    if (requestedTab === "roster" && canReadRoster) return requestedTab;
+    if (requestedTab === "welcome" && manager) return requestedTab;
+    return manager ? "rules" : "content";
+  });
   const shownTab: M5Tab = !manager && (tab === "rules" || tab === "roster" || tab === "welcome") ? "content" : tab;
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("tab") === shownTab) return;
+    url.searchParams.set("tab", shownTab);
+    window.history.replaceState(null, "", url);
+  }, [shownTab]);
   const ids = useTabIds();
   // 分配规则、欢迎语有没保存的改动时，离开这页先问（OP-29）；页内切页签不丢。
   const edit = useH4EditHost(false);
@@ -98,7 +112,7 @@ export function M5Page({ ctx, permission, permissionUnknown, hasData, loading, l
           <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading || refreshing} onClick={refresh}>刷新</Button>
         </span>}
         readOnly={permission === "agent" && !canWriteM5 ? `你只能查看；修改需要「${permName("service_m5_write")}」权限` : undefined}
-        guideExtra={permission === "supervisor" ? <p>{canWriteM5 ? "分配规则和欢迎语只有超级管理员能改；客服接待和话术按你的管理范围维护。" : "你只能改客服接待的接单设置，其余只能查看。"}</p> : undefined} />
+        guideExtra={permission === "supervisor" ? <p>{canWriteM5 ? "分配规则和欢迎语只有超级管理员能改；客服接待和话术按你的管理范围维护。" : "你只能改客服接待名册里的接待设置，其余只能查看。"}</p> : undefined} />
       {permissionUnknown && <Notice tone="warn" action={<Button size="sm" onClick={() => void ctx.refreshContent()}>重试核对</Button>}>客服查看范围暂时没读到，对客操作和管理入口先不显示。</Notice>}
       {hasData && loadError && <Notice tone="danger" action={<Button size="sm" onClick={refresh}>重试</Button>}>客服中心有部分数据没同步成功，请稍后重试。</Notice>}
       {conclusion}
@@ -114,7 +128,7 @@ export function M5Page({ ctx, permission, permissionUnknown, hasData, loading, l
             onSelect: () => setTab("rules"),
             openLabel: "看分配规则",
           } as ListBandItem,
-          {
+          ...(canReadRoster ? [{
             key: "roster",
             label: "开放接待",
             dot: "neutral",
@@ -124,7 +138,7 @@ export function M5Page({ ctx, permission, permissionUnknown, hasData, loading, l
             explain: { label: "开放接待的说明", content: "你能管的客服里开着接待的人数。暂停接新单的，自动分配、人工转接和主管随机分配都不会分给他；邀请来的新用户仍可能分给他。点这一格看客服名册。" },
             onSelect: () => setTab("roster"),
             openLabel: "看客服接待名册",
-          } as ListBandItem,
+          } as ListBandItem] : []),
           {
             key: "welcome",
             label: "欢迎语最近修改",
@@ -152,7 +166,7 @@ export function M5Page({ ctx, permission, permissionUnknown, hasData, loading, l
       <PageTabs label="服务规则与话术内容" ids={ids} value={shownTab} onChange={setTab} items={[
         ...(manager ? [
           { value: "rules" as const, label: "分配规则", count: rulePending || undefined },
-          { value: "roster" as const, label: "客服接待" },
+          ...(canReadRoster ? [{ value: "roster" as const, label: "客服接待" }] : []),
           { value: "welcome" as const, label: "欢迎语", count: welcome.pending ? 1 : undefined },
         ] : []),
         { value: "content" as const, label: "话术与模板" },
@@ -172,9 +186,9 @@ export function M5Page({ ctx, permission, permissionUnknown, hasData, loading, l
       {manager && <div {...ids.panel("welcome")} hidden={shownTab !== "welcome"} className="rd-tab-pane m5-pane">
         <M5WelcomeMessage key={authEpoch} permission={permission} onSummary={onWelcome} readRef={welcomeRead} />
       </div>}
-      <M5Scripts key={authEpoch} ctx={ctx} tab={shownTab} ids={ids} showSeatOperations={false} showSeatProfiles={manager} onSummary={onContent} hasData={hasData} readRef={contentRead}
+      <M5Scripts key={authEpoch} ctx={ctx} tab={shownTab} ids={ids} showSeatOperations={false} showSeatProfiles={canReadRoster} onSummary={onContent} hasData={hasData} readRef={contentRead}
         fallback={<>
-          {manager && <div {...ids.panel("roster")} hidden={shownTab !== "roster"} className="rd-tab-pane m5-pane">{notLoaded("客服名册")}</div>}
+          {canReadRoster && <div {...ids.panel("roster")} hidden={shownTab !== "roster"} className="rd-tab-pane m5-pane">{notLoaded("客服名册")}</div>}
           <div {...ids.panel("content")} hidden={shownTab !== "content"} className="rd-tab-pane m5-pane">{notLoaded("话术与模板")}</div>
           <div {...ids.panel("channels")} hidden={shownTab !== "channels"} className="rd-tab-pane m5-pane">{notLoaded("会话类别和推送设置")}</div>
         </>} />

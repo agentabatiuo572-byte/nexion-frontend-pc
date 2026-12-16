@@ -36,6 +36,11 @@ export const DOMAIN_I: ModuleEntry[] = [
     summary: "管理多语言文案和课程：词条、课程、推荐位、发布状态和完成奖励。带奖励的课程发布和回滚需审批，并先通过兑付覆盖率检查。",
     content: PORTED_EMPTY_CONTENT,
   },
+  {
+    path: "/content/important-notices",
+    summary: "按事件管理 12 套重要消息弹窗的文字、按钮去向、有效天数和开关。停用后，这套模板下还没处理的弹窗全部作废，重新启用也不会恢复。",
+    content: PORTED_EMPTY_CONTENT,
+  },
 ];
 
 export default DOMAIN_I;

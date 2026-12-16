@@ -1,7 +1,8 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { useAdminAuth } from "@/lib/store/admin-auth";
-import { fetchSelfAvatar, saveSelfAvatar, type SelfAvatarSnapshot } from "@/lib/admin/a1-client";
+import { fetchSelfProfile, saveSelfAvatar, type SelfAvatarSnapshot } from "@/lib/admin/a1-client";
+import type { SelfImState } from "./m-im-views";
 import { avatarDrafts, avatarDraftFingerprint, selfAvatarCommands, selfAvatarSaveRecovery, type SelfAvatarPending } from "@/lib/admin/account-avatar-pending";
 import { AVATAR_GENDER_OPTIONS, type AvatarGender } from "@/lib/admin/account-avatar-contract";
 import { businessStamp, businessZone } from "@/lib/admin/business-time";
@@ -41,7 +42,7 @@ function forgetPreparedSelection(record: SelfAvatarPending) {
  * launch：账号菜单里打开时不画自己的按钮，挂上就打开抽屉，关掉后叫 onClosed（顶栏把焦点还给账号按钮）。
  * ctx 只用确认框、提示和刷新三样，客服工作台和顶栏各自给。
  */
-export function SelfAvatarEditor({ name, ctx, onChanged, onSnapshot, launch = false, onClosed }: { name: string; ctx: Pick<MCtx, "openActionConfirm" | "closeActionConfirm" | "toast" | "refreshContent">; onChanged: (snapshot: SelfAvatarSnapshot) => void; onSnapshot?: (snapshot: SelfAvatarSnapshot | null) => void; launch?: boolean; onClosed?: () => void }) {
+export function SelfAvatarEditor({ name, ctx, onChanged, onSnapshot, onImRead, launch = false, onClosed }: { name: string; ctx: Pick<MCtx, "openActionConfirm" | "closeActionConfirm" | "toast" | "refreshContent">; onChanged: (snapshot: SelfAvatarSnapshot) => void; onSnapshot?: (snapshot: SelfAvatarSnapshot | null) => void; onImRead?: (state: SelfImState, retry?: () => void) => void; launch?: boolean; onClosed?: () => void }) {
   const actorId = useAdminAuth(s => s.session?.adminId), epoch = useAdminAuth(s => s.authEpoch);
   const [open, setOpen] = useState(false), [snapshot, setSnapshot] = useState<SelfAvatarSnapshot | null>(null), [allowed, setAllowed] = useState(false);
   const [gender, setGender] = useState<AvatarGender>("UNSPECIFIED"), [assetId, setAssetId] = useState<string | undefined>(), [blocking, setBlocking] = useState(false);
@@ -87,19 +88,22 @@ export function SelfAvatarEditor({ name, ctx, onChanged, onSnapshot, launch = fa
     ctx.toast("本人头像已读回确认。");
     void ctx.refreshContent().catch(() => ctx.toast("头像已保存，客服名单还没同步，请刷新名单。"));
   };
+  const imFailure = (cause: unknown) => onImRead?.({ status: "error", message: displayAdminReadError(cause) }, () => void read(true));
   const clearPrivateAvatar = () => {
+    imFailure(new Error(SELF_READ_SESSION_CHANGED));
     setVersionNotice(""); setReadError(""); setError("");
     setSnapshot(null); onSnapshot?.(null); setAssetId(undefined); setBlocking(false); setAllowed(false); setOpen(false);
     if (confirmRequest.current) ctx.closeActionConfirm?.(confirmRequest.current);
   };
   const clearDenied = (error: unknown) => {
     clearPrivateAvatar();
+    imFailure(error);
     refreshSupportAccess(error);
   };
   async function readCurrent(expectedActorId: number, token: number, signal: AbortSignal, beforeWrite = false) {
-    let current: SelfAvatarSnapshot;
+    let current: Awaited<ReturnType<typeof fetchSelfProfile>>;
     try {
-      current = await fetchSelfAvatar(expectedActorId, signal);
+      current = await fetchSelfProfile(expectedActorId, signal);
     } catch (cause) {
       if (!isSupportSelfAccountMismatch(cause)) throw cause;
       if (!signal.aborted && active(token)) {
@@ -113,10 +117,15 @@ export function SelfAvatarEditor({ name, ctx, onChanged, onSnapshot, launch = fa
       if (!signal.aborted) clearPrivateAvatar();
       return null;
     }
-    return active(token) ? current : null;
+    if (!active(token)) return null;
+    const { avatar, im } = current;
+    if (!im) imFailure(new Error("SUPPORT_CONTRACT_MALFORMED"));
+    else onImRead?.(im.imTool === null ? { status: "empty" } : { status: "ready", tool: im.imTool, link: im.imLink });
+    return avatar;
   }
   async function read(hydrate = false) {
     if (!actorId || (!hydrate && busy)) return;
+    if (hydrate) onImRead?.({ status: "loading" });
     const token = generation.current, abort = new AbortController(); controller.current = abort; setBusy(true); setError(""); setVersionNotice(""); setAllowed(false);
     try {
       const current = await readCurrent(actorId, token, abort.signal);
@@ -131,7 +140,8 @@ export function SelfAvatarEditor({ name, ctx, onChanged, onSnapshot, launch = fa
     } catch (e) {
       if (!active(token)) return;
       if (isSupportAccessFailure(e)) clearDenied(e);
-      else if (!hydrate) setReadError(displayAdminReadError(e));
+      else if (hydrate) imFailure(e);
+      else setReadError(displayAdminReadError(e));
     }
     finally { if (active(token)) setBusy(false); }
   }

@@ -49,6 +49,8 @@ export const PERM_DISPLAY_NAMES = {
   content_i7_course_reward_adjust: "多语言与课程-调课程奖励",
   content_i7_read: "多语言与课程-查看课程",
   content_i7_write: "多语言与课程-改课程",
+  content_i9_read: "重要消息弹窗-查看",
+  content_i9_write: "重要消息弹窗-修改",
   content_legal_terms_publish: "法律条款与风险披露-发布和撤回条款",
   content_legal_terms_read: "法律条款与风险披露-查看条款",
   content_legal_terms_write: "法律条款与风险披露-改条款草稿",
