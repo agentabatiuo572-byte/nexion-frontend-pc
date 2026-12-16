@@ -226,6 +226,7 @@
   white-space: nowrap;
 }
 
+.sh-tag[data-tone="violet"] { background: var(--rd-role-3-bg); color: var(--rd-role-3); }
 .sh-tag[data-tone="teal"] { background: var(--rd-role-2-bg); color: var(--rd-role-2); }
 .sh-tag[data-tone="ok"] { background: var(--rd-emerald-soft); color: var(--rd-emerald); }
 .sh-tag[data-tone="warn"] { background: var(--rd-amber-soft); color: var(--rd-amber); }
@@ -351,6 +352,8 @@
 
 .sh-an-top {
   display: flex;
+  align-items: baseline;
+  gap: var(--rd-space-1);
   min-width: 0;
   white-space: nowrap;
   font-weight: 600;
@@ -362,6 +365,10 @@
   min-width: 1.1em;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.sh-an-sep {
+  flex: none;
 }
 
 .sh-an-alias {
@@ -384,13 +391,20 @@
 .sh-an[data-single] {
   flex-direction: row;
   align-items: baseline;
+  gap: var(--rd-space-1);
   white-space: nowrap;
 }
 
 .sh-an[data-single] .sh-an-display,
+.sh-an[data-single] .sh-an-sep,
 .sh-an[data-single] .sh-an-alias {
   font-weight: 600;
   color: var(--rd-ink);
+}
+
+.sh-an[data-single] .sh-an-acct {
+  flex: 0 1 auto;
+  min-width: 0;
 }
 
 /* ── 块级状态（加载骨架、空、失败、暂未开放）与行内提示条 ── */

@@ -26,6 +26,8 @@ export function SupportBindingsChart({
   rangeTo,
   publishedAt,
   explainNote,
+  hideExplain = false,
+  compactLegend = false,
   emptyText,
   errorTitle = "新增绑定加载失败",
   errorDetail = "其余内容照常显示；重试只重新加载新增绑定",
@@ -165,9 +167,9 @@ export function SupportBindingsChart({
               邀请继承
               <b>{fmtNum(totalInherited)}</b>
             </span>
-            <span>
+            <span title={compactLegend ? "其他（分配、历史迁移）" : undefined}>
               <i className="sh-sw" data-color="oth" aria-hidden />
-              其他（分配、历史迁移）
+              {compactLegend ? "其他" : "其他（分配、历史迁移）"}
               <b>{fmtNum(totalOther)}</b>
             </span>
           </div>
@@ -230,7 +232,7 @@ export function SupportBindingsChart({
         <span>
           {dateRangeText ? `${dateRangeText}（北京时间，含今天）· ` : ""}柱只看不点
         </span>
-        <Explain label="新增绑定口径说明" content={explainContent} />
+        {!hideExplain && <Explain label="新增绑定口径说明" content={explainContent} />}
       </span>
     </div>
   );

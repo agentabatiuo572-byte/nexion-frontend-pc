@@ -140,6 +140,10 @@ export interface SupportBindingsChartProps {
   publishedAt?: string;
   /** Extra tooltip note (e.g. group attribution or 2026-11-20 truncation notice). */
   explainNote?: string;
+  /** Hide the inline caption explain trigger when a parent header already carries the explanation. */
+  hideExplain?: boolean;
+  /** Use compact legend label ("其他") with parenthetical detail moved to the item's title attribute. */
+  compactLegend?: boolean;
   emptyText?: string;
   errorTitle?: string;
   errorDetail?: string;

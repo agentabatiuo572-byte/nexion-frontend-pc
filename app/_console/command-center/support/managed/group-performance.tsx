@@ -361,9 +361,7 @@ export function ManagedGroupPerformance({
             <span>组合计 · 业绩额</span>
             <Explain label="组合计口径说明" content="按榜上客服相加，不参榜的不算" />
           </span>
-          <span className="sh-sup-hero-net" data-sign={netSign === "+" ? "pos" : undefined}>
-            <SupportMoney raw={total.netUsdt} size="hero" unavailableReason={total.netUnavailableReason} />
-          </span>
+          <SupportMoney raw={total.netUsdt} size="hero" colorSign unavailableReason={total.netUnavailableReason} />
           <span className="sh-sup-ghero-sub">{periodLabel} · 业绩额 = 客户入金 − 客户提现</span>
         </div>
         <div className="sh-sup-ghero-cell">
