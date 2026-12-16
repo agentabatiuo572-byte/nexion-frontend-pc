@@ -52,7 +52,8 @@ export function useSupportNetwork(scope: SupportHomeScope) {
     sources: [], sourcesStatus: missingHomeData("B310"), bindings,
     errorDetail: overview.errorDetail, onRetry: overview.onRetry, retrying: overview.retrying,
   };
-  return { network, deviceAsOf, withdrawingAsOf, withdrawingError: withdrawing.errorDetail,
+  return { network, overview, overviewAsOf, withdrawingStatus: withdrawing.status,
+    deviceAsOf, withdrawingAsOf, withdrawingError: withdrawing.errorDetail,
     retryWithdrawing: withdrawing.onRetry, retryingWithdrawing: withdrawing.retrying, bindings: key ? bindings : null };
 }
 

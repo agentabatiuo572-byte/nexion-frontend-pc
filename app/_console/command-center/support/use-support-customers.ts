@@ -62,10 +62,11 @@ function previewTeam(row: TeamRow, fallback?: { direct: number | null; indirect:
     teamUnavailableReason: row.teamStatus === "PENDING" ? "待统计" : view.total.amountUsdt.reason ?? "团队统计暂不可用" };
 }
 
-function personalRow(row: SupportCustomer, team: boolean): SupportCustomerPreviewRow {
+type ListTime = (value: string) => SupportCustomerPreviewRow["lastLoginAt"];
+function personalRow(row: SupportCustomer, team: boolean, listTime?: ListTime): SupportCustomerPreviewRow {
   const counts = row.invitationCounts;
   return { customer: homeCustomer(row.customerId, row.displayName, row.customerAvatarRef, row.customerNo),
-    lastLoginAt: row.lastEffectiveAt ? businessListTime(row.lastEffectiveAt).short : null, lastLoginReason: "没有活动时间",
+    lastLoginAt: row.lastEffectiveAt ? listTime?.(row.lastEffectiveAt) ?? businessListTime(row.lastEffectiveAt).short : null, lastLoginReason: "没有活动时间",
     maintenanceStatus: homeMaintenance(row), maintenanceReason: "未配置或未同步",
     activityState: row.accountState === "ACTIVE" ? "active" : row.accountState === "DORMANT" ? "dormant" : null,
     activityReason: "账户活动数据不完整，无法判断沉睡或活跃。",
@@ -89,7 +90,7 @@ function managedRow(row: SupportAnalyticsCustomer, team: boolean): SupportCustom
     todoReasonUnavailable: "任务资料待加载", ...(team && previewTeam(row, counts.kind === "ready" ? { direct: counts.direct, indirect: counts.total - counts.direct } : undefined)) };
 }
 
-async function readPreview(scope: HomeCustomerScope, team: boolean, signal: AbortSignal) {
+async function readPreview(scope: HomeCustomerScope, team: boolean, signal: AbortSignal, listTime?: ListTime) {
   const page = { pageNum: 1, pageSize: 10, filter: "ALL" as const, signal };
   if (scope.mode === "PERSONAL") {
     const load = async (pageSize: number) => {
@@ -111,7 +112,7 @@ async function readPreview(scope: HomeCustomerScope, team: boolean, signal: Abor
     if (overview.counts.boundCustomers === null || rows.length !== Math.min(10, overview.counts.boundCustomers)) {
       supportContractMalformed("home.personalCustomers");
     }
-    return { rows: rows.map(row => personalRow(row, team && result.team?.mode !== "NO_ACCESS")),
+    return { rows: rows.map(row => personalRow(row, team && result.team?.mode !== "NO_ACCESS", listTime)),
       asOf: overview.evaluatedAt, team: result.team, fundsError: rows.length > 0 && rows.every(row => row.funds?.status !== "READY"
         || fundFields.every(field => row.funds?.fieldStatuses[field] === "ERROR")) };
   }
@@ -127,11 +128,11 @@ async function readPreview(scope: HomeCustomerScope, team: boolean, signal: Abor
     asOf: result.asOf, team: result.team, fundsError: false };
 }
 
-export function useSupportCustomers(scope: SupportHomeScope, onOpen: (customer: SupportCustomerIdentity) => void): SupportCustomerListPreviewProps | null {
+export function useSupportCustomers(scope: SupportHomeScope, onOpen: (customer: SupportCustomerIdentity) => void, listTime?: ListTime): SupportCustomerListPreviewProps | null {
   const { customers, key, refreshKey, state, reach } = scope;
   const enabled = scope.m1 && customers !== null;
   const preview = useSupportRead(enabled ? key : null, refreshKey, signal =>
-    readHomeFirstPage(() => readPreview(customers!, scope.team, signal), signal));
+    readHomeFirstPage(() => readPreview(customers!, scope.team, signal, listTime), signal));
   const { data } = preview;
   const asOf = useHomeAsOf(data?.asOf);
   const teamAsOf = useHomeTeamAsOf(data?.team);

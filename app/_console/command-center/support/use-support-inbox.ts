@@ -19,6 +19,8 @@ export type InboxOptions = {
   /** 主管必须提供所选范围的当前组员；没读到不能把兼任并集当作组。 */
   memberIds?: ReadonlySet<number>;
   alertMinutes?: number | null;
+  /** 最近会话和焦点行需要 M3 的消息类型；仅摘要索引不含类型。 */
+  includeMessageKinds?: boolean;
   focus?: SupportCustomer;
   retryFailedTodo?: () => void;
   onToggleSevere?: () => void;
@@ -80,7 +82,7 @@ export function useSupportInbox(scope: SupportHomeScope, options: InboxOptions =
   const { state, refreshKey, sessionKey } = scope;
   const key = scope.m3 ? scope.key : null;
   const index = useSupportRead<Awaited<ReturnType<typeof fetchInbox>>>(key, refreshKey, async (signal, previous) => {
-    const snapshot = await fetchInbox({ summaryOnly: true }, signal, previous);
+    const snapshot = await fetchInbox({ summaryOnly: !options.includeMessageKinds }, signal, previous);
     if (snapshot.mode !== (scope.dual ? "MANAGED" : state.mode)) throw new Error("M3_CONVERSATION_SCOPE_CHANGED");
     for (const row of snapshot.records) {
       if (row.archived || row.robot) continue;
@@ -133,7 +135,7 @@ export function useSupportInbox(scope: SupportHomeScope, options: InboxOptions =
     unassignedStatus: state.groupId ? missingHomeData("B317") : index.status,
     asOf: readAt ? `读取于 ${businessClock(readAt)}` : undefined,
     staleMessage: readAt && errorDetail ? `自动刷新失败，下面是 ${businessClock(readAt)} 的数据` : undefined,
-    preview: selected?.lastPreview || preview.data || undefined,
+    previewKind: selected?.lastMessageKind, preview: selected?.lastPreview || preview.data || undefined,
     replyTone: (minutes: number) => timeout(minutes, policy),
     replyHref: (row: SupportCustomer) => row.waitingReply && row.pendingConversationNo && !row.robot
       ? supportHomeSessionHref(state, scope.reach, { conversationNo: row.pendingConversationNo }) : null };

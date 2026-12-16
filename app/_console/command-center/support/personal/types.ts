@@ -5,6 +5,7 @@ import type {
   SupportBlockStatus,
   SupportCustomerIdentity,
   SupportLinkSpec,
+  SupportListTimeValue,
   SupportTodoReason,
   SupportWaitLaneProps,
 } from "../types";
@@ -85,9 +86,11 @@ export interface PersonalPerformanceCardProps {
   netUnavailableReason?: string;
   depositUsdt: string | null;
   depositCustomerCount: number | null;
+  depositCountReason?: string;
   depositUnavailableReason?: string;
   withdrawUsdt: string | null;
   withdrawCustomerCount: number | null;
+  withdrawCountReason?: string;
   withdrawUnavailableReason?: string;
   firstPaymentCount: number | null;
   firstPaymentUnavailableReason?: string;
@@ -126,8 +129,8 @@ export interface PersonalInviteCodeData {
   pendingReconciling?: boolean;
   pendingReplaying?: boolean;
   onGenerate?: () => void;
-  onCopyCode?: () => void;
-  onCopyLink?: () => void;
+  onCopyCode?: () => void | Promise<boolean>;
+  onCopyLink?: () => void | Promise<boolean>;
   onOpenQr?: () => void;
   onDownloadQr?: () => void;
   onReset?: () => void;
@@ -148,7 +151,7 @@ export interface PersonalTodoCounts {
 export interface PersonalTodoRow {
   customer: SupportCustomerIdentity;
   reasons: readonly SupportTodoReason[];
-  waitText: string;
+  waitText: SupportListTimeValue;
   /** Caller supplies "normal" for non-reply reasons or when timeout policy is unavailable. */
   waitUrgency: "severe" | "warn" | "normal";
   /** Displayed on lead row (index 0) only when provided (omitted without M3 read). */
@@ -210,7 +213,7 @@ export interface PersonalRecoveryItem {
   tagLabel?: string;
   tagTone?: "warn" | "progress" | "danger" | "ok" | "neutral";
   title: string;
-  submittedAt: string;
+  submittedAt: SupportListTimeValue;
   detail: string;
   checkMessage?: string | null;
   commandKey?: string | null;
@@ -283,7 +286,7 @@ export interface PersonalRecentSessionItem {
   avatarUrl?: string | null;
   lastMessagePreview?: string | null;
   lastMessageKind?: "TEXT" | "IMAGE" | "OTHER";
-  lastTime: string;
+  lastTime: SupportListTimeValue;
   unreadCount?: number;
   isRobot?: boolean;
   href?: string;
@@ -315,7 +318,7 @@ export interface PersonalImContactState {
   readonlyHint?: string;
   errorMessage?: string;
   retrying?: boolean;
-  onCopyLink?: () => void;
+  onCopyLink?: () => void | Promise<boolean>;
   onRetry?: () => void;
 }
 
@@ -340,6 +343,7 @@ export interface PersonalProfileCardProps {
   avatarRecovery?: PersonalAvatarRecoveryNotice | null;
   im: PersonalImContactState;
   inviteCode: PersonalInviteCodeData;
+  errorMessage?: string;
   onRetry?: () => void;
   retrying?: boolean;
   errorTitle?: string;

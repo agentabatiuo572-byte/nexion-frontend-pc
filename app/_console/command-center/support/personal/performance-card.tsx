@@ -52,9 +52,11 @@ export function PersonalPerformanceCard({
   netUnavailableReason,
   depositUsdt,
   depositCustomerCount,
+  depositCountReason,
   depositUnavailableReason,
   withdrawUsdt,
   withdrawCustomerCount,
+  withdrawCountReason,
   withdrawUnavailableReason,
   firstPaymentCount,
   firstPaymentUnavailableReason,
@@ -234,7 +236,7 @@ export function PersonalPerformanceCard({
 
   const depVal = parsePositiveNumber(depositUsdt);
   const wdVal = parsePositiveNumber(withdrawUsdt);
-  const flowTotal = depVal + wdVal;
+  const flowTotal = depositUsdt == null || withdrawUsdt == null ? 0 : depVal + wdVal;
 
   return (
     <section className={className ? `sh-panel ${className}` : "sh-panel"} aria-label={title}>
@@ -270,7 +272,7 @@ export function PersonalPerformanceCard({
           <SupportMoney raw={depositUsdt} unit="USDT" size="kpi" unavailableReason={depositUnavailableReason} />
           <span className="shp-leg-s">
             有入金的客户{" "}
-            <b>{depositCustomerCount === null || depositCustomerCount === undefined ? "—" : fmtNum(depositCustomerCount)}</b> 位
+            <b title={depositCustomerCount == null ? depositCountReason : undefined}>{depositCustomerCount == null ? "—" : fmtNum(depositCustomerCount)}</b> 位
           </span>
         </div>
 
@@ -286,7 +288,7 @@ export function PersonalPerformanceCard({
           <SupportMoney raw={withdrawUsdt} unit="USDT" size="kpi" unavailableReason={withdrawUnavailableReason} />
           <span className="shp-leg-s">
             有提现的客户{" "}
-            <b>{withdrawCustomerCount === null || withdrawCustomerCount === undefined ? "—" : fmtNum(withdrawCustomerCount)}</b> 位
+            <b title={withdrawCustomerCount == null ? withdrawCountReason : undefined}>{withdrawCustomerCount == null ? "—" : fmtNum(withdrawCustomerCount)}</b> 位
           </span>
         </div>
       </div>

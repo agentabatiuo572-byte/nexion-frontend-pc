@@ -9,6 +9,7 @@ import {
   SupportActionButton,
   SupportBlockMessage,
   SupportIconTile,
+  SupportListTimeText,
 } from "../primitives";
 import type { PersonalRecoveryPanelProps } from "./types";
 
@@ -38,6 +39,7 @@ export function PersonalRecoveryPanel({
 }: PersonalRecoveryPanelProps) {
   const [expandedTech, setExpandedTech] = useState<Record<string, boolean>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [copyFailed, setCopyFailed] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
 
   if (status === "empty" || (status === "ready" && items.length === 0)) {
@@ -114,12 +116,12 @@ export function PersonalRecoveryPanel({
     setExpandedTech((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
-  const handleCopy = (id: string, key: string, onCopy?: (k: string) => void) => {
-    if (onCopy) {
-      onCopy(key);
-    } else if (typeof navigator !== "undefined" && navigator.clipboard) {
-      void navigator.clipboard.writeText(key).catch(() => {});
-    }
+  const handleCopy = async (id: string, key: string, onCopy?: (k: string) => void) => {
+    try {
+      if (onCopy) await onCopy(key);
+      else await navigator.clipboard.writeText(key);
+    } catch { setCopyFailed(id); setCopiedId(null); return; }
+    setCopyFailed(null);
     setCopiedId(id);
     window.setTimeout(() => {
       setCopiedId((cur) => (cur === id ? null : cur));
@@ -142,12 +144,12 @@ export function PersonalRecoveryPanel({
                 <div className="shp-recov-info">
                   <span className="shp-recov-title">
                     <span>{item.title}</span>
-                    <span className="shp-recov-time">{item.submittedAt} 发出</span>
+                    <span className="shp-recov-time"><SupportListTimeText value={item.submittedAt} /> 发出</span>
                   </span>
                   <span className="shp-recov-detail">{item.detail}</span>
-                  {item.checkMessage && (
+                  {(item.checkMessage || copyFailed === item.id) && (
                     <span className="shp-recov-check" role="status">
-                      {item.checkMessage}
+                      {copyFailed === item.id ? "自动复制失败，请在技术信息里手动复制操作编号。" : item.checkMessage}
                     </span>
                   )}
                 </div>
