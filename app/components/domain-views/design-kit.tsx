@@ -4201,7 +4201,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
   const formFeedback = surface && activeBusinessForm?.kind === "multi-field" ? activeBusinessForm.feedback?.(businessValue) : undefined;
   // 已经写在字段下的不再列一遍。
   const shownInFields = surface && activeBusinessForm?.kind === "multi-field" ? [...Object.values(multiFieldIssues(activeBusinessForm, businessValue)), ...(formFeedback?.invalid ? [formFeedback.message] : [])]
-    : surface && activeBusinessForm?.kind === "disclosure-jurisdiction" ? [appVisibleTextError(businessValue.name, "适用范围名称") ?? ""] : [];
+    : surface && activeBusinessForm?.kind === "disclosure-jurisdiction" ? [appVisibleTextError(businessValue.name, "适用范围名称") ?? "", ...(activeBusinessForm.mode === "create" ? [DISCLOSURE_JURISDICTION_CODE_HELP] : [])] : [];
   const listedMissing = businessMissing.filter((message) => !shownInFields.includes(message));
   const submittedValue = spec?.submitEditValue
     ? newVal
