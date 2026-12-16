@@ -1,3 +1,4 @@
+import { adminAuthLifecycleEpoch, adminReadCurrent, AdminAuthEpochChangedError } from "@/lib/admin/auth-lifecycle";
 import { formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
 import { parseBusinessTime, setBusinessZone } from "@/lib/admin/business-time";
 
@@ -42,8 +43,10 @@ async function request(path: string, init?: RequestInit): Promise<BusinessCalend
 
 /** Reads the calendar and publishes the current zone to every time label in the console. */
 export async function fetchBusinessCalendar(options: { signal?: AbortSignal } = {}): Promise<BusinessCalendarView> {
+  const epoch = adminAuthLifecycleEpoch();
   const view = await request("", options);
   options.signal?.throwIfAborted();
+  if (!adminReadCurrent(epoch)) throw new AdminAuthEpochChangedError();
   setBusinessZone({ zoneId: view.currentZoneId, label: view.currentZoneLabel, offset: view.currentOffset });
   return view;
 }

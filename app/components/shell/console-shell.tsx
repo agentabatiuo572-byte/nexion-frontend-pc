@@ -204,6 +204,7 @@ function ConsoleShellFrame({ children }: { children: React.ReactNode }) {
    * （和 60 秒刷新一样，页面上的草稿不被卸掉，接口仍由服务端把关）。外壳不在已登录状态时照常走校验门。
    */
   const restoreAdminSession = useCallback(async (signal?: AbortSignal, background = false) => {
+    if (useAdminAuth.getState().logoutPending) return;
     const attempt = ++bootstrapAttemptRef.current;
     const read = { epoch: adminAuthLifecycleEpoch() };
     bootstrapReadRef.current = read;
@@ -225,7 +226,7 @@ function ConsoleShellFrame({ children }: { children: React.ReactNode }) {
       }
     } catch (error) {
       if (signal?.aborted || attempt !== bootstrapAttemptRef.current) return;
-      if (quiet && !(error instanceof AdminAuthEpochChangedError)) return;
+      if (useAdminAuth.getState().logoutPending || (quiet && !(error instanceof AdminAuthEpochChangedError))) return;
       // Do not turn transport failures or malformed 200s into an anonymous
       // session. Protected content and the login form both stay closed.
       setBootstrapState("error");
@@ -258,6 +259,13 @@ function ConsoleShellFrame({ children }: { children: React.ReactNode }) {
     window.addEventListener("support-scope-invalidated", invalidate);
     return () => window.removeEventListener("support-scope-invalidated", invalidate);
   }, [mounted, restoreAdminSession]);
+
+  useEffect(() => {
+    if (!logoutPending) return;
+    // 取消退出后，退出前的切页校验也不能再把当前页切到错误门。
+    bootstrapAttemptRef.current += 1;
+    bootstrapReadRef.current = null;
+  }, [logoutPending]);
 
   useEffect(() => {
     if (observedAuthEpochRef.current === authEpoch) return;
@@ -298,14 +306,16 @@ function ConsoleShellFrame({ children }: { children: React.ReactNode }) {
     };
   }, [mounted, restoreAdminSession]);
 
+  // 退出核对由退出流程单独读取；取消退出后重新启动外壳读取。
+  const readsEnabled = mounted && bootstrapState === "authenticated" && isAuthenticated && !logoutPending && !logoutUnknown;
   // R-1: every time label follows the business time zone set in A3; refreshed on focus and on each page switch so a zone that just took effect shows up.
   useEffect(() => {
-    if (!mounted || bootstrapState !== "authenticated" || !isAuthenticated) return;
+    if (!readsEnabled) return;
     const load = () => { void fetchBusinessCalendar().catch(() => undefined); };
     load();
     window.addEventListener("focus", load);
     return () => window.removeEventListener("focus", load);
-  }, [mounted, bootstrapState, isAuthenticated, pathname]);
+  }, [readsEnabled, pathname, sessionKey]);
   // Time labels and day / month cuts are computed during render (some once at mount): remount the page when the zone changes.
   const [zoneKey, setZoneKey] = useState(() => businessZone().zoneId);
   useEffect(() => subscribeBusinessZone(() => setZoneKey(businessZone().zoneId)), []);
@@ -313,7 +323,7 @@ function ConsoleShellFrame({ children }: { children: React.ReactNode }) {
   // A6/A7 changes must reach an already-open console without requiring a full reload.
   // Focus refresh handles operators returning to the tab; the interval closes the long-open-tab gap.
   useEffect(() => {
-    if (!mounted || bootstrapState !== "authenticated" || !isAuthenticated) return;
+    if (!readsEnabled) return;
     let disposed = false;
     let refreshing = false;
     let canRefreshAfterReadDenial = true;
@@ -358,7 +368,7 @@ function ConsoleShellFrame({ children }: { children: React.ReactNode }) {
       window.removeEventListener(PERMISSION_DENIED_EVENT, onDenied);
       window.clearInterval(timer);
     };
-  }, [authEpoch, bootstrapState, confirmAdminSession, isAuthenticated, mounted, signOut]);
+  }, [authEpoch, confirmAdminSession, readsEnabled, signOut]);
 
   useEffect(() => {
     if (!mounted || bootstrapState !== "authenticated" || !isAuthenticated || logoutPending || logoutUnknown || !session) return;
@@ -398,7 +408,7 @@ function ConsoleShellFrame({ children }: { children: React.ReactNode }) {
 
   // 维护提示：进后台、A3 改动后和每次切页各读一次，读回前保留当前提示。
   useEffect(() => {
-    if (!mounted || bootstrapState !== "authenticated" || !isAuthenticated || !canReadA3) {
+    if (!readsEnabled || !canReadA3) {
       setMaintenanceBanner(false);
       return;
     }
@@ -418,7 +428,7 @@ function ConsoleShellFrame({ children }: { children: React.ReactNode }) {
       disposed = true;
       window.removeEventListener("a3:runtime-flags-changed", onChanged);
     };
-  }, [bootstrapState, canReadA3, isAuthenticated, mounted, pathname]);
+  }, [readsEnabled, canReadA3, pathname]);
 
   const role = mounted ? authRole : "auditor";
   const domains = useMemo(() => resolveVisibleDomains({
@@ -439,7 +449,7 @@ function ConsoleShellFrame({ children }: { children: React.ReactNode }) {
   const denied = !canAccessResolvedPath(domains, pathname)
     || readDenied?.authEpoch === authEpoch && readDenied.pathname === pathname;
   const redirecting = isAuthenticated && landingPath !== null && shouldRedirectHome;
-  const confirmedAccount = mounted && bootstrapState === "authenticated" && isAuthenticated && !logoutPending && !logoutUnknown ? session?.adminId : undefined;
+  const confirmedAccount = readsEnabled ? session?.adminId : undefined;
 
   useEffect(() => {
     if (!mounted || bootstrapState !== "authenticated" || !isAuthenticated || landingPath === null) return;
@@ -500,7 +510,7 @@ function SessionShell({ sessionKey, hidden, narrow, zoneKey, maintenanceBanner, 
   const session = useAdminAuth((s) => s.session);
   const authorities = session?.authorities ?? [];
   const canReadMContent = authorities.includes("service_m1_read") || role === "superadmin" || role === "super";
-  const servicePending = useServicePendingCount(canReadMContent, sessionKey);
+  const servicePending = useServicePendingCount(tabs.adminId !== undefined && canReadMContent, sessionKey);
   if (hidden || landingPath === null) return null;
   const menu = findByPath(pathname, domains)?.l2;
   // 还没迁移的页面内容区保持深色，侧栏和顶栏跟主题走（06 VS-95）。

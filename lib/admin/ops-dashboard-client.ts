@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { adminAuthLifecycleEpoch, adminReadCurrent } from "@/lib/admin/auth-lifecycle";
 import { displayAdminReadError, formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
 import { GIFT_CODE_GATE, hasCompleteGateKeys } from "./j1-gates";
 import { UNAVAILABLE_GATES } from "@/lib/admin/j-client";
@@ -357,12 +358,14 @@ function publishJ1DutyAlertSnapshot(snapshot: J1DutyAlertSnapshot) {
 
 export async function refreshJ1DutyAlerts() {
   const requestSequence = ++j1DutyAlertRequestSequence;
+  const epoch = adminAuthLifecycleEpoch();
+  const current = () => requestSequence === j1DutyAlertRequestSequence && adminReadCurrent(epoch);
   try {
     const alerts = await fetchOpsDashboardAlerts();
-    if (requestSequence !== j1DutyAlertRequestSequence) return;
+    if (!current()) return;
     publishJ1DutyAlertSnapshot({ alerts, error: null, settled: true });
   } catch (error: unknown) {
-    if (requestSequence !== j1DutyAlertRequestSequence) return;
+    if (!current()) return;
     publishJ1DutyAlertSnapshot({
       alerts: [],
       error: displayAdminReadError(error),

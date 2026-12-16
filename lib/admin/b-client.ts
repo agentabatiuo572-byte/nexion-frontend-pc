@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { adminAuthActivityAllowed, adminAuthLifecycleEpoch, adminReadCurrent, AdminAuthEpochChangedError } from "@/lib/admin/auth-lifecycle";
 import { isAdminAuthFailure, resetAdminSession } from "@/lib/admin/auth-session";
 import { displayAdminError, formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
 import { adminShellSessionKey } from "@/lib/admin/shell-authorities";
@@ -650,6 +651,7 @@ const dashboardSubscribers = new Map<string, Set<(read: DashboardRead) => void>>
 
 // The retained snapshots must not survive logout/relogin.
 useAdminAuth.subscribe((state, previous) => {
+  if (state.logoutPending) inflightDashboards.clear();
   if (state.authEpoch === previous.authEpoch) return;
   cachedDashboards.clear();
   inflightDashboards.clear();
@@ -666,7 +668,7 @@ function dashboardKey(sessionKey: string, mode: RiskFeedMode) {
 
 function publishDashboard(sessionKey: string, dashboard: BDomainDashboard, mode: RiskFeedMode = "default") {
   const read = { data: dashboard, at: new Date().toISOString() };
-  if (sessionKey === currentSessionKey()) {
+  if (adminAuthActivityAllowed() && sessionKey === currentSessionKey()) {
     const key = dashboardKey(sessionKey, mode);
     cachedDashboards.set(key, read);
     dashboardSubscribers.get(key)?.forEach((subscriber) => subscriber(read));
@@ -679,10 +681,11 @@ function readBDomainResponse(response: Response) {
     (_match, key: string, value: string) => `${key}${JSON.stringify(f4Decimal(value) ?? value)}`))).catch(() => null) as Promise<ApiResult<Record<string, unknown>> | null>;
 }
 
-async function readBDomainDashboard(mode: RiskFeedMode) {
+async function readBDomainDashboard(mode: RiskFeedMode, epoch: number) {
   const query = mode === "default" ? "" : `?riskFeed=${mode}`;
   const response = await guardedFetch(`/api/admin/treasury/b-domain${query}`, { cache: "no-store" });
   const result = await readBDomainResponse(response);
+  if (!adminReadCurrent(epoch)) throw new AdminAuthEpochChangedError();
   if (!response.ok || !result || result.code !== 0) {
     if (isAdminAuthFailure(response.status, result?.message)) resetAdminSession();
     throw new Error(formatAdminApiError(result?.message, `B_DOMAIN_${response.status}`, "read"));
@@ -695,8 +698,12 @@ function loadBDomainDashboard(sessionKey: string, mode: RiskFeedMode, force = fa
   const key = dashboardKey(sessionKey, mode);
   const existing = inflightDashboards.get(key);
   if (existing && !force) return existing.task;
-  const pending: InflightDashboard = { task: readBDomainDashboard(mode)
-    .then(data => pending.replacedBy ?? publishDashboard(sessionKey, data, mode), cause => {
+  const epoch = adminAuthLifecycleEpoch();
+  const pending: InflightDashboard = { task: readBDomainDashboard(mode, epoch)
+    .then(data => {
+      if (!adminReadCurrent(epoch)) throw new AdminAuthEpochChangedError();
+      return pending.replacedBy ?? publishDashboard(sessionKey, data, mode);
+    }, cause => {
       if (pending.replacedBy) return pending.replacedBy;
       throw cause;
     })
@@ -780,7 +787,8 @@ export function useBDomainDashboard(enabled = true, mode: RiskFeedMode = "defaul
   }>();
 
   const readDashboard = useCallback(async (force = false) => {
-    if (!enabled) return;
+    if (!enabled || !adminAuthActivityAllowed()) return;
+    const epoch = adminAuthLifecycleEpoch();
     setSnapshot(current => ({
       key, read: cachedDashboards.get(key) ?? null, loading: true,
       error: mode === "OPEN_BY_CATEGORY" && current?.key === key ? current.error : null,
@@ -788,6 +796,7 @@ export function useBDomainDashboard(enabled = true, mode: RiskFeedMode = "defaul
     try {
       return await fetchBDomainDashboard(sessionKey, mode, force);
     } catch (cause) {
+      if (!adminReadCurrent(epoch)) return;
       setSnapshot(current => current?.key === key && currentSessionKey() === sessionKey
         ? { ...current, loading: false, error: displayAdminError(cause) } : current);
     }

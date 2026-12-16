@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import {
   beginAdminLogout,
+  beginAdminLogoutVerification,
   cancelAdminLogout,
   completeAdminLogout,
   renewAdminAuthLifecycle,
@@ -66,6 +67,7 @@ export const useAdminAuth = create<AdminAuthState>()((set) => ({
       // A session response that started before logout must not reopen the
       // shell while the revocation response is still being confirmed.
       if (state.logoutPending) return state;
+      if (state.logoutUnknown) cancelAdminLogout();
       const identityChanged =
         state.session == null
         || state.session.adminId !== session.adminId
@@ -109,10 +111,7 @@ export const useAdminAuth = create<AdminAuthState>()((set) => ({
       logoutError: message,
     }));
   },
-  beginLogoutVerification: () => {
-    // Keep the visual gate closed while allowing one authoritative session GET.
-    cancelAdminLogout();
-  },
+  beginLogoutVerification: beginAdminLogoutVerification,
   failLogoutUnknown: (message) => {
     set({
       logoutPending: false,

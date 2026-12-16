@@ -14,6 +14,7 @@ import { supportWireId, supportRequest, supportObject, parseSupportCount, suppor
 import type { OpsSku, PurchaseGate } from "@/lib/admin/platform-types";
 import { skuBaseRateText } from "@/lib/admin/operator-copy";
 import { useAdminAuth } from "@/lib/store/admin-auth";
+import { adminAuthActivityAllowed, adminAuthLifecycleEpoch } from "@/lib/admin/auth-lifecycle";
 import type { User360Profile, UserProfileQuery } from "@/lib/admin/user360-client";
 import {
   MContentReadError,
@@ -1628,14 +1629,16 @@ let m1SupportAgentTask: {
 } | null = null;
 
 function fetchSharedM1SupportAgentOverview(fresh = false): Promise<SupportAgentOverview> {
-  const authState = useAdminAuth.getState();
-  const sessionKey = adminShellSessionKey(authState.session, authState.authEpoch);
+  const sessionKey = currentMContentSessionKey();
   if (!fresh && m1SupportAgentTask?.sessionKey === sessionKey) return m1SupportAgentTask.promise;
   const generation = ++m1SupportAgentGeneration;
   const promise = loadWithBoundedAbortRetry(
     async () => parseM1SupportAgentOverview(await apiRequest<unknown>("/support-agents")),
     M1_SUPPORT_AGENT_MAX_ATTEMPTS,
-  );
+  ).then(overview => {
+    if (!isMContentSessionCurrent(sessionKey)) throw new Error("M_CONTENT_AUTH_EPOCH_CHANGED");
+    return overview;
+  });
   const task = { sessionKey, generation, promise };
   m1SupportAgentTask = task;
   void promise.then(
@@ -1691,11 +1694,11 @@ export function initialMContentData(): MContentData {
 
 function currentMContentSessionKey(): string {
   const authState = useAdminAuth.getState();
-  return adminShellSessionKey(authState.session, authState.authEpoch);
+  return `${adminAuthLifecycleEpoch()}|${adminShellSessionKey(authState.session, authState.authEpoch)}`;
 }
 
 function isMContentSessionCurrent(sessionKey: string): boolean {
-  return sessionKey === currentMContentSessionKey();
+  return adminAuthActivityAllowed() && sessionKey === currentMContentSessionKey();
 }
 
 /** One read of the knowledge base, shared by the full M load and the FAQ picker's retry. */
