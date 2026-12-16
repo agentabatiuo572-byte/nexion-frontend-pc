@@ -1,3 +1,4 @@
+import { parseAdminIdentity, type AdminIdentity } from "./admin-identity";
 import { displayAdminReadError, formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
 import { AdminAuthEpochChangedError } from "@/lib/admin/auth-lifecycle";
 import { isAdminAuthFailure, resetAdminSession } from "@/lib/admin/auth-session";
@@ -148,6 +149,7 @@ export type LRegulatoryOptions = {
 export type LExportAuditRow = {
   ts: string;
   who: string;
+  whoIdentity?: AdminIdentity | null;
   what: string;
   rows: string | number;
   pii: boolean;
@@ -919,6 +921,7 @@ export async function fetchL5ExportAudits(limit = 50): Promise<LExportAuditRow[]
   const records = await apiRequest<LExportAuditRow[]>(`/export/audit?limit=${Math.max(1, Math.min(limit, 100))}`);
   return records.map(row => ({
     ...row,
+    whoIdentity: parseAdminIdentity(row.whoIdentity),
     mask: normalizeReportMaskingPolicy(row.mask) === "NONE" ? "—" : row.mask,
     maskingPolicy: normalizeReportMaskingPolicy(row.maskingPolicy ?? row.mask),
   }));
