@@ -217,8 +217,6 @@ export type F2Confirm = {
   dialogClassName?: string;
   /** 原来的提交路径：外壳的写函数，原样调用。 */
   submit: (reason: string, newValue?: string, businessValue?: BusinessFormValue) => Promise<void>;
-  /** 提交成功后的提示；不传就不提示（提交函数自己提示了）。 */
-  done?: string;
 };
 
 export function F2DirectPolicyLink({ onNavigate }: { onNavigate?: () => void }) {
@@ -327,7 +325,6 @@ export function F2ConfirmModal({ spec, ctx, coverage, onClose, onGoToDirectPolic
           if (isA2OutcomeUncertainError(error)) throw new Error("申请结果未知，请先查询原操作。");
           throw error;
         }
-        if (spec.done) toast(spec.done);
         onClose();
       }} />
   );

@@ -2003,7 +2003,6 @@ export function BusinessFormBlock({ spec, value, attempted = false, onChange, on
   const [assetNames, setAssetNames] = useState<Record<string, string>>({});
   const [assetErrors, setAssetErrors] = useState<Record<string, string>>({});
   const assetInputs = useRef<Record<string, HTMLInputElement | null>>({});
-  // 上传请求失败的那张图留着，写出文件名；服务端明确拒绝的才给用同一文件重传（OP-113），结果未知的不重传（OP-94）。
   // 上传没成的那张图。unknown：请求已发出、结果未知，D1 留着原号（key）只能按原操作重试，原号重试被拒也不算查明（OP-91～94）；
   // 其余是明确拒绝或没发出，可以用同一文件重新上传（OP-113）。
   const assetFiles = useRef<Record<string, { file: File; unknown: boolean; key?: string }>>({});
