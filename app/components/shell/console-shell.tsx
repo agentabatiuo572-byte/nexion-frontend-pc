@@ -147,7 +147,6 @@ function ConsoleShellFrame({ children }: { children: React.ReactNode }) {
   const [bootstrapState, setBootstrapState] = useState<AdminBootstrapState>("checking");
   const bootstrapStateRef = useRef(bootstrapState);
   bootstrapStateRef.current = bootstrapState;
-  const [maintenanceBanner, setMaintenanceBanner] = useState(false);
   const [narrow, setNarrow] = useState(false);
   const bootstrapAttemptRef = useRef(0);
   const bootstrapReadRef = useRef<{ epoch: number } | null>(null);
@@ -180,7 +179,6 @@ function ConsoleShellFrame({ children }: { children: React.ReactNode }) {
   const signIn = useAdminAuth((s) => s.signIn);
   const signOut = useAdminAuth((s) => s.signOut);
   const authorities = session?.authorities ?? [];
-  const canReadA3 = authorities.includes("platform_a3_read");
   const sessionKey = adminShellSessionKey(session, authEpoch);
   // 登录后按这个账号记住的主题切换；登录前用本机最近一次的选择。
   useAdminTheme(session?.adminId);
@@ -406,30 +404,6 @@ function ConsoleShellFrame({ children }: { children: React.ReactNode }) {
     };
   }, [authEpoch, bootstrapState, isAuthenticated, logoutPending, logoutUnknown, mounted, session?.adminId, signIn, signOut, restoreAdminSession]);
 
-  // 维护提示：进后台、A3 改动后和每次切页各读一次，读回前保留当前提示。
-  useEffect(() => {
-    if (!readsEnabled || !canReadA3) {
-      setMaintenanceBanner(false);
-      return;
-    }
-    let disposed = false;
-    const refreshRuntimeFlags = async () => {
-      try {
-        const flags = await fetchA3RuntimeFlags();
-        if (!disposed) setMaintenanceBanner(flags.configured && flags.maintenanceBanner);
-      } catch {
-        if (!disposed) setMaintenanceBanner(false);
-      }
-    };
-    const onChanged = () => void refreshRuntimeFlags();
-    void refreshRuntimeFlags();
-    window.addEventListener("a3:runtime-flags-changed", onChanged);
-    return () => {
-      disposed = true;
-      window.removeEventListener("a3:runtime-flags-changed", onChanged);
-    };
-  }, [readsEnabled, canReadA3, pathname]);
-
   const role = mounted ? authRole : "auditor";
   const domains = useMemo(() => resolveVisibleDomains({
     role,
@@ -483,7 +457,7 @@ function ConsoleShellFrame({ children }: { children: React.ReactNode }) {
     <>
       {gate}
       <SessionShell key={sessionKey} sessionKey={sessionKey} hidden={!!gate} narrow={narrow} zoneKey={zoneKey}
-        maintenanceBanner={maintenanceBanner} tabs={{ adminId: confirmedAccount, pathname, domains, landingPath, canSeeHome, denied }}>
+        tabs={{ adminId: confirmedAccount, pathname, domains, landingPath, canSeeHome, denied }}>
         {children}
       </SessionShell>
       {/* 权限变化和页面重开后仍保留提示。 */}
@@ -493,8 +467,8 @@ function ConsoleShellFrame({ children }: { children: React.ReactNode }) {
 }
 
 // 会话校验留在外层；身份或授权变化时连同页签的滚动监听一起重建，切页不重挂。
-function SessionShell({ sessionKey, hidden, narrow, zoneKey, maintenanceBanner, tabs, children }: {
-  sessionKey: string; hidden: boolean; narrow: boolean; zoneKey: string; maintenanceBanner: boolean;
+function SessionShell({ sessionKey, hidden, narrow, zoneKey, tabs, children }: {
+  sessionKey: string; hidden: boolean; narrow: boolean; zoneKey: string;
   tabs: Omit<Parameters<typeof usePageTabs>[0], "main">; children: React.ReactNode;
 }) {
   const { pathname, domains, landingPath, canSeeHome, denied } = tabs;
@@ -511,6 +485,32 @@ function SessionShell({ sessionKey, hidden, narrow, zoneKey, maintenanceBanner, 
   const authorities = session?.authorities ?? [];
   const canReadMContent = authorities.includes("service_m1_read") || role === "superadmin" || role === "super";
   const servicePending = useServicePendingCount(tabs.adminId !== undefined && canReadMContent, sessionKey);
+  // 只在同一会话内切页、A3 改动后重读时保留原提示。新会话从关闭开始。
+  const canReadA3 = tabs.adminId !== undefined && authorities.includes("platform_a3_read");
+  const [maintenanceBanner, setMaintenanceBanner] = useState(false);
+  useEffect(() => {
+    if (!canReadA3) {
+      setMaintenanceBanner(false);
+      return;
+    }
+    let disposed = false;
+    const refreshRuntimeFlags = async () => {
+      try {
+        const flags = await fetchA3RuntimeFlags();
+        if (!disposed) setMaintenanceBanner(flags.configured && flags.maintenanceBanner);
+      } catch {
+        if (!disposed) setMaintenanceBanner(false);
+      }
+    };
+    const onChanged = () => void refreshRuntimeFlags();
+    void refreshRuntimeFlags();
+    window.addEventListener("a3:runtime-flags-changed", onChanged);
+    return () => {
+      disposed = true;
+      window.removeEventListener("a3:runtime-flags-changed", onChanged);
+    };
+  }, [canReadA3, pathname]);
+
   if (hidden || landingPath === null) return null;
   const menu = findByPath(pathname, domains)?.l2;
   // 还没迁移的页面内容区保持深色，侧栏和顶栏跟主题走（06 VS-95）。
@@ -565,7 +565,7 @@ function SessionShell({ sessionKey, hidden, narrow, zoneKey, maintenanceBanner, 
         }}
       >
         <div className="content-shell">
-          {maintenanceBanner && (
+          {canReadA3 && maintenanceBanner && (
             <div role="status" className="rd-maintenance">
               <b>平台维护提示已开启</b> · 当前后台可能正在进行维护操作，请谨慎提交高风险变更。
             </div>
