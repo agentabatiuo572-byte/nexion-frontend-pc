@@ -296,6 +296,16 @@ export function I9ImportantNotices({ toast }: { toast: (text: string, kind?: Toa
     setConflict(review);
   }
 
+  function excludeRejectedPage(failure: ReturnType<typeof noticeFailure>, route: string | null) {
+    if (!route || !("pageNotAllowed" in failure && failure.pageNotAllowed)) return;
+    // 保留旧名称给已选值报错，目录、启用和保存共用剔除后的列表。
+    if (latest.current) {
+      latest.current = { ...latest.current, pages: latest.current.pages.filter(page => page.value !== route) };
+      setOverview(latest.current);
+    }
+    return route;
+  }
+
   async function submit(reason: string) {
     if (!confirm || !current()) return;
     const { kind, template, eventKey } = confirm;
@@ -328,13 +338,7 @@ export function I9ImportantNotices({ toast }: { toast: (text: string, kind?: Toa
         return;
       }
       if (failure.kind === "validation") {
-        const route = (confirm.nextDraft ?? template).pageRoute;
-        const unavailablePageRoute = "pageNotAllowed" in failure && failure.pageNotAllowed && route || undefined;
-        if (unavailablePageRoute && latest.current) {
-          // 保留旧名称给已选值报错，但目录、启用检查和保存检查都不能再接受这个页面。
-          latest.current = { ...latest.current, pages: latest.current.pages.filter(page => page.value !== unavailablePageRoute) };
-          setOverview(latest.current);
-        }
+        const unavailablePageRoute = excludeRejectedPage(failure, (confirm.nextDraft ?? template).pageRoute);
         const hiddenReward = template.category === "FUNDS" && Object.keys(failure.fields).some(path => path.endsWith(".reward"));
         const banner = hiddenReward || failure.fields.pageRoute || !Object.keys(failure.fields).length
           ? { tone: "danger" as const, title: "没有保存", detail: failure.message } : undefined;
@@ -382,6 +386,7 @@ export function I9ImportantNotices({ toast }: { toast: (text: string, kind?: Toa
       if (!current()) return;
       const failure = noticeFailure(cause);
       if (failure.kind === "access") return deny(false);
+      if (replay) excludeRejectedPage(failure, noticeCommandRequest(record).pageRoute);
       message(replay ? failure.message : displayAdminReadError(cause));
     } finally {
       if (current()) setRecovering(old => old.filter(item => item.commandKey !== commandKey));

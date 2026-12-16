@@ -45,5 +45,8 @@ export function supportImLinkError(tool: SupportImTool, link: string): string | 
   if (host.toLowerCase() !== domain) return `域名要是 ${domain}，现在是 ${host}`;
   try {
     if (!hasContactPath(path)) return `${domain} 后面要有路径，不能只填域名或查询参数。`;
-  } catch { return invalid; }
+  } catch (error) {
+    // %HH 语法已校验。非法 UTF-8 字节由后端按 URI.getPath() 判定，提交仍用原串。
+    if (!(error instanceof URIError)) throw error;
+  }
 }

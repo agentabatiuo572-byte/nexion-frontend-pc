@@ -441,6 +441,7 @@ export interface A2AuditLogRow {
   resourceType?: string;
   resourceId?: string;
   bizNo?: string;
+  contentChanges?: { before: Record<string, unknown>; after: Record<string, unknown> };
   delta: string;
   domain: A2AuditDomain;
   ip: string;
@@ -1146,6 +1147,19 @@ function dailyReportAuditDelta(action: string, detail: Record<string, unknown>) 
   }
 }
 
+function contentChanges(action: string, detail: Record<string, unknown>): A2AuditLogRow["contentChanges"] {
+  if (action === "I9_IMPORTANT_NOTICE_TEMPLATE_SAVED" && isSnapshotRecord(detail.before) && isSnapshotRecord(detail.after)) {
+    return { before: detail.before, after: detail.after };
+  }
+  // 客服资料只有随请求一起调整的 IM 留有双侧快照，不能从现有名册补前值。
+  if (action === "M5_SUPPORT_AGENT_PROFILE_CHANGED" && ("beforeImTool" in detail || "beforeImLink" in detail)) {
+    return {
+      before: { imTool: detail.beforeImTool, imLink: detail.beforeImLink },
+      after: { imTool: detail.afterImTool, imLink: detail.afterImLink },
+    };
+  }
+}
+
 function fromLog(log: BackendAuditLog): A2AuditLogRow {
   const rangeChange = log.action === REWARD_RANGE_CHANGED;
   const detail = rangeChange ? parseDetail(log.detailJson ? log.detailJson.replace(/("(?:from|to)"\s*:\s*\{[^{}]*\})/g, quoteRangeBounds) : log.detailJson) : parseDetail(log.detailJson);
@@ -1175,6 +1189,7 @@ function fromLog(log: BackendAuditLog): A2AuditLogRow {
     operationCode: optionalIdentifier(log.operationCode ?? detail.operationCode),
     createRequestId: optionalIdentifier(log.createRequestId ?? detail.createRequestId),
     resultSkuId: optionalIdentifier(log.resultSkuId ?? detail.resultSkuId),
+    contentChanges: contentChanges(action, detail),
     beforeValue: typeof detail.before === "string" ? detail.before : undefined,
     afterValue: typeof detail.after === "string" ? detail.after : undefined,
     obj,
