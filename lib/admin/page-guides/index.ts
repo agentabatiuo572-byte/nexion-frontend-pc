@@ -2024,9 +2024,14 @@ export function getB0PageGuide(blocks: B0Blocks, access: B0PollingSources & {
     ...(showsB0Flow(blocks) ? [B0_REFRESH_CARDS.flow] : []),
     ...(access.kpi ? [B0_REFRESH_CARDS.kpi] : []),
   ];
-  const adminSupportMore = access.support?.adminCard || access.support?.adminPending
-    ? "「待处理」里的无人接待超时和严重超时未回复随会话变化自动更新，另每 30 秒刷新；「客服」卡打开页面和点「刷新」时加载。待分组客服指业绩榜全员本月榜上没有所属组的客服，保留全员榜原名次与并列。"
-    : "";
+  const adminSupportRefresh = [
+    access.support?.adminPending ? "「待处理」里的无人接待超时和严重超时未回复随会话变化自动更新，另每 30 秒刷新" : "",
+    access.support?.adminCard ? "「客服」卡打开页面和点「刷新」时加载" : "",
+  ].filter(Boolean).join("；");
+  const adminSupportMore = [
+    adminSupportRefresh ? `${adminSupportRefresh}。` : "",
+    access.support?.adminCard ? "待分组客服指业绩榜全员本月榜上没有所属组的客服，保留全员榜原名次与并列。" : "",
+  ].join("");
   const more = [
     B0_MORE.readTime,
     B0_MORE.refresh(access.supportPolling, access.j1Polling, refreshCards),

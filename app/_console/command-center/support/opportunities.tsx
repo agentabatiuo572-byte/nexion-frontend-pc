@@ -212,6 +212,15 @@ export function SupportOpportunities({
         />
       );
     } else {
+      const pendingGridTemplate = [
+        "minmax(150px, 1fr)",
+        ...(showAdvisorColumn ? ["minmax(132px, clamp(132px, 100% - 722px, 210px))"] : []),
+        "minmax(160px, 0.8fr)",
+        "128px",
+        "104px",
+        "84px",
+        "96px",
+      ].join(" ");
       panelBody = (
         <>
           {pendingOrderTotal !== null && pendingOrderTotal !== undefined && (
@@ -220,18 +229,9 @@ export function SupportOpportunities({
             </div>
           )}
           <div className="sh-table-wrap">
-            <table className="sh-ftab">
-              <colgroup>
-                <col style={{ width: showAdvisorColumn ? "24%" : "30%" }} />
-                {showAdvisorColumn && <col style={{ width: "15%" }} />}
-                <col style={{ width: showAdvisorColumn ? "18%" : "22%" }} />
-                <col style={{ width: showAdvisorColumn ? "14%" : "17%" }} />
-                <col style={{ width: showAdvisorColumn ? "11%" : "13%" }} />
-                <col style={{ width: "8%" }} />
-                <col style={{ width: "10%" }} />
-              </colgroup>
+            <table className="sh-ftab sh-grid-tab">
               <thead>
-                <tr>
+                <tr style={{ gridTemplateColumns: pendingGridTemplate }}>
                   <th>客户</th>
                   {showAdvisorColumn && <th>专属客服</th>}
                   <th>商品</th>
@@ -243,14 +243,16 @@ export function SupportOpportunities({
               </thead>
               <tbody>
                 {rows.map((row: SupportOpportunityPendingOrderRow) => (
-                  <tr key={row.customer.customerId}>
+                  <tr key={row.customer.customerId} style={{ gridTemplateColumns: pendingGridTemplate }}>
                     <td>{renderCustomerCell(row.customer, row.onOpenQuickView)}</td>
                     {showAdvisorColumn && (
                       <td>
                         <SupportAgentName agent={row.advisor} />
                       </td>
                     )}
-                    <td title={row.productName}>{row.productName}</td>
+                    <td title={row.productName}>
+                      <span className="sh-cell-clip">{row.productName}</span>
+                    </td>
                     <td data-align="right">
                       <SupportMoney raw={row.amountUsdt} bare />
                     </td>
@@ -285,21 +287,21 @@ export function SupportOpportunities({
         />
       );
     } else {
+      const growthGridTemplate = [
+        "minmax(140px, 1fr)",
+        ...(showAdvisorColumn ? ["minmax(116px, clamp(116px, 100% - 858px, 210px))"] : []),
+        "110px",
+        "110px",
+        "128px",
+        "132px",
+        "104px",
+        "134px",
+      ].join(" ");
       panelBody = (
         <div className="sh-table-wrap">
-          <table className="sh-ftab">
-            <colgroup>
-              <col style={{ width: showAdvisorColumn ? "18%" : "22%" }} />
-              {showAdvisorColumn && <col style={{ width: "14%" }} />}
-              <col style={{ width: "12%" }} />
-              <col style={{ width: "12%" }} />
-              <col style={{ width: showAdvisorColumn ? "14%" : "16%" }} />
-              <col style={{ width: "12%" }} />
-              <col style={{ width: "11%" }} />
-              <col style={{ width: showAdvisorColumn ? "11%" : "13%" }} />
-            </colgroup>
+          <table className="sh-ftab sh-grid-tab">
             <thead>
-              <tr>
+              <tr style={{ gridTemplateColumns: growthGridTemplate }}>
                 <th>客户</th>
                 {showAdvisorColumn && <th>专属客服</th>}
                 <th className="sh-sortcol">近 7 天新增付费</th>
@@ -330,7 +332,7 @@ export function SupportOpportunities({
                     <span>{fmtNum(row.newMembers7d)} 人</span>
                   );
                 return (
-                  <tr key={row.customer.customerId}>
+                  <tr key={row.customer.customerId} style={{ gridTemplateColumns: growthGridTemplate }}>
                     <td>{renderCustomerCell(row.customer, row.onOpenQuickView)}</td>
                     {showAdvisorColumn && (
                       <td>
@@ -343,9 +345,9 @@ export function SupportOpportunities({
                     <td>{newMembersCell}</td>
                     <td>
                       {row.teamPaidCount !== null && row.teamTotalCount !== null ? (
-                        <>
+                        <span>
                           付费 <b>{fmtNum(row.teamPaidCount)}</b> / 共 {fmtNum(row.teamTotalCount)} 人
-                        </>
+                        </span>
                       ) : (
                         renderNil()
                       )}
@@ -385,21 +387,21 @@ export function SupportOpportunities({
         />
       );
     } else {
+      const teamGridTemplate = [
+        "minmax(158px, 1fr)",
+        ...(showAdvisorColumn ? ["minmax(132px, clamp(132px, 100% - 842px, 210px))"] : []),
+        "112px",
+        "130px",
+        "134px",
+        "68px",
+        "104px",
+        "136px",
+      ].join(" ");
       panelBody = (
         <div className="sh-table-wrap">
-          <table className="sh-ftab">
-            <colgroup>
-              <col style={{ width: showAdvisorColumn ? "18%" : "22%" }} />
-              {showAdvisorColumn && <col style={{ width: "14%" }} />}
-              <col style={{ width: showAdvisorColumn ? "10%" : "11%" }} />
-              <col style={{ width: showAdvisorColumn ? "15%" : "20%" }} />
-              <col style={{ width: showAdvisorColumn ? "12%" : "13%" }} />
-              <col style={{ width: showAdvisorColumn ? "8%" : "9%" }} />
-              <col style={{ width: showAdvisorColumn ? "11%" : "12%" }} />
-              <col style={{ width: showAdvisorColumn ? "12%" : "13%" }} />
-            </colgroup>
+          <table className="sh-ftab sh-grid-tab">
             <thead>
-              <tr>
+              <tr style={{ gridTemplateColumns: teamGridTemplate }}>
                 <th>客户</th>
                 {showAdvisorColumn && <th>专属客服</th>}
                 <th>团队 直接 · 间接</th>
@@ -412,7 +414,7 @@ export function SupportOpportunities({
             </thead>
             <tbody>
               {rows.map((row: SupportOpportunityTeamRow) => (
-                <tr key={row.customer.customerId}>
+                <tr key={row.customer.customerId} style={{ gridTemplateColumns: teamGridTemplate }}>
                   <td>{renderCustomerCell(row.customer, row.onOpenQuickView)}</td>
                   {showAdvisorColumn && (
                     <td>
@@ -421,18 +423,18 @@ export function SupportOpportunities({
                   )}
                   <td>
                     {row.teamDirect !== null && row.teamIndirect !== null ? (
-                      <>
+                      <span>
                         <b>{fmtNum(row.teamDirect)}</b> · {fmtNum(row.teamIndirect)}
-                      </>
+                      </span>
                     ) : (
                       renderNil(row.teamUnavailableReason)
                     )}
                   </td>
                   <td className={sortBySelfPaid ? undefined : "sh-sortcol"}>
                     {row.teamPaidCount !== null && row.teamTotalCount !== null ? (
-                      <>
+                      <span>
                         付费 <b>{fmtNum(row.teamPaidCount)}</b> / 共 {fmtNum(row.teamTotalCount)} 人
-                      </>
+                      </span>
                     ) : (
                       renderNil(row.teamUnavailableReason)
                     )}

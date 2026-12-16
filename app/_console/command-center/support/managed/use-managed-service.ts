@@ -58,9 +58,13 @@ function useSeatWall(scope: SupportHomeScope, roster: Roster, inbox: Inbox, foll
     !noMaintenanceCycle && due.errorDetail && { label: "待维护", read: due }].filter(item => !!item);
   const noticeParts: string[] = [];
   if (replyLoadFailed) {
-    noticeParts.push(failed.length
-      ? "会话加载失败，待回复和最久等待写「—」"
-      : "会话加载失败，待回复和最久等待写「—」；首次待联系、待维护照常");
+    const okCols = [
+      !first.errorDetail && "首次待联系",
+      !noMaintenanceCycle && !due.errorDetail && !follow.errorDetail && "待维护",
+    ].filter((label): label is string => Boolean(label));
+    noticeParts.push(okCols.length
+      ? `会话加载失败，待回复和最久等待写「—」；${okCols.join("、")}照常`
+      : "会话加载失败，待回复和最久等待写「—」");
   }
   if (noMaintenanceCycle) noticeParts.push("待维护写「—」：没设维护周期");
   for (const item of failed) {
@@ -162,7 +166,10 @@ export function useManagedService(home: SupportHomeContext, scope: SupportHomeSc
   const unassignedHref = inbox && supportHomeSessionHref(state, scope.reach, { tab: "unassigned" });
   const replyHref = m1Href(scope, { view: "todo", filter: "WAITING_REPLY" });
   const staleInbox = inbox?.staleMessage ? `会话${inbox.staleMessage}` : undefined;
-  const staleFollow = follow.errorDetail && follow.data ? `待跟进自动刷新失败，下面是${follow.timeLabel ? ` ${follow.timeLabel} ` : "上次加载"}的数据` : undefined;
+  const followClock = follow.readAt ? businessClock(follow.readAt) : undefined;
+  const staleFollow = follow.errorDetail && follow.data
+    ? `待跟进自动刷新失败，下面是${followClock ? ` ${followClock} ` : "上次加载"}的数据`
+    : undefined;
   const stale = [staleInbox, staleFollow].filter(Boolean).join("；");
   const now: ManagedNowPanelProps = {
     status: "ready", sessionReadAt: inbox?.asOf, reconnectingNotice: home.connection?.notice,

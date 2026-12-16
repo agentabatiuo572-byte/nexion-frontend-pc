@@ -110,26 +110,6 @@
   background: var(--rd-border);
 }
 
-@media (max-width: 1360px) {
-  .adm-svc-grid {
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--rd-space-5);
-  }
-
-  .adm-svc-part {
-    padding: 0;
-  }
-
-  .adm-svc-part + .adm-svc-part::before {
-    left: 0;
-    right: 0;
-    top: -10px;
-    bottom: auto;
-    width: auto;
-    height: 1px;
-  }
-}
-
 /* ── 分区头 ── */
 .adm-zlab {
   display: flex;
@@ -848,6 +828,57 @@
 
 .adm-svc-binds .sh-bxl[data-dense] {
   gap: 3px;
+}
+
+/* ── 单列断点（1280–1499px 走单列，1554px 仍三列；单列按 VS-49 / DT-05 限宽） ── */
+@media (max-width: 1499px) {
+  .adm-svc-grid,
+  .adm-svc-grid[data-cols="2"] {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--rd-space-5);
+  }
+
+  .adm-svc-part {
+    padding: 0;
+  }
+
+  .adm-svc-part + .adm-svc-part::before {
+    left: 0;
+    right: 0;
+    top: -10px;
+    bottom: auto;
+    width: auto;
+    height: 1px;
+  }
+
+  .adm-grp-row {
+    grid-template-columns: 18px 64px minmax(52px, 420px) 98px 52px;
+    justify-content: start;
+    max-width: 692px;
+  }
+
+  .adm-cov {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-rows: auto;
+    gap: var(--rd-space-2);
+  }
+
+  .adm-cov > span:empty,
+  .adm-cov-ax {
+    display: none;
+  }
+
+  .adm-svc-binds .sh-z2-grid {
+    grid-template-columns: 180px minmax(0, 1fr);
+    gap: var(--rd-space-6);
+  }
+
+  .adm-svc-binds .sh-bars:not([data-dense]),
+  .adm-svc-binds .sh-bxl:not([data-dense]),
+  .adm-svc-binds .sh-skl-bars:not([data-dense]) {
+    max-width: 560px;
+    gap: var(--rd-space-3);
+  }
 }
 
 /* ── 宽屏 ≥1860px 微调 ── */
