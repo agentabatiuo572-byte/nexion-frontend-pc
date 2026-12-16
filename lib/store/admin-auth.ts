@@ -103,7 +103,7 @@ export const useAdminAuth = create<AdminAuthState>()((set) => ({
       logoutError: null,
     }));
   },
-  cancelLogout: (auth) => set(state => confirmedSession(state, auth, "退出未完成，请重试。")),
+  cancelLogout: (auth) => set(state => confirmedSession(state, auth, "退出未完成，请重试。你仍处于登录状态。")),
   beginLogoutVerification: beginAdminLogoutVerification,
   failLogoutUnknown: (message) => {
     set({
