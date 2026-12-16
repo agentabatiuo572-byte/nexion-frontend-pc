@@ -118,7 +118,8 @@ export function usePersonalQueue(scope: SupportHomeScope, home: SupportHomeEntry
       desktopHint: desktopPermission() === "denied" ? "浏览器未允许桌面通知" : desktopPermission() === "unsupported" ? "当前浏览器不支持桌面通知" : undefined },
     reconnectNotice: home.connection?.notice,
     timeoutPolicyError: index?.errorDetail
-      ? { message: "会话加载失败，等待轴和超时提醒暂无法显示", onRetry: index.onRetry, retrying: index.retrying }
+      ? { message: inbox?.staleMessage ? `会话${inbox.staleMessage}` : "会话加载失败，等待轴和超时提醒暂无法显示",
+        onRetry: index.onRetry, retrying: index.retrying }
       : policy?.errorDetail ? { onRetry: policy.onRetry, retrying: policy.retrying } : undefined,
     staleNotice: todo.errorDetail && readAt ? { readAt, onRetry: todo.onRetry, retrying: todo.retrying } : null,
     errorDetail: homeFailureDetail("名单和人数都没有加载到，不代表没有客户在等", todo.errorDetail),

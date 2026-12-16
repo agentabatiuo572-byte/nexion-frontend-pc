@@ -487,7 +487,7 @@ export function PersonalProfileCard({
 
   if (layout === "strip") {
     return (
-      <section className={className ? `sh-panel ${className}` : "sh-panel"} aria-label={title}>
+      <section id="sh-my-card" tabIndex={-1} className={className ? `sh-panel ${className}` : "sh-panel"} aria-label={title}>
         {header}
         {recoveryEl}
         <div className="shp-me-strip">
