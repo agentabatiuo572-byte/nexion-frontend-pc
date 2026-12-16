@@ -83,6 +83,7 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
   useEffect(()=>setSubmitFailed(false),[step]);
   const [selected,setSelected]=useState<Set<string>>(new Set()),[page,setPage]=useState(1),[profiles,setProfiles]=useState<Record<string,SupportProfile>>({});
   const [busy,setBusy]=useState(false),[error,setError]=useState(""),[retry,setRetry]=useState(0),[filterDraft,setFilterDraft]=useState<BulkFilters>({});
+  const [candidateError,setCandidateError]=useState("");
   const [previewUnknown,setPreviewUnknown]=useState(false),[notReceived,setNotReceived]=useState(false);
   const [previewIntent,setPreviewIntent]=useState<PreviewIntent|null>(null);
   const [previewDenied,setPreviewDenied]=useState(false),[identities,setIdentities]=useState<Record<string,{nickname:string;userNo:string}>>({});
@@ -200,14 +201,14 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
   }, [actorId, scopeKey, selected, selection, pending, onClose]);
   useEffect(()=>{if(scopeOwner===scopeKey)return;setScopeOwner(scopeKey);setStrongReminder(false);setStrongNotice("");setPreviewIntent(null);setSelected(new Set());setIdentities({});setProfiles({});setSelection(null);setQuery(null);setJob(null);setRecoveryBatchId(null);setMutationFailure("");setBatchReadsRequired({});setRecipients(null);setJobs(null);setPending(null);setStep(1);setBusy(false);setUploading(false);setFilters({});setFilterDraft({});setPage(1);setChoice(null);setReason("");setAck(false);setUploadError("");imageSelection.current++;if(imageRef.current)URL.revokeObjectURL(imageRef.current.url);setImage(null);},[scopeKey]);
   useEffect(()=>{
-    setRestoredFailure("");
+    setRestoredFailure("");setError("");setNotReceived(false);
     const old=commands.list().find(r=>r.actorId===actorId);
     if(!old)return;
     setPending(old);
     if(old.replayRejection&&old.batchId&&old.action){
       setRecoveryBatchId(old.batchId);setMutationFailure(replayFailure(old));setStep(4);
     }else{
-      setStep(3);setError(old.replayRejection ? replayFailure(old) : isRetryExpired(old) ? RETRY_EXPIRED_TEXT : "原操作结果未知，请先查询原操作。");
+      setStep(3);setError(old.replayRejection ? replayFailure(old) : isRetryExpired(old) ? RETRY_EXPIRED_TEXT : old.readOnlyRecovery ? queryOnly : "原操作结果仍未知，请先查询原操作，不要另发。");
     }
   },[scopeKey]);
   useEffect(()=>{if(!actorId)return;try{const saved=JSON.parse(sessionStorage.getItem(`nexion-bulk-draft:${actorId}`)??"{}");setText(typeof saved.text==="string"?saved.text:"");setIntent(saved.intent==="MAINTENANCE"?"MAINTENANCE":"SERVICE");}catch{setError("群发草稿暂不能恢复，请在本页核对。");}setDraftOwner(actorId);},[actorId,epoch]);
@@ -220,14 +221,14 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
   };
   useEffect(()=>{
     if(!canSubmit)return;
-    const controller=new AbortController(),saved=queryKey,owner=stamp.current;setQuery(null);setError("");setPreviewDenied(false);
+    const controller=new AbortController(),saved=queryKey,owner=stamp.current;setQuery(null);setCandidateError("");setPreviewDenied(false);
     supportEnhancements.bulkCandidates(filters,page,controller.signal).then(v=>{if(controller.signal.aborted||saved!==requestKey.current||owner!==stamp.current)return;if(v.actorId!==actorId)throw new SupportClientError(403,403,"SUPPORT_SCOPE_FORBIDDEN");if(v.pageNum!==page)throw new Error("SUPPORT_CANDIDATE_PAGE_INVALID");if(page>1&&page>Math.max(1,Math.ceil(v.total/10))){setPage(Math.max(1,Math.ceil(v.total/10)));return;}setQuery({...v,requestKey:saved});setIdentities(old=>({...old,...Object.fromEntries(v.records.map(c=>[c.id,{nickname:c.nickname,userNo:c.userNo}]))}));}).catch(e=>{
       if(controller.signal.aborted||saved!==requestKey.current||owner!==stamp.current)return;
       if(isBulkAccessFailure(e)){
         setPreviewDenied(true);setSelected(new Set());setIdentities({});setProfiles({});setSelection(null);
         refreshSupportAccess(e);
       }
-      setError(bulkPreviewError(e));
+      setCandidateError(bulkPreviewError(e));
     });
     return()=>controller.abort();
   },[filters,page,retry,scopeKey,canSubmit]);
@@ -623,8 +624,8 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
   const permissionRefused = pending?.replayRejection === "ADMIN_PERMISSION_DENIED";
   const rejectedCommand = pending?.replayRejection ? pending : null;
   // 名单读取失败时名单区自己写错误卡和「重试」（ST-34、ST-35），框顶不再重复同一句（DT-12）；名单区看不见时仍写在框顶。
-  const listFailed=step===1&&!createBlocked&&!historyOpen&&previewList!=="selected"&&!query&&Boolean(error)&&!previewDenied;
-  const notice=error&&!listFailed?error:step===1?restoredFailure:"";
+  const listFailed=step===1&&canSubmit&&!historyOpen&&previewList!=="selected"&&!query&&Boolean(candidateError)&&!previewDenied;
+  const notice=error||(step===1?(listFailed?"":candidateError)||restoredFailure:"");
   const leave=(action:string,then:()=>void,returnTo:()=>HTMLElement|null)=>{afterSubmit.current=null;if(!lost.length){then();return;}setLeaving({action,then,returnTo});};
   const requestClose=()=>{if(releaseView){releaseView.cancel();return;}if(asking){cancelLeave();return;}if(picking){closePicker.current?.();return;}const from=document.activeElement;leave("放弃改动并离开",onClose,()=>from instanceof HTMLElement&&from.isConnected?from:cancelButton.current);};
   // 提交群发后继续：收起提示和已提交批次，第 2 步进第 3 步（同「下一步：确认名单」），焦点落到操作理由。
@@ -645,10 +646,10 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
       <Field label="自定义标签" explain="写完整的标签名，多个用逗号隔开，客户要同时有这些标签。">{control=><Input {...control} value={(filterDraft.tagIds??[]).join("，")} onChange={e=>setFilter("tagIds",e.target.value?e.target.value.split(/[,，]/).map(v=>v.trimStart()):undefined)}/>}</Field>
       {dateFields.map(([key,label])=><Field key={key} label={label}>{control=><Input {...control} type="date" value={dayOf(filterDraft[key])} onChange={e=>setFilter(key,dayStart(e.target.value))}/>}</Field>)}
       {moneyFields.map(([key,label])=><Field key={key} label={label}>{control=><Input {...control} type="number" min="0" step="any" value={filterDraft[key] as string??""} onChange={e=>setFilter(key,e.target.value)}/>}</Field>)}
-    </div><Check label="明确纳入未知来源；未知不等于零金额" checked={filterDraft.includeUnknown===true} onChange={e=>setFilter("includeUnknown",e.target.checked)}/></Fold><div className="m-bulk-row"><Button size="sm" disabled={busy||previewDenied} onClick={()=>{setFilters({...filterDraft,tagIds:filterDraft.tagIds?.map(v=>v.trim()).filter(Boolean)});setPage(1);setQuery(null);}}>查询筛选结果</Button></div>
+    </div><Check label="明确纳入未知来源；未知不等于零金额" checked={filterDraft.includeUnknown===true} onChange={e=>setFilter("includeUnknown",e.target.checked)}/></Fold><div className="m-bulk-row"><Button size="sm" disabled={busy||previewDenied} onClick={()=>{setError("");setFilters({...filterDraft,tagIds:filterDraft.tagIds?.map(v=>v.trim()).filter(Boolean)});setPage(1);setQuery(null);}}>查询筛选结果</Button></div>
       <div className="m-bulk-row"><span className="ui-contact-count">已选 {selected.size} 位 <Explain label="已选客户怎么保留" content="翻页、换搜索条件都保留已选客户。"/></span><Button size="sm" disabled={busy||!selected.size} onClick={()=>{setSelected(new Set());setSelection(null);setPreviewList("included");}}>清空选择</Button></div>
       {selected.size>0&&<Fold inset title={`查看已选客户 ${selected.size} 位`} open={previewList === "selected"} onOpenChange={open=>setPreviewList(open ? "selected" : "included")} summary={`当前页外 ${Array.from(selected).filter(id=>!pageRows.some(c=>c.id===id)).length} 位`}><RecordList label="已选客户" records={Array.from(selected).map(id=>({id,value:listName(id),reference:userCode(id),status:<Button size="sm" disabled={busy} aria-label={`移除已选客户 ${id}`} onClick={()=>{if(selected.size===1)setPreviewList("included");setSelected(old=>{const next=new Set(old);next.delete(id);return next;});}}>移除</Button>}))}/></Fold>}
-      {previewList !== "selected" && <>{!query?previewDenied?<p role="status"/>:error?<BlockState state="error" title="客户名单加载失败" detail={error} onRetry={()=>setRetry(n=>n+1)}/>:<p role="status">正在加载名单…</p>:<><div className="m-bulk-row"><span>当前筛选可选 {selectableCount} 位 · 匹配 {query.total} 位 · 可选的都是你本人的客户（已核对）</span><span className="m-bulk-row-tools"><Button size="sm" disabled={busy||!candidateRows.some(c=>!c.block)} onClick={()=>setSelected(old=>new Set([...old,...candidateRows.filter(c=>!c.block).map(c=>c.id)]))}>选择本页</Button><Button size="sm" disabled={busy||!selectableCount} onClick={()=>void selectAll()}>选择当前全部筛选结果</Button></span></div>
+      {previewList !== "selected" && <>{!query?previewDenied?<p role="status"/>:candidateError?<BlockState state="error" title="客户名单加载失败" detail={candidateError} onRetry={()=>setRetry(n=>n+1)}/>:<p role="status">正在加载名单…</p>:<><div className="m-bulk-row"><span>当前筛选可选 {selectableCount} 位 · 匹配 {query.total} 位 · 可选的都是你本人的客户（已核对）</span><span className="m-bulk-row-tools"><Button size="sm" disabled={busy||!candidateRows.some(c=>!c.block)} onClick={()=>setSelected(old=>new Set([...old,...candidateRows.filter(c=>!c.block).map(c=>c.id)]))}>选择本页</Button><Button size="sm" disabled={busy||!selectableCount} onClick={()=>void selectAll()}>选择当前全部筛选结果</Button></span></div>
       {!candidateRows.length?<p role="status">没有匹配的客户，已选名单保留。</p>:<ul className="ui-contact-list ui-bulk-contact-list">{candidateRows.map(c=><li key={c.id}><label><input type="checkbox" aria-label={`选择客户 ${c.id}`} checked={selected.has(c.id)} disabled={busy||Boolean(c.block)} onChange={e=>setSelected(old=>{const n=new Set(old);if(e.target.checked)n.add(c.id);else n.delete(c.id);return n;})}/><span className="ui-contact-identity"><strong>{userNicknameText(c.nickname,undefined)}</strong><small>{c.userNo}</small>{c.block&&<small>{c.block}</small>}</span></label></li>)}</ul>}
       {query.total>0&&<Pager label="客户名单" total={query.total} page={page} pageSize={10} sizes={[10]} loading={busy} onPage={setPage} onPageSize={()=>undefined}/>}</>}
       {selection&&excluded(selection)}
