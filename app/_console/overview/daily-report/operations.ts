@@ -1,3 +1,4 @@
+import { adminIdentityFromParts } from "@/lib/admin/admin-identity";
 import { currentAdminSession } from "@/lib/admin/auth-client";
 import { DAILY_REPORT_PATH, type DailyReportMutationRequest } from "@/lib/admin/daily-report-client";
 import { createPendingMutationStore, isRetryExpired, type PendingMutationRecord } from "@/lib/admin/pending-mutation-store";
@@ -59,7 +60,7 @@ export function captureAttempt(intent: Intent, session: AdminSession & { alias?:
   if (reportAttempts.get(fingerprint)) return;
   const key = `b6-${crypto.randomUUID()}`;
   const { operator: name, username: account, alias } = session;
-  const nameIdentity = alias === undefined ? undefined : { displayName: name, account, alias };
+  const nameIdentity = adminIdentityFromParts(name, account, alias);
   reportAttempts.remember(fingerprint, key, { ...intent, actor: { name, account, alias, nameIdentity } });
   if (!reportAttempts.isDurablyStored(fingerprint, key)) {
     reportAttempts.forget(fingerprint, key);

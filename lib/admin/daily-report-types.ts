@@ -21,7 +21,7 @@ export type Remark = {
   id: number; version: number;
   startDate: string; endDate: string;
   name: string; description: string | null;
-  createdBy: Operator;
+  createdBy?: Operator;
   updatedBy: Operator; updatedAtText: { full: string; short: string };
   totalDays: number;
   /** 只有日报回包里的备注有：区间内的天数和小计。 */
