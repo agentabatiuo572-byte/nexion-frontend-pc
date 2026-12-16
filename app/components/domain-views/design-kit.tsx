@@ -4250,21 +4250,25 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
   ].filter((message): message is string => !!message);
   const reasonShown = !reasonOk && showReasonError;
   const markedShown = editShown || reasonShown || businessMissing.some((message) => businessShown.includes(message));
+  // 框里已经写着的原因（提示条、核对区块、理由字段名旁的「正在加载」），按钮提示只写「见框里的提示」，同一个原因只说一处（DT-12）；业务阻断本来就常显在框里（OP-126）。
+  // 框里没写出来的照旧写原文：读取冲突的提示条顶替了业务阻断、带标题的审批说明里低于红线只列了数字、重试时理由规则读失败不画提示条、对比改值被拒不在字段下。
+  const inNotice = "见框里的提示";
+  const coverageShown = !approval || rdApproval ? showProposalPreview : !approval.heading || coverageUnknown;
   // 按钮灰着时缺什么写在按钮的提示里（OP-126）。
-  const missing: ReactNode[] = canConfirm || submitting ? [] : blockedReason ? [blockedReason] : readConflict ? [readConflict.review ? readConflict.review.disabledReason ?? "请先加载最新" : displayAdminReadError(readConflict)] : pendingRecovery?.blockedReason ? [pendingRecovery.blockedReason]
+  const missing: ReactNode[] = canConfirm || submitting ? [] : blockedReason ? [readConflict?.review ? blockedReason : inNotice] : readConflict ? [readConflict.review || submitError ? inNotice : displayAdminReadError(readConflict)] : pendingRecovery?.blockedReason ? [pendingRecovery.blockedReason]
     : buttonDisabledReason ? [buttonDisabledReason] : [
-    !reasonPolicyReady && (reasonPolicyError ?? "正在加载"),
-    covBlocked && coverageBlockText,
-    approval?.disabledReason,
-    inlineApproval?.disabledReason,
-    businessSelectionLoading && "正在加载",
-    !editRejectedShown && reviewBlock,
-    uploadBlocked && "图片还没上传好",
+    !reasonPolicyReady && (reasonPolicyError && retryApproval ? reasonPolicyError : inNotice),
+    covBlocked && (coverageShown ? inNotice : coverageBlockText),
+    approval?.disabledReason && inNotice,
+    inlineApproval?.disabledReason && inNotice,
+    businessSelectionLoading && inNotice,
+    !editRejectedShown && reviewBlock && (editReview?.kind === "error" && editReview.rejected ? reviewBlock : inNotice),
+    uploadBlocked && inNotice,
     markedShown && "先改好标出的项",
     !editValueOk && !(editShown && !editRejectedShown) && (editIssue ? editIssue : sameAsCurrent ? "和当前值一样，没有改动" : kind === "number" && (newVal.trim() || numberBad) ? editNumberError(spec!) : `填写${spec?.label ?? "新值"}`),
     ...businessMissing.filter((message) => !businessShown.includes(message)).map((message) => message.replace(/。+$/, "")),
     !reasonOk && !reasonShown && (visibleLength < reasonMin ? `操作理由${reasonShort}` : reasonShort.replace(/。$/, "")),
-  ].filter(Boolean);
+  ].filter((item, index, list) => item && list.indexOf(item) === index);
   const closeOnPermissionDenied = (error: unknown) => {
     if (!isPermissionDenied(error)) return false;
     announcePermissionDenied(permissionDeniedDetail);
