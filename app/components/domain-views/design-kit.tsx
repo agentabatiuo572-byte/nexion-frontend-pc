@@ -4671,7 +4671,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
       {activeBusinessForm && (
         <fieldset disabled={formLocked} style={{ border: 0, padding: 0, marginInline: 0, minWidth: 0 }} onBlur={inlineApproval?.renderForm ? onOwnFormBlur : undefined}>
         {inlineApproval?.renderForm ? ownForm : (
-          <BusinessFormBlock spec={activeBusinessForm} value={businessValue} attempted={attempted} leftState={businessLeftState} onChange={setBusinessValue} onSelectionChange={(next) => void handleBusinessSelectionChange(next)} onUploadStateChange={(key, state) => setUploadStates((current) => ({ ...current, [key]: state }))} />
+          <BusinessFormBlock spec={activeBusinessForm} value={businessValue} attempted={attempted} onChange={setBusinessValue} leftState={businessLeftState} onSelectionChange={(next) => void handleBusinessSelectionChange(next)} onUploadStateChange={(key, state) => setUploadStates((current) => ({ ...current, [key]: state }))} />
         )}
         </fieldset>
       )}
