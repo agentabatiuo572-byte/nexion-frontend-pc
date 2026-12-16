@@ -1320,7 +1320,7 @@ export function AgentProfileModal({ agent, agents, ctx, currentAdminId, pending,
         <Check label="暂停接新单" help="自动分配、人工转接和主管随机分配都选不到他；邀请来的新用户仍可能分给他" checked={busy} disabled={saving || Boolean(pending)} onChange={() => setBusy((v) => !v)} />
       </CheckGroup>
       <div className="m5-tag-checks">
-        <CheckGroup legend="标签" explain="只能从名册里已有的标签里选，最多 10 个。" help={tagOptions.length === 0 ? "名册里还没有任何标签。" : undefined}>
+        <CheckGroup legend="标签" explain="只能从名册里已有的标签里选，最多 10 个。" help={tagOptions.length === 0 ? "名册里还没有任何标签。" : tags.length >= 10 ? "已选满 10 个，取消一个才能再选。" : undefined}>
           {tagOptions.map((tag) => <Check key={tag} label={tag} checked={tags.includes(tag)} disabled={saving || Boolean(pending) || (tags.length >= 10 && !tags.includes(tag))} onChange={() => setTags((rows) => toggleList(rows, tag))} />)}
         </CheckGroup>
       </div>

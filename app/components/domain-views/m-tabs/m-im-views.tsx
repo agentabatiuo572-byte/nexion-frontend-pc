@@ -194,7 +194,7 @@ export function AgentProfileImSection({
             {hasSaved && savedTool ? (
               <>
                 <b>{imToolLabel(savedTool)}</b>{" "}
-                <span className="m5-im-was-link">{savedLink}</span>
+                <span className="m5-im-was-link" title={savedLink ?? undefined}>{savedLink}</span>
               </>
             ) : (
               <b>未填</b>
