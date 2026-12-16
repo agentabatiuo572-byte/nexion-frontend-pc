@@ -356,7 +356,7 @@ export function PendingNotices({ items, disabled, concluded = [], hideBlockedRet
     try {
       const { line, settled: done } = await item.queryOriginal();
       note(item.key, line);
-      if (done) setSettled(current => [...current.filter(row => row.key !== item.key), { key: item.key, label: item.label, status: "SUCCEEDED" }]);
+      if (done) setSettled(current => [...current.filter(row => row.key !== item.key), { key: item.key, label: item.label, status: "SUCCEEDED", text: typeof line === "string" ? line : undefined }]);
     } catch (error) {
       note(item.key, `查询失败：${displayAdminError(error)} 记录继续保留，可以再查一次。`);
     } finally {

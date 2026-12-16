@@ -698,7 +698,7 @@ export function F5Audit({ ctx, exportCount }: { ctx: FViewCtx; exportCount?: { r
     change: !originalExport.f5ExportRequest ? "原操作没存完整，请到「操作记录与审批」核对。"
       : originalExport.replayRejection ? `${replayRejectedFact(originalExport.replayRejection)}${RETRY_REJECTED_NEXT}`
       : isRetryExpired(originalExport) ? `原筛选条件和理由已保留。${RETRY_EXPIRED_TEXT}`
-      : "原筛选条件和理由已保留，点「查看原操作」按原操作重试。",
+      : "原筛选条件和理由已保留，点「查看原操作」取回原文件。",
     actions: <>
       {originalExport.f5ExportRequest && <Button size="sm" onClick={() => exportAllFiltered(originalExport)}>查看原操作</Button>}
       {originalExport.replayRejection && <FReleaseButton label="导出筛选结果" toast={ctx.toast} onRelease={async () => {
