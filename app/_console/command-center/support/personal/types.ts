@@ -94,7 +94,7 @@ export interface PersonalPerformanceCardProps {
   withdrawUnavailableReason?: string;
   firstPaymentCount: number | null;
   firstPaymentUnavailableReason?: string;
-  /** Deposit vs purchase first-payment breakdown (before B313, pass status: "unavailable"). */
+  /** Omit the deposit vs purchase breakdown until B313 is available. */
   firstPaymentBreakdown?: PersonalFirstPaymentBreakdown | null;
   newBoundCount: number | null;
   newBoundUnavailableReason?: string;
@@ -126,6 +126,8 @@ export interface PersonalInviteCodeData {
   errorMessage?: string;
   deniedReason?: string;
   pendingMessage?: string;
+  pendingLabel?: string;
+  reconcileLabel?: string;
   pendingReconciling?: boolean;
   pendingReplaying?: boolean;
   onGenerate?: () => void;
@@ -182,7 +184,7 @@ export interface PersonalTodoPanelProps {
   counts?: PersonalTodoCounts;
   activeFilter: PersonalTodoFilterKey;
   onFilterChange?: (filter: PersonalTodoFilterKey) => void;
-  /** Shared wait axis from ui-shared (omitted without M3 read or on failure). */
+  /** Shared wait axis from ui-shared (omitted without a readable snapshot). */
   waitLane?: SupportWaitLaneProps | null;
   /** Sound & desktop alert toggles (omitted without M3 read). */
   alertSettings?: PersonalTodoAlertSettings | null;
@@ -300,6 +302,7 @@ export interface PersonalRecentSessionsCardProps {
   readAt?: string | null;
   viewAllLink?: SupportLinkSpec;
   items: readonly PersonalRecentSessionItem[];
+  staleMessage?: string;
   emptyText?: string;
   onRetry?: () => void;
   retrying?: boolean;

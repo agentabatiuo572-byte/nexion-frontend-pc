@@ -126,7 +126,7 @@ function NewAdvisorInviteBox({ inviteCode }: { inviteCode: PersonalInviteCodeDat
         <div className="shp-icode-row">
           <span className="shp-invite-k">我的邀请码</span>
           <span className="sh-tag" data-tone="warn">
-            结果未知
+            {inviteCode.pendingLabel ?? "结果未知"}
           </span>
         </div>
         <span className="shp-icode-note">
@@ -138,10 +138,10 @@ function NewAdvisorInviteBox({ inviteCode }: { inviteCode: PersonalInviteCodeDat
               type="button"
               className="sh-btn"
               data-size="sm"
-              disabled={inviteCode.pendingReconciling}
+              disabled={inviteCode.pendingReconciling || inviteCode.pendingReplaying}
               onClick={inviteCode.onReconcile}
             >
-              <span>{inviteCode.pendingReconciling ? "查询中…" : "查询原操作"}</span>
+              <span>{inviteCode.pendingReconciling ? "查询中…" : inviteCode.reconcileLabel ?? "查询原操作"}</span>
             </button>
           )}
           {inviteCode.onReplay && (
@@ -149,15 +149,15 @@ function NewAdvisorInviteBox({ inviteCode }: { inviteCode: PersonalInviteCodeDat
               type="button"
               className="sh-btn"
               data-size="sm"
-              disabled={inviteCode.pendingReplaying}
+              disabled={inviteCode.pendingReplaying || inviteCode.pendingReconciling}
               onClick={inviteCode.onReplay}
             >
               <span>{inviteCode.pendingReplaying ? "重试中…" : "按原操作重试"}</span>
             </button>
           )}
-          {inviteCode.onRefresh && (
-            <button type="button" className="sh-btn" data-size="sm" onClick={inviteCode.onRefresh}>
-              <span>刷新邀请码</span>
+          {(inviteCode.onRefresh || inviteCode.onRelease) && (
+            <button type="button" className="sh-btn" data-size="sm" onClick={inviteCode.onRefresh ?? inviteCode.onRelease}>
+              <span>{inviteCode.onRefresh ? "刷新邀请码" : "核实后解除"}</span>
             </button>
           )}
         </div>
@@ -419,9 +419,10 @@ export function PersonalTodoPanel({
 
   /* ── 全部待办为 0：自然收成 1 行安静确认条（DESIGN-CORE 铁律 3） ── */
   if ((status === "ready" && mode === "allClear") || (status === "empty" && mode === "allClear")) {
-    const calmSub = readAt
-      ? `待回复、首次待联系、待维护都是 0 · 当前 · 读取于 ${readAt}`
+    const summary = counts?.due === null && counts.reply === 0 && counts.first === 0
+      ? "待回复、首次待联系都是 0 · 未配置维护周期 · 当前"
       : "待回复、首次待联系、待维护都是 0 · 当前";
+    const calmSub = readAt ? `${summary} · 读取于 ${readAt}` : summary;
     return (
       <section
         className={className ? `sh-panel ${className}` : "sh-panel"}

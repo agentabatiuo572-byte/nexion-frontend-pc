@@ -10,6 +10,7 @@ import { useSelfAvatarHost } from "@/app/components/shell/self-avatar-host";
 import { fetchSelfProfile } from "@/lib/admin/a1-client";
 import { avatarDrafts, selfAvatarCommands } from "@/lib/admin/account-avatar-pending";
 import { businessListTime } from "@/lib/admin/business-time";
+import { displayAdminError } from "@/lib/admin/error-messages";
 import { pendingPaymentReleases } from "@/lib/admin/payment-password-client";
 import { maintenanceCommands } from "@/lib/admin/support-maintenance-commands";
 import { isSupportSelfAccountMismatch } from "@/lib/admin/support-self-contract";
@@ -19,21 +20,30 @@ import type { SupportHomeEntryProps } from "../home-context";
 import { useSupportRead, type SupportHomeScope } from "../use-support-read";
 import type { PersonalInviteCodeData, PersonalProfileCardProps, PersonalRecoveryItem } from "./types";
 
-function inviteProps(model: ReturnType<typeof useSelfInviteCode>): PersonalInviteCodeData {
+function useInviteProps(model: ReturnType<typeof useSelfInviteCode>): PersonalInviteCodeData {
   const { pending, terminal, error, view, busy, reading } = model;
+  const [replaying, setReplaying] = useState(false);
   if (model.denied) return { status: "denied", deniedReason: error };
+  const rejection = pending?.replayRejection && !terminal && !pending.receiptAccountPending
+    ? displayAdminError(pending.replayRejection) : undefined;
   if (pending) return {
-    status: "pending", pendingReconciling: busy, pendingReplaying: busy,
-    pendingMessage: error || (pending.receiptAccountPending ? "已收到原操作结果，当前登录账号还没核对上。"
-      : terminal === "SUCCEEDED" ? `邀请码已${model.inviteAction}，最新的邀请码暂时读不到。`
-      : terminal === "FAILED" ? "原操作没有生效，当前邀请码暂时读不到。"
-      : pending.replayRejection ? "按原操作重试已被拒绝。原操作结果仍需核实。" : undefined),
+    status: "pending", pendingReconciling: busy && !replaying, pendingReplaying: replaying,
+    pendingLabel: terminal || pending.receiptAccountPending ? "待核对" : undefined,
+    reconcileLabel: pending.receiptAccountPending ? "重新核对" : undefined,
+    pendingMessage: rejection
+      ? `按原操作重试已被拒绝。原操作结果仍需核实。${rejection}${error && error !== rejection ? ` ${error}` : ""}`
+      : error || (pending.receiptAccountPending ? "已收到原操作结果，当前登录账号还没核对上。"
+        : terminal === "SUCCEEDED" ? `邀请码已${model.inviteAction}，最新的邀请码暂时读不到。`
+        : terminal === "FAILED" ? "原操作没有生效，当前邀请码暂时读不到。" : undefined),
     onReconcile: !terminal || pending.receiptAccountPending ? model.reconcile : undefined,
     onRefresh: terminal && !pending.receiptAccountPending && !busy ? model.reconcile : undefined,
-    onReplay: model.canReplay ? model.replay : undefined,
+    onReplay: model.canReplay || replaying ? async () => {
+      setReplaying(true);
+      try { await model.replay(); } finally { setReplaying(false); }
+    } : undefined,
     onRelease: !busy && !terminal && pending.replayRejection ? () => model.releaseRejected(pending) : undefined,
   };
-  if (model.readFailed) return { status: "error", retrying: reading, onRetry: () => model.setReload(n => n + 1) };
+  if (model.readFailed) return { status: "error", errorMessage: "邀请码加载失败，请重试", retrying: reading, onRetry: () => model.setReload(n => n + 1) };
   if (!view) return { status: "loading" };
   const { code, link } = view;
   if (!code) return { status: "empty", generating: busy || reading, onGenerate: () => void model.issue() };
@@ -74,7 +84,7 @@ export function usePersonalProfile(scope: SupportHomeScope, session: SupportHome
   const actor = session.adminId;
   const read = useSupportRead(scope.key, scope.refreshKey, signal => readProfile(actor, signal));
   const invite = useSelfInviteCode(toast, scope.refreshKey);
-  const inviteCode = inviteProps(invite);
+  const inviteCode = useInviteProps(invite);
   useEffect(() => {
     const changed = () => revision(n => n + 1);
     window.addEventListener("m1-pending-changed", changed);
@@ -100,7 +110,7 @@ export function usePersonalProfile(scope: SupportHomeScope, session: SupportHome
   if (saved) add(saved, "更换本人头像", saved.acknowledged ? "头像已保存，请刷新核对。" : "先查询上次保存结果。", true, undefined, saved.acknowledged);
   for (const row of drafts) add({ commandKey: row.cancelKey ?? row.commandKey, createdAt: row.cancelCreatedAt ?? row.createdAt },
     row.cancelKey ? "取消头像草稿" : "准备本人头像", "请在更换本人头像时核对原图片。", true);
-  if (invite.pending) add(invite.pending, invite.pending.label, inviteCode.pendingMessage ?? "核对前不能分享邀请码。", true, undefined, !!invite.terminal);
+  if (invite.pending) add(invite.pending, invite.pending.label, inviteCode.pendingMessage ?? "核对前不能分享邀请码。", true, undefined, !!invite.terminal || !!invite.pending.receiptAccountPending);
   for (const row of maintenanceCommands.list()) if (row.actorId === actor) add(row,
     row.payload.enabled ? "恢复主动维护" : "暂停主动维护", `客户 ${m1CustomerCode(row.payload.customerId)} · 原客户和理由已保留。`);
   for (const row of pendingPaymentReleases(actor)) if (row.portKey.startsWith("support:")) add(row,

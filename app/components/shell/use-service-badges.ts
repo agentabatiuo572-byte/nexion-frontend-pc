@@ -25,8 +25,8 @@ export function countSupportTodo(sessionKey: string): Promise<number> {
 }
 
 function createTodoPoll(sessionKey: string) {
-  const listeners = new Set<() => void>();
-  const refresh = () => listeners.forEach(reload => reload());
+  const listeners = new Map<() => void, (initial: boolean) => void | Promise<void>>();
+  const refresh = () => listeners.forEach((_, reload) => reload());
   const cancel = () => {
     const pending = reads.get(sessionKey);
     reads.delete(sessionKey);
@@ -67,10 +67,10 @@ function createTodoPoll(sessionKey: string) {
 const polls = new Map<string, ReturnType<typeof createTodoPoll>>();
 
 // 首页和侧栏各自判断读权、处理错误，只共用一个定时器。最后一个读者退出时取消请求。
-export function watchSupportTodo(sessionKey: string, reload: () => void) {
+export function watchSupportTodo(sessionKey: string, reload: () => void, reconcile: (initial: boolean) => void | Promise<void> = () => reload()) {
   const poll = polls.get(sessionKey) ?? createTodoPoll(sessionKey);
   polls.set(sessionKey, poll);
-  poll.listeners.add(reload);
+  poll.listeners.set(reload, reconcile);
   return () => {
     poll.listeners.delete(reload);
     if (!poll.listeners.size) {
@@ -78,6 +78,14 @@ export function watchSupportTodo(sessionKey: string, reload: () => void) {
       poll.stop();
     }
   };
+}
+
+/** 首页推送合并在途读取；写入后的 support-todo-changed 仍强制重读。 */
+export async function reconcileSupportTodo(sessionKey: string, initial: boolean) {
+  const poll = polls.get(sessionKey);
+  if (!poll) return;
+  const tasks = Array.from(poll.listeners.values(), reconcile => reconcile(initial));
+  await Promise.allSettled([...tasks, reads.get(sessionKey)?.promise]);
 }
 
 /** 待维护、待回复、首次联系按客户去重后的服务端计数。 */

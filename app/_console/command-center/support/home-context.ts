@@ -1,6 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { reconcileSupportTodo } from "@/app/components/shell/use-service-badges";
+import { adminShellSessionKey } from "@/lib/admin/shell-authorities";
 import { canReadScopedSupport } from "@/lib/admin/m-client";
 import { supportUnboundPolicyClient } from "@/lib/admin/m-support-client";
 import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
@@ -8,23 +10,27 @@ import type { PageGuideContent } from "@/lib/admin/page-guides";
 import { useSupportInboxAlerts, type AlertConversation } from "@/lib/admin/support-alerts";
 import { useConversationStream } from "@/lib/admin/use-conversation-stream";
 import { readSupportHomeState, supportHomeHref, type SupportHomeState } from "@/lib/nav/support-home";
-import type { AdminSession } from "@/lib/store/admin-auth";
+import { useAdminAuth, type AdminSession } from "@/lib/store/admin-auth";
 import { useBlock } from "../use-block";
 
 type HomeParameters = Omit<SupportHomeState, "mode">;
 type InboxRead = { records: readonly AlertConversation[]; readAt: number };
 
-// M3 coalesces events, reconciles after reconnect and falls back to bounded snapshot polling.
-// The index and todo hooks already subscribe to this event through watchSupportTodo.
-async function refreshConversations(signal: AbortSignal) {
-  if (!signal.aborted) window.dispatchEvent(new Event("support-todo-changed"));
-}
-
-function useHomeConnection(enabled: boolean) {
+// Wait for the subscribed reads so M3's dirty loop can merge events. watchSupportTodo owns the 30s fallback.
+function useHomeConnection(enabled: boolean, session: AdminSession | null) {
+  const epoch = useAdminAuth(s => s.authEpoch);
+  const sessionKey = adminShellSessionKey(session, epoch);
+  const connectionSignal = useRef<AbortSignal | null>(null);
   const stream = useConversationStream({
     enabled,
     onEvent: async () => true,
-    onReconnectSnapshot: refreshConversations,
+    fallbackPolling: false,
+    onReconnectSnapshot: async signal => {
+      if (signal.aborted) return;
+      const initial = connectionSignal.current !== signal;
+      connectionSignal.current = signal;
+      await reconcileSupportTodo(sessionKey, initial);
+    },
     onScopeInvalidated: () => announcePermissionDenied({ silent: true }),
   });
   // M3 reports terminal authorization failure without an exhaustion reason. Never retry that ticket.
@@ -68,7 +74,7 @@ export function useSupportHomeContext(session: AdminSession | null, state: Suppo
   const canRead = state.mode !== "DEFAULT" && canReadScopedSupport(session, "service_m3_read");
   const supervisor = canRead && !!session?.supportReadModes?.some(mode => mode === "ALL" || mode === "MANAGED");
   const unboundPolicy = useBlock(supportUnboundPolicyClient.read, supervisor, refreshKey);
-  const connection = useHomeConnection(canRead);
+  const connection = useHomeConnection(canRead, session);
   // The entry publishes the authorized B308 union before view/group filtering, not just the visible rows.
   const [inbox, publishInbox] = useState<InboxRead>();
   useSupportInboxAlerts(canRead ? inbox?.records ?? null : null, canRead && session ? session.adminId : 0,

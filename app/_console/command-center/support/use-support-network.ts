@@ -39,13 +39,15 @@ export function useSupportNetwork(scope: SupportHomeScope) {
     if (state.groupId) params.set("groupId", state.groupId);
     deviceHref = `/service/overview?${params}`;
   }
-  const bindings: SupportBindingsChartProps = { status: missingHomeData("B310"), range: "7d", days: [] };
+  const bindings: SupportBindingsChartProps = { status: missingHomeData("B310"), range: "7d", days: [],
+    unavailableDetail: dualSelf ? "「我本人」下的新增绑定统计开放后显示" : undefined };
   const network: SupportCustomerNetworkProps | null = customers && {
     title: personal ? "我的客户网络" : "组客户网络", status: overview.status, currentAsOf,
     customersLink: boundHref ? { label: personal ? "去「我的客户」" : "去「客户」", href: boundHref } : undefined,
     boundTotal: data?.counts.boundCustomers ?? null, boundHref, stats,
     activityVerifying: data?.unknownWindowCount ? { verifiedActive: data.knownActiveCount, verifyingCount: data.unknownWindowCount } : null,
     devices: { status: dualSelf ? missingHomeData("B314") : devices.status, href: deviceHref,
+      unavailableText: dualSelf ? "「我本人」下的设备统计开放后显示" : undefined,
       total: devices.data?.total ?? null, online: devices.data?.online ?? null, offline: devices.data?.offline ?? null,
       connectionUnknown: devices.data?.connectionUnknown ?? null, unknownHoldingCount: devices.data?.unknownHoldingCount,
       errorDetail: devices.errorDetail, onRetry: devices.onRetry, retrying: devices.retrying },
@@ -71,5 +73,6 @@ export function useSupportOpportunities(scope: SupportHomeScope, onTabChange: (t
     .map(item => ({ ...item, unavailable: statuses[item.key] === "unavailable" }));
   const activeTab = tabs.find(item => item.key === scope.state.opportunity)?.key ?? tabs[0].key;
   return { tabs, activeTab, status: "ready", tabStatus: statuses[activeTab], showAdvisorColumn: scope.state.mode === "MANAGED",
+    scopeNote: scope.state.mode === "MANAGED" ? "范围是负责组的已绑定客户" : undefined,
     onTabChange: tab => { if (tabs.some(item => item.key === tab)) onTabChange(tab); } };
 }

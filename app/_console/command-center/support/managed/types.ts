@@ -337,7 +337,7 @@ export interface ManagedPerfMemberRow {
   /** 榜上单行待核状态。 */
   rankPending?: boolean;
   /** 较昨天名次变化（仅本月展示）：>0 上升 N 名，<0 下降 N 名，0 持平，null 写「—」。 */
-  rankChange?: number | null;
+  rankChange?: number | "new" | null;
   rankChangeReason?: string;
   netUsdt: string | null;
   depositUsdt: string | null;

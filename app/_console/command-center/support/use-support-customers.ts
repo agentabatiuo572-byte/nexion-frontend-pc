@@ -66,7 +66,8 @@ type ListTime = (value: string) => SupportCustomerPreviewRow["lastLoginAt"];
 function personalRow(row: SupportCustomer, team: boolean, listTime?: ListTime): SupportCustomerPreviewRow {
   const counts = row.invitationCounts;
   return { customer: homeCustomer(row.customerId, row.displayName, row.customerAvatarRef, row.customerNo),
-    lastLoginAt: row.lastEffectiveAt ? listTime?.(row.lastEffectiveAt) ?? businessListTime(row.lastEffectiveAt).short : null, lastLoginReason: "没有活动时间",
+    lastLoginAt: row.lastEffectiveAt ? listTime?.(row.lastEffectiveAt) ?? businessListTime(row.lastEffectiveAt).short : null,
+    lastLoginReason: row.accountState === "UNKNOWN" ? "最近登录时间暂不可用" : "没有最近登录时间",
     maintenanceStatus: homeMaintenance(row), maintenanceReason: "未配置或未同步",
     activityState: row.accountState === "ACTIVE" ? "active" : row.accountState === "DORMANT" ? "dormant" : null,
     activityReason: "账户活动数据不完整，无法判断沉睡或活跃。",
@@ -79,15 +80,16 @@ function managedRow(row: SupportAnalyticsCustomer, team: boolean, listTime?: Lis
   const counts = supportCountsView(row.invitations);
   return { customer: homeCustomer(row.customerId, row.nickname, row.avatar, row.customerNo),
     advisor: row.owner.agentName ? { name: row.owner.agentName } : null,
-    lastLoginAt: row.activity.lastEffectiveAt ? listTime?.(row.activity.lastEffectiveAt) ?? businessListTime(row.activity.lastEffectiveAt).short : null, lastLoginReason: "没有活动时间",
+    lastLoginAt: row.activity.lastEffectiveAt ? listTime?.(row.activity.lastEffectiveAt) ?? businessListTime(row.activity.lastEffectiveAt).short : null,
+    lastLoginReason: row.activity.status !== "AVAILABLE" ? "最近登录时间暂不可用" : "没有最近登录时间",
     maintenanceStatus: task?.enabled === false ? "stopped" : !task?.enabled || task.due == null ? null : task.due ? "due" : "normal",
-    maintenanceReason: task ? "未配置或未同步" : "任务资料待加载",
+    maintenanceReason: task ? "未配置或未同步" : "维护状态暂不可用",
     // 统计期未活跃不是沉睡，不能把 INACTIVE 改写成 DORMANT。
     activityState: row.activity.state === "ACTIVE" ? "active" : null,
     activityReason: row.activity.state === "INACTIVE" ? "本统计期未活跃，无法判断是否沉睡" : "活动未知",
     todoReasons: task && task.enabled !== null && task.waitingReply !== null && task.firstContact !== null
       ? reasons(task.waitingReply, task.firstContact, task.due, task.enabled) : undefined,
-    todoReasonUnavailable: "任务资料待加载", ...(team && previewTeam(row, counts.kind === "ready" ? { direct: counts.direct, indirect: counts.total - counts.direct } : undefined)) };
+    todoReasonUnavailable: "待办状态暂不可用", ...(team && previewTeam(row, counts.kind === "ready" ? { direct: counts.direct, indirect: counts.total - counts.direct } : undefined)) };
 }
 
 async function readPreview(scope: HomeCustomerScope, team: boolean, signal: AbortSignal, listTime?: ListTime) {

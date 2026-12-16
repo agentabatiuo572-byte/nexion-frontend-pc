@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useEffectEvent, useState } from "react";
+import { watchSupportTodo } from "@/app/components/shell/use-service-badges";
 import { businessDay, businessStamp, parseBusinessTime } from "@/lib/admin/business-time";
 import { displayAdminReadError, supportContractReadError } from "@/lib/admin/error-messages";
 import { isSupportSessionExpired, SupportClientError } from "@/lib/admin/m-support-client";
@@ -42,11 +43,15 @@ export function customerSession(scope: SupportHomeScope, customerId: string, lab
   return href ? { href, label: scope.write ? label : "查看会话" } : undefined;
 }
 
+export function homeFailureDetail(consequence: string, reason?: string) {
+  return reason ? `${consequence} · ${reason.replace(/[。.]+$/, "")}` : undefined;
+}
+
 type ReadState<T> = { key: string; data?: T; readAt?: number; loading: boolean; error?: string; cause?: unknown };
 
 /** 请求键只包含会改变数据范围的条件，列组合等展示偏好不触发重读。切换时同步隔离旧结果。 */
 export function useSupportRead<T>(key: string | null, refreshKey: number | string,
-  load: (signal: AbortSignal, previous?: T) => Promise<T>, polling = false) {
+  load: (signal: AbortSignal, previous?: T) => Promise<T>, polling: boolean | string = false) {
   const [result, setResult] = useState<ReadState<T>>();
   const [attempt, setAttempt] = useState(0);
   const retry = useCallback(() => setAttempt(value => value + 1), []);
@@ -72,9 +77,23 @@ export function useSupportRead<T>(key: string | null, refreshKey: number | strin
   useEffect(() => {
     if (!key) { setResult(undefined); return; }
     const controller = new AbortController();
-    void run(controller.signal, key);
-    return () => controller.abort();
-  }, [key, refreshKey, attempt]);
+    const start = () => run(controller.signal, key);
+    if (typeof polling !== "string") {
+      void start();
+      return () => controller.abort();
+    }
+    // 会话类读者把当前请求交给推送同步，首轮 ready 也能复用挂载首读。
+    let pending: Promise<void> | undefined;
+    const reconcile = async (initial: boolean) => {
+      // 事件发生前就开始的定时读取不能代表这次变化，等它结束后再读。
+      if (!initial && pending) await pending;
+      if (controller.signal.aborted) return;
+      return pending ??= start().finally(() => { pending = undefined; });
+    };
+    void reconcile(true);
+    const stop = watchSupportTodo(polling, retry, reconcile);
+    return () => { stop(); controller.abort(); };
+  }, [key, refreshKey, attempt, polling, retry]);
   const status = current?.error ? "error" : current?.data === undefined ? "loading" : "ready";
   return { status, data: current?.data, cause: current?.cause, errorDetail: current?.error,
     readAt: current?.readAt, retrying: current?.loading ?? false, onRetry: retry } as const;

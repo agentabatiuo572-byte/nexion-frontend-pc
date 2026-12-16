@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { watchSupportTodo } from "@/app/components/shell/use-service-badges";
 import { businessClock } from "@/lib/admin/business-time";
 import { supportClient } from "@/lib/admin/m-support-client";
 import { supportContractMalformed } from "@/lib/admin/m-support-read-contract";
@@ -11,7 +10,7 @@ import type { SupportHomeContext } from "../home-context";
 import type { SupportCustomerIdentity } from "../types";
 import { homeCustomer } from "../use-support-customers";
 import { useSupportInbox } from "../use-support-inbox";
-import { useHomeAsOf, useSupportRead, type SupportHomeScope } from "../use-support-read";
+import { homeFailureDetail, useHomeAsOf, useSupportRead, type SupportHomeScope } from "../use-support-read";
 import { readManagedAgents, type useManagedRoster } from "./use-managed-scope";
 import type { ManagedBannerSectionProps, ManagedNowPanelProps, ManagedSeatWallProps } from "./types";
 
@@ -33,10 +32,7 @@ function useFollow(scope: SupportHomeScope) {
       supportContractMalformed("home.todo");
     }
     return { count: customers.total, asOf: customers.evaluatedAt, noCycle: overview.counts.dueMaintenanceCustomers === null };
-  }, true);
-  useEffect(() => {
-    if (key) return watchSupportTodo(scope.sessionKey, follow.onRetry);
-  }, [key, scope.sessionKey, follow.onRetry]);
+  }, scope.sessionKey);
   const timeLabel = useHomeAsOf(follow.data?.asOf);
   return { ...follow, timeLabel };
 }
@@ -108,7 +104,8 @@ function bannerProps(scope: SupportHomeScope, inbox: Inbox, roster: Roster, aler
         const customer = homeCustomer(wait.customerId, wait.name);
         const agent = agents.get(wait.ownerId!);
         const href = supportHomeSessionHref(scope.state, scope.reach, { conversationNo: wait.conversationNo });
-        return { customer, advisor: agent ? { name: agent.name, account: agent.agentAccount } : { name: wait.owner },
+        return { customer, advisor: !wait.owner?.trim() || wait.owner === "Unassigned" ? null
+          : agent ? { name: agent.name, account: agent.agentAccount } : { name: wait.owner },
           waitMinutes: wait.minutes, onOpenQuickView: () => openQuickView(customer),
           sessionAction: href ? { label: scope.write ? "打开会话" : "查看会话", href } : undefined };
       }) ?? [],
@@ -144,18 +141,19 @@ export function useManagedService(home: SupportHomeContext, scope: SupportHomeSc
   const wall = useSeatWall(scope, roster, inbox, follow);
   const unassignedHref = inbox && supportHomeSessionHref(state, scope.reach, { tab: "unassigned" });
   const replyHref = m1Href(scope, { view: "todo", filter: "WAITING_REPLY" });
-  const staleInbox = inbox?.staleMessage;
-  const staleFollow = follow.errorDetail && follow.data ? `待跟进刷新失败，${follow.timeLabel}` : undefined;
+  const staleInbox = inbox?.staleMessage ? `会话${inbox.staleMessage}` : undefined;
+  const staleFollow = follow.errorDetail && follow.data ? `待跟进自动刷新失败，下面是${follow.timeLabel ? ` ${follow.timeLabel} ` : "上次加载"}的数据` : undefined;
   const stale = [staleInbox, staleFollow].filter(Boolean).join("；");
   const now: ManagedNowPanelProps = {
     status: "ready", sessionReadAt: inbox?.asOf, reconnectingNotice: home.connection?.notice,
-    subtitle: state.groupId && inbox ? "当前 · 所选组员名下的会话，一位客户只算一次" : undefined,
+    subtitle: state.groupId && inbox ? "当前 · 所选组组员名下的会话，一位客户只算一次" : undefined,
     staleNotice: stale ? { message: stale, onRetry: () => {
       if (staleInbox) inbox?.index.onRetry();
       if (staleFollow) follow.onRetry();
     }, retrying: !!staleInbox && inbox?.index.retrying || !!staleFollow && follow.retrying } : undefined,
     sessionError: inbox?.index.errorDetail && !inbox.index.data && !state.groupId ? {
-      detail: inbox.index.errorDetail, onRetry: inbox.index.onRetry, retrying: inbox.index.retrying,
+      detail: homeFailureDetail("无人接待和组内待回复暂时不能确定，不代表没有客户在等", inbox.index.errorDetail),
+      onRetry: inbox.index.onRetry, retrying: inbox.index.retrying,
     } : null,
     unassigned: inbox && {
       status: state.groupId ? (inbox.unassignedStatus === "unavailable" ? "unavailable" : "error")
