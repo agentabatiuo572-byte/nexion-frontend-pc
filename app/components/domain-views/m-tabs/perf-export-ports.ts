@@ -547,18 +547,20 @@ function exportPorts(operator: Operator, invalidateAccess: () => void, updateOpt
     void maskingOptions.read(true);
     announcePermissionDenied();
   };
-  const postPreview = async (selection: Selection, revision: number | undefined) => {
+  const postPreview = async (selection: Selection, revision: number | undefined, signal?: AbortSignal) => {
+    signal?.throwIfAborted();
     requireCurrentOperator();
     requireCurrentMasking(revision);
     try {
-      return await post("/preview", selection, parsePreview, undefined, AbortSignal.timeout(READ_LIMIT_MS), requireCurrentResponse);
+      const timeout = AbortSignal.timeout(READ_LIMIT_MS);
+      return await post("/preview", selection, parsePreview, undefined, signal ? AbortSignal.any([signal, timeout]) : timeout, requireCurrentResponse);
     } catch (error) {
       requireCurrentOperator();
       if (isExportUnmaskedForbidden(error)) refreshAfterUnmaskedDenial();
       throw error;
     }
   };
-  const requestPreview = async (query: ExportPreviewQuery, includeOthers = false) => {
+  const requestPreview = async (query: ExportPreviewQuery, signal?: AbortSignal) => {
     const sequence = ++previewSequence;
     latest = undefined;
     const choice = choices.get(query.scope);
@@ -567,12 +569,12 @@ function exportPorts(operator: Operator, invalidateAccess: () => void, updateOpt
     const capability = query.types.includes("CUSTOMER_DETAIL") ? await maskingOptions.read() : undefined;
     const masked = capability?.selectable ? query.masked ?? false : undefined;
     const selection: Selection = { month: query.month, scope: choice.scope, types: EXPORT_TYPES.filter(type => query.types.includes(type)), masked };
-    const catalog = includeOthers && selection.types.length !== choice.types.length
+    const catalog = selection.types.length !== choice.types.length
       ? { ...selection, types: choice.types } : selection;
     // 预检只读，和其他读取一样有时限；提交导出不加。
-    const display = await postPreview(catalog, capability?.revision);
+    const display = await postPreview(catalog, capability?.revision, signal);
     if (display.items.some(item => item.reasons.includes("PERMISSION_DENIED"))) throw new Error("ADMIN_PERMISSION_DENIED");
-    const accepted = selection.types.length && catalog !== selection ? await postPreview(selection, capability?.revision) : display;
+    const accepted = selection.types.length && catalog !== selection ? await postPreview(selection, capability?.revision, signal) : display;
     if (accepted.items.some(item => item.reasons.includes("PERMISSION_DENIED"))) throw new Error("ADMIN_PERMISSION_DENIED");
     for (const [request, response] of [[catalog, display], [selection.types.length ? selection : catalog, accepted]] as const) {
       if (response.scope.kind !== request.scope.kind || JSON.stringify(array(response.scope.groupIds, id).sort()) !== JSON.stringify([...(request.scope.groupIds ?? [])].sort())
@@ -636,7 +638,7 @@ function exportPorts(operator: Operator, invalidateAccess: () => void, updateOpt
   };
   return {
     invalidateAccess,
-    async open(initial, masked = false) {
+    async open(initial, masked = false, previewSignal) {
       requireCurrentOperator();
       previewSequence++;
       latest = undefined;
@@ -677,7 +679,7 @@ function exportPorts(operator: Operator, invalidateAccess: () => void, updateOpt
       const selected = differences.some(diff => diff.field === "types") ? []
         : draft?.selection.types ?? (types.includes("SUMMARY") ? ["SUMMARY" as const] : []);
       const preview = !restoration && month && scope && types.length
-        ? await requestPreview({ month, scope, types: selected, masked: recoveredMasked ?? masked }, true) : undefined;
+        ? await requestPreview({ month, scope, types: selected, masked: recoveredMasked ?? masked }, previewSignal) : undefined;
       return {
         ...exportDialogCatalog(options, choices, operator.name), month, scope,
         asOf: preview?.window ? businessStamp(Date.parse(preview.window.asOf)) : "—",
@@ -687,7 +689,7 @@ function exportPorts(operator: Operator, invalidateAccess: () => void, updateOpt
         recoveredMasked, canSelectMasking: preview?.canSelectMasking, previewMasked: preview?.previewMasked,
       };
     },
-    async check(query, edited) {
+    async check(query, edited, previewSignal) {
       requireCurrentOperator();
       const types = choices.get(query.scope)?.types ?? [];
       if (restoration && (!edited || !months.includes(query.month) || !query.types.length || query.types.some(type => !types.includes(type)))) {
@@ -695,7 +697,7 @@ function exportPorts(operator: Operator, invalidateAccess: () => void, updateOpt
         latest = undefined;
         return { items: uncheckedItems(types), asOf: "—", restoration };
       }
-      const preview = await requestPreview(query, true);
+      const preview = await requestPreview(query, previewSignal);
       restoration = undefined;
       return {
         items: preview.items, asOf: preview.window ? businessStamp(Date.parse(preview.window.asOf)) : "—", blocked: previewBlocked(preview),

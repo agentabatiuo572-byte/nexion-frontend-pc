@@ -228,6 +228,8 @@ export function M6Leaderboard() {
     if (!retrying) setFailure(undefined);
     const commitPage = (page: LeaderboardPage, key: string) => {
       if (rereading && data?.viewVersion !== page.viewVersion) closeDetail();
+      // 旧链接的本月探测只负责换算时间段；直到目标财务榜（含指定页）读成才放开导出。
+      if (page.leaderboardContract && page.board !== "customers") selectedMonth.current = undefined;
       setResult({ key, data: page });
       if (notice === SELECTOR_RECOVERING) setNotice(SELECTOR_RECOVERED);
     };
@@ -293,14 +295,13 @@ export function M6Leaderboard() {
       if (next.leaderboardContract && range.preset === "lastMonth" && next.rankMonth && needsStart(next.rankMonth)) {
         throw new LeaderboardRangeDataStartUnavailable();
       }
-      if (next.leaderboardContract && next.board !== "customers" && selectedMonth.current) {
+      if (next.leaderboardContract && next.board !== "customers" && selectedMonth.current && !selectedRange) {
         const month = selectedMonth.current;
         const converted = next.selectableMonths.includes(month) ? rangeFromMonth(month, next.businessZone, dataStart?.day) : undefined;
         if (!converted) { resetRange(INVALID_ADDRESS); return; }
         if (converted.preset !== "thisMonth" && needsStart(month)) {
           throw new LeaderboardRangeDataStartUnavailable();
         }
-        selectedMonth.current = undefined;
         setRange(converted);
         return;
       }
@@ -697,7 +698,7 @@ export function M6Leaderboard() {
           : detailRow && <PerformanceBody row={withPhoto(detailRow)} board={board} movement={showMovement} month={rangeAvailable && board !== "customers" ? rangeLabel : visibleDetail.data.referenceMonth ?? ""} perf={detailRow.performance ? leaderboardTotals(detailRow.performance) : perfOf(detailRow.id)}
             extra={boardExtra(detailRow.extra)} />}
       </Drawer>}
-      {exportOpen && exportsPorts && <PerfExportDialog ports={exportsPorts} initialMonth={exportMonth} initialScope={query.groupId ? `GROUP:${query.groupId}` : query.scope === "all" ? "ALL" : "MANAGED_GROUPS"} onClose={() => setExportOpen(false)} onRecords={exportsPorts.persona.canReadMine && privateRead ? () => router.push("/service/overview?view=exports") : undefined} />}
+      {exportOpen && exportsPorts && <PerfExportDialog ports={exportsPorts} exportBlocked={exportBlocked} initialMonth={exportMonth} initialScope={query.groupId ? `GROUP:${query.groupId}` : query.scope === "all" ? "ALL" : "MANAGED_GROUPS"} onClose={() => setExportOpen(false)} onRecords={exportsPorts.persona.canReadMine && privateRead ? () => router.push("/service/overview?view=exports") : undefined} />}
     </div>
   </RdPage>;
 }

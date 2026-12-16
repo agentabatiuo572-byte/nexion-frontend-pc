@@ -206,8 +206,8 @@ export type ExportDownload =
 export interface PerfExportPorts {
   persona: ExportPersona;
   invalidateAccess(): void;
-  open(initial?: { month?: string; scope?: string }, masked?: boolean): Promise<ExportDialogData>;
-  check(query: ExportPreviewQuery, edited?: boolean): Promise<Pick<ExportDialogData, "items" | "asOf" | "blocked" | "restoration" | "canSelectMasking" | "previewMasked">>;
+  open(initial?: { month?: string; scope?: string }, masked?: boolean, previewSignal?: AbortSignal): Promise<ExportDialogData>;
+  check(query: ExportPreviewQuery, edited?: boolean, previewSignal?: AbortSignal): Promise<Pick<ExportDialogData, "items" | "asOf" | "blocked" | "restoration" | "canSelectMasking" | "previewMasked">>;
   submit(query: ExportPreviewQuery, reason: string): Promise<ExportSubmitted[]>;
   pendingSubmit(): PendingSubmit | undefined;
   canShowOriginalSubmit(selection: ExportSelection, signal: AbortSignal): Promise<boolean>;
