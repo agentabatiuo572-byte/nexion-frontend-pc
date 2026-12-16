@@ -12,6 +12,7 @@ import { adminShellSessionKey } from "@/lib/admin/shell-authorities";
 import { clearPageTabAccount, hidePageTabAccount, selectPageTabAccount } from "@/lib/nav/page-tab-record";
 import { selectDrawerTripSession } from "@/lib/nav/team-drawer-trip";
 import { useUI } from "@/lib/store/ui";
+import { DEFAULT_EXPANDED_GROUPS, useAdminUi } from "@/lib/store/admin-ui";
 
 export interface AdminSession {
   adminId: number;
@@ -74,6 +75,7 @@ export const useAdminAuth = create<AdminAuthState>()((set) => ({
       if (identityChanged || accessChanged) {
         renewAdminAuthLifecycle();
         selectDrawerTripSession(sessionKey);
+        useAdminUi.getState().setExpanded(DEFAULT_EXPANDED_GROUPS);
       }
       if (identityChanged) useUI.getState().dismissPersistentToasts();
       selectPageTabAccount(session.adminId);

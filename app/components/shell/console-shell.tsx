@@ -27,7 +27,7 @@ import { canAccessResolvedPath, defaultConsolePath, effectiveMenuPageName, findB
 import { teamPageName } from "@/lib/nav/team-analysis";
 import { useAdminTheme } from "@/app/components/rd/theme-switch";
 import { useAdminAuth } from "@/lib/store/admin-auth";
-import { DEFAULT_EXPANDED_GROUPS, useAdminUi } from "@/lib/store/admin-ui";
+import { useAdminUi } from "@/lib/store/admin-ui";
 import { Sidebar } from "./sidebar";
 import { TopBar } from "./topbar";
 import { PageTransition } from "./page-transition";
@@ -149,7 +149,6 @@ function ConsoleShellFrame({ children }: { children: React.ReactNode }) {
   bootstrapStateRef.current = bootstrapState;
   const [maintenanceBanner, setMaintenanceBanner] = useState(false);
   const [narrow, setNarrow] = useState(false);
-  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const bootstrapAttemptRef = useRef(0);
   const bootstrapReadRef = useRef<{ epoch: number } | null>(null);
   useEffect(() => setMounted(true), []);
@@ -160,13 +159,11 @@ function ConsoleShellFrame({ children }: { children: React.ReactNode }) {
   }, []);
   useEffect(() => {
     const media = window.matchMedia("(max-width: 640px)");
-    const update = () => { setNarrow(media.matches); if (!media.matches) setMobileNavOpen(false); };
+    const update = () => setNarrow(media.matches);
     update(); media.addEventListener("change", update);
     return () => media.removeEventListener("change", update);
   }, []);
   const pathname = tabPath(usePathname() ?? "/");
-  const main = useRef<HTMLElement>(null);
-  useEffect(() => setMobileNavOpen(false), [pathname]);
   const router = useRouter();
 
   const isAuthenticated = useAdminAuth((s) => s.isAuthenticated);
@@ -180,20 +177,13 @@ function ConsoleShellFrame({ children }: { children: React.ReactNode }) {
   const logoutPending = useAdminAuth((s) => s.logoutPending);
   const logoutUnknown = useAdminAuth((s) => s.logoutUnknown);
   const logoutError = useAdminAuth((s) => s.logoutError);
-  const operatorRaw = useAdminAuth((s) => s.operator);
   const signIn = useAdminAuth((s) => s.signIn);
   const signOut = useAdminAuth((s) => s.signOut);
-  const collapsedRaw = useAdminUi((s) => s.sidebarCollapsed);
-  const expandedRaw = useAdminUi((s) => s.expandedGroups);
   const authorities = session?.authorities ?? [];
   const canReadA3 = authorities.includes("platform_a3_read");
-  const canReadMContent = authorities.includes("service_m1_read") || authRole === "superadmin" || authRole === "super";
   const sessionKey = adminShellSessionKey(session, authEpoch);
   // 登录后按这个账号记住的主题切换；登录前用本机最近一次的选择。
   useAdminTheme(session?.adminId);
-  // 还没迁移的页面内容区保持深色，侧栏和顶栏跟主题走（06 VS-95）。
-  const legacyPage = !isRedesignedPath(pathname);
-  const servicePending = useServicePendingCount(canReadMContent, sessionKey);
   const observedAuthEpochRef = useRef(authEpoch);
   const [justLoggedIn, setJustLoggedIn] = useState(false);
   const enterAfterLogin = () => {
@@ -431,9 +421,6 @@ function ConsoleShellFrame({ children }: { children: React.ReactNode }) {
   }, [bootstrapState, canReadA3, isAuthenticated, mounted, pathname]);
 
   const role = mounted ? authRole : "auditor";
-  const operator = mounted ? operatorRaw : "总管理员";
-  const collapsed = mounted ? (narrow ? !mobileNavOpen : collapsedRaw) : false;
-  const expanded = mounted ? expandedRaw : DEFAULT_EXPANDED_GROUPS;
   const domains = useMemo(() => resolveVisibleDomains({
     role,
     roleCode: session?.roleCode,
@@ -453,8 +440,6 @@ function ConsoleShellFrame({ children }: { children: React.ReactNode }) {
     || readDenied?.authEpoch === authEpoch && readDenied.pathname === pathname;
   const redirecting = isAuthenticated && landingPath !== null && shouldRedirectHome;
   const confirmedAccount = mounted && bootstrapState === "authenticated" && isAuthenticated && !logoutPending && !logoutUnknown ? session?.adminId : undefined;
-  const pageTabs = usePageTabs({ adminId: confirmedAccount, pathname, domains, landingPath, canSeeHome, denied, main });
-  const menu = findByPath(pathname, domains)?.l2;
 
   useEffect(() => {
     if (!mounted || bootstrapState !== "authenticated" || !isAuthenticated || landingPath === null) return;
@@ -470,20 +455,60 @@ function ConsoleShellFrame({ children }: { children: React.ReactNode }) {
     shouldRedirectHome,
   ]);
 
-  if (logoutPending) return <AdminLogoutGate />;
-  if (logoutUnknown) return <AdminSessionRecoveryGate onRetry={() => void restoreAdminSession()} />;
-  if (sessionResolution === "anonymous") return <LoginGate onAuthenticated={enterAfterLogin} />;
-  if (!mounted || bootstrapState === "checking") return <AdminSessionBootstrapGate />;
-  if (bootstrapState === "error") return <AdminSessionRecoveryGate error={logoutError ?? undefined} onRetry={() => void restoreAdminSession()} onLogout={() => void logoutWithoutAccess()} />;
-  if (bootstrapState === "anonymous") return <LoginGate onAuthenticated={enterAfterLogin} />;
-  if (!isAuthenticated) return <LoginGate onAuthenticated={enterAfterLogin} />;
-  if (landingPath === null) return <AdminSessionRecoveryGate noAccess error={logoutError ?? undefined} onRetry={() => void restoreAdminSession()} onLogout={() => void logoutWithoutAccess()} />;
-  if (redirecting) return <AdminRouteRedirectGate />;
+  function sessionGate() {
+    if (logoutPending) return <AdminLogoutGate />;
+    if (logoutUnknown) return <AdminSessionRecoveryGate onRetry={() => void restoreAdminSession()} />;
+    if (sessionResolution === "anonymous") return <LoginGate onAuthenticated={enterAfterLogin} />;
+    if (!mounted || bootstrapState === "checking") return <AdminSessionBootstrapGate />;
+    if (bootstrapState === "error") return <AdminSessionRecoveryGate error={logoutError ?? undefined} onRetry={() => void restoreAdminSession()} onLogout={() => void logoutWithoutAccess()} />;
+    if (bootstrapState === "anonymous") return <LoginGate onAuthenticated={enterAfterLogin} />;
+    if (!isAuthenticated) return <LoginGate onAuthenticated={enterAfterLogin} />;
+    if (landingPath === null) return <AdminSessionRecoveryGate noAccess error={logoutError ?? undefined} onRetry={() => void restoreAdminSession()} onLogout={() => void logoutWithoutAccess()} />;
+    if (redirecting) return <AdminRouteRedirectGate />;
+    return null;
+  }
+
+  const gate = sessionGate();
+  return (
+    <>
+      {gate}
+      <SessionShell key={sessionKey} sessionKey={sessionKey} hidden={!!gate} narrow={narrow} zoneKey={zoneKey}
+        maintenanceBanner={maintenanceBanner} tabs={{ adminId: confirmedAccount, pathname, domains, landingPath, canSeeHome, denied }}>
+        {children}
+      </SessionShell>
+      {/* 权限变化和页面重开后仍保留提示。 */}
+      {!gate && <PermissionDeniedToast />}
+    </>
+  );
+}
+
+// 会话校验留在外层；身份或授权变化时连同页签的滚动监听一起重建，切页不重挂。
+function SessionShell({ sessionKey, hidden, narrow, zoneKey, maintenanceBanner, tabs, children }: {
+  sessionKey: string; hidden: boolean; narrow: boolean; zoneKey: string; maintenanceBanner: boolean;
+  tabs: Omit<Parameters<typeof usePageTabs>[0], "main">; children: React.ReactNode;
+}) {
+  const { pathname, domains, landingPath, canSeeHome, denied } = tabs;
+  const main = useRef<HTMLElement>(null);
+  const pageTabs = usePageTabs({ ...tabs, main });
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  useEffect(() => setMobileNavOpen(false), [pathname, narrow]);
+  const collapsedRaw = useAdminUi((s) => s.sidebarCollapsed);
+  const collapsed = narrow ? !mobileNavOpen : collapsedRaw;
+  const expanded = useAdminUi((s) => s.expandedGroups);
+  const role = useAdminAuth((s) => s.role);
+  const operator = useAdminAuth((s) => s.operator);
+  const session = useAdminAuth((s) => s.session);
+  const authorities = session?.authorities ?? [];
+  const canReadMContent = authorities.includes("service_m1_read") || role === "superadmin" || role === "super";
+  const servicePending = useServicePendingCount(canReadMContent, sessionKey);
+  if (hidden || landingPath === null) return null;
+  const menu = findByPath(pathname, domains)?.l2;
+  // 还没迁移的页面内容区保持深色，侧栏和顶栏跟主题走（06 VS-95）。
+  const legacyPage = !isRedesignedPath(pathname);
 
   return (
     <ConsoleMenuContext.Provider value={{ canSeeHome, current: menu, rememberedHrefs: pageTabs.rememberedHrefs }}>
     <div
-      key={session?.adminId}
       className="grid h-screen w-screen overflow-clip"
       data-royalty-shell={pathname === "/network/royalty" ? "" : undefined}
       style={{
@@ -547,8 +572,6 @@ function ConsoleShellFrame({ children }: { children: React.ReactNode }) {
         </div>
       </main>
     </div>
-    {/* 独立于业务内容，权限变化和页面重开后仍保留提示。 */}
-    <PermissionDeniedToast />
     </ConsoleMenuContext.Provider>
   );
 }
