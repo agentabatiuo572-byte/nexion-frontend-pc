@@ -391,6 +391,13 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
     const generation = mLoadCoordinator.current.beginConversationSnapshot();
     const snapshotAuthEpoch = authEpoch;
     const query = inboxQuery(tab, session?.adminId);
+    // A preview refresh can finish before the initial knowledge and template reads.
+    // Preserve its scoped result (including denial) when those reads publish later.
+    const publishConversations = (result: Partial<MContentData>) => {
+      if (query) m1LiveReads.current.conversations = { result };
+      setMData(previous => previous && { ...previous, ...result });
+      setConversationSnapshotRevision(revision => revision + 1);
+    };
     let inbox: MContentData["inbox"];
     if (query) {
       try {
@@ -399,9 +406,8 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
         if (!signal.aborted && mLoadCoordinator.current.isConversationSnapshotCurrent(generation)
             && useAdminAuth.getState().authEpoch === snapshotAuthEpoch && cause instanceof MContentReadError
             && (cause.status === 403 || cause.apiCode === 403)) {
-          setMData(previous => previous && { ...previous, inbox: undefined, conversations: [],
+          publishConversations({ inbox: undefined, conversations: [], conversationsError: undefined,
             conversationsAvailable: false, conversationsDenied: true, conversationsFailure: "permission" });
-          setConversationSnapshotRevision(revision => revision + 1);
         }
         throw cause;
       }
@@ -412,12 +418,10 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
       throw new Error("M3_CONVERSATION_SNAPSHOT_SUPERSEDED");
     }
     const previousThreads = mDataRef.current?.conversations ?? [];
-    setConversationSnapshotRevision(revision => revision + 1);
     // Replace the scoped snapshot; never merge prior details (a scope change must not keep old private detail).
     // The open thread keeps its last loaded messages on screen while the detail reloads (M-9, m3-dedicated-chat).
-    setMData((previous) => previous
-      ? { ...previous, conversations, inbox, conversationsAvailable: true, conversationsError: undefined, conversationsFailure: undefined, conversationsDenied: false }
-      : previous);
+    publishConversations({ conversations, inbox, conversationsAvailable: true, conversationsError: undefined,
+      conversationsFailure: undefined, conversationsDenied: false });
     if (!session?.adminId) return;
     const revoked = await revokedPrivateTargets(session.adminId, previousThreads, conversations, signal);
     if (!revoked.length || signal.aborted || useAdminAuth.getState().authEpoch !== snapshotAuthEpoch
