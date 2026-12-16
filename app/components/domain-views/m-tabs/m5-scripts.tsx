@@ -473,12 +473,11 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
   const commitOriginal = async (record: MCommandRecord, recovered: boolean): Promise<boolean> => {
     const command = record.m5;
     if (!command || inFlight.current || command.actorId !== useAdminAuth.getState().session?.adminId || !canRetry(command)) return false;
-    if (isRetryExpired(record)) { toast(RETRY_EXPIRED_TEXT, "warn"); return false; }
+    if (isRetryExpired(record)) throw new Error(RETRY_EXPIRED_TEXT);
     if (!mCommands.isDurablyStored(record.fingerprint, record.commandKey)) {
       if (!recovered) { mCommands.forget(record.fingerprint, record.commandKey); syncPending(); }
       const message = recovered ? "浏览器没能记下这次操作，这次没有发出；之前发出的原操作结果仍未知，请先读取当前内容核对。" : "浏览器没能记下这次操作，这次没有发出；请关闭无痕模式或允许本站保存数据后再试。";
-      if (command.profile) throw new Error(message);
-      toast(message, "warn"); return false;
+      throw new Error(message);
     }
     const owner = activeConfirm.current;
     const closeOwner = () => {
@@ -520,14 +519,14 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
           setProfileRecovery(undefined);
         } else if (recovered) closeOwner();
         await (command.profile ? readRoster(true) : readTemplates(true));
-        if (command.profile) throw error;
+        // 只有非档案的原操作被明确拒绝时，上面才关闭了确认框。
+        if (command.profile || !recovered) throw error;
         toast(displayAdminError(error), "error");
-        throw new Error(displayAdminError(error));
+        return false;
       }
       owner.original = record;
       if (command.profile && owner === activeConfirm.current) setProfileRecovery(record);
       syncPending();
-      if (!command.profile) toast(`结果未知 · ${displayAdminError(error)}`, "warn");
       throw new OutcomeUnknownError(displayAdminError(error));
     } finally { inFlight.current = false; if (current()) setWritePending(false); }
   };
@@ -603,6 +602,8 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
   }, [openProfileGone]);
   const profileBlock = (profile: M5ProfileSnapshot) => {
     const current = checkedProfile(profile.adminId);
+    const overview = supportAgents.find(agent => agent.adminId === profile.adminId);
+    if (overview && overview.version !== profile.version) return profileVersionConflict;
     if (!current) return "名册没读到，或这位客服已不在你的范围";
     return current.version === profile.version ? undefined : profileVersionConflict;
   };
@@ -903,6 +904,8 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
                     : visibleSupportAgents.map((agent) => {
                       const assignments = visibleAdvisorAssignments.filter((row) => row.agentAdminId === agent.adminId && row.status === "ACTIVE");
                       // 第二行只写和别人不同的：主管写身份，有邮箱写邮箱；人人都是的「专属客服」和空邮箱的「—」不写（TX-40）。悬停整格看全部。
+                      const seatBlock = profileRestriction(agent) ?? (!rosterWritable ? "名册没读到，或这位客服已不在你的范围"
+                        : profileBlock(agent) ?? (blocked("I.support.agentProfile.__update", agent.adminId) ? "原操作结果未知，请到操作记录与审批核对。" : undefined));
                       const seatNote = [seatLabel(agent.position), agent.email].filter((text) => text && text !== "专属客服").join(" · ");
                       return <Tr key={agent.id}>
                         <Td sticky="start">
@@ -931,7 +934,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
                         <Td align="right"><span className="m5-cap" data-empty={agent.maxConcurrent === 0 ? "" : undefined}>{agent.maxConcurrent === null ? "不限" : compactSupportBoardValue(agent.maxConcurrent, "count") === "-" ? "—" : `${agent.maxConcurrent} 位`}</span></Td>
                         <Td>{agent.tags?.length ? <span className="m5-tags">{agent.tags.map((tag) => <span key={tag} className="m5-chip">{tag}</span>)}</span> : <span className="rd-note">—</span>}</Td>
                         <Td><RosterImCell tool={agent.imTool} link={agent.imLink} /></Td>
-                        {canManageSupportSeats && <Td sticky="end"><Button size="sm" icon={<SlidersHorizontal size={14} aria-hidden />} disabled={!rosterWritable || writePending || blocked("I.support.agentProfile.__update", agent.adminId)} disabledReason={profileRestriction(agent) ?? (rosterWritable ? profileBlock(agent) : undefined)} onClick={() => {
+                        {canManageSupportSeats && <Td sticky="end"><Button size="sm" icon={<SlidersHorizontal size={14} aria-hidden />} disabled={writePending} disabledReason={seatBlock} onClick={() => {
                           if (!rosterWritable || rosterRead.current || agentRead.current || profileBlock(agent)) return;
                           activeConfirm.current = {}; setProfileRecovery(undefined); setProfileAgent(agent);
                         }}>接待设置</Button></Td>}
