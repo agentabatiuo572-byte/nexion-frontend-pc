@@ -318,7 +318,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
     && (isSuperAdmin || isSupportM5Supervisor);
   const poolPathReachable = reach("/service/scripts") && reach("/service/overview", "service_m1_read") && readModes?.length !== 0;
   const showPoolLink = poolPathReachable && (confirmedScope?.mode === "ALL"
-    || confirmedScope?.mode === "MANAGED" && (confirmedScope.groupCount > 0 || readModes?.includes("PERSONAL")));
+    || confirmedScope?.mode === "MANAGED" && confirmedScope.groupCount > 0);
   const readManagementScope = hasM1ReadAuthority && currentRoleKey === "support" || Boolean(releasingBinding && poolPathReachable);
   const profileRestriction = (agent: M5ProfileSnapshot) => isSuperAdmin ? undefined
     : agent.adminId === currentAdminId ? displayAdminError(new Error("SUPPORT_SEAT_ASSIGNMENT_SELF_FORBIDDEN"))
