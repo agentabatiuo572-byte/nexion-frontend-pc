@@ -247,9 +247,17 @@ function SupportInboxPill({ pending, sessionsReachable }: { pending: SupportPend
   const unread = useSupportUnreadTotal();
   const openOverview = () => {
     const { authEpoch, session } = useAdminAuth.getState();
-    if (!session?.supportReadModes?.includes("ALL")) return;
+    if (!session?.supportReadModes?.includes("ALL") || location.pathname === "/service/overview") return;
+    // Another click or Back can supersede the navigation before the chunk arrives.
+    const navigation = new AbortController();
+    const cancel = () => navigation.abort();
+    const options = { capture: true, once: true, signal: navigation.signal };
+    window.addEventListener("click", cancel, options);
+    window.addEventListener("popstate", cancel, options);
+    window.addEventListener("support-scope-invalidated", cancel, options);
+    window.setTimeout(cancel, 2000);
     void import("../domain-views/m-tabs/m1-analytics-workbench")
-      .then(module => module.beginOverviewOpening(authEpoch))
+      .then(module => module.beginOverviewOpening(authEpoch, navigation.signal))
       .catch(error => console.warn("M1 entry will load on arrival", error));
   };
   return (

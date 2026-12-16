@@ -1085,9 +1085,9 @@ type OverviewOpening = {
 let opening: OverviewOpening | undefined;
 
 // A single toolbar navigation owns these reads. Do not keep results for subsequent visits.
-export function beginOverviewOpening(epoch: number) {
+export function beginOverviewOpening(epoch: number, navigation: AbortSignal) {
   const { session, authEpoch, isAuthenticated } = useAdminAuth.getState();
-  if (!isAuthenticated || epoch !== authEpoch || !session?.supportReadModes?.includes("ALL")
+  if (navigation.aborted || !isAuthenticated || epoch !== authEpoch || !session?.supportReadModes?.includes("ALL")
     || location.pathname === "/service/overview" || (overviewCalendar?.epoch === epoch && overviewCalendar.adminId === session.adminId)) return;
   opening?.controller.abort();
   const controller = new AbortController();
@@ -1104,9 +1104,7 @@ export function beginOverviewOpening(epoch: number) {
     opening = undefined;
     controller.abort();
   };
-  window.addEventListener("click", discard, { capture: true, once: true, signal });
-  window.addEventListener("support-scope-invalidated", discard, { once: true, signal });
-  window.setTimeout(discard, 2000);
+  navigation.addEventListener("abort", discard, { once: true, signal });
   void entry.calendar.then(([result]) => {
     if (opening !== entry || result.status !== "fulfilled" || result.value.generation !== "READY") return;
     if (useAdminAuth.getState().authEpoch !== epoch) return discard();
