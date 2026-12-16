@@ -828,6 +828,8 @@
 .m5-im-ro-row b { font-size: var(--rd-text-body); font-weight: var(--rd-weight-semibold); color: var(--rd-ink); }
 .m5-im-ro-link { font-family: var(--rd-font-mono); font-size: var(--rd-text-aux); color: var(--rd-ink); overflow-wrap: anywhere; }
 .m5-im-ro-why { display: flex; align-items: flex-start; gap: var(--rd-space-2); margin-top: 2px; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); color: var(--rd-ink); }
+.m5-im-ro-draft { display: flex; align-items: center; justify-content: space-between; gap: var(--rd-space-3); padding-top: 8px; border-top: 1px solid var(--rd-line); font-size: var(--rd-text-body); line-height: var(--rd-lh-body); color: var(--rd-ink); }
+.m5-im-ro-draft > span { min-width: 0; overflow-wrap: anywhere; }
 .m5-im-ro-why > svg { flex: none; margin-top: 4px; color: var(--rd-ink-3); }
 .m5-im-lock-row { display: flex; align-items: baseline; gap: 10px; padding: 8px 12px; border-radius: 8px; background: var(--rd-surface-subtle); font-size: var(--rd-text-body); line-height: var(--rd-lh-body); }
 .m5-im-lock-row b { font-weight: var(--rd-weight-semibold); color: var(--rd-ink); }

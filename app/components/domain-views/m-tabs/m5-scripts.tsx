@@ -1321,12 +1321,16 @@ export function AgentProfileModal({ agent, agents, ctx, currentAdminId, pending,
       : capNumber === 0 ? "填 0：自动分配不再选他；已有客户、邀请继承和主管指定不受影响。"
         : capNumber !== agent.maxConcurrent ? `改成 ${capNumber}：名下有效绑定客户到 ${capNumber} 位，自动分配就不再选他。` : undefined;
   const capLocked = saving || Boolean(pending);
-  const saveDisabledReason = saving ? undefined : pending ? retryBlock : submitBlock || tagProblem || imBlocked
+  const saveDisabledReason = saving ? undefined : pending ? retryBlock : submitBlock || tagProblem || (readOnlyDraft ? "先放弃 IM 工具和链接的改动，再保存其他设置" : imRejection && "IM 链接格式不对")
     || (capProblem ? "同时接待上限要填 0–40 的整数" : imValidation.footerReason)
     || (!changed ? "还没有改动" : reasonRule.blocked);
   const error = submitError ?? (failure?.code === "SUPPORT_AGENT_PROFILE_VERSION_CONFLICT" && latestAgent
     ? imConflict && !imReadOnly ? undefined : "设置刚被别人改过，你填写的内容还在；请看最新设置后重新确认。"
     : failure?.code === "SUPPORT_AGENT_IM_FORBIDDEN" && (imBlocked || retryBlock) ? undefined : failure?.message);
+
+  // 提交时人停在最下面的操作理由旁，被拒原因在正文顶部，要滚到看得见的地方。
+  const errorBox = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (failure) errorBox.current?.scrollIntoView({ block: "nearest" }); }, [failure]);
 
   return (
     <RdModal title="客服接待设置" icon={SlidersHorizontal} wide busy={saving} dirty={changed} onClose={onClose}
@@ -1342,7 +1346,7 @@ export function AgentProfileModal({ agent, agents, ctx, currentAdminId, pending,
         <Fact k="现在服务">{agent.assignedUserCount} 位客户</Fact>
       </Facts>
       {pending && <Notice tone="warn" title="结果未知">{isRetryExpired(pending) ? "原请求超过 24 小时，不能再重试；只能读取当前内容核对，现在的内容证明不了原操作成没成。" : "上次保存可能已经生效。内容已锁定为原请求，按原操作重试不会重复执行。"}</Notice>}
-      {error && <Notice tone="danger" variant="bordered">{error}</Notice>}
+      {error && <div ref={errorBox}><Notice tone="danger" variant="bordered">{error}</Notice></div>}
       <p className="rd-note">接待资格和主管资格在账号管理里改。</p>
       <DiffField label="同时接待上限" explain={CAP_EXPLAIN} before={agent.maxConcurrent === null ? "不限" : String(agent.maxConcurrent)} unit={agent.maxConcurrent === null ? undefined : "位"} hint={unlimited ? undefined : "0–40 的整数"} error={capProblem && (capText !== "" || capLeft) ? capProblem : undefined} note={capNote}>
         {(control) => <>
@@ -1370,7 +1374,7 @@ export function AgentProfileModal({ agent, agents, ctx, currentAdminId, pending,
         draftLink={imDraftLink}
         clearPending={imClearPending}
         readOnly={imReadOnly}
-        readOnlyReason={readOnlyDraft ? imClearPending ? "你要清除 IM 工具和链接，还没保存"
+        readOnlyDraft={readOnlyDraft ? imClearPending ? "你要清除 IM 工具和链接，还没保存"
           : `你填的还没保存：${imDraftTool ? imToolLabel(imDraftTool) : ""} ${imDraftLink}` : undefined}
         isSelf={isSelfAgent}
         locked={Boolean(pending)}

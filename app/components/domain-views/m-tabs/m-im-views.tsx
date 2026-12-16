@@ -127,6 +127,8 @@ export type AgentProfileImSectionProps = {
   readOnlyReason?: string;
   /** 是否在编辑操作者本人（决定默认只读说明文案）。 */
   isSelf?: boolean;
+  /** 失去编辑资格时，本人还没保存的改动；有值才显示「放弃这项改动」。 */
+  readOnlyDraft?: string;
   /** 是否因结果未知锁定为原请求展示。 */
   locked?: boolean;
   /** 保存中或其它整体禁用态。 */
@@ -159,6 +161,7 @@ export function AgentProfileImSection({
   clearPending,
   readOnly = false,
   readOnlyReason,
+  readOnlyDraft,
   isSelf = false,
   locked = false,
   disabled = false,
@@ -243,6 +246,12 @@ export function AgentProfileImSection({
             <Lock size={14} aria-hidden />
             <span>{effectiveReadOnlyReason}</span>
           </div>
+          {readOnlyDraft && (
+            <div className="m5-im-ro-draft">
+              <span>{readOnlyDraft}</span>
+              <Button size="sm" disabled={disabled} onClick={onResetDraft}>放弃这项改动</Button>
+            </div>
+          )}
         </div>
       ) : locked ? (
         clearPending ? (

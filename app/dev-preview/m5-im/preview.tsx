@@ -91,6 +91,7 @@ export const M5_MODAL_STATES = [
   "modal-self",
   "modal-self-empty",
   "modal-sup-qual",
+  "modal-revoked",
   "modal-conflict",
   "modal-unknown",
   "modal-unknown-clear",
@@ -135,6 +136,7 @@ const STATE_LABELS: Record<M5ImPreviewState, string> = {
   "modal-self": "M5 弹窗 · 看自己（已填，只读）",
   "modal-self-empty": "M5 弹窗 · 看自己（未填，只读）",
   "modal-sup-qual": "M5 弹窗 · 看别人不可改（只读）",
+  "modal-revoked": "M5 弹窗 · 填完后失去 IM 编辑资格",
   "modal-conflict": "M5 弹窗 · 版本冲突",
   "modal-unknown": "M5 弹窗 · 结果未知（修改 IM）",
   "modal-unknown-clear": "M5 弹窗 · 结果未知（清除 IM）",
@@ -302,6 +304,13 @@ function buildModalScenario(state: (typeof M5_MODAL_STATES)[number]): ModalScena
         agent: { ...thuHa, imEditable: false },
         rosterAgents: ROSTER_AGENTS,
         currentAdminId: PREVIEW_SUPERVISOR_ADMIN_ID,
+      };
+    case "modal-revoked":
+      return {
+        agent: { ...thuHa, imEditable: false },
+        rosterAgents: ROSTER_AGENTS,
+        currentAdminId: PREVIEW_SUPERVISOR_ADMIN_ID,
+        imInit: { draftTool: "WHATSAPP", draftLink: "https://wa.me/84905556677", initialReason: "客服更换了联系方式" },
       };
     case "modal-conflict": {
       const latestThuHa: MSupportAgent = {
@@ -490,7 +499,7 @@ function M5PreviewScene({
     [onToast],
   );
 
-  const isSupervisor = state === "roster-supervisor" || state === "modal-sup-qual";
+  const isSupervisor = state === "roster-supervisor" || state === "modal-sup-qual" || state === "modal-revoked";
   const isReadonly = state === "roster-readonly";
   const isLoading = state === "roster-loading";
   const isError = state === "roster-error";
@@ -854,6 +863,19 @@ function WorkbenchPreviewScene({
         />
 
         <section className="m1-personal">
+          {scenario.role === "supervisor" && <PageTabs
+            label="客服工作台"
+            value="mine"
+            onChange={() => {}}
+            items={[
+              { value: "data", label: "数据" },
+              { value: "todo", label: "待跟进" },
+              { value: "pool", label: "待分配" },
+              { value: "customers", label: "客户" },
+              { value: "team", label: "客服与分组" },
+              { value: "mine", label: "我的客户" },
+            ]}
+          />}
           <section className="m1-identity" aria-label="本人">
             <div className="m1-identity-line">
               <SupportAvatar name={scenario.name} size={36} />
@@ -879,6 +901,7 @@ function WorkbenchPreviewScene({
             </Fold>
           </section>
 
+          {scenario.role === "agent" && <>
           <Conclusion
             state="neutral"
             icon={ListChecks}
@@ -948,6 +971,7 @@ function WorkbenchPreviewScene({
           <Fold title="维护进展" summary="执行次数 12 · 成功周期 4" explain="执行后仍须出现新的真实账户活动才计成功。">
             <p className="rd-note">维护进展样张折叠区。</p>
           </Fold>
+          </>}
         </section>
       </div>
     </RdPage>
