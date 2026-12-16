@@ -96,7 +96,7 @@ const PROFILE_FIELD_LABEL: Record<string, string> = {
   nickname: "昵称", language: "语言", tags: "用途标签", remark: "备注", registeredAt: "注册时间",
 };
 
-type LogObj = Record<string, RobotLogValue>;
+type LogObj = Extract<RobotLogValue, Record<string, RobotLogValue>>;
 const asObj = (value: RobotLogValue): LogObj | null =>
   value !== null && typeof value === "object" && !Array.isArray(value) ? value : null;
 const strField = (obj: LogObj | null, key: string): string | null =>

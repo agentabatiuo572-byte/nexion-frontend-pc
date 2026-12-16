@@ -147,7 +147,7 @@ function SupportAgentConfirm({ detail, writeBlocked, reload, recovery, returnFoc
   const list = agents && agents !== "error" ? agents : [];
   // 现在的客服已停用、不在名单里时照样列出来，下拉才显示得出现在的值。
   const options = (list.some((agent) => agent.id === current.id) ? list : [current, ...list])
-    .map((agent) => ({ value: String(agent.id), label: agent.name }));
+    .map((agent) => ({ value: String(agent.id), label: agent.name, labelIdentity: agent.nameIdentity }));
   const next = list.find((agent) => String(agent.id) === picked);
   const same = picked === String(current.id);
   const blockedReason = writeBlocked ?? (agents === null ? T.waitAgents : agents === "error" ? T.agentsMissing : same || !next ? T.sameAgent : undefined);
