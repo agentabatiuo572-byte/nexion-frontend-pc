@@ -4,9 +4,9 @@
  * ConflictBar 版本冲突（OP-97）。确认框或修改框提交时发现这项刚被别人改过：框不关、已填的留着，
  * 这一条写进框里的提示（blockedReason、错误条），按钮读最新，读到后由页面按最新的值重开框。
  *
- * <ConflictBar message="这组汇率刚被别人改过，这次没有保存。读取最新后再核对新值。" onRead={readLatest} />
+ * <ConflictBar message="这组汇率刚被别人改过，这次没有保存。加载最新后再核对新值。" onRead={readLatest} />
  *
- * - message 写这一页被改的是什么，页面自己定；读取最新失败时组件换成统一的一句，已填的内容还在。
+ * - message 写这一页被改的是什么，页面自己定；加载最新失败时组件换成统一的一句，已填的内容还在。
  * - onRead 失败要 throw，组件才知道没读到。
  */
 import { useState, type ReactNode } from "react";

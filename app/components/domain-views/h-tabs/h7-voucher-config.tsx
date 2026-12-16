@@ -55,7 +55,7 @@ type OpsVoucher = H7Voucher;
 
 const LOCAL_PENDING = "这张券有结果未知的删除或作废申请，先处理页面上方的提醒";
 const VOUCHER_NOT_IN_LATEST_LIST = "最新列表中找不到这张券。";
-/** 保存时后端说券已不存在（VOUCHER_NOT_FOUND）：本页自己的说法，和旁边的「读取最新」一致；全局字典不动。 */
+/** 保存时后端说券已不存在（VOUCHER_NOT_FOUND）：本页自己的说法，和旁边的「加载最新」一致；全局字典不动。 */
 const VOUCHER_GONE_TITLE = "这张代金券已不存在";
 const VOUCHER_GONE_NEXT = "可能已被别人删除，点「加载最新」核对。";
 

@@ -968,7 +968,7 @@ export const ADMIN_ERROR_MESSAGES: Record<string, string> = {
   CREGIS_EXCEPTION_SOURCE_CHANGED: "这笔入金已变化，请刷新后重新选择。",
   CREGIS_EXCEPTION_PROVIDER_MISMATCH: "收款服务记录和链上记录对不上，不能处置，请核对原入金。",
   CREGIS_REFUND_MAKER_REQUIRED: "只有发起人能取消这个退款提案。",
-  PURCHASE_PAYMENT_POLICY_VERSION_CONFLICT: "手续费已被别人改过，本次没有保存。请刷新加载最新后再改。",
+  PURCHASE_PAYMENT_POLICY_VERSION_CONFLICT: "手续费已被别人改过，本次没有保存。请刷新后再改。",
   CREGIS_DEPOSIT_POLICY_A2_REQUIRED: "共同充值规则要提交审批修改，请在本页点「调整」提交。",
   PURCHASE_PAYMENT_RECEIPT_INVALID: "业务确认记录无效，请核对原业务记录。",
   PURCHASE_PAYMENT_ORDER_LINK_CONFLICT: "付款单和订单对不上，请核对原业务记录。",
