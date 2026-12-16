@@ -270,10 +270,18 @@ export function AgentProfileImSection({
           </>
         )
       ) : clearPending ? (
-        <div className="m5-im-inote" role="status">
-          <AlertCircle size={15} aria-hidden />
-          <span>{IM_CLEAR_NOTICE_TEXT}</span>
-        </div>
+        <>
+          {conflict && (
+            <div className="m5-im-inote" role="status">
+              <AlertCircle size={15} aria-hidden />
+              <span>这项刚被别人改过。「现在」是最新的值；确定还要清除，就重新填写操作理由再保存。</span>
+            </div>
+          )}
+          <div className="m5-im-inote" role="status">
+            <AlertCircle size={15} aria-hidden />
+            <span>{IM_CLEAR_NOTICE_TEXT}</span>
+          </div>
+        </>
       ) : (
         <>
           {conflict && (
