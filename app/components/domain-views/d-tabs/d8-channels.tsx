@@ -423,7 +423,7 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
     const report = parseExceptions(await financeAdminRequest<unknown>("/cregis/exceptions"));
     const payout = switchValue(report.provisionGate.payoutEnabled);
     const pending = report.switchCases?.filter(item => item.status === "MAKER_DONE").length;
-    return `全局链上出款总闸：${payout === "na" ? NA : payout === "on" ? "开" : "关"}。待复核申请：${pending ?? NA}。记录继续保留。`;
+    return `全局链上出款总闸：${payout === "na" ? "读不到" : payout === "on" ? "开" : "关"}。待复核申请：${pending === undefined ? "读不到" : `${pending} 个`}。记录继续保留。`;
   };
   const cregisRecovery = (row: ReturnType<typeof listD1PendingCregisSwitchCommands>[number]): D1PendingItem => {
     const restriction = cregisTrc20ReplayBlock(row, cregis?.switchCases);
