@@ -1787,7 +1787,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
   const exportAccessPending = (noScopedContent || statisticsUnavailable) && exportsPorts === undefined;
   const guideId = exportsOnly ? "M1-export-mine"
     : noScopedContent && !exportAccessPending ? "M1-no-group" : undefined;
-  const conversationSnapshot = ctx.pget("I.session.convos");
+  const conversationSnapshot = ctx.pget("I.session.inboxVersion") || ctx.pget("I.session.convos");
   const refreshWorkbench = () => {
     if (todoActive) {
       clearSessionFeedback();
