@@ -71,6 +71,9 @@ export const PERSONAL_STATE_NAMES = [
   "list-empty",
   "activity-verifying",
   "todo-reconnecting",
+  "network-withdrawing-failed",
+  "network-partial",
+  "quickview-gaps",
 ] as const;
 
 export type PersonalStateName = (typeof PERSONAL_STATE_NAMES)[number];
@@ -182,13 +185,17 @@ const DAYS_30D: readonly SupportBindingsDay[] = [
   ...DAYS_7D,
 ];
 
+function listTime(short: string, year = "2026") {
+  return { short, full: `${year}-${short}` };
+}
+
 function makeCustomerRows(sessionLabel?: string): SupportCustomerPreviewRow[] {
   const act = (code: string) =>
     sessionLabel ? { label: sessionLabel, href: `#session-${code}` } : undefined;
   return [
     {
       customer: { customerId: "1039552", name: "黄志强", code: "U01039552", avatarTone: 2 },
-      lastLoginAt: "12-16 14:11",
+      lastLoginAt: listTime("12-16 14:11"),
       availableUsdt: "0.00",
       depositUsdt: "7600.00",
       withdrawUsdt: "7120.00",
@@ -207,7 +214,7 @@ function makeCustomerRows(sessionLabel?: string): SupportCustomerPreviewRow[] {
     },
     {
       customer: { customerId: "1048273", name: "陈嘉怡", code: "U01048273", avatarTone: 0 },
-      lastLoginAt: "12-16 13:53",
+      lastLoginAt: listTime("12-16 13:53"),
       availableUsdt: "154.90",
       depositUsdt: "3200.00",
       withdrawUsdt: "2900.00",
@@ -226,7 +233,7 @@ function makeCustomerRows(sessionLabel?: string): SupportCustomerPreviewRow[] {
     },
     {
       customer: { customerId: "1051906", name: "Tran Minh Anh", code: "U01051906", avatarTone: 1 },
-      lastLoginAt: "12-16 14:01",
+      lastLoginAt: listTime("12-16 14:01"),
       availableUsdt: "912.00",
       depositUsdt: "9300.00",
       withdrawUsdt: "6800.00",
@@ -245,7 +252,7 @@ function makeCustomerRows(sessionLabel?: string): SupportCustomerPreviewRow[] {
     },
     {
       customer: { customerId: "1057730", name: "李思琪", code: "U01057730", avatarTone: 4 },
-      lastLoginAt: "12-16 14:18",
+      lastLoginAt: listTime("12-16 14:18"),
       availableUsdt: "386.25",
       depositUsdt: "5400.00",
       withdrawUsdt: "4980.00",
@@ -264,7 +271,7 @@ function makeCustomerRows(sessionLabel?: string): SupportCustomerPreviewRow[] {
     },
     {
       customer: { customerId: "1062417", name: "Nguyen Van Hai", code: "U01062417", avatarTone: 3 },
-      lastLoginAt: "12-16 14:16",
+      lastLoginAt: listTime("12-16 14:16"),
       availableUsdt: "2045.10",
       depositUsdt: "18650.00",
       withdrawUsdt: "15200.00",
@@ -283,7 +290,7 @@ function makeCustomerRows(sessionLabel?: string): SupportCustomerPreviewRow[] {
     },
     {
       customer: { customerId: "1066081", name: "王浩然", code: "U01066081", avatarTone: 0 },
-      lastLoginAt: "12-16 14:19",
+      lastLoginAt: listTime("12-16 14:19"),
       availableUsdt: "1520.40",
       depositUsdt: "12800.00",
       withdrawUsdt: "9600.00",
@@ -302,7 +309,7 @@ function makeCustomerRows(sessionLabel?: string): SupportCustomerPreviewRow[] {
     },
     {
       customer: { customerId: "1044318", name: "孙雨桐", code: "U01044318", avatarTone: 2 },
-      lastLoginAt: "12-09 16:20",
+      lastLoginAt: listTime("12-09 16:20"),
       availableUsdt: "0.00",
       depositUsdt: "1500.00",
       withdrawUsdt: "1500.00",
@@ -321,7 +328,7 @@ function makeCustomerRows(sessionLabel?: string): SupportCustomerPreviewRow[] {
     },
     {
       customer: { customerId: "1055092", name: "杨子涵", code: "U01055092", avatarTone: 4 },
-      lastLoginAt: "12-16 09:48",
+      lastLoginAt: listTime("12-16 09:48"),
       availableUsdt: "3480.60",
       depositUsdt: "26400.00",
       withdrawUsdt: "21900.00",
@@ -340,7 +347,7 @@ function makeCustomerRows(sessionLabel?: string): SupportCustomerPreviewRow[] {
     },
     {
       customer: { customerId: "1063518", name: "Hoang Thi Lien", code: "U01063518", avatarTone: 3 },
-      lastLoginAt: "12-16 12:26",
+      lastLoginAt: listTime("12-16 12:26"),
       availableUsdt: "6312.80",
       depositUsdt: "48200.00",
       withdrawUsdt: "39750.00",
@@ -359,7 +366,7 @@ function makeCustomerRows(sessionLabel?: string): SupportCustomerPreviewRow[] {
     },
     {
       customer: { customerId: "1068890", name: "Pham Thu Ha", code: "U01068890", avatarTone: 1 },
-      lastLoginAt: "12-16 11:20",
+      lastLoginAt: listTime("12-16 11:20"),
       availableUsdt: "500.00",
       depositUsdt: "500.00",
       withdrawUsdt: "0.00",
@@ -393,7 +400,7 @@ function makeTeamRows(sessionLabel?: string, hasTeam = true): SupportOpportunity
       teamTotalCount: 34,
       teamOrderAmountUsdt: "8640.00",
       selfPaid: true,
-      lastLoginAt: "12-16 13:52",
+      lastLoginAt: listTime("12-16 13:52"),
       sessionAction: act("U01071234"),
       teamAction: teamAct("U01071234"),
     },
@@ -405,7 +412,7 @@ function makeTeamRows(sessionLabel?: string, hasTeam = true): SupportOpportunity
       teamTotalCount: 24,
       teamOrderAmountUsdt: "6215.50",
       selfPaid: true,
-      lastLoginAt: "12-16 10:07",
+      lastLoginAt: listTime("12-16 10:07"),
       sessionAction: act("U01058812"),
       teamAction: teamAct("U01058812"),
     },
@@ -417,7 +424,7 @@ function makeTeamRows(sessionLabel?: string, hasTeam = true): SupportOpportunity
       teamTotalCount: 16,
       teamOrderAmountUsdt: "4980.00",
       selfPaid: true,
-      lastLoginAt: "12-15 21:40",
+      lastLoginAt: listTime("12-15 21:40"),
       sessionAction: act("U01060033"),
       teamAction: teamAct("U01060033"),
     },
@@ -429,7 +436,7 @@ function makeTeamRows(sessionLabel?: string, hasTeam = true): SupportOpportunity
       teamTotalCount: 10,
       teamOrderAmountUsdt: "3120.00",
       selfPaid: false,
-      lastLoginAt: "12-14 18:22",
+      lastLoginAt: listTime("12-14 18:22"),
       sessionAction: act("U01049920"),
       teamAction: teamAct("U01049920"),
     },
@@ -441,7 +448,7 @@ function makeTeamRows(sessionLabel?: string, hasTeam = true): SupportOpportunity
       teamTotalCount: 11,
       teamOrderAmountUsdt: "2450.00",
       selfPaid: true,
-      lastLoginAt: "12-12 09:15",
+      lastLoginAt: listTime("12-12 09:15"),
       sessionAction: act("U01063345"),
       teamAction: teamAct("U01063345"),
     },
@@ -501,7 +508,7 @@ function makeGrowthRows(sessionLabel?: string, hasTeam = true): SupportOpportuni
       teamPaidCount: 14,
       teamTotalCount: 34,
       teamOrderAmountUsdt: "8640.00",
-      lastLoginAt: "12-16 13:52",
+      lastLoginAt: listTime("12-16 13:52"),
       sessionAction: act("U01071234"),
       teamAction: teamAct("U01071234"),
     },
@@ -513,7 +520,7 @@ function makeGrowthRows(sessionLabel?: string, hasTeam = true): SupportOpportuni
       teamPaidCount: 11,
       teamTotalCount: 24,
       teamOrderAmountUsdt: "6215.50",
-      lastLoginAt: "12-16 10:07",
+      lastLoginAt: listTime("12-16 10:07"),
       sessionAction: act("U01058812"),
       teamAction: teamAct("U01058812"),
     },
@@ -525,22 +532,94 @@ function makeGrowthRows(sessionLabel?: string, hasTeam = true): SupportOpportuni
       teamPaidCount: 9,
       teamTotalCount: 31,
       teamOrderAmountUsdt: "5120.00",
-      lastLoginAt: "12-16 13:53",
+      lastLoginAt: listTime("12-16 13:53"),
       sessionAction: act("U01048273"),
       teamAction: teamAct("U01048273"),
     },
   ];
 }
 
-function makeQuickViewData(partial: boolean, hasTeam: boolean): SupportQuickViewData {
+function makeQuickViewData(mode: "full" | "partial" | "gaps", hasTeam: boolean): SupportQuickViewData {
+  if (mode === "gaps") {
+    return {
+      customer: { customerId: "1048273", name: "陈嘉怡", code: "U01048273", avatarTone: 0 },
+      identity: {
+        status: "ready",
+        readAt: "14:20",
+        data: {
+          userLevel: "L3",
+          vRank: null,
+          vRankReason: "团队等级暂未同步",
+          lastLoginAt: { short: "12-16 13:53", full: "2026-12-16 13:53" },
+        },
+      },
+      ownership: {
+        status: "ready",
+        asOf: "截至 14:18",
+        data: {
+          language: "中文",
+          bindingSource: null,
+          bindingSourceReason: "归属来源暂不可用",
+          maintenanceStatus: "normal",
+        },
+      },
+      funds: {
+        status: "ready",
+        asOf: "截至 14:18",
+        link: { label: "资金明细", href: "#qv-funds" },
+        data: {
+          availableUsdt: "154.90",
+          depositUsdt: "3200.00",
+          withdrawUsdt: "2900.00",
+          withdrawing: undefined,
+          withdrawingReason: "提现中读数异常",
+          note: "单位 USDT · 本人当前绑定客户才显示",
+        },
+      },
+      firstPayment: {
+        status: "forbidden",
+      },
+      devices: {
+        status: "ready",
+        asOf: "截至 14:16",
+        link: { label: "设备列表", href: "#qv-devices" },
+        data: { heldCount: 2, onlineCount: 1 },
+      },
+      orders: {
+        status: "ready",
+        readAt: "14:20",
+        link: { label: "全部订单", href: "#qv-orders" },
+        data: {
+          recentOrder: {
+            skuName: "X1 Pro 算力机",
+            amountUsdt: "1200.00",
+            currency: "USDT",
+            statusLabel: "已完成",
+            statusTone: "ok",
+            orderedAt: { short: "12-02 20:31", full: "2026-12-02 20:31" },
+          },
+        },
+      },
+      team: hasTeam
+        ? {
+            status: "pending",
+            pendingText: "团队统计正在生成，稍后刷新查看",
+            link: { label: "团队分析", href: "#qv-team" },
+          }
+        : undefined,
+    };
+  }
+  const partial = mode === "partial";
   return {
     customer: { customerId: "1048273", name: "陈嘉怡", code: "U01048273", avatarTone: 0 },
     identity: {
       status: "ready",
+      readAt: "14:20",
       data: { userLevel: "L3", vRank: "V2", lastLoginAt: "2026-12-16 13:53" },
     },
     ownership: {
       status: "ready",
+      asOf: "截至 14:18",
       data: { language: "中文", bindingSource: "邀请继承", maintenanceStatus: "normal" },
     },
     funds: partial
@@ -550,6 +629,8 @@ function makeQuickViewData(partial: boolean, hasTeam: boolean): SupportQuickView
         }
       : {
           status: "ready",
+          asOf: "截至 14:18",
+          link: { label: "资金明细", href: "#qv-funds" },
           data: {
             availableUsdt: "154.90",
             depositUsdt: "3200.00",
@@ -560,6 +641,7 @@ function makeQuickViewData(partial: boolean, hasTeam: boolean): SupportQuickView
         },
     firstPayment: {
       status: "ready",
+      asOf: "截至 14:10",
       data: {
         kind: "confirmed",
         occurredAt: "2026-11-22 18:05",
@@ -570,10 +652,14 @@ function makeQuickViewData(partial: boolean, hasTeam: boolean): SupportQuickView
     },
     devices: {
       status: "ready",
+      asOf: "截至 14:16",
+      link: { label: "设备列表", href: "#qv-devices" },
       data: { heldCount: 2, onlineCount: 1 },
     },
     orders: {
       status: "ready",
+      readAt: "14:20",
+      link: { label: "全部订单", href: "#qv-orders" },
       data: {
         recentOrder: {
           skuName: "X1 Pro 算力机",
@@ -593,6 +679,8 @@ function makeQuickViewData(partial: boolean, hasTeam: boolean): SupportQuickView
     team: hasTeam
       ? {
           status: "ready",
+          asOf: "截至 14:10",
+          link: { label: "团队分析", href: "#qv-team" },
           data: {
             directCount: 14,
             indirectCount: 17,
@@ -831,16 +919,21 @@ export function buildPersonalFixture(stateName: PersonalStateName): PersonalPrev
   const zeroDays7d = DAYS_7D.map((d) => ({ ...d, advisorCode: 0, inherited: 0, other: 0 }));
   const zeroDays30d = DAYS_30D.map((d) => ({ ...d, advisorCode: 0, inherited: 0, other: 0 }));
   const activeCount = stateName === "activity-verifying" ? 58 : isNewbie ? 0 : 64;
+  const isBlockFailed = stateName === "block-failed";
+  const isWithdrawingFailed = stateName === "network-withdrawing-failed";
+  const isNetworkPartial = stateName === "network-partial";
 
   const network: SupportCustomerNetworkProps = {
     title: "我的客户网络",
-    status: isLoading ? "loading" : stateName === "block-failed" ? "error" : "ready",
-    currentAsOf: "截至 14:18",
+    status: isLoading ? "loading" : isBlockFailed ? "error" : "ready",
+    overviewStatus: isNetworkPartial ? "error" : undefined,
+    overviewErrorDetail: isNetworkPartial ? "客户概况加载失败，提现中和名下设备照常显示" : undefined,
+    currentAsOf: isNetworkPartial ? "设备截至 14:16 · 提现中截至 14:18" : "截至 14:18",
     customersLink: hasM1 ? { label: "去「我的客户」", href: "#my-customers" } : undefined,
-    boundTotal: isNewbie ? 0 : 186,
+    boundTotal: isBlockFailed || isNetworkPartial ? null : isNewbie ? 0 : 186,
     boundHref: hasM1 ? "#my-customers-all" : undefined,
-    sourcesStatus: isPre || isDualSelf ? "unavailable" : isNewbie ? "empty" : "ready",
-    sources: isNewbie
+    sourcesStatus: isBlockFailed ? "error" : isPre || isDualSelf || isNetworkPartial ? "unavailable" : isNewbie ? "empty" : "ready",
+    sources: isNewbie || isBlockFailed || isNetworkPartial
       ? []
       : [
           { key: "INHERITED", label: "邀请继承", count: 120, href: hasM1 ? "#src-inherited" : undefined },
@@ -849,31 +942,64 @@ export function buildPersonalFixture(stateName: PersonalStateName): PersonalPrev
         ],
     sourcesExplain: "客户用你的邀请码注册算客服邀请码；客户邀请来的人自动跟你，算邀请继承",
     stats: [
-      { key: "active", label: "近 30 天活跃", count: activeCount, dotTone: "ok", href: hasM1 ? "#stat-active" : undefined },
-      { key: "dormant", label: "沉睡", count: isNewbie ? 0 : 41, dotTone: "other", href: hasM1 ? "#stat-dormant" : undefined },
-      { key: "withdrawing", label: "提现中", count: isNewbie ? 0 : 3, dotTone: "progress", href: hasM1 ? "#stat-wd" : undefined },
+      {
+        key: "active",
+        label: "近 30 天活跃",
+        status: isBlockFailed || isNetworkPartial ? "error" : "ready",
+        count: isBlockFailed || isNetworkPartial ? null : activeCount,
+        errorDetail: isNetworkPartial ? "概况加载失败" : undefined,
+        dotTone: "ok",
+        href: hasM1 ? "#stat-active" : undefined,
+      },
+      {
+        key: "dormant",
+        label: "沉睡",
+        status: isBlockFailed || isNetworkPartial ? "error" : "ready",
+        count: isBlockFailed || isNetworkPartial ? null : isNewbie ? 0 : 41,
+        errorDetail: isNetworkPartial ? "概况加载失败" : undefined,
+        dotTone: "other",
+        href: hasM1 ? "#stat-dormant" : undefined,
+      },
+      {
+        key: "withdrawing",
+        label: "提现中",
+        status: isBlockFailed || isWithdrawingFailed ? "error" : "ready",
+        count: isBlockFailed || isWithdrawingFailed ? null : isNewbie ? 0 : 3,
+        errorDetail: isWithdrawingFailed ? "提现中加载失败" : undefined,
+        dotTone: "progress",
+        href: hasM1 ? "#stat-wd" : undefined,
+      },
     ],
     activityVerifying: stateName === "activity-verifying" ? { verifiedActive: 58, verifyingCount: 6 } : null,
-    devices: isDualSelf
+    devices: isBlockFailed
       ? {
-          status: "unavailable",
+          status: "error",
           total: null,
           online: null,
           offline: null,
           connectionUnknown: null,
-          unavailableText: "「我本人」下的设备统计开放后显示",
         }
-      : {
-          status: "ready",
-          total: isNewbie ? 0 : 212,
-          online: isNewbie ? 0 : 180,
-          offline: isNewbie ? 0 : 27,
-          connectionUnknown: isNewbie ? 0 : 5,
-          unknownHoldingCount: isNewbie ? 0 : 2,
-          href: hasM1 ? "#devices" : undefined,
-        },
+      : isDualSelf
+        ? {
+            status: "unavailable",
+            total: null,
+            online: null,
+            offline: null,
+            connectionUnknown: null,
+            unavailableText: "「我本人」下的设备统计开放后显示",
+          }
+        : {
+            status: "ready",
+            asOf: isNetworkPartial ? "截至 14:16" : undefined,
+            total: isNewbie ? 0 : 212,
+            online: isNewbie ? 0 : 180,
+            offline: isNewbie ? 0 : 27,
+            connectionUnknown: isNewbie ? 0 : 5,
+            unknownHoldingCount: isNewbie ? 0 : 2,
+            href: hasM1 ? "#devices" : undefined,
+          },
     bindings: {
-      status: isPre || isDualSelf ? "unavailable" : isNewbie ? "empty" : "ready",
+      status: isBlockFailed ? "error" : isPre || isDualSelf ? "unavailable" : isNewbie ? "empty" : "ready",
       range: "7d",
       days: isNewbie ? zeroDays7d : DAYS_7D,
       publishedAt: "12-16 14:10",
@@ -1344,8 +1470,11 @@ export function buildPersonalFixture(stateName: PersonalStateName): PersonalPrev
     },
     waitLane,
     quickView: {
-      initialOpen: stateName === "quickview" || stateName === "quickview-partial",
-      data: makeQuickViewData(stateName === "quickview-partial", hasTeamRead),
+      initialOpen: stateName === "quickview" || stateName === "quickview-partial" || stateName === "quickview-gaps",
+      data: makeQuickViewData(
+        stateName === "quickview-gaps" ? "gaps" : stateName === "quickview-partial" ? "partial" : "full",
+        hasTeamRead,
+      ),
       sessionActionLabel: hasM3Write ? "发消息" : hasM3Read ? "查看会话" : undefined,
       showProfileAction: true,
       showTeamAction: hasTeamRead,

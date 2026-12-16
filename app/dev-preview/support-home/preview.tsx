@@ -142,6 +142,8 @@ function PersonalPreviewSample({ stateName }: { stateName: PersonalStateName }) 
   const [drawerCustomer, setDrawerCustomer] = useState<SupportCustomerIdentity | null>(null);
   const [outNoticeVisible, setOutNoticeVisible] = useState(Boolean(fixture.quickViewOutNotice));
   const [networkRecovered, setNetworkRecovered] = useState(false);
+  const [overviewRecovered, setOverviewRecovered] = useState(false);
+  const [withdrawingRecovered, setWithdrawingRecovered] = useState(false);
   const [fundsRecovered, setFundsRecovered] = useState(false);
   const [recoveryCheckMap, setRecoveryCheckMap] = useState<Record<string, string>>({});
 
@@ -205,7 +207,27 @@ function PersonalPreviewSample({ stateName }: { stateName: PersonalStateName }) 
   const networkProps = {
     ...fixture.network,
     status: networkRecovered ? ("ready" as const) : fixture.network.status,
+    overviewStatus: overviewRecovered ? ("ready" as const) : fixture.network.overviewStatus,
+    boundTotal: overviewRecovered && fixture.network.boundTotal === null ? 186 : fixture.network.boundTotal,
     onRetry: () => setNetworkRecovered(true),
+    onRetryOverview: () => setOverviewRecovered(true),
+    stats: fixture.network.stats.map((stat) => {
+      if (stat.key === "withdrawing" && stat.status === "error") {
+        if (withdrawingRecovered) {
+          return { ...stat, status: "ready" as const, count: 3, errorDetail: undefined, onRetry: undefined };
+        }
+        return { ...stat, onRetry: () => setWithdrawingRecovered(true) };
+      }
+      if (overviewRecovered && stat.status === "error" && stat.key !== "withdrawing") {
+        return {
+          ...stat,
+          status: "ready" as const,
+          count: stat.key === "active" ? 64 : 41,
+          errorDetail: undefined,
+        };
+      }
+      return stat;
+    }),
     bindings: {
       ...fixture.network.bindings,
       range,

@@ -4,6 +4,22 @@ import type { SupportOpportunity } from "@/lib/nav/support-home";
 /** Shared block lifecycle states (PRD §7: every block renders independently). */
 export type SupportBlockStatus = "ready" | "loading" | "empty" | "error" | "unavailable";
 
+/** Per-section status inside Customer Quick View: adds "pending" (待统计) and "forbidden" (omit entire band) per PRD §3.9 / §7. */
+export type SupportQuickViewSectionStatus = SupportBlockStatus | "pending" | "forbidden";
+
+/** Two-value list timestamp: short label in cell + full business-timezone stamp on hover (ST-76 / TX-26; matches BusinessListTime). */
+export interface SupportListTime {
+  /** Short display in list cell (e.g. "12-16 14:11" for current year, "2025-12-16 14:11" for earlier years). */
+  short: string;
+  /** Full business-timezone timestamp shown in hover title (e.g. "2026-12-16 14:11"). */
+  full?: string | null;
+  /** Optional ISO 8601 instant for <time dateTime>. */
+  iso?: string;
+}
+
+/** Accepts structured { short, full, iso } (preferred) or legacy plain string for backward compatibility. */
+export type SupportListTimeValue = string | SupportListTime;
+
 /** Link or callback action. Component omits the trigger whenever both href and onClick are absent (OP-133). */
 export interface SupportActionSpec {
   label: string;
@@ -43,7 +59,8 @@ export interface SupportAgentIdentity {
 
 export type SupportTodoReason = "reply" | "first" | "due";
 export type SupportMaintenanceStatus = "normal" | "due" | "stopped" | "waiting";
-export type SupportActivityState = "active" | "dormant";
+/** "active" = 活跃；"dormant" = 沉睡；"unknown" / null = 缺值（写「—」+ 悬停原因，如管理表 INACTIVE 不等于沉睡）。 */
+export type SupportActivityState = "active" | "dormant" | "unknown";
 export type SupportCustomerCombo = "service" | "funds" | "team" | "devices";
 export type SupportOpportunityTabKey = SupportOpportunity;
 export type SupportBindingSourceKey = "INHERITED" | "ADVISOR_CODE" | "ASSIGNED" | "MIGRATED";
@@ -163,15 +180,24 @@ export interface SupportNetworkSourceItem {
   onClick?: () => void;
 }
 
-/** One current-stock status cell (active, dormant, withdrawing). */
+/** One current-stock status cell (active, dormant, withdrawing). Supports independent error/retry per stat (PRD §3.6 / §7). */
 export interface SupportNetworkStatItem {
   key: string;
   label: string;
+  /** Independent item status (default "ready"); enables per-cell "loading" / "error" / "unavailable" (e.g. 提现中). */
+  status?: SupportBlockStatus;
   count: number | null;
   unit?: string;
   dotTone: "ok" | "other" | "progress" | "warn";
-  /** Reason shown in tooltip when count is null ("—"). */
+  /** Reason shown in tooltip when count is null ("—") or unavailable. */
   unavailableReason?: string;
+  /** Independent failure reason displayed inside the cell when status === "error". */
+  errorDetail?: string;
+  /** Independent retry callback for this stat only (e.g. re-read 提现中 without re-reading overview/devices). */
+  onRetry?: () => void;
+  retrying?: boolean;
+  /** Optional per-stat timestamp (e.g. "截至 14:18") when different from overview. */
+  asOf?: string;
   href?: string;
   onClick?: () => void;
 }
@@ -179,6 +205,8 @@ export interface SupportNetworkStatItem {
 /** Current devices summary under customer network (PRD §3.6). */
 export interface SupportNetworkDevicesData {
   status: SupportBlockStatus;
+  /** Optional device-source cutoff timestamp (e.g. "截至 14:16"). */
+  asOf?: string;
   total: number | null;
   online: number | null;
   offline: number | null;
@@ -198,6 +226,11 @@ export interface SupportNetworkDevicesData {
 export interface SupportCustomerNetworkProps {
   title: string;
   status: SupportBlockStatus;
+  /** Independent overview-source status (defaults to `status`); when overview fails while devices/withdrawing succeed, already-loaded items stay visible (PRD §7). */
+  overviewStatus?: SupportBlockStatus;
+  overviewErrorDetail?: string;
+  onRetryOverview?: () => void;
+  retryingOverview?: boolean;
   /** Current stock timestamp label, e.g. "截至 14:18". */
   currentAsOf?: string;
   /** Header action link ("去「我的客户」" / "去「客户」"); omitted if absent or without href/onClick. */
@@ -248,7 +281,8 @@ export interface SupportCustomerComboOption {
 export interface SupportCustomerPreviewRow {
   customer: SupportCustomerIdentity;
   advisor?: SupportAgentIdentity | null;
-  lastLoginAt: string | null;
+  /** Two-value list time ({ short, full, iso }) or legacy string; null renders "—" with lastLoginReason tooltip. */
+  lastLoginAt: SupportListTimeValue | null;
   lastLoginReason?: string;
   /** Service combo fields. */
   maintenanceStatus?: SupportMaintenanceStatus | null;
@@ -326,7 +360,8 @@ export interface SupportOpportunityTeamRow {
   teamTotalCount: number | null;
   teamOrderAmountUsdt: string | null;
   selfPaid: boolean | null;
-  lastLoginAt: string | null;
+  lastLoginAt: SupportListTimeValue | null;
+  lastLoginReason?: string;
   teamUnavailableReason?: string;
   selfPaidUnavailableReason?: string;
   onOpenQuickView?: () => void;
@@ -340,7 +375,7 @@ export interface SupportOpportunityPendingOrderRow {
   advisor?: SupportAgentIdentity | null;
   productName: string;
   amountUsdt: string | null;
-  orderedAgo: string;
+  orderedAgo: SupportListTimeValue;
   otherOrderCount: number;
   onOpenQuickView?: () => void;
   sessionAction?: SupportActionSpec;
@@ -358,7 +393,8 @@ export interface SupportOpportunityGrowthRow {
   teamPaidCount: number | null;
   teamTotalCount: number | null;
   teamOrderAmountUsdt: string | null;
-  lastLoginAt: string | null;
+  lastLoginAt: SupportListTimeValue | null;
+  lastLoginReason?: string;
   onOpenQuickView?: () => void;
   sessionAction?: SupportActionSpec;
   teamAction?: SupportActionSpec;
@@ -398,10 +434,18 @@ export interface SupportOpportunitiesProps {
   className?: string;
 }
 
-/** Independent status wrapper for each row inside Customer Quick View (PRD §3.9). */
+/** Independent status wrapper for each row inside Customer Quick View (PRD §3.9 / §6 / §7). */
 export interface SupportQuickViewSection<T> {
-  status: SupportBlockStatus;
+  status: SupportQuickViewSectionStatus;
   data?: T | null;
+  /** Per-section cutoff or read timestamp (e.g. "截至 14:18" or "读取于 14:20" for session/read-time sources per PRD §6). */
+  asOf?: string | null;
+  /** Convenience read-time stamp for session/live-read sources (auto-prefixed with "读取于 " when absent; ignored if asOf is set). */
+  readAt?: string | null;
+  /** Optional navigation link to the corresponding full page/section (omitted when absent or without href/onClick per OP-133). */
+  link?: SupportLinkSpec | null;
+  /** Explanation shown alongside the "待统计" tag when status === "pending" (PRD §7). */
+  pendingText?: string;
   errorDetail?: string;
   onRetry?: () => void;
   retrying?: boolean;
@@ -410,80 +454,107 @@ export interface SupportQuickViewSection<T> {
 
 export interface SupportQuickViewIdentityData {
   userLevel: string | null;
+  userLevelReason?: string;
   vRank: string | null;
-  lastLoginAt: string | null;
+  vRankReason?: string;
+  lastLoginAt: SupportListTimeValue | null;
+  lastLoginReason?: string;
 }
 
 export interface SupportQuickViewOwnershipData {
   language: string | null;
+  languageReason?: string;
   bindingSource: string | null;
+  bindingSourceReason?: string;
   maintenanceStatus: SupportMaintenanceStatus | null;
+  maintenanceReason?: string;
 }
 
 export interface SupportQuickViewFundsData {
   availableUsdt: string | null;
+  availableReason?: string;
   depositUsdt: string | null;
+  depositReason?: string;
   withdrawUsdt: string | null;
-  withdrawing: { amountUsdt: string; count: number } | null;
+  withdrawReason?: string;
+  /** null = confirmed none ("无"); undefined = unreadable ("—" + withdrawingReason, never disguised as "无"). */
+  withdrawing?: { amountUsdt: string; count: number } | null;
+  withdrawingReason?: string;
   note?: string;
 }
 
 export interface SupportQuickViewFirstPaymentData {
-  /** "confirmed" shows timestamp + source + amount; "none" renders "无"; "unknown" renders "—" with reason. */
-  kind: "confirmed" | "none" | "unknown";
-  occurredAt?: string | null;
+  /** "confirmed" shows timestamp + source + amount; "none" renders "无"; "unknown" renders "—" with reason; "pending" renders "待统计". */
+  kind: "confirmed" | "none" | "unknown" | "pending";
+  occurredAt?: SupportListTimeValue | null;
+  occurredAtReason?: string;
   sourceLabel?: string | null;
   amountUsdt?: string | null;
+  amountReason?: string;
   currency?: string;
   unknownReason?: string;
+  pendingText?: string;
 }
 
 export interface SupportQuickViewDevicesData {
   heldCount: number | null;
+  heldReason?: string;
   onlineCount: number | null;
+  onlineReason?: string;
   unknownHoldingCount?: number;
   connectionUnknownCount?: number;
 }
 
 export interface SupportQuickViewOrdersData {
   recentOrder?: {
-    skuName: string;
+    skuName: string | null;
+    skuReason?: string;
     amountUsdt: string | null;
+    amountReason?: string;
     currency?: string;
-    statusLabel: string;
+    statusLabel: string | null;
+    statusReason?: string;
     statusTone?: "ok" | "warn" | "danger" | "progress" | "neutral";
-    orderedAt: string;
+    orderedAt: SupportListTimeValue | null;
+    orderedAtReason?: string;
   } | null;
+  /** When recentOrder is undefined (unreadable, distinct from null = no orders), renders "—" + this reason. */
+  recentOrderReason?: string;
   /** PRD §3.9: renders "有待付款单" row when present; optional details rendered only if supplied. */
   pendingPayment?: {
     skuName?: string;
     amountUsdt?: string | null;
-    orderedAgo?: string;
+    orderedAgo?: SupportListTimeValue;
   } | null;
 }
 
 export interface SupportQuickViewTeamData {
   directCount: number | null;
   indirectCount: number | null;
+  directIndirectReason?: string;
   paidCount: number | null;
   totalCount: number | null;
+  paidTotalReason?: string;
   new7dCount?: number | null;
+  new7dReason?: string;
   orderAmountUsdt: string | null;
+  orderAmountReason?: string;
 }
 
 export interface SupportQuickViewData {
   customer: SupportCustomerIdentity;
   advisor?: SupportAgentIdentity | null;
-  identity: SupportQuickViewSection<SupportQuickViewIdentityData>;
-  ownership: SupportQuickViewSection<SupportQuickViewOwnershipData>;
+  /** Any section may be omitted (or given status: "forbidden") when caller lacks read authority; omitted sections leave no empty shell (PRD §3.9 / §7). */
+  identity?: SupportQuickViewSection<SupportQuickViewIdentityData> | null;
+  ownership?: SupportQuickViewSection<SupportQuickViewOwnershipData> | null;
   /** Omit when customer is not current personal bound customer (e.g. supervisor viewing another advisor's customer). */
-  funds?: SupportQuickViewSection<SupportQuickViewFundsData>;
+  funds?: SupportQuickViewSection<SupportQuickViewFundsData> | null;
   fundsHiddenNote?: string;
-  firstPayment: SupportQuickViewSection<SupportQuickViewFirstPaymentData>;
-  devices: SupportQuickViewSection<SupportQuickViewDevicesData>;
-  orders: SupportQuickViewSection<SupportQuickViewOrdersData>;
+  firstPayment?: SupportQuickViewSection<SupportQuickViewFirstPaymentData> | null;
+  devices?: SupportQuickViewSection<SupportQuickViewDevicesData> | null;
+  orders?: SupportQuickViewSection<SupportQuickViewOrdersData> | null;
   /** Omit when caller has no team read authority. */
-  team?: SupportQuickViewSection<SupportQuickViewTeamData>;
+  team?: SupportQuickViewSection<SupportQuickViewTeamData> | null;
 }
 
 /** Props for the shared Customer Quick View Drawer (PRD §3.9). */

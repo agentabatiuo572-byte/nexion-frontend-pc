@@ -21,9 +21,12 @@ import {
   SupportActionButton,
   SupportAvatarBadge,
   SupportBlockMessage,
+  SupportListTimeText,
   SupportMoney,
+  SupportNavLink,
 } from "./primitives";
 import type {
+  SupportListTimeValue,
   SupportMaintenanceStatus,
   SupportQuickViewDrawerProps,
   SupportQuickViewSection,
@@ -36,6 +39,49 @@ const MAINTENANCE_LABEL: Record<SupportMaintenanceStatus, string> = {
   waiting: "等待后续活动",
 };
 
+function renderQvFieldNil(reason?: string) {
+  if (!reason) {
+    return (
+      <span className="sh-nil" title="暂无数据">
+        —
+      </span>
+    );
+  }
+  return (
+    <span className="sh-qnil" title={reason}>
+      <span className="sh-nil" data-has-reason="">
+        —
+      </span>
+      <span className="sh-qnil-reason">{reason}</span>
+    </span>
+  );
+}
+
+function renderQvGridNil(reason?: string) {
+  return (
+    <>
+      <span className="sh-nil" data-has-reason={reason ? "" : undefined} title={reason ?? "暂无数据"}>
+        —
+      </span>
+      {reason && (
+        <span className="sh-qgrid-reason" title={reason}>
+          {reason}
+        </span>
+      )}
+    </>
+  );
+}
+
+function hasListTimeValue(value: SupportListTimeValue | null | undefined): value is SupportListTimeValue {
+  if (value === null || value === undefined) return false;
+  if (typeof value === "string") {
+    const t = value.trim();
+    return Boolean(t && t !== "—");
+  }
+  const s = value.short.trim();
+  return Boolean(s && s !== "—");
+}
+
 function QuickViewBand({
   label,
   icon: Icon,
@@ -47,10 +93,14 @@ function QuickViewBand({
   label: string;
   icon: LucideIcon;
   tone?: "gold" | "violet" | "teal";
-  section: SupportQuickViewSection<unknown>;
+  section?: SupportQuickViewSection<unknown> | null;
   errorLabel?: string;
   children: ReactNode;
 }) {
+  if (!section || section.status === "forbidden") {
+    return null;
+  }
+
   let content: ReactNode;
   if (section.status === "loading") {
     content = <div className="sh-skl" style={{ height: 22, width: "70%" }} aria-busy="true" />;
@@ -74,6 +124,15 @@ function QuickViewBand({
         )}
       </div>
     );
+  } else if (section.status === "pending") {
+    content = (
+      <div className="sh-qline" role="status">
+        <span className="sh-tag" data-tone="progress">
+          待统计
+        </span>
+        <span className="sh-muted">{section.pendingText ?? "统计正在生成，稍后刷新查看"}</span>
+      </div>
+    );
   } else if (section.status === "unavailable") {
     content = (
       <div className="sh-qline">
@@ -83,12 +142,18 @@ function QuickViewBand({
   } else if (section.status === "empty" || !section.data) {
     content = (
       <div className="sh-qline">
-        <span className="sh-nil">无</span>
+        <span className="sh-nil-val">无</span>
       </div>
     );
   } else {
     content = children;
   }
+
+  const rawReadAt = section.readAt?.trim();
+  const timeText =
+    section.asOf?.trim() ||
+    (rawReadAt ? (rawReadAt.startsWith("读取于") ? rawReadAt : `读取于 ${rawReadAt}`) : null);
+  const hasLink = Boolean(section.link && (section.link.href || section.link.onClick));
 
   return (
     <div className="sh-qrow" data-tone={tone}>
@@ -96,7 +161,19 @@ function QuickViewBand({
         <Icon size={13} aria-hidden />
         <span>{label}</span>
       </span>
-      <div className="sh-qv">{content}</div>
+      <div className="sh-qv">
+        {content}
+        {section.status !== "loading" && (timeText || hasLink) && (
+          <div className="sh-qmeta">
+            {timeText && <span className="sh-asof">{timeText}</span>}
+            {hasLink && (
+              <span className="sh-qmeta-end">
+                <SupportNavLink link={section.link} />
+              </span>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -206,13 +283,14 @@ export function SupportQuickViewDrawer({
   } else if (!data) {
     body = <SupportBlockMessage kind="empty" icon={Users} tone="violet" title="暂无客户信息" minHeight={200} />;
   } else {
-    const idData = data.identity.data;
-    const ownData = data.ownership.data;
+    const idData = data.identity?.data;
+    const ownData = data.ownership?.data;
     const fundsData = data.funds?.data;
-    const firstData = data.firstPayment.data;
-    const devData = data.devices.data;
-    const orderData = data.orders.data;
+    const firstData = data.firstPayment?.data;
+    const devData = data.devices?.data;
+    const orderData = data.orders?.data;
     const teamData = data.team?.data;
+    const hasVisibleFunds = Boolean(data.funds && data.funds.status !== "forbidden");
 
     body = (
       <div className="sh-qv-rows">
@@ -221,15 +299,21 @@ export function SupportQuickViewDrawer({
             <div className="sh-qline">
               <span>
                 <span className="sh-qline-k">用户分层</span>
-                <b>{idData.userLevel ?? "—"}</b>
+                {idData.userLevel ? <b>{idData.userLevel}</b> : renderQvFieldNil(idData.userLevelReason)}
               </span>
               <span>
                 <span className="sh-qline-k">团队等级</span>
-                <b>{idData.vRank ?? "—"}</b>
+                {idData.vRank ? <b>{idData.vRank}</b> : renderQvFieldNil(idData.vRankReason)}
               </span>
               <span>
                 <span className="sh-qline-k">最近登录</span>
-                <b>{idData.lastLoginAt ?? "—"}</b>
+                {hasListTimeValue(idData.lastLoginAt) ? (
+                  <b>
+                    <SupportListTimeText value={idData.lastLoginAt} unavailableReason={idData.lastLoginReason} />
+                  </b>
+                ) : (
+                  renderQvFieldNil(idData.lastLoginReason)
+                )}
               </span>
             </div>
           )}
@@ -240,11 +324,11 @@ export function SupportQuickViewDrawer({
             <div className="sh-qline">
               <span>
                 <span className="sh-qline-k">语言</span>
-                {ownData.language ?? "—"}
+                {ownData.language ? ownData.language : renderQvFieldNil(ownData.languageReason)}
               </span>
               <span>
                 <span className="sh-qline-k">绑定来源</span>
-                {ownData.bindingSource ?? "—"}
+                {ownData.bindingSource ? ownData.bindingSource : renderQvFieldNil(ownData.bindingSourceReason)}
               </span>
               <span>
                 <span className="sh-qline-k">维护状态</span>
@@ -256,62 +340,89 @@ export function SupportQuickViewDrawer({
                     {MAINTENANCE_LABEL[ownData.maintenanceStatus]}
                   </span>
                 ) : (
-                  <span className="sh-nil">—</span>
+                  renderQvFieldNil(ownData.maintenanceReason)
                 )}
               </span>
             </div>
           )}
         </QuickViewBand>
 
-        {data.funds && (
-          <QuickViewBand label="资金" icon={Wallet} tone="gold" section={data.funds}>
-            {fundsData && (
-              <>
-                <div className="sh-qgrid">
-                  <div className="sh-qgrid-cell">
-                    <span className="sh-qgrid-k">可用余额</span>
+        <QuickViewBand label="资金" icon={Wallet} tone="gold" section={data.funds}>
+          {fundsData && (
+            <>
+              <div className="sh-qgrid">
+                <div className="sh-qgrid-cell">
+                  <span className="sh-qgrid-k">可用余额</span>
+                  {fundsData.availableUsdt ? (
                     <SupportMoney raw={fundsData.availableUsdt} bare size="section" />
-                  </div>
-                  <div className="sh-qgrid-cell">
-                    <span className="sh-qgrid-k">累计充值</span>
-                    <SupportMoney raw={fundsData.depositUsdt} bare size="section" />
-                  </div>
-                  <div className="sh-qgrid-cell">
-                    <span className="sh-qgrid-k">累计提现</span>
-                    <SupportMoney raw={fundsData.withdrawUsdt} bare size="section" />
-                  </div>
-                  <div className="sh-qgrid-cell">
-                    <span className="sh-qgrid-k">提现中</span>
-                    {fundsData.withdrawing ? (
-                      <span>
-                        <SupportMoney raw={fundsData.withdrawing.amountUsdt} bare size="section" />
-                        <span className="sh-muted"> · {fmtNum(fundsData.withdrawing.count)} 笔</span>
-                      </span>
-                    ) : (
-                      <span className="sh-nil-val">无</span>
-                    )}
-                  </div>
+                  ) : (
+                    renderQvGridNil(fundsData.availableReason)
+                  )}
                 </div>
-                <span className="sh-qv-note">{fundsData.note ?? "单位 USDT · 本人当前绑定客户才显示"}</span>
-              </>
-            )}
-          </QuickViewBand>
-        )}
+                <div className="sh-qgrid-cell">
+                  <span className="sh-qgrid-k">累计充值</span>
+                  {fundsData.depositUsdt ? (
+                    <SupportMoney raw={fundsData.depositUsdt} bare size="section" />
+                  ) : (
+                    renderQvGridNil(fundsData.depositReason)
+                  )}
+                </div>
+                <div className="sh-qgrid-cell">
+                  <span className="sh-qgrid-k">累计提现</span>
+                  {fundsData.withdrawUsdt ? (
+                    <SupportMoney raw={fundsData.withdrawUsdt} bare size="section" />
+                  ) : (
+                    renderQvGridNil(fundsData.withdrawReason)
+                  )}
+                </div>
+                <div className="sh-qgrid-cell">
+                  <span className="sh-qgrid-k">提现中</span>
+                  {fundsData.withdrawing === undefined ? (
+                    renderQvGridNil(fundsData.withdrawingReason ?? "提现中读数不可用")
+                  ) : fundsData.withdrawing === null ? (
+                    <span className="sh-nil-val">无</span>
+                  ) : (
+                    <span>
+                      <SupportMoney raw={fundsData.withdrawing.amountUsdt} bare size="section" />
+                      <span className="sh-muted"> · {fmtNum(fundsData.withdrawing.count)} 笔</span>
+                    </span>
+                  )}
+                </div>
+              </div>
+              <span className="sh-qv-note">{fundsData.note ?? "单位 USDT · 本人当前绑定客户才显示"}</span>
+            </>
+          )}
+        </QuickViewBand>
 
         <QuickViewBand label="首充" icon={Gift} section={data.firstPayment}>
           {firstData && (
             <div className="sh-qline">
               {firstData.kind === "none" ? (
                 <span className="sh-nil-val">无</span>
+              ) : firstData.kind === "pending" ? (
+                <>
+                  <span className="sh-tag" data-tone="progress">
+                    待统计
+                  </span>
+                  <span className="sh-muted">{firstData.pendingText ?? "首充统计正在生成"}</span>
+                </>
               ) : firstData.kind === "unknown" ? (
-                <span className="sh-nil" title={firstData.unknownReason ?? "首充记录暂不完整"}>
-                  —
-                </span>
+                renderQvFieldNil(firstData.unknownReason ?? "首充记录暂不完整")
               ) : (
                 <>
-                  <b>{firstData.occurredAt ?? "—"}</b>
+                  {hasListTimeValue(firstData.occurredAt) ? (
+                    <b>
+                      <SupportListTimeText value={firstData.occurredAt} unavailableReason={firstData.occurredAtReason} />
+                    </b>
+                  ) : (
+                    renderQvFieldNil(firstData.occurredAtReason)
+                  )}
                   {firstData.sourceLabel && <span>{firstData.sourceLabel}</span>}
-                  <SupportMoney raw={firstData.amountUsdt} unit={firstData.currency ?? "USDT"} />
+                  {firstData.amountUsdt ? (
+                    <SupportMoney raw={firstData.amountUsdt} unit={firstData.currency ?? "USDT"} />
+                  ) : (
+                    renderQvFieldNil(firstData.amountReason)
+                  )}
                 </>
               )}
             </div>
@@ -323,11 +434,25 @@ export function SupportQuickViewDrawer({
             <>
               <div className="sh-qline">
                 <span>
-                  确认持有 <b>{devData.heldCount === null ? "—" : fmtNum(devData.heldCount)}</b> 台
+                  <span className="sh-qline-k">确认持有</span>
+                  {devData.heldCount === null ? (
+                    renderQvFieldNil(devData.heldReason)
+                  ) : (
+                    <>
+                      <b>{fmtNum(devData.heldCount)}</b> 台
+                    </>
+                  )}
                 </span>
                 <span className="sh-muted">·</span>
                 <span>
-                  在网 <b>{devData.onlineCount === null ? "—" : fmtNum(devData.onlineCount)}</b> 台
+                  <span className="sh-qline-k">在网</span>
+                  {devData.onlineCount === null ? (
+                    renderQvFieldNil(devData.onlineReason)
+                  ) : (
+                    <>
+                      <b>{fmtNum(devData.onlineCount)}</b> 台
+                    </>
+                  )}
                 </span>
                 {Boolean(devData.connectionUnknownCount && devData.connectionUnknownCount > 0) && (
                   <>
@@ -349,12 +474,38 @@ export function SupportQuickViewDrawer({
               {orderData.recentOrder ? (
                 <div className="sh-qline">
                   <span className="sh-qline-k">最近一单</span>
-                  <span>{orderData.recentOrder.skuName}</span>
-                  <SupportMoney raw={orderData.recentOrder.amountUsdt} unit={orderData.recentOrder.currency ?? "USDT"} />
-                  <span className="sh-tag" data-tone={orderData.recentOrder.statusTone ?? "ok"}>
-                    {orderData.recentOrder.statusLabel}
-                  </span>
-                  <span className="sh-muted">{orderData.recentOrder.orderedAt}</span>
+                  {orderData.recentOrder.skuName ? (
+                    <span>{orderData.recentOrder.skuName}</span>
+                  ) : (
+                    renderQvFieldNil(orderData.recentOrder.skuReason)
+                  )}
+                  {orderData.recentOrder.amountUsdt ? (
+                    <SupportMoney raw={orderData.recentOrder.amountUsdt} unit={orderData.recentOrder.currency ?? "USDT"} />
+                  ) : (
+                    renderQvFieldNil(orderData.recentOrder.amountReason)
+                  )}
+                  {orderData.recentOrder.statusLabel ? (
+                    <span className="sh-tag" data-tone={orderData.recentOrder.statusTone ?? "ok"}>
+                      {orderData.recentOrder.statusLabel}
+                    </span>
+                  ) : (
+                    renderQvFieldNil(orderData.recentOrder.statusReason)
+                  )}
+                  {hasListTimeValue(orderData.recentOrder.orderedAt) ? (
+                    <span className="sh-muted">
+                      <SupportListTimeText
+                        value={orderData.recentOrder.orderedAt}
+                        unavailableReason={orderData.recentOrder.orderedAtReason}
+                      />
+                    </span>
+                  ) : (
+                    renderQvFieldNil(orderData.recentOrder.orderedAtReason)
+                  )}
+                </div>
+              ) : orderData.recentOrder === undefined && orderData.recentOrderReason ? (
+                <div className="sh-qline">
+                  <span className="sh-qline-k">最近一单</span>
+                  {renderQvFieldNil(orderData.recentOrderReason)}
                 </div>
               ) : (
                 <div className="sh-qline">
@@ -369,7 +520,9 @@ export function SupportQuickViewDrawer({
                   {orderData.pendingPayment.skuName && <span>{orderData.pendingPayment.skuName}</span>}
                   {orderData.pendingPayment.amountUsdt && <SupportMoney raw={orderData.pendingPayment.amountUsdt} />}
                   {orderData.pendingPayment.orderedAgo && (
-                    <span className="sh-muted">{orderData.pendingPayment.orderedAgo}</span>
+                    <span className="sh-muted">
+                      <SupportListTimeText value={orderData.pendingPayment.orderedAgo} />
+                    </span>
                   )}
                 </div>
               )}
@@ -377,40 +530,58 @@ export function SupportQuickViewDrawer({
           )}
         </QuickViewBand>
 
-        {data.team && (
-          <QuickViewBand label="团队" icon={Network} tone="violet" section={data.team}>
-            {teamData && (
-              <>
-                <div className="sh-qline">
-                  <span>
-                    <span className="sh-qline-k">直接 · 间接</span>
+        <QuickViewBand label="团队" icon={Network} tone="violet" section={data.team}>
+          {teamData && (
+            <>
+              <div className="sh-qline">
+                <span>
+                  <span className="sh-qline-k">直接 · 间接</span>
+                  {teamData.directCount !== null && teamData.indirectCount !== null ? (
                     <b>
-                      {teamData.directCount === null || teamData.indirectCount === null
-                        ? "—"
-                        : `${fmtNum(teamData.directCount)} · ${fmtNum(teamData.indirectCount)}`}
+                      {fmtNum(teamData.directCount)} · {fmtNum(teamData.indirectCount)}
                     </b>
-                  </span>
-                  <span>
-                    付费 <b>{teamData.paidCount === null ? "—" : fmtNum(teamData.paidCount)}</b> / 共{" "}
-                    {teamData.totalCount === null ? "—" : fmtNum(teamData.totalCount)} 人
-                  </span>
-                  {teamData.new7dCount !== undefined && (
-                    <span>
-                      <span className="sh-qline-k">近 7 天新增</span>
-                      <b>{teamData.new7dCount === null ? "—" : fmtNum(teamData.new7dCount)}</b> 人
-                    </span>
+                  ) : (
+                    renderQvFieldNil(teamData.directIndirectReason)
                   )}
-                </div>
-                <div className="sh-qline">
-                  <span className="sh-qline-k">团队订单额</span>
+                </span>
+                <span>
+                  {teamData.paidCount !== null && teamData.totalCount !== null ? (
+                    <>
+                      付费 <b>{fmtNum(teamData.paidCount)}</b> / 共 {fmtNum(teamData.totalCount)} 人
+                    </>
+                  ) : (
+                    <>
+                      <span className="sh-qline-k">付费 / 团队人数</span>
+                      {renderQvFieldNil(teamData.paidTotalReason)}
+                    </>
+                  )}
+                </span>
+                {teamData.new7dCount !== undefined && (
+                  <span>
+                    <span className="sh-qline-k">近 7 天新增</span>
+                    {teamData.new7dCount === null ? (
+                      renderQvFieldNil(teamData.new7dReason)
+                    ) : (
+                      <>
+                        <b>{fmtNum(teamData.new7dCount)}</b> 人
+                      </>
+                    )}
+                  </span>
+                )}
+              </div>
+              <div className="sh-qline">
+                <span className="sh-qline-k">团队订单额</span>
+                {teamData.orderAmountUsdt ? (
                   <SupportMoney raw={teamData.orderAmountUsdt} />
-                </div>
-              </>
-            )}
-          </QuickViewBand>
-        )}
+                ) : (
+                  renderQvFieldNil(teamData.orderAmountReason)
+                )}
+              </div>
+            </>
+          )}
+        </QuickViewBand>
 
-        {!data.funds && data.fundsHiddenNote && <span className="sh-qv-note">{data.fundsHiddenNote}</span>}
+        {!hasVisibleFunds && data.fundsHiddenNote && <span className="sh-qv-note">{data.fundsHiddenNote}</span>}
       </div>
     );
   }

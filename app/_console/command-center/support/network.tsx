@@ -9,10 +9,12 @@ import {
   SupportBlockMessage,
   SupportCount,
   SupportIconTile,
+  SupportInlineNote,
   SupportNavLink,
 } from "./primitives";
 import type {
   SupportBindingSourceKey,
+  SupportBlockStatus,
   SupportCustomerNetworkProps,
   SupportNetworkSourceItem,
   SupportNetworkStatItem,
@@ -55,19 +57,88 @@ function renderSourceItem(item: SupportNetworkSourceItem) {
   );
 }
 
-function renderStatCell(stat: SupportNetworkStatItem) {
+function renderStatCell(
+  stat: SupportNetworkStatItem,
+  overviewStatus: SupportBlockStatus,
+  overviewErrorMsg?: string,
+) {
+  const resolvedStatus: SupportBlockStatus =
+    stat.status ??
+    (overviewStatus === "loading" && stat.count === null
+      ? "loading"
+      : overviewStatus === "error" && stat.count === null
+        ? "error"
+        : "ready");
+
+  const labelEl = (
+    <span className="sh-stat-k">
+      <i className="sh-sw" data-round="" data-color={stat.dotTone} aria-hidden />
+      <span>{stat.label}</span>
+    </span>
+  );
+
+  if (resolvedStatus === "loading") {
+    return (
+      <div key={stat.key} className="sh-stat-cell" aria-busy="true">
+        {labelEl}
+        <div className="sh-skl" style={{ height: 24, width: 56 }} />
+      </div>
+    );
+  }
+
+  if (resolvedStatus === "error") {
+    const reason =
+      stat.errorDetail ??
+      (stat.status === "error"
+        ? (stat.unavailableReason ?? `${stat.label}加载失败`)
+        : (overviewErrorMsg ?? "客户概况加载失败"));
+    return (
+      <div key={stat.key} className="sh-stat-cell" data-state="error" role="alert">
+        {labelEl}
+        <div className="sh-stat-err-row">
+          <SupportCount value={null} size="kpi" unavailableReason={reason} />
+          {stat.onRetry && (
+            <button
+              type="button"
+              className="sh-btn sh-stat-retry"
+              data-size="sm"
+              disabled={stat.retrying}
+              aria-busy={stat.retrying || undefined}
+              onClick={stat.onRetry}
+            >
+              {stat.retrying ? <Loader2 size={11} className="rd-spin" aria-hidden /> : <RefreshCw size={11} aria-hidden />}
+              <span>{stat.retrying ? "重试中…" : "重试"}</span>
+            </button>
+          )}
+        </div>
+        <span className="sh-stat-reason" title={reason}>
+          {reason}
+        </span>
+      </div>
+    );
+  }
+
+  if (resolvedStatus === "unavailable") {
+    return (
+      <div key={stat.key} className="sh-stat-cell">
+        {labelEl}
+        <span className="sh-soon" title={stat.unavailableReason ?? "暂未开放"}>
+          暂未开放
+        </span>
+      </div>
+    );
+  }
+
   const inner = (
     <>
-      <span className="sh-stat-k">
-        <i className="sh-sw" data-round="" data-color={stat.dotTone} aria-hidden />
-        <span>{stat.label}</span>
-      </span>
+      {labelEl}
       <SupportCount
         value={stat.count}
         unit={stat.unit ?? "位"}
         size="kpi"
         unavailableReason={stat.unavailableReason}
       />
+      {stat.asOf && <span className="sh-stat-asof">{stat.asOf}</span>}
     </>
   );
   if (stat.href) {
@@ -98,6 +169,10 @@ function renderStatCell(stat: SupportNetworkStatItem) {
 export function SupportCustomerNetwork({
   title,
   status,
+  overviewStatus,
+  overviewErrorDetail,
+  onRetryOverview,
+  retryingOverview,
   currentAsOf,
   customersLink,
   boundTotal,
@@ -134,7 +209,21 @@ export function SupportCustomerNetwork({
     </div>
   );
 
-  if (status === "loading") {
+  const hasAnyIndependentData =
+    devices.status === "ready" ||
+    devices.status === "loading" ||
+    sourcesStatus === "ready" ||
+    sourcesStatus === "loading" ||
+    bindings.status === "ready" ||
+    bindings.status === "loading" ||
+    stats.some((s) => s.status === "ready" || s.status === "loading" || (s.status === undefined && s.count !== null));
+
+  const effectiveOverviewStatus: SupportBlockStatus = overviewStatus ?? status;
+  const overviewErrorMsg = overviewErrorDetail ?? errorDetail ?? "客户概况加载失败，已读项照常显示";
+  const handleOverviewRetry = onRetryOverview ?? onRetry;
+  const overviewRetrying = retryingOverview ?? retrying;
+
+  if (status === "loading" && overviewStatus === undefined) {
     return (
       <section className={className ? `sh-panel ${className}` : "sh-panel"} aria-label={title} aria-busy="true">
         {heading}
@@ -149,7 +238,7 @@ export function SupportCustomerNetwork({
     );
   }
 
-  if (status === "error") {
+  if (status === "error" && overviewStatus === undefined && !hasAnyIndependentData) {
     return (
       <section className={className ? `sh-panel ${className}` : "sh-panel"} aria-label={title}>
         {heading}
@@ -166,7 +255,7 @@ export function SupportCustomerNetwork({
     );
   }
 
-  if (status === "unavailable") {
+  if (status === "unavailable" && overviewStatus === undefined && !hasAnyIndependentData) {
     return (
       <section className={className ? `sh-panel ${className}` : "sh-panel"} aria-label={title}>
         {heading}
@@ -182,7 +271,7 @@ export function SupportCustomerNetwork({
     );
   }
 
-  if (status === "empty") {
+  if (status === "empty" && overviewStatus === undefined && !hasAnyIndependentData) {
     return (
       <section className={className ? `sh-panel ${className}` : "sh-panel"} aria-label={title}>
         {heading}
@@ -191,24 +280,41 @@ export function SupportCustomerNetwork({
     );
   }
 
-  /* ── 绑定客户总数（有 href/onClick 才可点） ── */
-  const boundInner = (
-    <>
-      <span className="sh-bound-k">绑定客户</span>
-      <SupportCount value={boundTotal} unit="位" size="hero" unavailableReason={boundUnavailableReason} />
-    </>
-  );
-  const boundEl = boundHref ? (
-    <Link href={boundHref} prefetch={false} className="sh-bound-num" data-interactive="" onClick={onBoundClick}>
-      {boundInner}
-    </Link>
-  ) : onBoundClick ? (
-    <button type="button" className="sh-bound-num" data-interactive="" onClick={onBoundClick}>
-      {boundInner}
-    </button>
-  ) : (
-    <div className="sh-bound-num">{boundInner}</div>
-  );
+  /* ── 绑定客户总数（有 href/onClick 且概况正常时才可点） ── */
+  let boundEl;
+  if (effectiveOverviewStatus === "loading") {
+    boundEl = (
+      <div className="sh-bound-num" aria-busy="true">
+        <span className="sh-bound-k">绑定客户</span>
+        <div className="sh-skl" style={{ height: 34, width: 72 }} />
+      </div>
+    );
+  } else if (effectiveOverviewStatus === "error") {
+    boundEl = (
+      <div className="sh-bound-num">
+        <span className="sh-bound-k">绑定客户</span>
+        <SupportCount value={null} unit="位" size="hero" unavailableReason={boundUnavailableReason ?? overviewErrorMsg} />
+      </div>
+    );
+  } else {
+    const boundInner = (
+      <>
+        <span className="sh-bound-k">绑定客户</span>
+        <SupportCount value={boundTotal} unit="位" size="hero" unavailableReason={boundUnavailableReason} />
+      </>
+    );
+    boundEl = boundHref ? (
+      <Link href={boundHref} prefetch={false} className="sh-bound-num" data-interactive="" onClick={onBoundClick}>
+        {boundInner}
+      </Link>
+    ) : onBoundClick ? (
+      <button type="button" className="sh-bound-num" data-interactive="" onClick={onBoundClick}>
+        {boundInner}
+      </button>
+    ) : (
+      <div className="sh-bound-num">{boundInner}</div>
+    );
+  }
 
   /* ── 来源构成（PRD §3.6：0 的类不写；非零段 >= 4px） ── */
   const nonZeroSources = sources.filter((item) => item.count > 0);
@@ -367,6 +473,7 @@ export function SupportCustomerNetwork({
             </span>
           </div>
           {hasUnsure && <span className="sh-dev-extra">另有 {fmtNum(devices.unknownHoldingCount!)} 台持有情况不明</span>}
+          {devices.asOf && <span className="sh-dev-extra">{devices.asOf}</span>}
         </div>
       </>
     );
@@ -395,6 +502,14 @@ export function SupportCustomerNetwork({
             <SupportNavLink link={customersLink} />
           </div>
         </div>
+        {effectiveOverviewStatus === "error" && (
+          <SupportInlineNote
+            tone="danger"
+            message={overviewErrorMsg}
+            onRetry={handleOverviewRetry}
+            retrying={overviewRetrying}
+          />
+        )}
         <div className="sh-cur-grid" data-compact-stats={stats.length <= 2 ? "" : undefined}>
           <div className="sh-bound">
             {boundEl}
@@ -402,7 +517,7 @@ export function SupportCustomerNetwork({
           </div>
           <div className="sh-stats-wrap">
             <div className="sh-stats" data-cols={stats.length <= 1 ? "1" : stats.length === 2 ? "2" : undefined}>
-              {stats.map(renderStatCell)}
+              {stats.map((stat) => renderStatCell(stat, effectiveOverviewStatus, overviewErrorMsg))}
             </div>
             {activityVerifying && activityVerifying.verifyingCount > 0 && (
               <span className="sh-vfy">

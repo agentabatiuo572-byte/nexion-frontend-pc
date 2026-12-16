@@ -10,6 +10,7 @@ import {
   SupportAvatarBadge,
   SupportBlockMessage,
   SupportIconTile,
+  SupportListTimeText,
   SupportMoney,
   SupportNavLink,
 } from "./primitives";
@@ -248,7 +249,9 @@ export function SupportOpportunities({
                     <td data-align="right">
                       <SupportMoney raw={row.amountUsdt} bare />
                     </td>
-                    <td className="sh-sortcol">{row.orderedAgo}</td>
+                    <td className="sh-sortcol">
+                      <SupportListTimeText value={row.orderedAgo} />
+                    </td>
                     <td>{row.otherOrderCount > 0 ? `另 ${fmtNum(row.otherOrderCount)} 单` : <span className="sh-muted">—</span>}</td>
                     <td data-align="right">
                       <div className="sh-ops">
@@ -345,7 +348,9 @@ export function SupportOpportunities({
                     <td data-align="right">
                       <SupportMoney raw={row.teamOrderAmountUsdt} bare />
                     </td>
-                    <td>{row.lastLoginAt ?? renderNil()}</td>
+                    <td>
+                      <SupportListTimeText value={row.lastLoginAt} unavailableReason={row.lastLoginReason} />
+                    </td>
                     <td data-align="right">
                       <div className="sh-ops">
                         <SupportActionButton action={row.sessionAction} defaultSize="sm" />
@@ -439,7 +444,9 @@ export function SupportOpportunities({
                       <span className="sh-unpaid">未付费</span>
                     )}
                   </td>
-                  <td>{row.lastLoginAt ?? renderNil()}</td>
+                  <td>
+                    <SupportListTimeText value={row.lastLoginAt} unavailableReason={row.lastLoginReason} />
+                  </td>
                   <td data-align="right">
                     <div className="sh-ops">
                       <SupportActionButton action={row.sessionAction} defaultSize="sm" />
