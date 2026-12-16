@@ -700,7 +700,7 @@ export function C6Regrisk({ ctx }: { ctx: CCtx }) {
       return original.getPendingReason() !== undefined ? unknownText : conflict ? rejection : undefined;
     };
     const rejection = after ? conflict
-      ? after.latest ? `刚被别人改过，这次没有保存。已重新读取最新规则。${blockedReason ?? "请重新填写理由后再确认。"}`
+      ? after.latest ? `刚被别人改过，这次没有保存。已刷新到最新规则。${blockedReason ?? "请重新填写理由后再确认。"}`
         : "刚被别人改过，这次没有保存，最新的规则也没读到。"
       : errorMessage(after.failure, target) : undefined;
     openConfirm({ briefKind: "config",

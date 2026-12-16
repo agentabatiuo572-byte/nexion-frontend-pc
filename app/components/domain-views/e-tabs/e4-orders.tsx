@@ -259,7 +259,7 @@ export function E4Orders({ ctx, keywordLost }: { ctx: EViewCtx; keywordLost: boo
           canQuery: ctx.canQueryE4, copy: { missingOrigin: expired ? "这条记录早于执行核查，查询原操作只查审批单。超过 24 小时不能再重试。" : "这条记录早于执行核查，查询原操作只查审批单。" },
           status: waiting ? { tone: "warn", label: "待审批", line: `${ticket}已建好，在等另一位超级管理员批准。` }
             : created ? { tone: "warn", label: "进度没读到", line: `${ticket}已建好，审批进度没读到，再查一次，不要重新提交。` }
-              : replayRejected ? { tone: "warn", label: "重试被拒绝", line: "核对原操作的结果后可以解除这条记录。" }
+              : replayRejected ? { tone: "warn", label: "重试被拒绝", line: "核实原操作的结果后可以解除这条记录。" }
                 : expired ? { tone: "neutral", label: "已过期", line: RETRY_EXPIRED_TEXT } : undefined,
           actions: <>
             {ctx.canQueryE4 && <Button size="sm" icon={<SearchCheck size={14} aria-hidden />} loading={ctx.e4Retrying === record.fingerprint && created} disabled={!!ctx.e4Retrying} onClick={() => void ctx.checkE4Pending(record)}>{waiting ? "刷新审批进度" : "查询原操作"}</Button>}

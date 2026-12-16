@@ -9,7 +9,9 @@ import { customerConversations, replyTimeout } from "@/lib/admin/customer-conver
 
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode, type SetStateAction } from "react";
 import * as Tooltip from "@radix-ui/react-tooltip";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { defaultConsolePath, resolveVisibleDomains } from "@/lib/nav/console-nav";
 import { Bell, BellOff, BellRing, Check as CheckIcon, Clock3, Copy, Image as ImageIcon, Lock, Megaphone, Plus, Search, SendHorizontal, Square, TimerOff } from "lucide-react";
 import { ListTime, BlockState, Button, Cell, Check, Checkbox, Conclusion, Explain, Fact, Facts, Field, Fold, IconButton, Input, Modal as RdModal, MoreMenu, Notice, PageHeader, Pager, Panel, RecordList, Segments, Select, StatusTag, Textarea, type MoreMenuItem, type StateTone } from "@/app/components/rd";
 import { rejectedTag, useVerifiedRelease, VerifiedReleaseButton } from "../verified-release";
@@ -2248,9 +2250,15 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
     ])],
     auditHref,
   } : null;
+  const visibleDomains = session ? resolveVisibleDomains(session) : [];
+  const defaultLanding = session ? defaultConsolePath(session.role, visibleDomains, session.authorities, session.supportReadModes, session.supportScopedReader) : null;
+  const returnHref = (defaultLanding && defaultLanding !== "/service/sessions" ? defaultLanding : null)
+    ?? visibleDomains.flatMap(domain => domain.l2).find(item => item.path !== "/service/sessions")?.path
+    ?? null;
+  const deniedDetail = <>这页只给客服、客服主管和超级管理员用。需要查看会话，请联系管理员调整账号。{returnHref && <> <Link className="rd-link rd-keep" href={returnHref} prefetch={false}>返回有权限的页面</Link></>}</>;
   if (deniedRecovery) return <>
     <PageHeader pageId="M3" title="专属会话" summary={summary} back={back} />
-    <BlockState state="denied" title="当前账号看不到客户会话" detail="这页只给客服、客服主管和超级管理员用。需要查看会话，请联系管理员调整账号。" />
+    <BlockState state="denied" title="当前账号看不到客户会话" detail={deniedDetail} />
     {/* 本人还没结果的原操作：只给编号和这个账号能去的核查处，不露客户、内容和重试（OP-132、OP-154、ST-58）。 */}
     {deniedRecovery.commandKeys.length > 0 && <Notice tone="warn" title={`你有 ${deniedRecovery.commandKeys.length} 项操作结果未知`}>
       <p>{deniedRecovery.auditHref ? <>本页查不了这些操作的结果。<MAuditLink /></> : "本页查不了这些操作的结果，请联系管理员核对。"}</p>
@@ -2441,7 +2449,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
       guideExtra={<p>{guideRole}</p>} />
     {banner}
     {streamLost && !reconnectExhausted && <Notice tone="warn">连接已断开，正在重连；下面是最近一次的数据</Notice>}
-    {readDenied ? <BlockState state="denied" title="当前账号看不到客户会话" detail="这页只给客服、客服主管和超级管理员用。需要查看会话，请联系管理员调整账号。" />
+    {readDenied ? <BlockState state="denied" title="当前账号看不到客户会话" detail={deniedDetail} />
       : !conversationsAvailable
       ? ctx.contentLoading && !convRetrying ? <Conclusion state="unknown">正在加载会话…</Conclusion> : <Panel><BlockState state="error" title="会话加载失败" detail={convError || ctx.pget("I.session.conversationsError") || serviceStatus} onRetry={() => void retryConversations()} retrying={convRetrying} afterRetryFocus={INBOX_TITLE} /></Panel>
       : qualificationError
@@ -2553,12 +2561,12 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
         </header>
         {(sessionEndRecoveries.length > 0 && !holdEnding || serviceStatus && conversationsAvailable || actionError || actionResult || !requestedCustomerIdValid || readError || paneMessages && messagePages.error || messagePages.gap) && <div className="m3s-notices">
           {!holdEnding && sessionEndRecoveries.filter(record => record.instanceState === "current").map(record => <Notice key={record.commandKey} tone="warn" action={sessionEndActions(record)}>
-            {isRetryExpired(record) ? RETRY_EXPIRED_TEXT : record.rejection ? "这次接待的结束被拒绝了，原记录还在；核对后可以解除原操作记录。" : "这次接待的结束结果未知。请先查询原操作。"}
+            {isRetryExpired(record) ? RETRY_EXPIRED_TEXT : record.rejection ? "这次接待的结束被拒绝了，原记录还在；核实后可以解除原操作记录。" : "这次接待的结束结果未知。请先查询原操作。"}
             {` 发出时间：${businessStamp(record.createdAt)}（${businessZone().label}）。`}
             {sessionEndReadFailure(record)}
           </Notice>)}
           {!holdEnding && sessionEndRecoveries.filter(record => record.instanceState === "unconfirmed").map(record => <Notice key={record.commandKey} tone="warn" action={sessionEndActions(record)}>
-            {record.rejection ? "结束会话的重试被拒绝，原记录还在；核对后可以解除原操作记录。" : record.sessionRef
+            {record.rejection ? "结束会话的重试被拒绝，原记录还在；核实后可以解除原操作记录。" : record.sessionRef
               ? `还不能确认这条结束记录是哪一次接待的，可以查原结果。${isRetryExpired(record) ? RETRY_EXPIRED_TEXT : ""}`
               : `这条结束记录没记下是哪一次接待，只能查原结果；查清之前，这次接待可能结束不了。${isRetryExpired(record) ? RETRY_EXPIRED_TEXT : ""}`}
             {` 发出时间：${businessStamp(record.createdAt)}（${businessZone().label}）。`}

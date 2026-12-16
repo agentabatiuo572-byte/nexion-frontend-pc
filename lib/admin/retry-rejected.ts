@@ -30,6 +30,6 @@ export function replayRejectedFact(code?: string, fallback = code) {
 
 export function replayRejectionText(record: Pick<PendingMutationRecord, "replayRejection">) {
   return record.replayRejection
-    ? `${RETRY_REJECTED_LABEL}：${displayAdminError(record.replayRejection)} ${RETRY_REJECTED_NEXT}`
+    ? `${RETRY_REJECTED_LABEL}：${displayAdminError(record.replayRejection)}${RETRY_REJECTED_NEXT}`
     : undefined;
 }

@@ -1804,7 +1804,7 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
           </Table>}
           {hasMoreReviewCases && <div className="d1-load-more">
             <Button size="sm" disabled={busy || loading} onClick={footerLookupFailed ? retryReviewLookup : () => void loadMoreReviewCases()}>{reviewMoreError ? "重试" : "加载更早工单"}</Button>
-            {reviewMoreError && <span className="d1-load-more-error" role="alert">更早的工单加载失败：{reviewMoreError}</span>}
+            {reviewMoreError && <span className="d1-load-more-error" role="alert">{footerLookupFailed ? `查找 CID ${reviewLookup.target.cid} 的待复核工单失败` : "更早的工单加载失败"}：{reviewMoreError}</span>}
           </div>}
         </div>
       </Fold>}

@@ -31,7 +31,7 @@ function errorText(error: unknown): string {
   if (error instanceof SupportClientError) {
     if (error.status === 401) return "登录已失效，请重新登录后重试。";
     if (error.status === 403) return "当前账号没有有效的个人服务资格，不能管理邀请码。";
-    if (error.status === 409 && error.backendMessage === "SUPPORT_INVITE_VERSION_CONFLICT") return "邀请码已变化，请读取最新邀请码后再确认。";
+    if (error.status === 409 && error.backendMessage === "SUPPORT_INVITE_VERSION_CONFLICT") return "邀请码已变化，请加载最新邀请码后再确认。";
   }
   // 走到这里的都是后端明确拒绝（结果未知另有处理），不是连接问题：按错误码写原因（TX-12、TX-13）。
   return displayAdminError(error);
@@ -216,7 +216,7 @@ export function SelfInviteCodeBar({ toast }: { toast: (message: string) => void 
         if (stale && fromConfirm) {
           setReadFailed(true);
           throw new ConfirmReadConflict({
-            renderNotice: readLatest => <Notice tone="warn" action={<Button type="button" size="sm" onClick={readLatest}>读取最新</Button>}>{errorText(cause)}</Notice>,
+            renderNotice: readLatest => <Notice tone="warn" action={<Button type="button" size="sm" onClick={readLatest}>加载最新</Button>}>{errorText(cause)}</Notice>,
             readLatest: async () => {
               try {
                 const current = await readCurrent(record.actorId);

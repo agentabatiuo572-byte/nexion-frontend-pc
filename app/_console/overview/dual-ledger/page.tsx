@@ -432,7 +432,7 @@ export default function DualLedgerPage() {
         } : open);
         return true;
       },
-      renderNotice: readLatest => <BlockState state="error" title={THRESHOLD_REFRESHED} onRetry={readLatest} retryLabel="读取最新" />,
+      renderNotice: readLatest => <BlockState state="error" title={THRESHOLD_REFRESHED} onRetry={readLatest} retryLabel="加载最新" />,
     }, THRESHOLD_REFRESHED);
   // 框关掉之后框里的错误行看不到，原因改用提示条写一次；缺权限由外壳统一提示。
   const toastClosedDialogError = (error: unknown) => { if (!isPermissionDenied(error)) setToast(displayAdminError(error)); };

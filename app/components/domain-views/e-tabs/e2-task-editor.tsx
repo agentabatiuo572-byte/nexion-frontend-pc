@@ -197,7 +197,7 @@ export function E2TaskEditor({ state, onChange, onClose, onContinue, reasonRule,
   const reasonLength = visibleReasonLength(state.reason);
   const reasonRejected = e2EditorReasonRejection(outcome);
   const reasonBlock = e2EditorReasonBlock(state.reason, reasonRule);
-  const confirmBlock = formBlock ?? (outcome.kind === "conflict" ? "请先读取最新内容" : reasonRejected ?? reasonBlock);
+  const confirmBlock = formBlock ?? (outcome.kind === "conflict" ? "请先加载最新内容" : reasonRejected ?? reasonBlock);
   const dirty = isE2TaskEditorDirty(state);
   const weightUp = before && validTaskWeight(draft.weight) && validTaskWeight(before.weight) && !sameWeight(draft.weight, before.weight)
     ? taskWeightMicros(draft.weight) > taskWeightMicros(before.weight) : null;
@@ -298,9 +298,9 @@ export function E2TaskEditor({ state, onChange, onClose, onContinue, reasonRule,
               onChange={event => set({ reason: event.target.value, ...(reasonRejected && event.target.value.trim() !== state.reason.trim() ? { outcome: { kind: "none" } } : {}) })} onBlur={() => touch("reason")} />
           </Field>}
         {outcome.kind === "conflict" && <Notice tone="warn" title="这条任务刚被别人改过，这次没有保存">
-          <ConflictBar message="读取最新后，你改过的内容会保留，再核对一遍。" onRead={() => onReadLatest(state)} /></Notice>}
+          <ConflictBar message="加载最新后，你改过的内容会保留，再核对一遍。" onRead={() => onReadLatest(state)} /></Notice>}
         {(outcome.kind === "rejected" && !outcome.field && !reasonRejected || outcome.kind === "conflict") && outcome.message && <Notice tone="danger">{outcome.message}</Notice>}
-        <Fold title="执行摘要" summary="立即生效，不经审批"><p>{mode === "update" ? "每次修改都会留下记录。两人同时改同一条时，后提交的会被拒，要读取最新后再改。"
+        <Fold title="执行摘要" summary="立即生效，不经审批"><p>{mode === "update" ? "每次修改都会留下记录。两人同时改同一条时，后提交的会被拒，要加载最新后再改。"
           : "每级最多启用 200 个、共 300 个任务（含停用）。同一等级里任务名称不能重名。"}</p></Fold>
         <Fold title="技术信息" summary="任务池与操作编号"><Facts><Fact k="任务池">{pool.code}</Fact>
           <Fact k="操作编号"><span data-mono className="e2-request-key">{state.key}</span><Button size="sm" variant="ghost"

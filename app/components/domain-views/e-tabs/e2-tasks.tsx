@@ -387,7 +387,7 @@ export function E2Tasks({ ctx }: { ctx: EViewCtx }) {
     return !ctx.canWriteE2 ? "当前账号没有任务池修改权限" : actorId !== record.actorId ? "仅原操作者可以重试"
       : isRetryExpired(record) ? RETRY_EXPIRED_TEXT
         : !e2Commands.isDurablyStored(record.fingerprint, record.commandKey) ? "原操作没有完整持久保存，不能重试"
-          : retry && rejected.includes(record.commandKey) ? "先核对原结果，再决定是否解除原操作记录"
+          : retry && rejected.includes(record.commandKey) ? "先核实原结果，再决定是否解除原操作记录"
             : retry && (!outcome || !("receipt" in outcome) || outcome.receipt !== null) ? "查不到原结果后才可重试" : undefined;
   }
   const requestedCount = Number(count);
@@ -521,13 +521,13 @@ export function E2Tasks({ ctx }: { ctx: EViewCtx }) {
       // The unfiltered list can include the entire pool, even if the task changed type or status.
       const result = await fetchAllPoolTasks(state.pool.code);
       const latest = result.records.find(task => task.taskTypeId === state.task?.taskTypeId);
-      if (!latest || latest.version <= state.task.version) throw new Error("暂时没加载到这条任务的最新内容，请重试。");
+      if (!latest || latest.version <= state.task.version) throw new Error("列表里还没有这条任务的新版本，请稍后重试。");
       if (!latest.baseReward) throw new Error(MISSING_TASK_WEIGHT);
       setEditor(applyLatestE2Task(state, latest, state.pool));
     } catch (error) {
       if (isPermissionDenied(error)) {
         announcePermissionDenied(); afterEditorLeave.current = null; setEditor(null);
-      } else setEditor({ ...state, saving: false, outcome: { kind: "conflict", message: taskPoolReadError(error) } });
+      } else setEditor({ ...state, saving: false, outcome: { kind: "conflict", message: `最新内容没加载到，你改过的内容还在 · ${taskPoolReadError(error)}` } });
     } finally { busy.current = false; }
   }
   async function submit() {

@@ -423,7 +423,7 @@ export function ScopeFold({ data }: { data: L6BehaviorHeatmapData }) {
         <Fact k="什么时候记浏览">离开这一页、换到下一页时记一次浏览和停留<Explain label="哪些不记" content="切到后台、退出 App 时正在看的那一页会丢掉，不补记；所以浏览次数不是「进入页面」的次数。" /></Fact>
         <Fact k="抽样">只算抽样记下的事件，不按比例放大<Explain label="抽样是什么" content="记录时按「用户行为事件」页的采集比例抽样，没抽中的不进统计；发送失败或被限流的也不在里面，所以不是全部真实操作。" /></Fact>
         <Fact k="设备和语言">只按 App 记下的标记筛；目前只有移动网页记录点击位置</Fact>
-        <Fact k="时间">从读取那一刻往前滚动；时区 {zoneWord(data.businessTimeZone)}</Fact>
+        <Fact k="时间">从加载那一刻往前滚动；时区 {zoneWord(data.businessTimeZone)}</Fact>
         <Fact k="这页能做什么">只能查看和导出，不改页面目录、采集设置和任何业务规则；每次导出留一条操作记录</Fact>
       </Facts>
       {excluded.length > 0 && <Fold inset title={`被排除的 ${n(excluded.length)} 个页面`} summary="热力表不列，点开看名字">

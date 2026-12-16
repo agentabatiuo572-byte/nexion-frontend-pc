@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Activity, AlertTriangle, Info, CircleMinus, MoreHorizontal, PauseCircle, Power, Smartphone, WifiOff } from "lucide-react";
 import { E6ConfirmModal } from "./e6-confirm-modal";
 import { E6ReadTime, E6RefreshButton } from "./e6-section-refresh";
@@ -33,6 +33,80 @@ const stateLabel=(d:E5Device)=>shownPaused(d)?"已暂停":d.state==="unbound"?st
 const stateText=(d:E5Device)=>!shownPaused(d)&&d.state==="unknown"?"未知":stateLabel(d);
 // 表头写「电量和心跳」，第二行常显距上次心跳多久；完整遥测仍在电量的气泡里。
 const heartbeatAge=(s:number|null)=>s==null?"—":`${s<60?`${Math.floor(s)} 秒`:s<3600?`${Math.floor(s/60)} 分钟`:s<86400?`${Math.floor(s/3600)} 小时`:`${Math.floor(s/86400)} 天`}前`;
+const PHONE_DEVICE_MIN = 180;
+const PHONE_COL_SPECS = {
+  user: { min: 152, pref: 200 },
+  status: { min: 108, pref: 136 },
+  daily: { min: 120, pref: 144 },
+  battery: { min: 100, pref: 120 },
+  task: { min: 184, pref: 240 },
+  action: { min: 64, pref: 80 },
+} as const;
+type PhoneColKey = keyof typeof PHONE_COL_SPECS;
+
+/** 参照 M6 全部排名列宽做法（ST-75、VS-66）：按可见列实际表头与内容定最小宽，能放下时不横滚，放不下才在横滚区里展开，保住设备列可读且首末列固定。 */
+function fitPhoneColumns(table: HTMLTableElement) {
+  const head = table.tHead?.rows[0];
+  const scroll = table.parentElement;
+  if (!head || !scroll) return;
+  const width = scroll.clientWidth;
+  if (width <= 0) return;
+  const textWidth = (element: Element | null) => {
+    if (!element) return 0;
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    return range.getBoundingClientRect().width;
+  };
+  const padding = (cell: Element) => {
+    const style = getComputedStyle(cell);
+    return parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+  };
+  const visible: { key: PhoneColKey; need: number; pref: number }[] = [];
+  for (const key of Object.keys(PHONE_COL_SPECS) as PhoneColKey[]) {
+    const th = head.querySelector<HTMLTableCellElement>(`th[data-col="${key}"]`);
+    if (!th) continue;
+    const spec = PHONE_COL_SPECS[key];
+    let need = Math.max(spec.min, Math.ceil(padding(th) + textWidth(th.querySelector(".rd-th-inner") ?? th)));
+    if (key === "status" || key === "daily" || key === "battery" || key === "action") {
+      for (const body of table.tBodies) {
+        for (const row of body.rows) {
+          if (row.cells.length !== head.cells.length) continue;
+          const cell = row.cells[th.cellIndex];
+          const pad = padding(cell);
+          if (key === "status") {
+            const statusEl = cell.querySelector(".e6-phone-status");
+            if (statusEl) need = Math.max(need, Math.ceil(pad + statusEl.scrollWidth));
+            const sub = cell.querySelector(".rd-cell-sub");
+            if (sub) need = Math.max(need, Math.ceil(pad + textWidth(sub)));
+          } else if (key === "daily") {
+            need = Math.max(need, Math.ceil(pad + textWidth(cell)));
+          } else if (key === "battery") {
+            for (const line of cell.querySelectorAll(".rd-cell-main, .rd-cell-sub")) {
+              need = Math.max(need, Math.ceil(pad + textWidth(line)));
+            }
+          } else if (key === "action") {
+            const control = cell.firstElementChild;
+            if (control) need = Math.max(need, Math.ceil(pad + control.getBoundingClientRect().width));
+          }
+        }
+      }
+    }
+    visible.push({ key, need, pref: Math.max(need, spec.pref) });
+  }
+  const room = width - PHONE_DEVICE_MIN;
+  const totalNeed = visible.reduce((sum, col) => sum + col.need, 0);
+  const totalPref = visible.reduce((sum, col) => sum + col.pref, 0);
+  const ratio = totalPref > totalNeed && room > totalNeed ? Math.min(1, (room - 1 - totalNeed) / (totalPref - totalNeed)) : 0;
+  let sumCols = 0;
+  for (const col of visible) {
+    const w = room >= totalPref ? col.pref : room >= totalNeed ? Math.floor(col.need + (col.pref - col.need) * ratio) : col.need;
+    table.style.setProperty(`--e6-col-${col.key}`, `${w}px`);
+    sumCols += w;
+  }
+  table.style.setProperty("--e6-col-device", `${PHONE_DEVICE_MIN}px`);
+  table.style.setProperty("--e6-phones-min", `${PHONE_DEVICE_MIN + sumCols}px`);
+}
+
 export function E6PhoneDevices({ctx}:{ctx:EViewCtx}) {
   const m=useE6Mutations();
   const canAct=ctx.canWriteE5||m.canPropose&&(ctx.canForceActivateE5||ctx.canUnbindE5);
@@ -75,20 +149,34 @@ export function E6PhoneDevices({ctx}:{ctx:EViewCtx}) {
       return;
     }
     if (!result) return;
-    if (result.pendingDeactivate) ctx.toast(`已申请，任务结算后停用。${result.readbackFailed ? "最新手机列表暂时读不到，请重试读取。" : ""}`, result.readbackFailed ? "warn" : undefined);
-    else if (result.readbackFailed) ctx.toast("原操作已执行，最新手机列表暂时读不到，请重试读取。", "warn");
+    if (result.pendingDeactivate) ctx.toast(`已申请，任务结算后停用。${result.readbackFailed ? "最新手机列表暂时读不到，请重试。" : ""}`, result.readbackFailed ? "warn" : undefined);
+    else if (result.readbackFailed) ctx.toast("原操作已执行，最新手机列表暂时读不到，请重试。", "warn");
     else if (result.changedCount !== undefined && (action === "pause" || action === "resume")) ctx.toast(`${action === "pause" ? "已暂停" : "已恢复"} ${result.changedCount} 台设备`);
     else ctx.toast("原操作已执行，已刷新手机列表。");
   };
+  const headRef = useRef<HTMLTableSectionElement>(null);
+  useLayoutEffect(() => {
+    const table = headRef.current?.parentElement as HTMLTableElement | null;
+    if (!table) return;
+    const fit = () => fitPhoneColumns(table);
+    fit();
+    let alive = true;
+    void document.fonts?.ready.then(() => { if (alive) fit(); });
+    const resize = new ResizeObserver(fit);
+    const content = new MutationObserver(fit);
+    if (table.parentElement) resize.observe(table.parentElement);
+    content.observe(table, { subtree: true, childList: true, characterData: true });
+    return () => { alive = false; resize.disconnect(); content.disconnect(); };
+  }, []);
   const scope=confirm?(confirm.action==="pause"||confirm.action==="resume"?`user:${confirm.device.userId}`:phoneScope(confirm.device)):"";
   const consequence=confirm?.action==="activate"?"激活后占用一个设备名额；每人最多 6 台，包含手机。":confirm?.action==="force"?"手机激活后占用一个名额；每人最多 6 台，包含手机。":confirm?.action==="deactivate"?"停用后不接新任务、不占名额，不退款；要再用可以申请强制激活。":confirm?.action==="unbind"?"手机不再归这位用户，后台不能再恢复；不退款，购入时间不变，解绑后没有收益。":confirm?.action==="pause"?"将暂停该用户全部设备（含手机和礼品码试用设备）。停跑期间不计收益、不补发。暂停期间试用时间照常计算、到期照常收回。":"只恢复运营手动暂停的设备；退款、注销、换机、离线、电量低等系统暂停保持不变。停跑期间收益不补发。礼品码试用设备还没到期的继续运行，已结束的不恢复。";
   return <><E6PendingNotice section="phones" toast={ctx.toast} onRead={reportReceipt}/>
     <Conclusion state="neutral" icon={Smartphone}>{ctx.e5Loading?"正在查询用户手机":ctx.e5DeviceError?"等手机列表读取成功后可用":`当前查询共 ${ctx.e5Total} 台手机`}{ctx.e5Keyword&& !ctx.e5DeviceError?` · ${ctx.e5Keyword}`:""}</Conclusion>
     <Panel title="用户手机" className="e6-phone-panel" icon={Smartphone} tone="role-2" flush data-proof="e6-phone-devices" explain="每人最多 6 台设备，包含手机。这里显示手机心跳状态，没有商城 SIM 任务进度。" actions={<><E6ReadTime at={ctx.e5PhoneReadAt}/><E6RefreshButton loading={ctx.e5Loading} onClick={() => void ctx.refreshE5()}/><ColumnPicker columns={columns}/></>}>
       <div className="e6-phone-tools"><FilterBar><Input className="rd-filter-grow" aria-label="搜索用户手机" placeholder="搜索用户 / 手机" value={ctx.e5Keyword} onChange={e=>{ctx.setE5Keyword(e.target.value);query({phoneKeyword:e.target.value,phonePage:1});}}/></FilterBar></div>
-      <Table label="用户手机" className="e6-phones-table" data-tight><thead><tr><Th>设备</Th>{columns.isVisible("user")&&<Th className="e6-pcol-user">用户</Th>}<Th className="e6-pcol-status">状态</Th>{columns.isVisible("daily")&&<Th className="e6-pcol-daily" align="right">每日收益（USDT）</Th>}{columns.isVisible("battery")&&<Th className="e6-pcol-battery" align="right">电量和心跳</Th>}{columns.isVisible("task")&&<Th className="e6-pcol-task">当前任务</Th>}{canAct&&<Th className="e6-pcol-action" sticky="end">操作</Th>}</tr></thead><tbody>
+      <Table label="用户手机" className="e6-phones-table" data-tight><thead ref={headRef}><tr><Th data-col="device" className="e6-pcol-device" sticky="start">设备</Th>{columns.isVisible("user")&&<Th data-col="user" className="e6-pcol-user">用户</Th>}<Th data-col="status" className="e6-pcol-status">状态</Th>{columns.isVisible("daily")&&<Th data-col="daily" className="e6-pcol-daily" align="right">每日收益（USDT）</Th>}{columns.isVisible("battery")&&<Th data-col="battery" className="e6-pcol-battery" align="right">电量和心跳</Th>}{columns.isVisible("task")&&<Th data-col="task" className="e6-pcol-task">当前任务</Th>}{canAct&&<Th data-col="action" className="e6-pcol-action" sticky="end">操作</Th>}</tr></thead><tbody>
       {!ctx.e5PhoneSnapshotReady && !ctx.e5DeviceError?<TableLoading columns={columns.all.filter(c=>columns.isVisible(c.key)).length}/>:ctx.e5DeviceError?<TableMessage columns={columns.all.filter(c=>columns.isVisible(c.key)).length} role="alert" title="用户手机加载失败">{ctx.e5DeviceError}<Button size="sm" onClick={()=>void ctx.refreshE5()}>重试</Button></TableMessage>:!ctx.e5Devices.length?<TableMessage columns={columns.all.filter(c=>columns.isVisible(c.key)).length}>暂无符合条件的手机</TableMessage>:ctx.e5Devices.map(d=><Tr key={d.deviceId}>
-        <Td className="e6-phone-device"><Cell main={<E6OriginalValues original={d.deviceName}><span className="e6-end-text">{d.deviceName}</span></E6OriginalValues>} sub={<E6OriginalValues original={d.serial}><span data-mono className="e6-middle-text"><span>{d.serial.slice(0,-8)}</span><span>{d.serial.slice(-8)}</span></span></E6OriginalValues>} title={d.deviceName}/></Td>
+        <Td className="e6-phone-device" sticky="start"><Cell main={<E6OriginalValues original={d.deviceName}><span className="e6-end-text">{d.deviceName}</span></E6OriginalValues>} sub={<E6OriginalValues original={d.serial}><span data-mono className="e6-middle-text"><span>{d.serial.slice(0,-8)}</span><span>{d.serial.slice(-8)}</span></span></E6OriginalValues>} title={d.deviceName}/></Td>
         {columns.isVisible("user")&&<Td className="e6-phone-user"><Cell main={d.nickname} sub={d.userNo} title={`${d.nickname} · ${d.userNo}`}/></Td>}
         <Td>{(()=>{const status=<span className="e6-phone-status"><StatusTag {...(shownPaused(d)?{tone:"done",icon:PauseCircle} as const:STATE_STYLE[d.state])}>{stateText(d)}</StatusTag>{(pauseShown(d)||opsShown(d)||d.state==="abnormal")&&<Explain label={`${d.serial}的状态原因`} rows={[...(pauseShown(d)?[{k:"暂停原因",v:pausedReasonText(d.pausedReason)}]:[]),...(opsShown(d)?[{k:"运营暂停",v:d.opsPauseReason||"—"}]:[]),...(d.state==="abnormal"?[{k:"异常状态",v:d.runtimeStatus}]:[])]}/>}</span>;return d.state==="unbound"?<Cell main={status} sub={stopped(d).sub}/>:d.state==="pending-deactivate"?<Cell main={status} sub="本单结算后停用"/>:status;})()}</Td>
         {columns.isVisible("daily")&&<Td align="right" data-num="">{d.dailyUsdt==null?<span className="rd-weak">—</span>:<span className={Number(d.dailyUsdtText??d.dailyUsdt)===0?"rd-cat-flow rd-cat-zero":"rd-cat-flow"}><E6Amount raw={d.dailyUsdtText??String(d.dailyUsdt)} precision={precision} currency="USDT"/></span>}</Td>}

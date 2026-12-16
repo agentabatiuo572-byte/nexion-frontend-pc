@@ -355,7 +355,7 @@ function RuleConfirmation({ draft, pending, submitting, onSubmit, onClose, onReb
     amplifies={kind === "paused" && rule?.state === "active" && rule.action !== "pass"} coverageLead={COVERAGE_LEAD} coverageCheck={COVERAGE_CHECK}
     coverage={canReadCoverage && coverage?.reliable ? coverage : undefined} coverageReliable={canReadCoverage ? coverage?.reliable === true : undefined} coverageUnavailableBlocks={canReadCoverage}
     // 没有阻断时要传 undefined：共用框按 blockedReason ?? 提交错误显示，传 false 会把被拒的原因盖成空条。
-    blockedReason={(pending && !submitting ? UNKNOWN_RESULT_TEXT : !allowedState ? "规则当前状态不支持原操作，请关闭后核对最新规则" : kind === "paused" && rule?.action !== "pass" && coverageBlock(coverage, canReadCoverage) || conflict && <ConflictBar message="这条规则刚被别人改过。读取最新后请重新核对并填写理由。" onRead={async () => {
+    blockedReason={(pending && !submitting ? UNKNOWN_RESULT_TEXT : !allowedState ? "规则当前状态不支持原操作，请关闭后核对最新规则" : kind === "paused" && rule?.action !== "pass" && coverageBlock(coverage, canReadCoverage) || conflict && <ConflictBar message="这条规则刚被别人改过。加载最新后请重新核对并填写理由。" onRead={async () => {
       setRule(await onRebase(rule!)); setRevision((n) => n + 1); setConflict(false);
     }} />) || undefined}
     confirmLabel={kind === "dry-run" ? "开始模拟" : kind === "active" ? "确认启用" : kind === "paused" ? "确认停用" : "确认归档"}
@@ -767,7 +767,7 @@ function RuleEditor({ draft, pending, onSubmit, onClose, onRebase, coverage, can
     else setLeaving({});
   };
   const discard = () => { onClose(); leaving?.resume?.(); };
-  const disabledReason = pending ? "原操作结果未知，内容已锁定；请关闭后查询原操作或按原操作重试" : rule && editableReason(rule) ? editableReason(rule) : conflict ? "请先读取最新版本并重新核对" : !policy ? policyError ?? "正在加载理由规则" : Object.values(issues).find(Boolean) ?? reasonError ?? (draft.kind === "edit" && !changed ? "条件、命中处置和优先级都没有改动" : draft.kind === "edit" && loosensRule(rule!, originalValue, value) ? coverageBlock(coverage, canReadCoverage) : undefined);
+  const disabledReason = pending ? "原操作结果未知，内容已锁定；请关闭后查询原操作或按原操作重试" : rule && editableReason(rule) ? editableReason(rule) : conflict ? "请先加载最新版本并重新核对" : !policy ? policyError ?? "正在加载理由规则" : Object.values(issues).find(Boolean) ?? reasonError ?? (draft.kind === "edit" && !changed ? "条件、命中处置和优先级都没有改动" : draft.kind === "edit" && loosensRule(rule!, originalValue, value) ? coverageBlock(coverage, canReadCoverage) : undefined);
   const leaveStay = useRef<HTMLButtonElement>(null);
   const leaveSave = useRef<HTMLButtonElement>(null);
   // 和共用离开框一样：换成离开确认时焦点落到保存，现在不能保存时落到「继续编辑」（CP-69）。
@@ -806,7 +806,7 @@ function RuleEditor({ draft, pending, onSubmit, onClose, onRebase, coverage, can
         ]} /></>}
       <Notice tone="progress">{effect}</Notice>
       {draft.kind === "edit" && condition && !Object.values(issues).some(Boolean) && loosensRule(rule!, originalValue, value) && <CoverageNotice coverage={coverage} canReadCoverage={canReadCoverage} />}
-      {conflict && <ConflictBar message="这条规则刚被别人改过。你的编辑草稿仍保留，读取最新后请重新核对并填写理由。" onRead={async () => { setRule(await onRebase(rule!)); setReason(""); setConflict(false); setError(null); }} />}
+      {conflict && <ConflictBar message="这条规则刚被别人改过。你的编辑草稿仍保留，加载最新后请重新核对并填写理由。" onRead={async () => { setRule(await onRebase(rule!)); setReason(""); setConflict(false); setError(null); }} />}
       {pending && !busy && <Notice tone="warn">{UNKNOWN_RESULT_TEXT}</Notice>}
       {error && !pending && !conflict && <Notice tone="danger">{error}</Notice>}
       <fieldset disabled={busy || !!pending} className="k3-editor-fields"><div className="rd-form-grid k3-form-grid" data-cols="2">{[

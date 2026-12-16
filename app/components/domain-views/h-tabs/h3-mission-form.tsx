@@ -156,7 +156,7 @@ export function H3MissionFormDrawer({ missionType, initial, productActionTargets
               <div className="h3-phone-hero">
                 <span className="h3-phone-cat">{TASK_CATEGORY_LABELS[value.category] ?? "其他"}</span>
                 <b>{value.missionName?.trim() || "任务名称"}</b>
-                {missionType !== "DAY_ONE" && <span className="h3-phone-reward">{reward == null ? "—" : `+${amountText(String(reward))} UVT`}</span>}
+                {missionType !== "DAY_ONE" && <span className="h3-phone-reward">{reward == null ? "—" : `+${reward.toFixed(2)} UVT`}</span>}
                 <span className="h3-phone-go">去完成 ›</span>
                 <PreviewTarget label={actionRoute ? routeLabels[actionRoute] ?? actionRoute : ""} />
               </div>

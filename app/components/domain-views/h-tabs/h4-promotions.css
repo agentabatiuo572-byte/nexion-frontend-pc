@@ -408,3 +408,7 @@
 .h4-policy-part h3 { display: flex; align-items: center; gap: var(--rd-space-2); margin: 0; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); font-weight: var(--rd-weight-semibold); color: var(--rd-text); }
 .h4-policy-part > header p { margin: 0; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }
 .h4-tech { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: var(--rd-text-aux); color: var(--rd-text-2); overflow-wrap: anywhere; }
+/* BUG-941：只读查看与状态阻断原因样式，复用 --rd-* 令牌。 */
+.h4-template-blocked { display: flex; flex-wrap: wrap; align-items: center; gap: var(--rd-space-2); margin-top: var(--rd-space-3); }
+.h4-inline-reason { color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
+.h4-pre-text { white-space: pre-wrap; }

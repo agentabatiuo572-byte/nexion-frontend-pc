@@ -83,13 +83,13 @@ export function promotionErrorMessage(code: string | undefined, status = 0, path
   if (key === 'PROMOTION_DISCOUNT_REQUIRES_PAYMENT') return '活动立减后整单仍需保留大于 0 的应付金额，请调整购买数量或活动配置。';
   if (key === 'PROMOTION_REPORT_SNAPSHOT_REQUIRED') return formatAdminApiError(key, '', 'read');
   if (key?.includes('SNAPSHOT')) return '查询结果已失效，请重新查询。筛选条件已保留。';
-  if (key?.includes('REVISION') || key?.includes('VERSION_CONFLICT')) return '内容已被其他操作修改，请读取最新版本并核对差异后再确认。';
+  if (key?.includes('REVISION') || key?.includes('VERSION_CONFLICT')) return '内容已被其他操作修改，请加载最新版本并核对差异后再确认。';
   if (key === 'PROMOTION_RULE_IDENTITY_IMMUTABLE' || key === 'PROMOTION_REWARD_IDENTITY_IMMUTABLE') return '已有购买规则或奖励身份不能直接更换；请刷新草稿，移除原规则后添加新设备。历史累计仍保留。';
   if (key === 'PROMOTION_RULE_REPLACEMENT_RESETS_HISTORY') return '该设备已有历史规则，不能用新规则重置累计；请沿用原规则修改其他配置。';
   if (key === 'PROMOTION_MAKER_CHECKER_REQUIRED' && path?.startsWith('/promotions/')) return formatAdminApiError(key, '');
   if (key?.includes('MAKER_CHECKER') || key?.includes('SAME_ACTOR')) return '此版本需要由另一名有权限的人员审核。';
   if (key?.includes('FIELD_INVALID')) return '部分配置尚未填写完整或格式不正确，请检查下方字段说明。';
-  if (key?.includes('CONCURRENT_CHANGE')) return '内容已被其他操作修改，请读取最新版本并核对差异后再确认。';
+  if (key?.includes('CONCURRENT_CHANGE')) return '内容已被其他操作修改，请加载最新版本并核对差异后再确认。';
   if (key?.includes('TIME_WINDOW')) return '结束时间必须晚于开始时间，请返回时间设置调整。';
   if (key?.includes('TIMEZONE')) return '请先选择活动显示时区，再设置开始和结束时间。';
   if (key === 'PROMOTION_POLICY_EVIDENCE_UNAVAILABLE') return '政策证据不可用：普通操作记录必须属于当前批准人，或引用已批准的增长域审批记录。第二位批准人请先取得本人名下的有效记录，再请发起人重新创建引用该记录的政策草稿。';

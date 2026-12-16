@@ -275,7 +275,7 @@ export function M1GroupManagement({ mode, initialGroupId, actions, onChanged, on
       detail: <p>{canReplayGroupCommand(pending) ? "原内容和理由已保留，查到结果前不能重复提交。" : expiredText()}</p> }] : []),
     ...revokePendings.map(r => { const refused = inviteRejected.includes(r.commandKey), expired = !canReplayGroupCommand(r); return { key: r.commandKey, object: `作废邀请码 · ${r.intent.payload.name}`, createdAt: r.createdAt,
       tag: <StatusTag tone={refused ? "danger" : "warn"}>{refused ? "重试被拒绝" : expired ? "已过期" : "结果未知"}</StatusTag>,
-      line: refused ? "重试被明确拒绝；查询原操作核对后，可以解除。" : expired ? "超过 24 小时不能再重试，先查询原操作。" : "确认前不能修改或重新提交，先查询原操作。",
+      line: refused ? "重试被明确拒绝；查询原操作核实后，可以解除。" : expired ? "超过 24 小时不能再重试，先查询原操作。" : "确认前不能修改或重新提交，先查询原操作。",
       actions: <><Button size="sm" icon={QUERY_ICON} disabled={inviteBusy} onClick={() => void checkInviteRevoke(r)}>查询原操作</Button>{replayButton(r) && <Button size="sm" disabled={inviteBusy} onClick={() => void replayInviteRevoke(r)}>按原操作重试</Button>}{refused && <Button size="sm" disabled={inviteBusy} onClick={() => { setInviteRevoke(undefined); setInviteRelease(r); }}>解除原操作记录</Button>}</>,
       detail: <p>邀请码 {r.intent.payload.code}；原因：「{r.intent.payload.reason}」。{expired && expiredText()}</p> }; }),
   ];

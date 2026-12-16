@@ -996,7 +996,7 @@ function G3MarketEditor() {
   const lastFailed = scheduleRead?.state === "ready" && scheduleRead.data.lastAttempt?.outcome === "FAILED";
   const coverageExplain = "这次算不出可靠的兑付覆盖率，不等于低于红线。降价、改计划、暂停照常能做；提高价格、固定到更高的一天、恢复自动变化会被拒绝，以「资金储备与应付款」为准。";
   const conclusion = priceMissing
-    ? <Conclusion state="warn" explain="没有可用的价格记录时，页面不显示现价，也不拿它算和计划价的差；七天计划、价格历史和运行方式照常能看。" hint="先核对价格历史；一直读不到请联系值班同事。">{coverageUnknown ? "UVT 价格暂时读不到，兑付覆盖率也读不准" : "UVT 价格暂时读不到"}</Conclusion>
+    ? <Conclusion state="warn" explain="没有可用的价格记录时，页面不显示现价，也不拿它算和计划价的差；七天计划、价格历史和运行方式照常能看。" hint="先核对价格历史；一直读不到请联系值班人员。">{coverageUnknown ? "UVT 价格暂时读不到，兑付覆盖率也读不准" : "UVT 价格暂时读不到"}</Conclusion>
     : paused
       ? <Conclusion state="warn" explain="暂停只停自动推进和采样；应急改现价和固定生效日仍会发布价格。">价格已暂停在 {price(overview.currentPrice)} USDT，不再自动推进</Conclusion>
       : coverageUnknown

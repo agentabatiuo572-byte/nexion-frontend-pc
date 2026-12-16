@@ -120,18 +120,18 @@ function ReferenceNotice({ baseline, readAt, input, discard, retry, error, readR
   const previous = referenceFields(input);
   const labels = new Set([...current.keys(), ...previous.keys()]);
   return <Notice tone="warn" title={readReady ? "你上次的修改没有保存成功，最新版本已被别人改过"
-    : readError ? "你上次的修改没有保存成功，最新版本暂时读不到" : "你上次的修改没有保存成功，正在读取最新版本"}
+    : readError ? "你上次的修改没有保存成功，最新版本暂时读不到" : "你上次的修改没有保存成功，正在加载最新版本"}
     action={<>
       <Button size="sm" onClick={discard}>放弃我上次的内容</Button>
       {readError && <Button size="sm" onClick={retry}>重试</Button>}
     </>}>
     <p>{readReady ? `编辑器里是最新版本（修订 ${baseline.revision}）。你上次的内容在下面，对照后可以在最新版本上重新修改。`
       : readError ? `显示的是 ${businessStamp(readAt)}（${businessZone().label}）读到的修订 ${baseline.revision}，最新版本没读到：${readError}`
-      : `下面的对照基于上次读取的修订 ${baseline.revision}。`}</p>
+      : `下面的对照基于上次加载的修订 ${baseline.revision}。`}</p>
     {error && <p>{error}</p>}
     <Fold inset defaultOpen title="你上次的内容（只读）" summary="">
       <Table label="你上次的内容（只读）">
-        <thead><tr><Th>字段</Th><Th>{readReady ? "最新" : "上次读取"}</Th><Th>我上次</Th></tr></thead>
+        <thead><tr><Th>字段</Th><Th>{readReady ? "最新" : "上次加载"}</Th><Th>我上次</Th></tr></thead>
         <tbody>{[...labels].map(label => <Tr key={label}><Td>{label}</Td><Td><ReferenceValue value={current.get(label)} /></Td>
           <Td><ReferenceValue value={previous.get(label)} /></Td></Tr>)}</tbody>
       </Table>

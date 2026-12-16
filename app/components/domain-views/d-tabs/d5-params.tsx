@@ -66,7 +66,7 @@ import {
   type D5Params as D5ParamData,
 } from "@/lib/admin/d-client";
 import { isA2OutcomeUncertainError } from "@/lib/admin/a2-client";
-import { businessClock, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
+import { businessClock, businessListTime, businessZone } from "@/lib/admin/business-time";
 import { D5_NETWORK_BLOCK_REASON, D5_NETWORK_BLOCK_UNKNOWN, D5_PARAM_HELP } from "@/lib/admin/config-help/d5-withdrawal";
 import { withdrawalProposalChanges } from "@/lib/admin/withdrawal-proposal-changes";
 import { d5Trc20ReplayBlock, TRC20_CHANGES_FEE, TRC20_CLOSED, TRC20_OPENS_WITHDRAWAL } from "@/lib/admin/trc20-closed";
@@ -94,6 +94,7 @@ import {
   type PendingWithdrawalRow,
   type WithdrawalProposalLookup,
   WITHDRAWAL_CONFIG_READ_FAILED,
+  WITHDRAWAL_REPLAY_RESEND,
   type WithdrawalApprovalReceipt,
 } from "@/lib/admin/withdrawal-config-approval";
 import { useAdminAuth } from "@/lib/store/admin-auth";
@@ -1145,9 +1146,12 @@ export function D5Params({ ctx, channelView, refreshTick }: {
       const failed = !!outcome && "receipt" in outcome && outcome.receipt?.originalStatus === "FAILED";
       const status = withdrawalDirectRecoveryStatus(outcome, { canInvestigate, expired, processing, retryDisabled });
       const shown = replayReason && !expired ? fundRecoveryStatus({ record: target, outcome, expired, canRetry: false }) : undefined;
+      // 按原号查无、已能重试：主行写清重试是重发原内容，和越南盾提现参数同一句。
+      const resendReady = !expired && !retryDisabled && !processing && !!outcome && "receipt" in outcome && outcome.receipt === null;
       return { key: record.commandKey, title: editTitle(record.label.replace(/^调整提现参数 · /, "")), record: target, outcome,
         createdAt: record.createdAt, expired, canRetry: !expired && !retryDisabled && !processing,
-        status: !processing && replayReason && shown ? queryOnlyStatus(replayReason, shown, !fundReadBlock(target)) : status,
+        status: !processing && replayReason && shown ? queryOnlyStatus(replayReason, shown, !fundReadBlock(target))
+          : resendReady ? { tone: "warn", label: "没有查到", line: `查不到不等于没执行；${WITHDRAWAL_REPLAY_RESEND}` } : status,
         actions: <>
           <FundCheckButtons record={target} outcome={investigationResults[record.commandKey]} expired={expired} busy={!!recovering} checking={recovering === record.commandKey}
             onCheck={() => void lookupTighten(record)} onClose={() => setDirectClosing(record)} />
@@ -1225,10 +1229,8 @@ export function D5Params({ ctx, channelView, refreshTick }: {
   const nav = useSectionNav(sections, { ready: !channelView && !!params, onReveal: (id) => { if (id === "phase") setPhaseOpen(true); } });
   const approvalLine = (row: typeof pendingApproval[number]) => {
     if (!row.operator) return `审批单 ${row.id}`;
-    const raw = row.rawTs;
-    const missing = raw == null || (typeof raw === "string" && !raw.trim());
-    const stamp = formatBusinessTimeCompact(raw, "");
-    const submittedAt = missing ? "—" : stamp ? `${stamp}（${zone}）提交` : "时间待核验";
+    const time = businessListTime(row.rawTs);
+    const submittedAt = time.iso ? `${time.short}（${zone}）提交` : time.short;
     return `审批单 ${row.id} · ${row.operator} · ${submittedAt}`;
   };
   const queueReadNotice = canQuery && (approvals.queueState === "failed" || approvals.queueRetrying) && (

@@ -1668,7 +1668,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
       })}
 
     </ul>}>关闭或刷新页面不会重新提交。时间为{businessZone().label}。</Notice>}
-    {stale && <Notice tone="warn" title={`没有保存：别人先改过（${stale}）`} action={<Button size="sm" variant="ghost" onClick={() => setStale(null)}>知道了</Button>}>{error ? "最新值没读到；重试读取成功后再核对，你填的还在。" : "已读到最新值，你填的还在，核对后再提交。"}</Notice>}
+    {stale && <Notice tone="warn" title={`没有保存：别人先改过（${stale}）`} action={<Button size="sm" variant="ghost" onClick={() => setStale(null)}>知道了</Button>}>{error ? "最新值没读到；重试成功后再核对，你填的还在。" : "已读到最新值，你填的还在，核对后再提交。"}</Notice>}
     {(confirmed.length > 0 || released.length > 0) && <Notice tone="warn" title={[raffleChecks.length > 0 && RAFFLE_SAVE_PENDING, savedUnread.length > 0 && "已保存，但最新数据加载失败"].filter(Boolean).join("；") || displayAdminError(new Error("H4_REFRESH_REQUIRED"))} action={<Button size="sm" loading={loading} onClick={() => void refreshSavedCommands(confirmed, true, released)}>刷新</Button>}>
       {raffleChecks.length > 0 && `${raffleChecks.map(record => `「${hiCommandSubject(record, eventName)}」`).join("、")}刷新这一期后才能确认是否保存，之前不能再改。`}
       {savedUnread.length > 0 && `${savedUnread.map(record => `「${hiCommandSubject(record, eventName)}」`).join("、")}已保存，不用重新提交。刷新成功后才能再改。`}
@@ -1835,7 +1835,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
       </Panel>
     </div>
     </> : loading && !model ? <BlockState state="loading" title="正在加载既有活动与转盘" />
-      : <BlockState state="error" title="既有活动与转盘加载失败" detail={error ?? "没有收到数据，请重试；一直失败请联系值班同事。"} onRetry={() => void reload()} />}
+      : <BlockState state="error" title="既有活动与转盘加载失败" detail={error ?? "没有收到数据，请重试；一直失败请联系值班人员。"} onRetry={() => void reload()} />}
 
     <div hidden={sub !== "plays"} className="h4-tabpanel">
       <H4EventRules ctx={ctx} requiredLanguages={requiredLanguages} eventContent={eventContent} contentRefresh={contentRefresh} onApprovalCompleted={reloadH4Approvals} confirmRecovery={confirmRecovery} onRowsChange={setRules} reopenRejected={reopenRule} readSaved={readSavedRules} />
@@ -1910,7 +1910,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
         {awards !== undefined && <div className="h4l-awards"><Fold inset title="今天实际发出"
           summary={!awards?.available ? "读不到" : awardRows.length === 0 ? "今天还没有人抽" : <>真钱 <span className="h4-num">{amountText(awardUsdt?.amount ?? "0")}</span> USDT · 发奖 <span className="h4-num">{awardRows.reduce((sum, [, row]) => sum + row.count, 0)}</span> 次</>}
           explain={<><p>转盘今天真正发给用户的奖励，按奖型分开，不同币种不相加。代金券只记张数，面额不算钱。</p><p>{awards?.spinDate ? `统计日 UTC ${awards.spinDate}，` : ""}{USAGE_DAY}</p></>}>
-          {!awards?.available ? <BlockState compact state="error" title={awards?.reason === "GROWTH_BUSINESS_TABLE_UNAVAILABLE" ? "抽奖记录暂时读不到" : "这次没读到"} detail={awards?.reason === "GROWTH_BUSINESS_TABLE_UNAVAILABLE" ? "不是没发奖。一直读不到请联系值班同事。" : "不是没发奖。点刷新重读。"} />
+          {!awards?.available ? <BlockState compact state="error" title={awards?.reason === "GROWTH_BUSINESS_TABLE_UNAVAILABLE" ? "抽奖记录暂时读不到" : "这次没读到"} detail={awards?.reason === "GROWTH_BUSINESS_TABLE_UNAVAILABLE" ? "不是没发奖。一直读不到请联系值班人员。" : "不是没发奖。点刷新重读。"} />
             : awardRows.length === 0 ? <p className="h4l-note">UTC {awards.spinDate?.slice(5) ?? "今天"} 还没有抽奖记录。</p>
             : <>
               <Table label="今天实际发出">

@@ -93,7 +93,7 @@ const draftAction = (payload: Payload) => payload.kind === "proposal" ? payload.
   : payload.kind === "device" ? payload.input.action : "risk";
 type RefreshYieldBinding = (fresh?: boolean) => Promise<E2YieldComparison[] | undefined>;
 type RefreshSection = (section: E6Section) => Promise<boolean>;
-const READBACK_FAILED = "当前数据没有重新读到，请重试读取。";
+const READBACK_FAILED = "当前数据没有重新读到，请重试。";
 
 /** Read the recorded phone independently of the table's current search and page. */
 export async function readE6CommandPhone(record: E6Pending) {
@@ -255,7 +255,7 @@ function useMutations(refreshYieldBinding: RefreshYieldBinding, refreshSection: 
       if (firstRejection) commands.forget(record.fingerprint, record.commandKey);
       if (active.current) {
         sync();
-        setNotes(n => ({ ...n, [record.commandKey]: retry && isExplicitRejection(failure) ? "按原操作重试被明确拒绝，核对后可以解除这条记录。" : "原请求已保留，结果仍待核实。" }));
+        setNotes(n => ({ ...n, [record.commandKey]: retry && isExplicitRejection(failure) ? "按原操作重试被明确拒绝，核实后可以解除这条记录。" : "原请求已保留，结果仍待核实。" }));
         setTechnicalErrors(n => ({ ...n, [record.commandKey]: JSON.stringify(failure instanceof Error ? { ...failure, name: failure.name, message: failure.message } : failure, null, 2) }));
         if (retry && isYieldSkuProposal(record.payload)
           && response.backendMessage === "ONBOARDING_COMPARISON_VERSION_CONFLICT") await refreshYieldBinding();
@@ -478,7 +478,7 @@ const RISK_STATUS: Partial<Record<PhoneRiskReceipt["status"], { tone: "progress"
   UNKNOWN: { tone: "warn", title: "结果仍未知", text: "原保存中途中断，再按原操作重试也是同样结果，需要按证据核查结案。" },
   FAILED: { tone: "neutral", title: "原保存以失败结束", text: "系统记录这次失败了；24 小时内按原操作重试不会做两遍，已做成的直接拿回结果。" },
 };
-const GENERIC_NOTES = ["原请求已保留，结果仍待核实。", "按原操作重试被明确拒绝，核对后可以解除这条记录。", "已提交，等待审批后执行。"];
+const GENERIC_NOTES = ["原请求已保留，结果仍待核实。", "按原操作重试被明确拒绝，核实后可以解除这条记录。", "已提交，等待审批后执行。"];
 export function E6PendingNotice({ section, calibrationTicket, matchingCalibrationOriginal, onRead, toast }: { section: E6Section; calibrationTicket?: A2OperationRow; matchingCalibrationOriginal?: boolean; onRead?: (result?: E6WriteReceipt) => void; toast: (message: string, kind?: ToastKind) => void }) {
   const m = useE6Mutations();
   const records = m.records.filter(r => r.section === section && m.visible(section));
@@ -536,7 +536,7 @@ export function E6PendingNotice({ section, calibrationTicket, matchingCalibratio
         : waiting ? m.notes[r.commandKey] === TICKET_UNREAD ? { tag: "进度没读到", tone: "warn" as const, line: RECOVERY_LINE.created, more: `审批单 ${r.ticketId} 已经建了，批没批准还没查到；点「查询审批结果」再查，不会再建一张。` }
           : { tag: "待审批", tone: "warn" as const, line: r.scope === "calibration" && r.payload.kind === "proposal"
             ? `${(calibrationTicket?.id === r.ticketId && calibrationChanges) || r.payload.input.afterValue}。${RECOVERY_LINE.pending}` : RECOVERY_LINE.pending, more: `审批单 ${r.ticketId}。` }
-          : refused ? { tag: "重试被拒绝", tone: "danger" as const, line: RECOVERY_LINE.refused, more: "按原操作重试被明确拒绝；核对拒绝原因后，可以解除这条记录。" }
+          : refused ? { tag: "重试被拒绝", tone: "danger" as const, line: RECOVERY_LINE.refused, more: "按原操作重试被明确拒绝；核实拒绝原因后，可以解除这条记录。" }
             : r.payload.kind === "proposal" ? { tag: "结果未知", tone: "warn" as const,
               line: expired ? RETRY_EXPIRED_TEXT : recovery.conclusion === "not-found" ? RECOVERY_LINE.absent : RECOVERY_LINE.unknown,
               more: expired ? "原记录继续保留。" : "重试只发原内容和原理由。" }

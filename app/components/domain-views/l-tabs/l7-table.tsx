@@ -341,7 +341,7 @@ export function L7DetailTable({
               pageSize={pageSize}
               sizes={L7_PAGE_SIZES}
               loading={refreshing}
-              note="已读取所选日期范围的全部行，翻页不重新读取"
+              note="已加载所选日期范围的全部行，翻页不重新加载"
               onPage={onPageChange}
               onPageSize={(nextSize) => {
                 onPageSizeChange(nextSize);

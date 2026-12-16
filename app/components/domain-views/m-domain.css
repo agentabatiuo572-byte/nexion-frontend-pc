@@ -751,6 +751,28 @@
 .m5-page .m5-roster th.m5-col-tags { width: 124px; }
 .m5-page .m5-roster th.m5-col-im { width: 214px; }
 .m5-page .m5-roster th.m5-col-op { width: 128px; }
+/* BUG-1027 第 3 条：存在不可点接待设置行时为常显原因留宽，1440 宽下每行保持不超过两行（OP-126、ST-04）。 */
+.m5-page .m5-roster[data-has-reason] th.m5-col-agent { width: 184px; }
+.m5-page .m5-roster[data-has-reason] th.m5-col-state { width: 118px; }
+.m5-page .m5-roster[data-has-reason] th.m5-col-served { min-width: 196px; }
+.m5-page .m5-roster[data-has-reason] th.m5-col-tags { width: 96px; }
+.m5-page .m5-roster[data-has-reason] th.m5-col-im { width: 158px; }
+.m5-page .m5-roster[data-has-reason] th.m5-col-op { width: 312px; }
+.m5-page .m5-op-wrap { display: inline-flex; align-items: center; justify-content: flex-end; gap: var(--rd-space-2); max-width: 100%; }
+.m5-page .m5-op-wrap > .rd-btn { flex: none; }
+.m5-page .m5-seat-reason {
+  max-width: 184px;
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+  color: var(--rd-text-3);
+  text-align: right;
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
 .m5-page .m5-agent { display: flex; align-items: center; gap: var(--rd-space-3); min-width: 0; }
 .m5-page .m5-agent-text { display: grid; min-width: 0; }
 .m5-page .m5-agent-name { font-weight: var(--rd-weight-medium); color: var(--rd-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

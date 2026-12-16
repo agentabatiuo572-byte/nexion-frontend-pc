@@ -2105,7 +2105,7 @@ export default function UserDetailPage() {
         key: command.fingerprint, object: device ? <span title={fullNo ? `设备编号 ${fullNo}` : undefined}>{deviceResult(command)}</span> : identity, createdAt: command.createdAt,
         tag: <StatusTag tone={refused ? "danger" : "warn"}>{refused ? "重试被拒绝" : expired ? "已过期" : "结果未知"}</StatusTag>,
         result: shown && { tag: <StatusTag tone={shown.tone}>{shown.label}</StatusTag>, line: said(shown.line) },
-        line: said(refused ? "重试被明确拒绝；核对原操作后可以解除。" : expired ? "超过 24 小时不能再重试，先查询原操作。" : command.legacy ? "升级前的记录不能重试，先查询原操作。" : !writable ? hasWrite ? "可能已经生效，到用户详情查询原操作或重试。" : "可能已经生效，这个账号只能查询原操作。" : "可能已经生效，先查询原操作。"),
+        line: said(refused ? "重试被明确拒绝；核实原操作后可以解除。" : expired ? "超过 24 小时不能再重试，先查询原操作。" : command.legacy ? "升级前的记录不能重试，先查询原操作。" : !writable ? hasWrite ? "可能已经生效，到用户详情查询原操作或重试。" : "可能已经生效，这个账号只能查询原操作。" : "可能已经生效，先查询原操作。"),
         note: pendingNotes[command.fingerprint],
         actions: <>
           <Button size="sm" disabled={!!busyReason || checkingResult} onClick={() => void verifyPending(command)}>查询原操作</Button>

@@ -80,7 +80,7 @@ export function LDataState({ ctx, label }: { ctx: LCtx; label: string }) {
   const nextStep = ctx.biLoading
     ? "请稍候，加载完成后会自动显示。"
     : ctx.biError
-      ? "请先重试；还是失败的话，请把错误信息发给技术同事。"
+      ? "请先重试；还是失败的话，请联系值班人员。"
       : "请先刷新；仍然为空，说明还没有产生数据。";
   return (
     <section className="l-card">

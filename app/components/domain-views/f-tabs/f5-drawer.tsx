@@ -87,7 +87,7 @@ export function F5Drawer({ row, rows, history, ledgerAllowed, coverageAllowed, l
 
   const nowText = row.status === "cooling"
     ? row.coolingDaysLeft > 0 ? `还要冷却 ${row.coolingDaysLeft} 天，到期后系统按条件解锁` : "到期日是今天或没有到期时间，以到期时间为准"
-    : statusText(row) ?? "这个状态页面还不认识，请联系技术同事";
+    : statusText(row) ?? "这个状态页面还不认识，请联系值班人员";
   const points: JudgmentRow[] = [
     { label: "现在", value: <StatusBadge status={row.status} explain={false} />, reason: nowText, state: meta?.tone === "warn" || meta?.tone === "danger" ? meta.tone : undefined },
     { label: "金额", icon: Coins, tone: "money", value: <Money value={row.amt} currency={row.cur} plain />, reason: row.status === "recovery_pending" && row.kind === "vrank_salary"

@@ -232,7 +232,7 @@ export function SelfAvatarEditor({ name, ctx, onChanged, onSnapshot, onImRead, l
     setVersionNotice("");
     const versionConflict = () => new ConfirmReadConflict({
       preserveReason: true,
-      renderNotice: readLatest => <Notice tone="warn" action={<Button type="button" size="sm" onClick={readLatest}>读取最新</Button>}>账号资料已变化，请读取最新头像资料，再核对并确认。</Notice>,
+      renderNotice: readLatest => <Notice tone="warn" action={<Button type="button" size="sm" onClick={readLatest}>加载最新</Button>}>账号资料已变化，请加载最新头像资料，再核对并确认。</Notice>,
       readLatest: async () => {
         const abort = new AbortController();
         controller.current = abort;

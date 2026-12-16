@@ -190,7 +190,7 @@ export function SponsorChangeModal({ subject, onClose, onDone, submit, auditHref
       : preview.state === "loading" ? "影响范围还没算出来"
       : preview.state === "failed" ? "影响范围计算失败，不能提交"
         : incomplete ? "影响范围不完整，不能提交"
-          : stale ? "影响范围变了，先读取最新"
+          : stale ? "影响范围变了，先加载最新"
             : policy === "loading" ? "理由规则还没加载出来"
               : policy === "failed" ? "理由规则加载失败，暂时无法提交"
                 : length < rule.min && !/^[{[]/.test(reasonText) ? `写至少 ${rule.min} 字的操作理由`
@@ -268,7 +268,7 @@ export function SponsorChangeModal({ subject, onClose, onDone, submit, auditHref
     {blockedByPending && <Notice tone="warn" title={locked?.role === "SUBJECT" ? "这位用户已有待审批的修改邀请人申请" : locked ? `新邀请人${ready?.newSponsor.nickname}已有待审批的修改邀请人申请` : undefined}>
       {PENDING_NOTE}{auditLink && <> {auditLink}</>}
     </Notice>}
-    {stale && <Notice tone="warn" title="影响范围变了" action={<Button size="sm" onClick={readLatest}>读取最新</Button>}>影响范围已变化，这次没有提交。请看最新影响后重新提交。</Notice>}
+    {stale && <Notice tone="warn" title="影响范围变了" action={<Button size="sm" onClick={readLatest}>加载最新</Button>}>影响范围已变化，这次没有提交。请看最新影响后重新提交。</Notice>}
     {previous && ready && <Notice tone="warn" title="最新影响和上次不同">
       {changedText(previous, ready)}理由已清空，核对后重新填写。
     </Notice>}

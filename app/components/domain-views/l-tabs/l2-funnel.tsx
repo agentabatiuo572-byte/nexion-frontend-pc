@@ -707,15 +707,15 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   if (!detailedAttempt && liveStages.length) return page(<LiveStagesView stages={liveStages} reason={str(rec(data).reason)} />);
   if ((detailedAttempt && !strictDetailed) || invalidCoverage) return page(<>
     <Conclusion state="unknown">用户转化：统计数据暂不可用</Conclusion>
-    <BlockState state="error" title="收到的转化、留存或对比数据不完整，已停止显示" detail="页面不显示不可靠的数字，也不能导出。请把这页的情况告诉技术同事。" />
+    <BlockState state="error" title="收到的转化、留存或对比数据不完整，已停止显示" detail="页面不显示不可靠的数字，也不能导出。请联系值班人员。" />
   </>);
   if (!FUNNEL.length || !FUNNEL_EXT.length || !COHORTS.length) return page(<>
-    <Conclusion state="unknown">{ctx.biLoading ? "用户转化：正在加载" : ctx.biError ? "用户转化：读取失败，暂时无法判断" : "用户转化：没有读到数据"}</Conclusion>
+    <Conclusion state="unknown">{ctx.biLoading ? "用户转化：正在加载" : ctx.biError ? "用户转化：加载失败，暂时无法判断" : "用户转化：没有读到数据"}</Conclusion>
     {ctx.biLoading
       ? <BlockState state="loading" title="正在加载这批用户的转化…" />
       : ctx.biError
-        ? <BlockState state="error" title="转化数据加载失败，不显示旧数据" detail={`${ctx.biError} 请先重新加载；还是失败的话，请把错误信息发给技术同事。`} onRetry={() => void ctx.reloadBi?.()} />
-        : <BlockState state="empty" title="这次没有读到转化数据" detail="请重新加载；仍然没有，请把情况告诉技术同事。" onRetry={() => void ctx.reloadBi?.()} />}
+        ? <BlockState state="error" title="转化数据加载失败，不显示旧数据" detail={`${ctx.biError} 请先重新加载；还是失败的话，请联系值班人员。`} onRetry={() => void ctx.reloadBi?.()} />
+        : <BlockState state="empty" title="这次没有读到转化数据" detail="请重新加载；仍然没有，请联系值班人员。" onRetry={() => void ctx.reloadBi?.()} />}
   </>);
 
   const safeStage = Math.min(selStage, FUNNEL.length - 1);
