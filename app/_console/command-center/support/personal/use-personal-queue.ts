@@ -1,8 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
 import { todoReasons } from "@/app/components/domain-views/m-tabs/m1-todo-list";
-import { watchSupportTodo } from "@/app/components/shell/use-service-badges";
 import { businessClock, businessListTime, parseBusinessTime } from "@/lib/admin/business-time";
 import { readInboxPreviews } from "@/lib/admin/m-client";
 import { supportClient, type SupportCustomer } from "@/lib/admin/m-support-client";
@@ -51,7 +49,8 @@ function useRecent(scope: SupportHomeScope, inbox: Inbox): PersonalRecentSession
     signal => readInboxPreviews(ids, signal));
   if (!index) return null;
   const href = supportHomeSessionHref(scope.state, scope.reach, { tab: "inbox" });
-  return { status: index.status, errorDetail: index.errorDetail, retrying: index.retrying, onRetry: index.onRetry,
+  return { status: index.data ? "ready" : index.status, errorDetail: index.errorDetail, retrying: index.retrying, onRetry: index.onRetry,
+    staleMessage: inbox?.staleMessage,
     readAt: index.readAt ? businessClock(index.readAt) : undefined, viewAllLink: href ? { href, label: "查看会话" } : undefined,
     items: rows.map(row => {
       const text = texts.data?.find(item => item.id === row.previewId && item.conversationNo === row.id && item.version === row.version);
@@ -91,8 +90,7 @@ export function usePersonalQueue(scope: SupportHomeScope, home: SupportHomeEntry
       const page = await readQueue(scope, filter, signal);
       const added = previous ? page.rows.filter(row => !previous.page.rows.some(old => old.customerId === row.customerId)).map(row => row.customerId) : [];
       return { page, added };
-    }, true);
-  useEffect(() => { if (key) return watchSupportTodo(sessionKey, todo.onRetry); }, [key, sessionKey, todo.onRetry]);
+    }, sessionKey);
   const data = todo.data?.page;
   const inbox = useSupportInbox(scope, { publishInbox: home.publishInbox, includeMessageKinds: true,
     focus: data?.rows[0], retryFailedTodo: todo.errorDetail ? todo.onRetry : undefined });
@@ -112,13 +110,13 @@ export function usePersonalQueue(scope: SupportHomeScope, home: SupportHomeEntry
     wideWait: rows.some(row => typeof row.waitText !== "string" && row.waitText.short.length > 4),
     viewAllLink: href ? { href, label: "查看全部待办" } : undefined,
     dormantAction: dormant ? { href: dormant, label: "去联系沉睡客户" } : undefined,
-    waitLane: inbox?.index.errorDetail ? null : inbox?.waitLane,
+    waitLane: inbox?.waitLane,
     alertSettings: inbox && { soundEnabled: prefs.sound, desktopEnabled: prefs.desktop,
       onToggleSound: () => setSupportAlertPrefs({ ...prefs, sound: !prefs.sound }),
       onToggleDesktop: () => setSupportAlertPrefs({ ...prefs, desktop: !prefs.desktop }),
       desktopHint: desktopPermission() === "denied" ? "浏览器未允许桌面通知" : desktopPermission() === "unsupported" ? "当前浏览器不支持桌面通知" : undefined },
     reconnectNotice: home.connection?.notice,
-    timeoutPolicyError: failed && { message: "超时策略加载失败", onRetry: failed.onRetry, retrying: failed.retrying },
+    timeoutPolicyError: failed && { message: inbox?.staleMessage ?? "超时策略加载失败", onRetry: failed.onRetry, retrying: failed.retrying },
     staleNotice: todo.errorDetail && readAt ? { readAt, onRetry: todo.onRetry, retrying: todo.retrying } : null,
     errorDetail: todo.errorDetail, onRetry: todo.onRetry, retrying: todo.retrying,
   };

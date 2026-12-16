@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { watchSupportTodo } from "@/app/components/shell/use-service-badges";
 import { businessClock } from "@/lib/admin/business-time";
 import { supportClient } from "@/lib/admin/m-support-client";
 import { supportContractMalformed } from "@/lib/admin/m-support-read-contract";
@@ -33,10 +32,7 @@ function useFollow(scope: SupportHomeScope) {
       supportContractMalformed("home.todo");
     }
     return { count: customers.total, asOf: customers.evaluatedAt, noCycle: overview.counts.dueMaintenanceCustomers === null };
-  }, true);
-  useEffect(() => {
-    if (key) return watchSupportTodo(scope.sessionKey, follow.onRetry);
-  }, [key, scope.sessionKey, follow.onRetry]);
+  }, scope.sessionKey);
   const timeLabel = useHomeAsOf(follow.data?.asOf);
   return { ...follow, timeLabel };
 }

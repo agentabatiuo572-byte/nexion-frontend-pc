@@ -105,7 +105,8 @@ export function usePersonalBoards(scope: SupportHomeScope) {
   const first = useSupportRead(key && `${key}|${month}`, refreshKey, signal => readBoard(adminId!, { board: "firstPayment", month }, signal));
   const customers = useSupportRead(key, refreshKey, signal => readBoard(adminId!, { board: "customers" }, signal));
   const other = useSupportRead(key && period !== "thisMonth" ? `${key}|${zone}|${period}` : null, refreshKey,
-    signal => readPerformance(adminId!, period, zone, AbortSignal.any([signal, AbortSignal.timeout(3000)])));
+    signal => readPerformance(adminId!, period, zone, period === "today" || period === "week"
+      ? AbortSignal.any([signal, AbortSignal.timeout(3000)]) : signal));
   if (!key) return null;
 
   const leaderboardLink = (read: PerformanceRead) => {

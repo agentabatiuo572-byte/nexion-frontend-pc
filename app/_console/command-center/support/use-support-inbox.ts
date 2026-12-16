@@ -2,7 +2,6 @@
 
 import { useEffect } from "react";
 import type { SessionConvo } from "@/app/components/domain-views/m-tabs/data";
-import { watchSupportTodo } from "@/app/components/shell/use-service-badges";
 import { businessClock } from "@/lib/admin/business-time";
 import { replyTimeout } from "@/lib/admin/customer-conversations";
 import { fetchInbox, fetchMConversationTimeoutPolicy, readInboxPreviews, type ConversationTimeoutPolicy } from "@/lib/admin/m-client";
@@ -91,13 +90,10 @@ export function useSupportInbox(scope: SupportHomeScope, options: InboxOptions =
           || (row.pendingReplyCount > 0 && !Number.isFinite(row.pendingReplySince))) supportContractMalformed("home.inbox");
     }
     return snapshot;
-  }, true);
+  }, sessionKey);
   const thresholds = useSupportRead(key, refreshKey, fetchMConversationTimeoutPolicy);
   const { onRetry, readAt, data, errorDetail } = index;
   const { publishInbox, memberIds, focus, alertMinutes } = options;
-  useEffect(() => {
-    if (key) return watchSupportTodo(sessionKey, onRetry);
-  }, [key, sessionKey, onRetry]);
   useEffect(() => {
     if (data && readAt && !errorDetail) publishInbox?.({ records: data.records, readAt });
   }, [data, readAt, publishInbox, errorDetail]);

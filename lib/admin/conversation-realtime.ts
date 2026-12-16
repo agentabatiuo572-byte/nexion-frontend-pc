@@ -7,6 +7,7 @@ export interface RealtimeSocket {
 export interface RealtimeEnvelope { code:number; message?:string; data:unknown }
 export interface RealtimePresence { conversationNo:string; online:boolean; typing:boolean; expiresIn?:number }
 interface Options {
+  fallbackPolling?:boolean;
   url:string; ticket:(signal:AbortSignal)=>Promise<{ticket:string}>; socket:(url:string)=>RealtimeSocket;
   reconcile:(signal:AbortSignal)=>Promise<void>; onEvent?:(no:string,signal:AbortSignal)=>Promise<true|void>;
   state?:(ready:boolean,terminal:boolean,reason:string|undefined,reconnecting:boolean)=>void;
@@ -165,6 +166,7 @@ export class ConversationRealtime {
     },15000);
   }
   private poll(lifecycle:number){
+    if(this.options.fallbackPolling===false)return;
     this.pollTimer=setTimeout(async()=>{
       if(this.stopped||this.terminal||lifecycle!==this.lifecycle)return;
       if(!this.ready&&!this.authenticated){

@@ -136,7 +136,7 @@ function DualOverview({ home, managed }: ManagedProps) {
   return <>
     <ManagedGroups home={home} managed={managed} profileLoading={account.loading} />
     <SupportCardsSection cards={[
-      <div key="profile" id="sh-my-card" tabIndex={-1}>
+      <div key="profile" tabIndex={-1}>
         <PersonalProfileCard key={account.avatarVersion} {...account.profile} layout="strip" />
         {account.profile.errorMessage && <SupportInlineNote tone="danger" message={account.profile.errorMessage} />}
       </div>,
