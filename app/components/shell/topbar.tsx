@@ -245,6 +245,13 @@ function SearchBox({ domains, showHome }: { domains: NavDomain[]; showHome: bool
 // 未读来自客服页已加载的会话（不在客服页时不显示）；待办来自 M1 TODO 分页的服务端 total，按客户去重。
 function SupportInboxPill({ pending, sessionsReachable }: { pending: SupportPendingCount; sessionsReachable: boolean }) {
   const unread = useSupportUnreadTotal();
+  const openOverview = () => {
+    const { authEpoch, session } = useAdminAuth.getState();
+    if (!session?.supportReadModes?.includes("ALL")) return;
+    void import("../domain-views/m-tabs/m1-analytics-workbench")
+      .then(module => module.beginOverviewOpening(authEpoch))
+      .catch(error => console.warn("M1 entry will load on arrival", error));
+  };
   return (
     <span className="admin-topbar-support rd-top-item relative inline-flex items-center gap-2">
       {sessionsReachable && <Link href="/service/sessions" prefetch={true} title="专属会话 · 未读消息" aria-label={unread > 0 ? `专属会话，${unread} 条未读` : "专属会话"} className="rd-top-link inline-flex items-center gap-1.5">
@@ -253,7 +260,7 @@ function SupportInboxPill({ pending, sessionsReachable }: { pending: SupportPend
         {unread > 0 && <span className="admin-topbar-support-count rd-top-count font-mono-tabular inline-flex items-center justify-center">{unread}</span>}
       </Link>}
       {pending ? (
-        <Link href="/service/overview" prefetch={true} title="待办客户：待回复、待首次联系、待维护" aria-label={pending === "—" ? undefined : `${pending} 位待办客户`} className="rd-top-link hidden md:inline-flex items-center gap-1">
+        <Link href="/service/overview" prefetch={true} onNavigate={openOverview} title="待办客户：待回复、待首次联系、待维护" aria-label={pending === "—" ? undefined : `${pending} 位待办客户`} className="rd-top-link hidden md:inline-flex items-center gap-1">
           待办 <span className="rd-top-count font-mono-tabular" data-unknown={pending === "—" ? "" : undefined}>{pending}</span>
         </Link>
       ) : null}

@@ -1069,6 +1069,52 @@ function SessionBusyDialog({ customer, hold, onRead, onClose }: { customer: stri
 let overviewCalendar: { epoch: number; adminId: number; months: readonly SupportAnalyticsMonth[] } | undefined;
 type EntryPeriod = { query: string; controller: AbortController; read: Promise<PromiseSettledResult<SupportAnalyticsResponse>[]> };
 
+function readEntryPeriod(month: string, months: readonly SupportAnalyticsMonth[], parent: AbortSignal): EntryPeriod {
+  const query = analyticsWireQuery({ ...initialAnalyticsQuery("ALL", month), basis: "PERIOD_EVENT" }, months);
+  const controller = new AbortController();
+  const signal = AbortSignal.any([parent, controller.signal]);
+  return { query: JSON.stringify(query), controller, read: Promise.allSettled([analytics.query({ ...query, signal })]) };
+}
+
+type OverviewOpening = {
+  epoch: number; adminId: number; controller: AbortController;
+  calendar: Promise<PromiseSettledResult<Awaited<ReturnType<typeof analytics.months>>>[]>;
+  scope: Promise<PromiseSettledResult<SupportAnalyticsResponse>[]>;
+  period?: EntryPeriod;
+};
+let opening: OverviewOpening | undefined;
+
+// A single toolbar navigation owns these reads. Do not keep results for subsequent visits.
+export function beginOverviewOpening(epoch: number) {
+  const { session, authEpoch, isAuthenticated } = useAdminAuth.getState();
+  if (!isAuthenticated || epoch !== authEpoch || !session?.supportReadModes?.includes("ALL")
+    || location.pathname === "/service/overview" || (overviewCalendar?.epoch === epoch && overviewCalendar.adminId === session.adminId)) return;
+  opening?.controller.abort();
+  const controller = new AbortController();
+  const { signal } = controller;
+  const query = analyticsWireQuery(initialAnalyticsQuery("ALL"), []);
+  const entry: OverviewOpening = {
+    epoch, adminId: session.adminId, controller,
+    calendar: Promise.allSettled([analytics.months(signal)]),
+    scope: Promise.allSettled([analytics.query({ ...query, signal })]),
+  };
+  opening = entry;
+  const discard = () => {
+    if (opening !== entry) return;
+    opening = undefined;
+    controller.abort();
+  };
+  window.addEventListener("click", discard, { capture: true, once: true, signal });
+  window.addEventListener("support-scope-invalidated", discard, { once: true, signal });
+  window.setTimeout(discard, 2000);
+  void entry.calendar.then(([result]) => {
+    if (opening !== entry || result.status !== "fulfilled" || result.value.generation !== "READY") return;
+    if (useAdminAuth.getState().authEpoch !== epoch) return discard();
+    const month = analyticsBusinessMonth();
+    if (result.value.months.some(row => row.month === month)) entry.period = readEntryPeriod(month, result.value.months, signal);
+  });
+}
+
 export function M1AnalyticsWorkbench(props: { permission: Permission; ctx: MCtx }) {
   const session = useAdminAuth(state => state.session), epoch = useAdminAuth(state => state.authEpoch);
   return <ResolvedAnalyticsWorkbench key={adminShellSessionKey(session, epoch)} {...props} />;
@@ -1339,28 +1385,34 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     const controller = new AbortController(); scopeControllerRef.current = controller; entryStatistics.current = null; if (!targetedRefresh.current) setScope(null); targetedRefresh.current = false; setScopeError(""); setScopeDenied(false); setData(null); setProfileId(null);
     const params = new URLSearchParams(window.location.search);
     const entryMonth = params.get("month") ?? analyticsBusinessMonth();
+    const early = opening && !scopeRetry && !window.location.search && !managementReturnQuery.current && readModes?.includes("ALL")
+      && opening.adminId === adminId && opening.epoch === useAdminAuth.getState().authEpoch ? opening : undefined;
+    if (opening && opening !== early) opening.controller.abort();
+    opening = undefined;
+    if (early) controller.signal.addEventListener("abort", () => early.controller.abort(), { once: true });
     const overviewTab = entryReadMode === "ALL" && params.get("view") === "data"
       && params.get("dataset") === "OVERVIEW" && params.get("basis") === "PERIOD_EVENT"
       && params.get("currency") === "USDT" && !params.has("groupId") && !params.has("agentId")
       && params.getAll("month").length === 1;
     entryCalendar.current = !scopeRetry && (!window.location.search || overviewTab) && !managementReturnQuery.current
       && readModes?.length && (entryReadMode === "ALL" || entryReadMode === "PERSONAL")
-      ? Promise.allSettled([analytics.months(controller.signal)]) : null;
-    let period: EntryPeriod | undefined;
+      ? early?.calendar ?? Promise.allSettled([analytics.months(controller.signal)]) : null;
+    let period = early?.period;
     if (entryCalendar.current && readModes?.includes("ALL") && overviewCalendar
       && overviewCalendar.adminId === adminId && overviewCalendar.epoch === useAdminAuth.getState().authEpoch
       && overviewCalendar.months.some(row => row.month === entryMonth)) {
-      const query = analyticsWireQuery({ ...initialAnalyticsQuery("ALL", entryMonth), basis: "PERIOD_EVENT" }, overviewCalendar.months);
-      const periodController = new AbortController();
-      const signal = AbortSignal.any([controller.signal, periodController.signal]);
-      period = { query: JSON.stringify(query), controller: periodController, read: Promise.allSettled([analytics.query({ ...query, signal })]) };
+      period = readEntryPeriod(entryMonth, overviewCalendar.months, controller.signal);
     }
     (async () => {
       const agentId = analyticsEntryAgent(window.location.search);
       let query = analyticsWireQuery(initialAnalyticsQuery(entryReadMode), []);
       let next: SupportAnalyticsResponse;
       try {
-        next = await analytics.query({ ...query, signal: controller.signal });
+        if (early) {
+          const [result] = await early.scope;
+          if (result.status === "rejected") throw result.reason;
+          next = result.value;
+        } else next = await analytics.query({ ...query, signal: controller.signal });
       } catch (cause) {
         // A stale seat/supervisor hint can request a projection no longer allowed to this operator.
         if (controller.signal.aborted || query.view === "OVERVIEW" || !(cause instanceof SupportClientError) || cause.status !== 403) throw cause;
