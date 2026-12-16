@@ -2269,7 +2269,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
             {/* 两件事各一行，520 宽的框里一句话折行会剩下「出过。」这类孤字。 */}
             <Fact k="导出内容">
               {exportFile}
-              {exportAdvisorColumns && <><br />专属客服昵称和账号各一列</>}
+              {exportAdvisorColumns && <><br />{exportAdvisorAliasColumn ? "专属客服昵称、花名和账号各一列" : "专属客服昵称和账号各一列"}</>}
               <br />{exportPhoneMasked ? "手机号只显示脱敏号" : "手机号是完整号码"}
             </Fact>
             <Fact k="去向">浏览器直接下载</Fact>
