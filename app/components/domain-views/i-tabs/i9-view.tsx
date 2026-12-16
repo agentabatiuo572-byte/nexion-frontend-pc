@@ -48,6 +48,7 @@ import {
   formatI9ShortDateTime,
   isI9TemplateContentEmpty,
   type I9EditorState,
+  type I9EditorProps,
 } from "./i9-editor";
 import "./i9.css";
 
@@ -83,6 +84,7 @@ export interface I9ConfirmState {
   initialReason?: string;
   /** 理由本身被拒时的就地报错（显示在理由框下，改写后自动消除）。 */
   reasonError?: string | null;
+  validateReason?: (reason: string) => string | undefined;
   /** 与 reasonError 绑定的被拒原文；运营改写后不再报错。 */
   rejectedReason?: string;
   /** 阻止提交的顶部橙黄提示（如策略/前置门禁）。 */
@@ -151,6 +153,7 @@ export interface I9ViewProps {
   timeZoneLabel?: string;
   /** 有快照时刷新失败的提示语；非空即锁定全部开关与编辑按钮。 */
   staleReason?: string | null;
+  staleKeys?: readonly NoticeEventKey[];
   /** 已保存成功但随后列表重读失败；非空即锁定全部开关与编辑按钮。 */
   savedStale?: I9SavedStaleState | null;
   canWrite: boolean;
@@ -182,7 +185,8 @@ export interface I9ViewProps {
   onToggleTemplate: (eventKey: NoticeEventKey, nextEnabled: boolean) => void;
   onCloseEditor: () => void;
   onNavigateTemplate?: (eventKey: NoticeEventKey) => void;
-  onDraftChange: (next: NoticeDraft, meta?: { validDaysInput?: string }) => void;
+  onDraftChange: I9EditorProps["onDraftChange"];
+  onFieldBlur?: I9EditorProps["onFieldBlur"];
   onPreviewLanguageChange?: (lang: NoticeLanguage) => void;
   onRequestSave: () => void;
   onConfirmSubmit?: (reason: string) => void | Promise<void>;
@@ -272,7 +276,7 @@ function formatTargetSummary(
   return draft.imLink ? `顾问 IM（兜底 ${toolLabel}）` : `顾问 IM（兜底 ${toolLabel}，未填链接）`;
 }
 
-function buildSaveDiffRows(
+export function buildSaveDiffRows(
   baseline: NoticeTemplate,
   nextDraft: NoticeDraft,
   pages: readonly { value: string; label: string }[],
@@ -569,7 +573,7 @@ function TemplateMatrixPanel({
   pages: readonly { value: string; label: string }[];
   unavailablePageLabels?: Readonly<Record<string, string>>;
   canWrite: boolean;
-  listLocked: boolean;
+  listLocked: (key: NoticeEventKey) => boolean;
   pendingByEvent: ReadonlyMap<NoticeEventKey, I9PendingRecord>;
   selectedEventKey: NoticeEventKey | null;
   zoneLabel: string;
@@ -622,7 +626,7 @@ function TemplateMatrixPanel({
                 const selected = selectedEventKey === t.eventKey;
 
                 let switchDisabledReason: string | undefined;
-                if (listLocked) switchDisabledReason = "先刷新，加载到最新内容再操作";
+                if (listLocked(t.eventKey)) switchDisabledReason = "先刷新，加载到最新内容再操作";
                 else if (pending) switchDisabledReason = "结果确认前不能操作";
                 else if (!t.enabled && empty) switchDisabledReason = "先填齐必填内容再启用";
 
@@ -850,7 +854,7 @@ function TemplateMatrixPanel({
                 const pending = pendingByEvent.get(t.eventKey);
                 let editDisabledReason: string | undefined;
                 if (canWrite) {
-                  if (listLocked) editDisabledReason = "先刷新，加载到最新内容再操作";
+                  if (listLocked(t.eventKey)) editDisabledReason = "先刷新，加载到最新内容再操作";
                   else if (pending) editDisabledReason = "结果确认前不能编辑";
                 }
                 return (
@@ -890,6 +894,7 @@ export function I9View({
   loadedAtText = null,
   timeZoneLabel,
   staleReason = null,
+  staleKeys = [],
   savedStale = null,
   canWrite,
   canViewServiceRoster = false,
@@ -911,6 +916,7 @@ export function I9View({
   onCloseEditor,
   onNavigateTemplate,
   onDraftChange,
+  onFieldBlur,
   onPreviewLanguageChange,
   onRequestSave,
   onConfirmSubmit,
@@ -927,7 +933,7 @@ export function I9View({
   onReleasePending,
 }: I9ViewProps) {
   const zoneLabel = timeZoneLabel ?? businessZone().label;
-  const listLocked = Boolean(savedStale || staleReason);
+  const listLocked = (key: NoticeEventKey) => Boolean(refreshing || savedStale || staleReason || staleKeys.includes(key));
 
   const templateMap = useMemo(() => {
     const map = new Map<NoticeEventKey, NoticeTemplate>();
@@ -1271,10 +1277,11 @@ export function I9View({
           serviceRosterHref={serviceRosterHref}
           onOpenServiceRoster={onOpenServiceRoster}
           timeZoneLabel={zoneLabel}
-          keepOnControls={hasModalAboveEditor}
+          keepOnControls={hasModalAboveEditor || editor.dirty}
           onClose={onCloseEditor}
           onNavigateTemplate={onNavigateTemplate}
           onDraftChange={onDraftChange}
+          onFieldBlur={onFieldBlur}
           onPreviewLanguageChange={onPreviewLanguageChange}
           onRequestSave={onRequestSave}
           previewTheme={previewTheme}
@@ -1369,11 +1376,11 @@ export function I9View({
           initialReason={confirm.initialReason}
           blockedReason={confirm.blockedReason ?? undefined}
           validateReason={(reason) => {
-            if (reason.trim().length > 200) return "操作理由不能超过 200 个字符。";
-            if (confirm.reasonError && reason === (confirm.rejectedReason ?? confirm.initialReason ?? "")) {
+            if (confirm.reasonError && reason.trim() === (confirm.rejectedReason ?? confirm.initialReason ?? "")) {
               return confirm.reasonError;
             }
-            return undefined;
+            if (confirm.validateReason) return confirm.validateReason(reason);
+            if (reason.trim().length > 200) return "操作理由不能超过 200 个字符。";
           }}
           inputScope={confirm.scopeKey ?? `${confirm.kind}:${confirm.eventKey}:${confirm.template.version}`}
           onConfirm={(reason) => onConfirmSubmit?.(reason)}

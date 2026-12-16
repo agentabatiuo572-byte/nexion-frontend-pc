@@ -2695,11 +2695,11 @@
       "domain": "I",
       "object": "重要消息弹窗模板(I9)",
       "action": "整套保存、启用、停用；查无原操作后按原内容重试",
-      "status": "pending",
+      "status": "built",
       "view": "i-tabs/i9-important-notices.tsx",
       "batch": "B303",
       "restActions": ["saveNoticeTemplate", "replayNoticeCommand"],
-      "note": "客户端已接整套 PUT、版本核对和原操作回执。待页面容器挂载并接入保存、查询和重试。"
+      "note": "整套 PUT 带版本和理由，成功后读回；版本冲突由操作者刷新核对。结果未知锁定本套，先查本人回执，明确查无且未过 24 小时才可原样重试。"
     },
     {
       "id": "OPS-I-13",

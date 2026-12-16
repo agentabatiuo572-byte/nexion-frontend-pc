@@ -430,6 +430,7 @@ export interface I9EditorProps {
   onClose: () => void;
   onNavigateTemplate?: (eventKey: NoticeEventKey) => void;
   onDraftChange: (next: NoticeDraft, meta?: { validDaysInput?: string }) => void;
+  onFieldBlur?: (path: NoticeFieldPath) => void;
   onPreviewLanguageChange?: (lang: NoticeLanguage) => void;
   onRequestSave: () => void;
   previewTheme?: "light" | "dark";
@@ -450,6 +451,7 @@ export function I9Editor({
   onClose,
   onNavigateTemplate,
   onDraftChange,
+  onFieldBlur,
   onPreviewLanguageChange,
   onRequestSave,
   previewTheme,
@@ -547,7 +549,7 @@ export function I9Editor({
 
   const pageError =
     fieldErrors.pageRoute
-    ?? (effectiveTarget === "PAGE" && draft.pageRoute && !selectedPageExists
+    ?? (!onFieldBlur && effectiveTarget === "PAGE" && draft.pageRoute && !selectedPageExists
       ? unavailablePageLabel
         ? `「${unavailablePageLabel}」已不可选，换一个页面或改去向`
         : "原页面已不可选，换一个页面或改去向"
@@ -638,6 +640,7 @@ export function I9Editor({
         <Button
           variant="primary"
           disabledReason={effectiveSaveBlocked}
+          onBlockedClick={busy ? undefined : onRequestSave}
           loading={busy}
           onClick={onRequestSave}
         >
@@ -744,7 +747,7 @@ export function I9Editor({
                       const limit = noticeTextLimit(field, lang);
                       const cellLabel = `${I9_LANG_LABELS[lang]}${I9_FIELD_LABELS[field]}`;
                       return (
-                        <div key={path} className="i9-tg-cell">
+                        <div key={path} className="i9-tg-cell" onBlur={() => onFieldBlur?.(path)}>
                           {readOnly ? (
                             <div
                               className="i9-ro-txt"
@@ -801,7 +804,7 @@ export function I9Editor({
 
           {/* 按钮去向 */}
           <section className="i9-fs" aria-label="按钮去向">
-            <div className="i9-tgt-row">
+            <div className="i9-tgt-row" onBlur={() => onFieldBlur?.("targetType")}>
               <h3 className="i9-fs-h">按钮去向</h3>
               {isFunds ? (
                 <div className="i9-fixed">
@@ -866,7 +869,7 @@ export function I9Editor({
                     兜底 IM
                     {!readOnly && <i className="i9-req" aria-label="必填">*</i>}
                   </div>
-                  <div className="i9-fb-tool">
+                  <div className="i9-fb-tool" onBlur={() => onFieldBlur?.("imTool")}>
                     <Select
                       aria-label="兜底 IM 工具"
                       value={draft.imTool ?? ""}
@@ -891,6 +894,7 @@ export function I9Editor({
                     ) : (
                       <Input
                         aria-label="兜底 IM 链接"
+                        onBlur={() => onFieldBlur?.("imLink")}
                         value={draft.imLink ?? ""}
                         disabled={inputsReadOnly || !draft.imTool}
                         aria-invalid={fieldErrors.imLink ? true : undefined}
@@ -924,7 +928,7 @@ export function I9Editor({
                   站内页面
                   {!readOnly && <i className="i9-req" aria-label="必填">*</i>}
                 </div>
-                <div className="i9-fb-page">
+                <div className="i9-fb-page" onBlur={() => onFieldBlur?.("pageRoute")}>
                   <Select
                     aria-label="站内页面"
                     value={draft.pageRoute ?? ""}
@@ -966,6 +970,7 @@ export function I9Editor({
               ) : (
                 <NumberInput
                   aria-label="自动弹出有效天数"
+                  onBlur={() => onFieldBlur?.("validDays")}
                   unit="天"
                   min={1}
                   max={30}

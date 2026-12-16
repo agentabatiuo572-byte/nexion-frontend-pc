@@ -3,7 +3,7 @@
 /**
  * 重要消息弹窗（I9）开发预览宿主：
  * 用样例状态驱动真实 <I9View /> 组件（45 个设计稿状态 + 3 个补全状态 = 48 态，浅/深双主题）。
- * 仅在此开发入口拦截 OperationConfirmModal 的 /api/admin/platform/audit/reason-policy 请求，不改动生产组件。
+ * 仅在此开发入口拦截 OperationConfirmModal 的理由规则读取（fetchA2ReasonPolicy），不改动生产组件。
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
