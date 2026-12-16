@@ -213,7 +213,7 @@ function getPlaceholders(
     };
   }
 
-  if (eventKey === "FIRST_PURCHASE" && targetType === "PAGE") {
+  if (eventKey === "FIRST_PURCHASE") {
     return {
       zh: {
         title: "例如：首次购买成功",
@@ -239,7 +239,7 @@ function getPlaceholders(
     };
   }
 
-  if (eventKey === "FIRST_WITHDRAWAL" || targetType === "SUPPORT_CHAT") {
+  if (eventKey === "FIRST_WITHDRAWAL") {
     return {
       zh: {
         title: "例如：首次提现已到账",
@@ -265,27 +265,29 @@ function getPlaceholders(
     };
   }
 
+  const level = eventKey.replace("VRANK_", "");
+  const byAdvisor = targetType === "IM";
   return {
     zh: {
-      title: "例如：恭喜成为 V1 用户",
-      reward: "例如：V1 升级礼包",
-      body: "例如：请联系你的专属顾问，领取 V1 升级奖励。",
-      note: "例如：顾问还能帮你解决设备离线、账单和资金等问题。",
-      buttonLabel: "例如：联系专属顾问",
+      title: `例如：恭喜成为 ${level} 用户`,
+      reward: `例如：${level} 升级礼包`,
+      body: byAdvisor ? `例如：请联系你的专属顾问，领取 ${level} 升级奖励。` : `例如：你已经升到 ${level}。`,
+      note: byAdvisor ? "例如：顾问还能帮你解决设备离线、账单和资金等问题。" : "例如：有问题可以随时联系客服。",
+      buttonLabel: byAdvisor ? "例如：联系专属顾问" : targetType === "PAGE" ? "例如：去看看" : "例如：联系专属客服",
     },
     en: {
-      title: "e.g. You've reached V1",
-      reward: "e.g. V1 upgrade gift pack",
-      body: "e.g. Contact your advisor to claim your reward.",
-      note: "e.g. Your advisor can also help with billing.",
-      buttonLabel: "e.g. Contact your advisor",
+      title: `e.g. You've reached ${level}`,
+      reward: `e.g. ${level} upgrade gift pack`,
+      body: byAdvisor ? "e.g. Contact your advisor to claim your reward." : `e.g. You are now ${level}.`,
+      note: byAdvisor ? "e.g. Your advisor can also help with billing." : "e.g. Contact support any time.",
+      buttonLabel: byAdvisor ? "e.g. Contact your advisor" : targetType === "PAGE" ? "e.g. Take a look" : "e.g. Contact support",
     },
     vi: {
-      title: "VD: Chúc mừng bạn đã đạt V1",
-      reward: "VD: Gói quà nâng cấp V1",
-      body: "VD: Liên hệ cố vấn để nhận thưởng.",
-      note: "VD: Cố vấn cũng hỗ trợ về hóa đơn.",
-      buttonLabel: "VD: Liên hệ cố vấn",
+      title: `VD: Chúc mừng bạn đã đạt ${level}`,
+      reward: `VD: Gói quà nâng cấp ${level}`,
+      body: byAdvisor ? "VD: Liên hệ cố vấn để nhận thưởng." : `VD: Bạn đã lên ${level}.`,
+      note: byAdvisor ? "VD: Cố vấn cũng hỗ trợ về hóa đơn." : "VD: Liên hệ hỗ trợ bất cứ lúc nào.",
+      buttonLabel: byAdvisor ? "VD: Liên hệ cố vấn" : targetType === "PAGE" ? "VD: Xem ngay" : "VD: Liên hệ hỗ trợ",
     },
   };
 }
@@ -574,9 +576,9 @@ export function I9Editor({
     <div className="i9-pop-content">
       <b className="i9-pop-title">弹窗文字的规则</b>
       <ul>
-        <li>字数按 UTF-16 算，一个表情算 2 个字符。</li>
+        <li>汉字、字母、数字、空格都算 1 个字符，一个表情算 2 个。</li>
         <li>标题、正文、说明不能换行，粘贴进来的换行会变成空格。</li>
-        <li>英文和越南语里不能有中文字；不能用变量，比如 {"{level}"}。</li>
+        <li>英文和越南语里不能有中文字；不能写 {"{level}"} 这种花括号内容，系统不会替换。</li>
         <li>英文总是必填；中文、越南语是否必填，在「系统配置 › 应用体验配置 › 界面语言」里设。</li>
         <li>选填的语言整份可以不填，填了就要填齐标题、正文和按钮文字；整份不填时用户看到英文。</li>
       </ul>
@@ -679,7 +681,7 @@ export function I9Editor({
             {modifier ? (
               <>
                 {modifier.primary}
-                {modifier.account && <span className="i9-acct">{modifier.account}</span>}
+                {modifier.account && <span className="i9-acct" title={modifier.account}>{modifier.account}</span>}
                 {modTime ? ` ${modTime}（${zoneLabel}）` : ""}
               </>
             ) : (

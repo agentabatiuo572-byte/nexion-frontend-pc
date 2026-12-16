@@ -6,6 +6,7 @@
  * 离开保护、版本冲突两步核对，以及加载、空读、错误、刷新失败、无权限态。
  */
 import { useMemo, type ReactNode } from "react";
+import Link from "next/link";
 import { AlertTriangle, Award, Eye, Gift, History, Info, Lock, Pencil, RefreshCw, Wallet } from "lucide-react";
 import {
   BlockState,
@@ -665,12 +666,13 @@ function TemplateMatrixPanel({
                     {t.enabled ? (
                       <div className="i9-lt-st" data-st="on">
                         <span className="i9-pill-dot" />
-                        <span>已启用{enabledDay ? ` · ${enabledDay} 起` : ""}</span>
+                        <span>已启用{enabledDay ? " ·" : ""}</span>
+                        {enabledDay && <span>{enabledDay} 起</span>}
                       </div>
                     ) : empty ? (
-                      <div className="i9-lt-st" data-st="empty">已停用 · 文字未填</div>
+                      <div className="i9-lt-st" data-st="empty"><span>已停用 ·</span><span>文字未填</span></div>
                     ) : isFactoryFunds ? (
-                      <div className="i9-lt-st" data-st="off">已停用 · 默认文案</div>
+                      <div className="i9-lt-st" data-st="off"><span>已停用 ·</span><span>默认文案</span></div>
                     ) : (
                       <div className="i9-lt-st" data-st="off">已停用</div>
                     )}
@@ -712,7 +714,7 @@ function TemplateMatrixPanel({
                           <>
                             <b>顾问 IM</b>
                             {t.imTool && t.imLink?.trim() ? (
-                              <span>兜底 {I9_IM_TOOL_META[t.imTool].label}</span>
+                              <span title={`兜底 ${I9_IM_TOOL_META[t.imTool].label}`}>兜底 {I9_IM_TOOL_META[t.imTool].label}</span>
                             ) : (
                               <span data-tone="warn">兜底 IM 未填</span>
                             )}
@@ -723,7 +725,7 @@ function TemplateMatrixPanel({
                             return (
                               <>
                                 <b>站内页面</b>
-                                <span data-tone={p.missing ? "warn" : undefined}>{p.label}</span>
+                                <span data-tone={p.missing ? "warn" : undefined} title={p.label}>{p.label}</span>
                               </>
                             );
                           })()
@@ -833,7 +835,7 @@ function TemplateMatrixPanel({
                           <>
                             <span className="i9-mod-n">
                               <span>{mod.primary}</span>
-                              {mod.account && <span className="i9-acct">{mod.account}</span>}
+                              {mod.account && <span className="i9-acct" title={mod.account}>{mod.account}</span>}
                             </span>
                             {modTime && <span className="i9-mod-t">{modTime}</span>}
                           </>
@@ -1023,6 +1025,7 @@ export function I9View({
   const headerReadOnly: ReactNode = !denied && overview && !canWrite
     ? (
       <span className="i9-ro-line">
+        <Eye size={14} aria-hidden />
         <b>只读</b>
         <span>修改需要「重要消息弹窗-修改」权限</span>
       </span>
@@ -1046,8 +1049,8 @@ export function I9View({
         <Panel>
           <BlockState
             state="denied"
-            title="没有查看权限"
-            detail="查看重要消息弹窗需要「重要消息弹窗-查看」权限，请联系超级管理员开通。"
+            title="没有这个页面的查看权限"
+            detail={<>你的账号没有开通「重要消息弹窗」，要用这页请联系超级管理员。 <Link className="rd-link" href="/" prefetch={false}>返回有权限的页面</Link></>}
           />
         </Panel>
       ) : loading && !overview ? (
@@ -1344,7 +1347,7 @@ export function I9View({
               <DiffList
                 named
                 rows={confirmDiffRows}
-                restTitle={`其余 ${confirmDiffRows.filter((r) => r.before === r.after).length} 项没改`}
+                restTitle="其余内容"
               />
             ) : confirm.kind === "enable" ? (
               <Facts>
@@ -1397,7 +1400,7 @@ export function I9View({
           footer={
             <>
               <Button onClick={() => onCloseOpenBlocked?.()}>取消</Button>
-              <Button variant="primary" onClick={() => onEditFromBlocked?.(openBlocked.eventKey)}>
+              <Button variant="primary" icon={<Pencil size={14} aria-hidden />} onClick={() => onEditFromBlocked?.(openBlocked.eventKey)}>
                 去编辑
               </Button>
             </>
@@ -1439,7 +1442,7 @@ export function I9View({
               <Button disabled={conflict.refreshing} onClick={() => onConflictStay?.()}>
                 先留在这里
               </Button>
-              <Button variant="primary" loading={conflict.refreshing} onClick={() => onConflictRefresh?.()}>
+              <Button variant="primary" icon={<RefreshCw size={14} aria-hidden />} loading={conflict.refreshing} onClick={() => onConflictRefresh?.()}>
                 刷新
               </Button>
             </>
