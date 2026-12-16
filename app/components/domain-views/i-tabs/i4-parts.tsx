@@ -174,6 +174,7 @@ export type SectionCardModel = {
   updatedAt?: string;
   /** 当前版本最后保存的人（系统迁移写「系统迁移」）。 */
   operator?: string;
+  operatorIdentity?: TrustSectionVersionView["operatorIdentity"];
   preview: TrustField[];
   blankedAll?: string;
   /** 内容块的标题：App 里 / 后台存的内容（公开时清空）/ 下架前的内容。 */

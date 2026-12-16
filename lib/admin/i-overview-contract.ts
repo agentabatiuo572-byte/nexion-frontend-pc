@@ -1,3 +1,4 @@
+import { parseAdminIdentity } from "./admin-identity";
 import { parseI6Overview } from "./i6-learning-contract";
 import { parseI4SectionVersion } from "./i4-trust-contract";
 
@@ -85,6 +86,7 @@ function validateI1(moduleId: IModuleId, value: Record<string, unknown>) {
     }
   }
   for (const version of records(moduleId, value.versions)) {
+    version.operatorIdentity = parseAdminIdentity(version.operatorIdentity);
     for (const key of ["copyKey", "version", "status"]) {
       if (typeof version[key] !== "string") fail(moduleId);
     }
@@ -309,7 +311,11 @@ function validateTrustDisclosure(moduleId: IModuleId, value: Record<string, unkn
       if (moduleId === "I5" && typeof version.languageScope !== "string") version.languageScope = "";
     }
   }
-  if (value.jurisdictionCatalog !== undefined) records(moduleId, value.jurisdictionCatalog);
+  if (value.jurisdictionCatalog !== undefined) {
+    for (const item of records(moduleId, value.jurisdictionCatalog)) {
+      if (moduleId === "I5") item.lastOperatorIdentity = parseAdminIdentity(item.lastOperatorIdentity);
+    }
+  }
   for (const key of ["nextDisclosureVersionByJurisdiction", "nextVersionByJurisdiction"]) {
     if (value[key] !== undefined) record(moduleId, value[key]);
   }

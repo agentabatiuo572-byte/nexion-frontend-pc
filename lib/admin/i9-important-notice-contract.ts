@@ -1,3 +1,5 @@
+import type { AdminIdentity } from "./admin-identity";
+
 /** 重要消息弹窗模板：接口形状、字段路径和字数上限（后端 docs/PRD/B303-重要消息弹窗.md，产品规则见 PRD §3、§6.1）。 */
 export const NOTICE_LANGUAGES = ["zh", "en", "vi"] as const;
 export type NoticeLanguage = (typeof NOTICE_LANGUAGES)[number];
@@ -36,6 +38,7 @@ export interface NoticeTemplate extends NoticeDraft {
   updatedBy: number | null;
   updatedByName: string | null;
   updatedByUsername: string | null;
+  updatedByIdentity?: AdminIdentity | null;
   generatedUsers: number;
   shownUsers: number;
   actedUsers: number;

@@ -64,6 +64,7 @@ type TrustSection = {
   key: string; desc: string; struct: string; v: string; status: string; lastChange: string; roleGate: string; highSensitivity: boolean;
 };
 type TrustSectionVersion = {
+  operatorIdentity?: TrustDisclosureOverview["trustSectionVersions"][number]["operatorIdentity"];
   sectionKey: string; version: string; description: string; structure: string;
   fields: { key: string; label: string; value: string }[];
   status: string; revision: number; operator: string; updatedAt: string;
@@ -1233,6 +1234,7 @@ export function I4Trust({ ctx, errorText }: { ctx: ICtx; errorText?: string | nu
       version: s.v,
       updatedAt: current?.updatedAt,
       operator: current ? operatorText(current.operator) : undefined,
+      operatorIdentity: current?.operatorIdentity,
       preview,
       blankedAll: blanking.all,
       appLabel: isArchived ? "下架前的内容" : blanking.all ? "后台存的内容" : "actual" in blanking ? "App 实际给出" : "预计 App 显示",
