@@ -4,6 +4,7 @@ import { isIdempotencyOutcomeOpen } from "@/lib/admin/outcome-classification";
 import { createPendingMutationStore, type PendingMutationRecord } from "@/lib/admin/pending-mutation-store";
 import { useAdminAuth, type AdminSession } from "@/lib/store/admin-auth";
 import { create } from "zustand";
+import { parseAdminIdentity, type AdminIdentity } from "./admin-identity";
 
 export const platforms = { android: "Android", ios: "iOS" } as const;
 export const languages = { zh: "中文", en: "English", vi: "Tiếng Việt" } as const;
@@ -64,7 +65,7 @@ export interface PlatformUpdates extends Snapshot {
   iosSigningUrl?: string | null;
   iosSigningAddressRequiredMessage?: string | null;
   iosSigningEntry?: boolean;
-  history: { action: Action; actor: string; reason: string; createdAt: string; before: Snapshot; after: Snapshot }[];
+  history: { action: Action; actor: string; actorIdentity?: AdminIdentity | null; reason: string; createdAt: string; before: Snapshot; after: Snapshot }[];
 }
 export interface ActionBody {
   revision: number;
@@ -233,7 +234,7 @@ export async function requestUpdates(platform: Platform, command?: { action: Act
   if (!isPlatformUpdates(data, platform)) {
     throw new UpdateError("收到的版本记录不完整，请重试。", 502);
   }
-  return data;
+  return { ...data, history: data.history.map(row => ({ ...row, actorIdentity: parseAdminIdentity(row.actorIdentity) })) };
 }
 
 type AppVersionWrite = { platform: Platform; action: Action; body: ActionBody; publishesOnApproval: boolean; targets: VersionWriteTargets };

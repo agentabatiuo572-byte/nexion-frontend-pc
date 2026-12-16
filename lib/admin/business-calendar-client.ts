@@ -1,3 +1,4 @@
+import { parseAdminIdentity, type AdminIdentity } from "./admin-identity";
 import { adminAuthLifecycleEpoch, adminReadCurrent, AdminAuthEpochChangedError } from "@/lib/admin/auth-lifecycle";
 import { formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
 import { parseBusinessTime, setBusinessZone } from "@/lib/admin/business-time";
@@ -6,7 +7,7 @@ import { parseBusinessTime, setBusinessZone } from "@/lib/admin/business-time";
 export type BusinessZoneOption = { countryCode: string | null; countryName: string; zoneId: string; label: string };
 export type BusinessCalendarVersion = {
   id: number; track: "LEGACY" | "GROWTH_TEAM" | "GLOBAL"; zoneId: string; countryCode: string | null; offset: string;
-  effectiveDate: string; effectiveStorageAt: string; operator: string; reason: string; createdAt: string; pending: boolean;
+  effectiveDate: string; effectiveStorageAt: string; operator: string; operatorIdentity?: AdminIdentity | null; reason: string; createdAt: string; pending: boolean;
 };
 export type BusinessCalendarView = {
   currentZoneId: string; currentZoneLabel: string; currentOffset: string; unified: boolean;
@@ -32,7 +33,9 @@ export function parseBusinessCalendar(raw: unknown): BusinessCalendarView {
     || !(raw.pending === null || version(raw.pending)) || !Array.isArray(raw.options)
     || !raw.options.every(option => object(option) && strings(option, ["countryName", "zoneId", "label"])
       && (option.countryCode === null || typeof option.countryCode === "string"))) throw new Error("BUSINESS_CALENDAR_RESPONSE_INVALID");
-  return raw as BusinessCalendarView;
+  const view = raw as BusinessCalendarView;
+  const withOperator = (row: BusinessCalendarVersion) => ({ ...row, operatorIdentity: parseAdminIdentity(row.operatorIdentity) });
+  return { ...view, pending: view.pending && withOperator(view.pending), history: view.history.map(withOperator) };
 }
 
 async function request(path: string, init?: RequestInit): Promise<BusinessCalendarView> {

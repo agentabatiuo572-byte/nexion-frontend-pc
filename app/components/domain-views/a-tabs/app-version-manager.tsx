@@ -177,6 +177,7 @@ function VersionDetails({ state, pending, blockedReason, replayReadBlock, isPlat
           return {
           id: `${item.createdAt}-${index}`, action: autoPublished ? "已批准并自动发布"
             : item.action === "publish" && item.before.restoring ? "已发布恢复策略" : actionNames[item.action],
+          actorIdentity: item.actorIdentity,
           actor: item.actor, at: item.createdAt, detail: <><p>{item.reason}</p><details><summary>查看变更</summary>
             <p>{stage(item.before)} → {stage(item.after)}</p>
             {item.action === "publish" || autoPublished ? <ReleaseChanges before={livePolicies(item.before)} after={livePolicies(item.after)} />
