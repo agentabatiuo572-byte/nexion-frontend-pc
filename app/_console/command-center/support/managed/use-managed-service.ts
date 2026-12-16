@@ -124,8 +124,8 @@ function bannerProps(scope: SupportHomeScope, inbox: Inbox, roster: Roster, aler
         const customer = homeCustomer(wait.customerId, wait.name);
         const agent = agents.get(wait.ownerId!);
         const href = supportHomeSessionHref(scope.state, scope.reach, { conversationNo: wait.conversationNo });
-        return { customer, advisor: !wait.owner?.trim() || wait.owner === "Unassigned" ? null
-          : agent ? { name: agent.name, account: agent.agentAccount } : { name: wait.owner },
+        return { customer, advisor: agent ? { name: agent.name, account: agent.agentAccount }
+          : !wait.owner?.trim() || wait.owner === "Unassigned" ? null : { name: wait.owner },
           waitMinutes: wait.minutes, onOpenQuickView: () => openQuickView(customer),
           sessionAction: href ? { label: scope.write ? "打开会话" : "查看会话", href } : undefined };
       }) ?? [],
