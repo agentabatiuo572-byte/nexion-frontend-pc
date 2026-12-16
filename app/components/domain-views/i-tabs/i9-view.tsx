@@ -26,13 +26,13 @@ import {
 import { OperationConfirmModal, PaginationExemption } from "@/app/components/domain-views/design-kit";
 import { LeaveDialog } from "@/app/components/domain-views/i-tabs/i5-writes";
 import { businessZone, parseBusinessTime } from "@/lib/admin/business-time";
+import { mergeNoticeDraft } from "@/lib/admin/i9-important-notice-client";
 import {
   NOTICE_LANGUAGES,
   type NoticeDraft,
   type NoticeEventKey,
   type NoticeLanguage,
   type NoticeOverview,
-  type NoticeTargetType,
   type NoticeTemplate,
   type NoticeTextField,
   type SupportImTool,
@@ -139,7 +139,7 @@ export type I9ConflictState =
 
 export interface I9SavedStaleState {
   eventKey: NoticeEventKey;
-  message?: string;
+  originalOnly?: boolean;
 }
 
 export interface I9ViewProps {
@@ -366,27 +366,33 @@ function computeThreeWayConflict(
     ? ["title", "body", "note", "buttonLabel"]
     : ["title", "reward", "body", "note", "buttonLabel"];
 
-  const mergedContent = {
-    zh: { ...latest.content.zh },
-    en: { ...latest.content.en },
-    vi: { ...latest.content.vi },
-  };
   const rows: I9ConflictReviewRow[] = [];
+  if (baseline.enabled !== latest.enabled) {
+    rows.push({
+      key: "enabled",
+      label: "现在的状态",
+      latestText: latest.enabled ? "已启用" : "已停用",
+      mineText: baseline.enabled ? "已启用" : "已停用",
+      winner: "latest",
+      winnerHint: latest.enabled
+        ? "保存后立即生效：用户下次打开时看到新内容，已在屏上的弹窗不变。"
+        : "保存后仍是停用的，要到列表里启用。",
+      loserHint: "打开时的状态",
+    });
+  }
 
   for (const field of fields) {
     for (const lang of NOTICE_LANGUAGES) {
-      const bVal = baseline.content[lang][field];
-      const lVal = latest.content[lang][field];
-      const mVal = mine.content[lang][field];
+      const bVal = baseline.content[lang][field].trim();
+      const lVal = latest.content[lang][field].trim();
+      const mVal = mine.content[lang][field].trim();
       const userChanged = mVal !== bVal;
-      const otherChanged = lVal !== bVal;
-      if (userChanged) mergedContent[lang][field] = mVal;
-      if (mVal !== lVal && (userChanged || otherChanged)) {
+      if (mVal !== lVal) {
         rows.push({
           key: `${field}.${lang}`,
           label: `${I9_LANG_LABELS[lang]}${I9_FIELD_LABELS[field]}`,
-          latestText: lVal.trim() || "（留空）",
-          mineText: mVal.trim() || "（留空）",
+          latestText: lVal || "（留空）",
+          mineText: mVal || "（留空）",
           winner: userChanged ? "mine" : "latest",
           winnerHint: userChanged ? "保留你的" : "用最新的",
           loserHint: userChanged ? undefined : "你没改这一项",
@@ -394,11 +400,6 @@ function computeThreeWayConflict(
       }
     }
   }
-
-  let mergedTarget: NoticeTargetType = latest.targetType;
-  let mergedImTool: SupportImTool | null = latest.imTool;
-  let mergedImLink: string | null = latest.imLink;
-  let mergedPageRoute: string | null = latest.pageRoute;
 
   if (!isFunds) {
     const userChangedTarget =
@@ -411,13 +412,6 @@ function computeThreeWayConflict(
       || latest.imTool !== baseline.imTool
       || (latest.imLink ?? null) !== (baseline.imLink ?? null)
       || (latest.pageRoute ?? null) !== (baseline.pageRoute ?? null);
-
-    if (userChangedTarget) {
-      mergedTarget = mine.targetType;
-      mergedImTool = mine.imTool;
-      mergedImLink = mine.imLink;
-      mergedPageRoute = mine.pageRoute;
-    }
 
     const sameTargetType = mine.targetType === latest.targetType;
     if (sameTargetType && mine.targetType === "IM") {
@@ -460,7 +454,6 @@ function computeThreeWayConflict(
 
   const userChangedDays = mine.validDays !== baseline.validDays;
   const otherChangedDays = latest.validDays !== baseline.validDays;
-  const mergedDays = userChangedDays ? mine.validDays : latest.validDays;
   if (mine.validDays !== latest.validDays && (userChangedDays || otherChangedDays)) {
     rows.push({
       key: "validDays",
@@ -473,17 +466,7 @@ function computeThreeWayConflict(
     });
   }
 
-  return {
-    merged: {
-      content: mergedContent,
-      targetType: mergedTarget,
-      imTool: mergedImTool,
-      imLink: mergedImLink,
-      pageRoute: mergedPageRoute,
-      validDays: mergedDays,
-    },
-    rows,
-  };
+  return { merged: mergeNoticeDraft(baseline, mine, latest).draft, rows };
 }
 
 function MatrixHelp({ lead }: { lead?: string }) {
@@ -1095,15 +1078,14 @@ export function I9View({
           {savedStale && (
             <Notice
               tone="progress"
-              title={`已保存「${I9_EVENT_META[savedStale.eventKey].fullName}」`}
+              title={savedStale.originalOnly ? "原操作已保存" : `已保存「${I9_EVENT_META[savedStale.eventKey].fullName}」`}
               action={
                 <Button size="sm" loading={refreshing} onClick={onRefresh}>
                   刷新
                 </Button>
               }
             >
-              {savedStale.message
-                ?? `最新列表暂时没加载到，下面还是 ${loadedAtText ?? "上次"} 的内容。开关和编辑先锁住，点「刷新」加载最新的。`}
+              {`最新列表暂时没加载到，下面还是 ${loadedAtText ?? "上次"} 的内容。开关和编辑先锁住，点「刷新」加载最新的。`}
             </Notice>
           )}
 

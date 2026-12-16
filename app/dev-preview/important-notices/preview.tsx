@@ -11,7 +11,8 @@ import { RdPage } from "@/app/components/rd";
 import { Sidebar } from "@/app/components/shell/sidebar";
 import { TopBar } from "@/app/components/shell/topbar";
 import { CONSOLE_NAV, type NavDomain } from "@/lib/nav/console-nav";
-import type { NoticeDraft, NoticeEventKey, NoticeOverview } from "@/lib/admin/i9-important-notice-contract";
+import type { NoticeDraft, NoticeEventKey, NoticeFieldPath, NoticeOverview, NoticeTemplate } from "@/lib/admin/i9-important-notice-contract";
+import { noticeDraft, noticeFormValidation, noticeReasonError, validateNoticeChange } from "@/lib/admin/i9-important-notice-client";
 import {
   I9View,
   type I9ConfirmState,
@@ -57,6 +58,8 @@ const PREVIEW_DOMAINS: NavDomain[] = CONSOLE_NAV.map((domain) =>
       },
 );
 
+type LeaveTarget = "close" | "refresh" | NoticeEventKey | { eventKey: NoticeEventKey; enabled: boolean };
+
 interface ScenarioModel {
   overview: NoticeOverview | null;
   loading: boolean;
@@ -69,11 +72,13 @@ interface ScenarioModel {
   canViewServiceRoster: boolean;
   pendingRecords: I9PendingRecord[];
   unavailablePageLabels?: Record<string, string>;
-  editor: I9EditorState | null;
+  editor: (I9EditorState & { touched?: Partial<Record<NoticeFieldPath, boolean>>; submitted?: boolean }) | null;
   confirm: I9ConfirmState | null;
   openBlocked: I9OpenBlockedState | null;
-  leaveGuard: I9LeaveGuardState | null;
+  leaveTarget?: LeaveTarget;
+  afterSave?: LeaveTarget;
   conflict: I9ConflictState | null;
+  deferred?: boolean;
 }
 
 function makePeakDraft(base: NoticeDraft): NoticeDraft {
@@ -86,6 +91,49 @@ function makePeakDraft(base: NoticeDraft): NoticeDraft {
     },
     validDays: 7,
   };
+}
+
+function withTemplate(overview: NoticeOverview, template: NoticeTemplate): NoticeOverview {
+  return { ...overview, templates: overview.templates.map(t => t.eventKey === template.eventKey ? template : t) };
+}
+
+function reviewConflict(model: ScenarioModel): ScenarioModel {
+  if (!model.editor || !model.overview) return model;
+  const { baseline, draft: mine, eventKey } = model.editor;
+  const latest: NoticeTemplate = {
+    ...baseline,
+    version: baseline.version + 1,
+    updatedAt: "2026-12-16T13:12:00+08:00",
+    updatedBy: 102,
+    updatedByName: "王敏",
+    updatedByUsername: "wangmin@uvel.io",
+    imTool: "WHATSAPP",
+    imLink: "https://wa.me/84901234567",
+  };
+  return {
+    ...model, overview: withTemplate(model.overview, latest), deferred: false,
+    conflict: { step: "review", eventKey, baseline, latest, mine, savedAtText: "13:12" },
+  };
+}
+
+function leaveEditor(model: ScenarioModel, target: LeaveTarget): ScenarioModel {
+  const next = { ...model, editor: null, conflict: null, leaveTarget: undefined, afterSave: undefined, deferred: false };
+  if (target === "refresh") return { ...next, staleReason: null, savedStale: null };
+  if (target === "close" || !model.overview) return next;
+  if (typeof target === "object") {
+    const { eventKey, enabled } = target;
+    const template = findTemplate(model.overview, eventKey);
+    const kind = enabled ? "enable" : "disable";
+    const errors = validateNoticeChange(template, { action: kind }, model.overview);
+    if (enabled && Object.keys(errors).length) {
+      const openBlocked = eventKey === "VRANK_V4" && errors["content.zh.title"]
+        ? buildScenario("open-blocked").openBlocked : { eventKey, summary: Object.values(errors)[0]! };
+      return { ...next, openBlocked };
+    }
+    return { ...next, confirm: { kind, eventKey, template, validateReason: noticeReasonError } };
+  }
+  const baseline = findTemplate(model.overview, target);
+  return { ...next, editor: { eventKey: target, baseline, draft: noticeDraft(baseline) } };
 }
 
 function buildScenario(state: I9PreviewStateName): ScenarioModel {
@@ -103,7 +151,6 @@ function buildScenario(state: I9PreviewStateName): ScenarioModel {
     editor: null,
     confirm: null,
     openBlocked: null,
-    leaveGuard: null,
     conflict: null,
   });
 
@@ -239,7 +286,6 @@ function buildScenario(state: I9PreviewStateName): ScenarioModel {
         eventKey: "WITHDRAWAL_FROZEN",
         baseline: frozen,
         draft: cloneDraft(frozen),
-        dirty: true,
       };
       return model;
     }
@@ -250,7 +296,6 @@ function buildScenario(state: I9PreviewStateName): ScenarioModel {
         eventKey: "FIRST_PURCHASE",
         baseline: fp,
         draft: cloneDraft(fp),
-        dirty: true,
       };
       return model;
     }
@@ -261,7 +306,6 @@ function buildScenario(state: I9PreviewStateName): ScenarioModel {
         eventKey: "FIRST_WITHDRAWAL",
         baseline: fw,
         draft: cloneDraft(fw),
-        dirty: true,
       };
       return model;
     }
@@ -474,12 +518,7 @@ function buildScenario(state: I9PreviewStateName): ScenarioModel {
         draft: peakDraft,
         dirty: true,
       };
-      model.leaveGuard = {
-        intent: state === "leave-refresh" ? "refresh" : "leave",
-        onStay: () => undefined,
-        onDiscard: () => undefined,
-        onSaveAndContinue: () => undefined,
-      };
+      model.leaveTarget = state === "leave-refresh" ? "refresh" : "close";
       return model;
 
     case "save-reason":
@@ -512,45 +551,10 @@ function buildScenario(state: I9PreviewStateName): ScenarioModel {
       return model;
 
     case "conflict":
-      model.editor = {
-        eventKey: "VRANK_V1",
-        baseline: v1,
-        draft: peakDraft,
-        dirty: true,
-      };
+    case "conflict-review":
+      model.editor = { eventKey: "VRANK_V1", baseline: v1, draft: peakDraft };
       model.conflict = { step: "notice", eventKey: "VRANK_V1" };
-      return model;
-
-    case "conflict-review": {
-      const latestV1 = {
-        ...v1,
-        version: 6,
-        updatedAt: "2026-12-16T13:12:00+08:00",
-        updatedBy: 102,
-        updatedByName: "王敏",
-        updatedByUsername: "wangmin@uvel.io",
-        imTool: "WHATSAPP" as const,
-        imLink: "https://wa.me/84901234567",
-      };
-      const mineForConflict = cloneDraft(v1);
-      mineForConflict.content.zh.buttonLabel = "联系专属顾问";
-      mineForConflict.validDays = 7;
-      model.editor = {
-        eventKey: "VRANK_V1",
-        baseline: v1,
-        draft: peakDraft,
-        dirty: true,
-      };
-      model.conflict = {
-        step: "review",
-        eventKey: "VRANK_V1",
-        baseline: v1,
-        latest: latestV1,
-        mine: mineForConflict,
-        savedAtText: "13:12",
-      };
-      return model;
-    }
+      return state === "conflict-review" ? reviewConflict(model) : model;
 
     case "mismatch":
       model.pendingRecords = [
@@ -838,19 +842,50 @@ function PreviewHost({ stateName, theme }: { stateName: I9PreviewStateName; them
   }, [hydrated, stateName]);
 
   const role = model.canWrite ? "superadmin" : "auditor";
-  const openTemplate = (eventKey: NoticeEventKey) => {
-    if (!model.overview) return;
-    const tpl = findTemplate(model.overview, eventKey);
-    setModel((cur) => ({
-      ...cur,
-      editor: {
-        eventKey,
-        baseline: tpl,
-        draft: cloneDraft(tpl),
-        dirty: false,
+  const writable = model.canWrite && !model.staleReason && !model.savedStale;
+  const editor = model.editor && { ...model.editor };
+  if (editor && model.overview && model.canWrite && !editor.locked) {
+    const validation = noticeFormValidation(editor, model.overview);
+    editor.dirty = validation.dirty;
+    editor.fieldErrors ??= validation.fieldErrors;
+    editor.saveBlockedReason ??= validation.saveBlockedReason;
+    if (model.conflict) {
+      const refresh = model.conflict.step === "notice";
+      editor.locked = true;
+      editor.saveBlockedReason = "先刷新，加载到最新内容再操作";
+      editor.lockedAction = {
+        note: "刚被别人改过", primaryLabel: refresh ? "刷新" : "核对差别",
+        onPrimary: () => setModel(cur => refresh ? reviewConflict(cur) : { ...cur, deferred: false }),
+      };
+    }
+  }
+
+  const leave = (target: LeaveTarget) => {
+    const dirty = editor?.dirty && (!editor.locked || model.conflict);
+    setModel(cur => dirty ? { ...cur, leaveTarget: target } : leaveEditor(cur, target));
+  };
+  const requestSave = (afterSave?: LeaveTarget) => {
+    if (!writable || !editor || editor.locked) return;
+    if (editor.saveBlockedReason || !editor.dirty) {
+      setModel(cur => ({ ...cur, editor: cur.editor && { ...cur.editor, submitted: true } }));
+      return;
+    }
+    setModel(cur => ({
+      ...cur, leaveTarget: undefined, afterSave,
+      confirm: {
+        kind: "save", eventKey: editor.eventKey, template: editor.baseline,
+        nextDraft: noticeDraft(editor.draft), validateReason: noticeReasonError,
       },
     }));
   };
+  const target = model.leaveTarget;
+  const leaveGuard: I9LeaveGuardState | null = target ? {
+    intent: target === "refresh" ? "refresh" : "leave",
+    saveBlocked: editor?.saveBlockedReason ?? undefined,
+    onStay: () => setModel(cur => ({ ...cur, leaveTarget: undefined })),
+    onDiscard: () => setModel(cur => leaveEditor(cur, target)),
+    onSaveAndContinue: () => requestSave(target),
+  } : null;
 
   const confirmSubmitHandler = useMemo(() => {
     if (stateName === "submitting") {
@@ -862,12 +897,22 @@ function PreviewHost({ stateName, theme }: { stateName: I9PreviewStateName; them
       };
     }
     return () => {
-      setModel((cur) => ({ ...cur, confirm: null }));
+      setModel(cur => {
+        if (!cur.confirm || !cur.overview) return cur;
+        const { template, kind, nextDraft } = cur.confirm;
+        const saved = {
+          ...template, ...nextDraft, version: template.version + 1,
+          enabled: kind === "save" ? template.enabled : kind === "enable",
+          enabledAt: kind === "enable" ? new Date().toISOString() : template.enabledAt,
+        };
+        const next = { ...cur, confirm: null, overview: withTemplate(cur.overview, saved) };
+        return kind === "save" ? leaveEditor(next, cur.afterSave ?? "close") : next;
+      });
     };
   }, [stateName]);
 
   const hasOverlay = Boolean(
-    hydrated && (model.editor || model.confirm || model.openBlocked || model.leaveGuard || model.conflict),
+    hydrated && (model.editor || model.confirm || model.openBlocked || leaveGuard || model.conflict),
   );
 
   return (
@@ -911,30 +956,21 @@ function PreviewHost({ stateName, theme }: { stateName: I9PreviewStateName; them
               canViewServiceRoster={model.canViewServiceRoster}
               pendingRecords={model.pendingRecords}
               unavailablePageLabels={model.unavailablePageLabels}
-              editor={hydrated ? model.editor : null}
+              editor={hydrated ? editor : null}
               confirm={hydrated ? model.confirm : null}
               openBlocked={hydrated ? model.openBlocked : null}
-              leaveGuard={hydrated ? model.leaveGuard : null}
-              conflict={hydrated ? model.conflict : null}
+              leaveGuard={hydrated ? leaveGuard : null}
+              conflict={hydrated && !model.deferred ? model.conflict : null}
               previewTheme={theme}
-              onRefresh={() => setModel((cur) => ({ ...cur, staleReason: null, savedStale: null }))}
+              onRefresh={() => leave("refresh")}
               onRetry={() => setModel(buildScenario("list"))}
-              onOpenTemplate={openTemplate}
-              onToggleTemplate={(eventKey, nextEnabled) => {
-                if (!model.overview) return;
-                const tpl = findTemplate(model.overview, eventKey);
-                setModel((cur) => ({
-                  ...cur,
-                  confirm: {
-                    kind: nextEnabled ? "enable" : "disable",
-                    eventKey,
-                    template: tpl,
-                    scopeKey: `toggle-${eventKey}-${nextEnabled}`,
-                  },
-                }));
-              }}
-              onCloseEditor={() => setModel((cur) => ({ ...cur, editor: null }))}
-              onNavigateTemplate={openTemplate}
+              onOpenTemplate={leave}
+              onToggleTemplate={(eventKey, enabled) => { if (writable) leave({ eventKey, enabled }); }}
+              onCloseEditor={() => leave("close")}
+              onNavigateTemplate={leave}
+              onFieldBlur={path => setModel(cur => ({
+                ...cur, editor: cur.editor && { ...cur.editor, touched: { ...cur.editor.touched, [path]: true } },
+              }))}
               onDraftChange={(next, meta) =>
                 setModel((cur) =>
                   cur.editor
@@ -944,7 +980,8 @@ function PreviewHost({ stateName, theme }: { stateName: I9PreviewStateName; them
                           ...cur.editor,
                           draft: next,
                           validDaysInput: meta?.validDaysInput !== undefined ? meta.validDaysInput : cur.editor.validDaysInput,
-                          dirty: true,
+                          fieldErrors: undefined, saveBlockedReason: undefined,
+                          submitted: cur.editor.submitted || !!cur.editor.fieldErrors,
                         },
                       }
                     : cur,
@@ -955,42 +992,23 @@ function PreviewHost({ stateName, theme }: { stateName: I9PreviewStateName; them
                   cur.editor ? { ...cur, editor: { ...cur.editor, previewLanguage: lang } } : cur,
                 )
               }
-              onRequestSave={() =>
-                setModel((cur) =>
-                  cur.editor
-                    ? {
-                        ...cur,
-                        confirm: {
-                          kind: "save",
-                          eventKey: cur.editor.eventKey,
-                          template: cur.editor.baseline,
-                          nextDraft: cur.editor.draft,
-                          scopeKey: `save-${cur.editor.eventKey}`,
-                        },
-                      }
-                    : cur,
-                )
-              }
+              onRequestSave={() => requestSave()}
               onConfirmSubmit={confirmSubmitHandler}
-              onConfirmCancel={() => setModel((cur) => ({ ...cur, confirm: null }))}
+              onConfirmCancel={() => setModel((cur) => ({ ...cur, confirm: null, afterSave: undefined }))}
               onCloseOpenBlocked={() => setModel((cur) => ({ ...cur, openBlocked: null }))}
               onEditFromBlocked={(eventKey) => {
-                setModel((cur) => ({ ...cur, openBlocked: null }));
-                openTemplate(eventKey);
+                setModel(cur => {
+                  const next = leaveEditor({ ...cur, openBlocked: null }, eventKey);
+                  return { ...next, editor: next.editor && { ...next.editor, submitted: true } };
+                });
               }}
-              onConflictStay={() => setModel((cur) => ({ ...cur, conflict: null }))}
-              onConflictRefresh={() => setModel(buildScenario("conflict-review"))}
-              onConflictDefer={() => setModel((cur) => ({ ...cur, conflict: null }))}
-              onConflictDiscard={() => setModel((cur) => ({ ...cur, conflict: null }))}
-              onConflictApplyMerged={(mergedDraft, latestBaseline) =>
-                setModel((cur) => ({
-                  ...cur,
-                  conflict: null,
-                  editor: cur.editor
-                    ? { ...cur.editor, baseline: latestBaseline, draft: mergedDraft, dirty: true }
-                    : null,
-                }))
-              }
+              onConflictStay={() => setModel(cur => ({ ...cur, deferred: true }))}
+              onConflictRefresh={() => setModel(reviewConflict)}
+              onConflictDefer={() => setModel(cur => ({ ...cur, deferred: true }))}
+              onConflictDiscard={() => setModel(cur => cur.conflict?.step === "review" ? leaveEditor(cur, cur.conflict.eventKey) : cur)}
+              onConflictApplyMerged={(draft, baseline) => setModel(cur => ({
+                ...cur, conflict: null, editor: { eventKey: baseline.eventKey, baseline, draft },
+              }))}
               onQueryPending={() => undefined}
               onRetryPending={() => undefined}
             />

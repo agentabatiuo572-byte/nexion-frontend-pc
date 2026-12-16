@@ -412,6 +412,7 @@ export interface I9EditorState {
   previewLanguage?: NoticeLanguage;
   /** 所选站内页面已不在 pages 清单时，展示给运营的原页面名称；缺省时展示「原页面已不可选」。 */
   unavailablePageLabel?: string | null;
+  unavailablePageRoute?: string;
   /** 草稿是否已改动；不传时按 draft 与 baseline 对比计算。 */
   dirty?: boolean;
 }
@@ -542,12 +543,13 @@ export function I9Editor({
   const selectedPageExists = !draft.pageRoute || pages.some((p) => p.value === draft.pageRoute);
   const pageOptions: readonly SelectOption[] = useMemo(() => {
     const base: SelectOption[] = pages.map((p) => ({ value: p.value, label: p.label }));
-    if (draft.pageRoute && !selectedPageExists) {
+    const route = draft.pageRoute ?? editor.unavailablePageRoute;
+    if (route && !pages.some(p => p.value === route)) {
       const staleLabel = unavailablePageLabel ? `${unavailablePageLabel}（已不可选）` : "原页面已不可选";
-      return [{ value: draft.pageRoute, label: staleLabel, disabled: true }, ...base];
+      return [{ value: route, label: staleLabel, disabled: true }, ...base];
     }
     return base;
-  }, [pages, draft.pageRoute, selectedPageExists, unavailablePageLabel]);
+  }, [pages, draft.pageRoute, editor.unavailablePageRoute, unavailablePageLabel]);
 
   const pageError =
     fieldErrors.pageRoute

@@ -6,10 +6,10 @@ import { ReleaseModal } from "@/app/components/rd";
 import { businessClock, businessListTime } from "@/lib/admin/business-time";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import {
-  fetchNoticeOverview, mergeNoticeDraft, noticeCommandRequest, noticeDraft, noticeDraftChanged,
+  fetchNoticeOverview, noticeCommandRequest, noticeDraft, noticeFormValidation,
   noticeFailure, noticeReasonError, noticeRecovery, pendingNoticeCommands, queryNoticeCommand,
   replayNoticeCommand, saveNoticeTemplate, validateNoticeChange,
-  type NoticeCommand, type NoticeFieldErrors, type NoticeSaveResult,
+  type NoticeCommand, type NoticeFieldErrors,
 } from "@/lib/admin/i9-important-notice-client";
 import type {
   NoticeDraft, NoticeEventKey, NoticeFieldPath, NoticeLanguage, NoticeOverview, NoticeTemplate, NoticeTextField,
@@ -32,7 +32,7 @@ const verbs = { save: "保存", enable: "启用", disable: "停用" };
 const operation = (kind: I9PendingRecord["action"], key: NoticeEventKey) => `${verbs[kind]}「${I9_EVENT_META[key].fullName}」`;
 const find = (data: NoticeOverview | null, key: NoticeEventKey) => data?.templates.find(t => t.eventKey === key);
 
-type Editing = Pick<I9EditorState, "eventKey" | "baseline" | "draft" | "validDaysInput" | "banner"> & {
+type Editing = Pick<I9EditorState, "eventKey" | "baseline" | "draft" | "validDaysInput" | "banner" | "unavailablePageRoute"> & {
   touched?: Partial<Record<NoticeFieldPath, boolean>>;
   submitted?: boolean;
   rejected?: NoticeFieldErrors;
@@ -58,22 +58,6 @@ function updateDraft(form: Editing, draft: NoticeDraft, validDaysInput = form.va
   return { ...form, draft, validDaysInput, rejected, banner: rejected.pageRoute ? form.banner : undefined };
 }
 
-function formValidation(form: Editing, overview: NoticeOverview) {
-  const { baseline, draft, validDaysInput } = form;
-  const errors = validateNoticeChange(baseline, { action: "edit", draft }, overview);
-  // NumberInput 保留空串和小数的编辑过程，不能把它上一次的整数当成这次的值。
-  if (validDaysInput !== undefined && !/^\d+$/.test(validDaysInput)) errors.validDays = "要填 1–30 的整数";
-  Object.assign(errors, form.rejected);
-  const dirty = noticeDraftChanged(baseline, draft) || !!errors.validDays;
-  const fieldErrors = form.submitted ? errors : Object.fromEntries(
-    Object.entries(errors).filter(([path]) => form.touched?.[path as NoticeFieldPath]),
-  );
-  const saveBlockedReason = !dirty ? "还没有改动，不能保存"
-    : Object.keys(fieldErrors).length ? "请先修正标出的问题，才能保存"
-      : Object.keys(errors).length ? "先填齐必填内容再保存" : undefined;
-  return { dirty, fieldErrors, saveBlockedReason };
-}
-
 export function I9ImportantNotices({ toast }: { toast: (text: string, kind?: ToastKind) => void }) {
   const router = useRouter();
   const session = useAdminAuth(state => state.session);
@@ -89,6 +73,7 @@ export function I9ImportantNotices({ toast }: { toast: (text: string, kind?: Toa
   const [overview, setOverview] = useState<NoticeOverview | null>(null);
   // 离开确认可以在保存读回后才执行原来的切换动作，此时要用读回的版本，而非点击时的闭包。
   const latest = useRef<NoticeOverview | null>(null);
+  const overviewRead = useRef(0);
   const [reading, setReading] = useState(true);
   const [loadedAt, setLoadedAt] = useState<string>();
   const [error, setError] = useState<string>();
@@ -130,7 +115,7 @@ export function I9ImportantNotices({ toast }: { toast: (text: string, kind?: Toa
     };
   });
   const pending = pendingRecords.find(item => item.eventKey === form?.eventKey);
-  const validation = form && overview && canWrite && !pending ? formValidation(form, overview) : undefined;
+  const validation = form && overview && canWrite && !pending ? noticeFormValidation(form, overview) : undefined;
   const switcher = useRef<EditorSwitch | null>(null);
   const continuation = useRef<LeaveSaveContinuation | undefined>(undefined);
   const guard = useLeaveGuard(!!validation?.dirty, closeEditor, switcher);
@@ -151,6 +136,7 @@ export function I9ImportantNotices({ toast }: { toast: (text: string, kind?: Toa
   }
 
   function deny(read: boolean) {
+    overviewRead.current++;
     latest.current = null;
     setOverview(null);
     rejectedDrafts.current.clear();
@@ -173,25 +159,38 @@ export function I9ImportantNotices({ toast }: { toast: (text: string, kind?: Toa
     setStaleKeys([]);
   }
 
+  // 所有整页 GET 在发出时排同一个序。命令按套结清，只有最后一次读能换掉列表和禁写状态。
+  async function readOverview(saved?: NoticeCommand) {
+    const id = ++overviewRead.current;
+    try {
+      const data = await fetchNoticeOverview(actorId, saved);
+      if (!current() || id !== overviewRead.current) return;
+      accept(data);
+      return data;
+    } catch (cause) {
+      if (!current() || id !== overviewRead.current) return;
+      if (noticeFailure(cause).kind === "access") return deny(true);
+      latest.current = null;
+      if (saved) {
+        setSavedStale({ eventKey: saved.base.eventKey, originalOnly: saved.queryOnly === "mismatch" });
+      } else {
+        const refreshError = displayAdminReadError(cause);
+        setError(refreshError);
+        setLoadedAt(time => time ?? businessClock(Date.now()));
+        setConflict(old => old?.step === "notice" && old.refreshing ? { ...old, refreshError } : old);
+      }
+      return null;
+    } finally {
+      if (current() && id === overviewRead.current) setReading(false);
+    }
+  }
+
   async function reload(checkOriginals = true) {
     setReading(true);
     refreshJournal(n => n + 1);
-    try {
-      const data = await fetchNoticeOverview(actorId);
-      if (!current()) return;
-      accept(data);
-      // 重新进页、手动刷新都不复用上次查无的结论，不自动重发。
-      if (!checkOriginals) return;
-      for (const command of pendingNoticeCommands(actorId)) void recover(command, false);
-    } catch (cause) {
-      if (!current()) return;
-      if (noticeFailure(cause).kind === "access") return deny(true);
-      latest.current = null;
-      setError(displayAdminReadError(cause));
-      setLoadedAt(time => time ?? businessClock(Date.now()));
-    } finally {
-      if (current()) setReading(false);
-    }
+    const data = await readOverview();
+    // 重新进页、手动刷新都不复用上次查无的结论，不自动重发。
+    if (data && checkOriginals) for (const command of pendingNoticeCommands(actorId)) void recover(command, false);
   }
 
   useEffect(() => {
@@ -210,16 +209,24 @@ export function I9ImportantNotices({ toast }: { toast: (text: string, kind?: Toa
     return () => window.clearTimeout(timer);
   }, [deadline]);
 
-  function saved(key: NoticeEventKey, kind: I9PendingRecord["action"], result: NoticeSaveResult, originalOnly = false) {
-    if (result.kind === "saved-stale" && noticeFailure(result.readError).kind === "access") return deny(true);
-    if (result.kind === "saved") accept(result.overview);
-    else {
-      latest.current = null;
-      setSavedStale({ eventKey: key, message: originalOnly ? result.message : undefined });
+  async function saved(record: NoticeCommand) {
+    const data = await readOverview(record);
+    if (!current() || data === undefined) return;
+    const key = record.base.eventKey;
+    if (record.queryOnly === "mismatch") {
+      // 查回的是另一份内容，不能清掉本次未保存的编辑（包括已关掉抽屉的情况）。
+      if (canWrite && record.action === "edit") {
+        const draft = edit(record.base, noticeDraft(noticeCommandRequest(record)));
+        rejectedDrafts.current.set(key, draft);
+        setForm(old => old ?? draft);
+      }
+      toast("原操作已保存。", "success");
+    } else {
+      rejectedDrafts.current.delete(key);
+      setForm(old => old?.eventKey === key ? undefined : old);
+      toast(`已${operation(record.action === "edit" ? "save" : record.action, key)}`, "success");
     }
-    rejectedDrafts.current.delete(key);
-    setForm(old => old?.eventKey === key ? undefined : old);
-    toast(originalOnly ? "原操作已保存。" : `已${operation(kind, key)}`, "success");
+    return data;
   }
 
   function open(key: NoticeEventKey) {
@@ -267,36 +274,31 @@ export function I9ImportantNotices({ toast }: { toast: (text: string, kind?: Toa
     if (step?.step !== "notice" || step.refreshing) return;
     const { eventKey } = step;
     setConflict({ ...step, refreshing: true, refreshError: null });
-    try {
-      const data = await fetchNoticeOverview(actorId);
-      if (!current()) return;
-      accept(data);
-      if (!form || form.eventKey !== eventKey) { setConflict(undefined); return; } // 启停只刷新列表，必须重新选择开关。
-      const review: I9ConflictState = { step: "review", eventKey, baseline: form.baseline, mine: form.draft, latest: find(data, eventKey)! };
-      setForm({ ...form, conflict: review });
-      setConflict(review);
-    } catch (cause) {
-      if (!current()) return;
-      if (noticeFailure(cause).kind === "access") return deny(true);
-      latest.current = null;
-      const refreshError = displayAdminReadError(cause);
-      setError(refreshError);
-      setConflict({ ...step, refreshing: false, refreshError });
+    const data = await readOverview();
+    if (!current()) return;
+    if (!data) {
+      setConflict(old => old?.step === "notice" && old.eventKey === eventKey ? { ...old, refreshing: false } : old);
+      return;
     }
+    if (!form || form.eventKey !== eventKey) { setConflict(undefined); return; } // 启停只刷新列表，必须重新选择开关。
+    const review: I9ConflictState = { step: "review", eventKey, baseline: form.baseline, mine: form.draft, latest: find(data, eventKey)! };
+    setForm({ ...form, conflict: review });
+    setConflict(review);
   }
 
   async function submit(reason: string) {
     if (!confirm || !current()) return;
     const { kind, template, eventKey } = confirm;
     try {
-      const result = await saveNoticeTemplate(actorId, writable ? latest.current : null, template,
+      const record = await saveNoticeTemplate(actorId, writable ? latest.current : null, template,
         kind === "save" ? { action: "edit", draft: confirm.nextDraft! } : { action: kind }, reason);
       if (!current()) return;
+      const data = await saved(record);
+      if (!current()) return;
       setConfirm(undefined);
-      saved(eventKey, kind, result);
       const next = continuation.current;
       continuation.current = undefined;
-      if (result.kind === "saved") next?.();
+      if (data) next?.();
       else next?.cancel?.();
     } catch (cause) {
       if (!current()) return;
@@ -316,10 +318,18 @@ export function I9ImportantNotices({ toast }: { toast: (text: string, kind?: Toa
         return;
       }
       if (failure.kind === "validation") {
+        const route = (confirm.nextDraft ?? template).pageRoute;
+        const unavailablePageRoute = "pageNotAllowed" in failure && failure.pageNotAllowed && route || undefined;
+        if (unavailablePageRoute && latest.current) {
+          // 保留旧名称给已选值报错，但目录、启用检查和保存检查都不能再接受这个页面。
+          latest.current = { ...latest.current, pages: latest.current.pages.filter(page => page.value !== unavailablePageRoute) };
+          setOverview(latest.current);
+        }
         const hiddenReward = template.category === "FUNDS" && Object.keys(failure.fields).some(path => path.endsWith(".reward"));
         const banner = hiddenReward || failure.fields.pageRoute || !Object.keys(failure.fields).length
           ? { tone: "danger" as const, title: "没有保存", detail: failure.message } : undefined;
-        setForm({ ...(form ?? edit(template)), submitted: true, rejected: failure.fields, banner, reason: kind === "save" ? reason : undefined });
+        setForm({ ...(form ?? edit(template)), submitted: true, rejected: failure.fields, banner,
+          unavailablePageRoute, reason: kind === "save" ? reason : undefined });
       }
       // 未知、内容不一致、需查结论：原操作仍在当前账号的记录中，由列表和抽屉共用。
     } finally {
@@ -335,11 +345,11 @@ export function I9ImportantNotices({ toast }: { toast: (text: string, kind?: Toa
     const message = (text: string) => setMessages(old => ({ ...old, [commandKey]: text }));
     setRecovering(old => [...old, record]);
     try {
-      const response = replay ? { state: "SUCCEEDED" as const, result: await replayNoticeCommand(record), originalOnly: false }
+      const response = replay ? { state: "SUCCEEDED" as const, record: await replayNoticeCommand(record) }
         : await queryNoticeCommand(record);
       if (!current() || !response) return;
       if (response.state === "SUCCEEDED") {
-        saved(key, record.action === "edit" ? "save" : record.action, response.result, response.originalOnly);
+        await saved(response.record);
       } else if ("error" in response) {
         const failure = noticeFailure(response.error);
         if (failure.kind === "access") return deny(false);
@@ -394,9 +404,10 @@ export function I9ImportantNotices({ toast }: { toast: (text: string, kind?: Toa
     toast("已解除这条记录。", "success");
   }
 
+  const pageRoute = form?.draft.pageRoute ?? form?.unavailablePageRoute;
   const editor: I9EditorState | undefined = form && {
     ...form, ...validation, saveBlockedReason: saveBlocked,
-    unavailablePageLabel: form.draft.pageRoute ? pageLabels[form.draft.pageRoute] : undefined,
+    unavailablePageLabel: pageRoute ? pageLabels[pageRoute] : undefined,
   };
   if (editor && pending && canWrite) {
     const mismatch = pending.status === "mismatch";
@@ -440,10 +451,8 @@ export function I9ImportantNotices({ toast }: { toast: (text: string, kind?: Toa
     conflict={conflict} onConflictStay={() => setConflict(undefined)} onConflictRefresh={() => void refreshConflict()}
     onConflictDefer={() => setConflict(undefined)}
     onConflictDiscard={() => { if (conflict?.step === "review") setForm(edit(conflict.latest)); setConflict(undefined); }}
-    onConflictApplyMerged={() => {
-      if (conflict?.step !== "review") return;
-      const merged = mergeNoticeDraft(conflict.baseline, conflict.mine, conflict.latest);
-      setForm(edit(merged.base, merged.draft));
+    onConflictApplyMerged={(draft, baseline) => {
+      setForm(edit(baseline, draft));
       setConflict(undefined);
     }}
     pendingRecords={pendingRecords} onQueryPending={item => query(item)} onRetryPending={item => query(item, true)}

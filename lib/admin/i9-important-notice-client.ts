@@ -24,11 +24,8 @@ const MISMATCH = "IDEMPOTENCY_KEY_PAYLOAD_MISMATCH";
 
 export type NoticeChange = { action: "edit"; draft: NoticeDraft } | { action: "enable" | "disable" };
 export type NoticeFieldErrors = Partial<Record<NoticeFieldPath, string>>;
-export type NoticeSaveResult =
-  | { kind: "saved"; overview: NoticeOverview }
-  | { kind: "saved-stale"; readError: unknown; message: string };
 export type NoticeQueryResult =
-  | { state: "SUCCEEDED"; result: NoticeSaveResult; originalOnly: boolean }
+  | { state: "SUCCEEDED"; record: NoticeCommand }
   | { state: "REJECTED" | "NOT_EXECUTED"; error: Error }
   | { state: "NOT_FOUND" | "UNKNOWN" | "PROCESSING" | "FAILED"; message: string };
 
@@ -123,12 +120,19 @@ async function responseData(response: Response, write: boolean) {
   return data?.data;
 }
 
-export async function fetchNoticeOverview(actorId: number): Promise<NoticeOverview> {
+export async function fetchNoticeOverview(actorId: number, saved?: NoticeCommand): Promise<NoticeOverview> {
   requireAccess(actorId);
   const response = await guardedFetch(TEMPLATES, { cache: "no-store", signal: AbortSignal.timeout(12_000) });
   const data = await responseData(response, false);
   requireAccess(actorId);
   if (!isOverview(data)) throw new Error("I9_RESPONSE_INVALID");
+  // 原号重放可能拿到历史成功；异体回执则不能拿这次的内容核对原操作。
+  if (saved && saved.queryOnly !== "mismatch") {
+    const current = data.templates.find(t => t.eventKey === saved.base.eventKey);
+    const request = noticeCommandRequest(saved);
+    if (!current || current.version <= request.expectedVersion
+      || current.version === request.expectedVersion + 1 && !matchesSave(current, request)) throw new Error("I9_RESPONSE_INVALID");
+  }
   return data;
 }
 
@@ -145,14 +149,11 @@ function destination(draft: NoticeDraft) {
   };
 }
 
-/** 只取请求字段。整项空白按空串保存，其他文字和链接保留原串。 */
+/** 编辑时按确认差异的口径去掉三语文字首尾空白。启停和原号重放不改写原文。 */
 export function noticeDraft(source: NoticeDraft): NoticeDraft {
   return {
     ...destination(source), validDays: source.validDays,
-    content: mapContent((language, field) => {
-      const value = source.content[language][field];
-      return value.trim() ? value : "";
-    }),
+    content: mapContent((language, field) => source.content[language][field].trim()),
   };
 }
 
@@ -166,7 +167,7 @@ function sameDraft(a: NoticeDraft, b: NoticeDraft) {
 }
 
 export function noticeDraftChanged(base: NoticeTemplate, mine: NoticeDraft) {
-  return !sameDraft(base, noticeDraft(mine));
+  return !sameDraft(noticeDraft(base), noticeDraft(mine));
 }
 
 /** 冲突后只合并编辑项，不继承开关意图、旧理由或操作编号。工具和链接不能来自两次编辑。 */
@@ -176,7 +177,7 @@ export function mergeNoticeDraft(base: NoticeTemplate, mine: NoticeDraft, latest
   const draft: NoticeDraft = {
     ...sameDestination(base, target) ? destination(latest) : target,
     validDays: base.validDays === mine.validDays ? latest.validDays : mine.validDays,
-    content: mapContent((language, field) => base.content[language][field] === mine.content[language][field]
+    content: mapContent((language, field) => base.content[language][field].trim() === mine.content[language][field].trim()
       ? latest.content[language][field] : mine.content[language][field]),
   };
   return { base: latest, draft, reason: "" };
@@ -232,6 +233,25 @@ export function validateNoticeChange(base: NoticeTemplate, change: NoticeChange,
   return errors;
 }
 
+export function noticeFormValidation(form: {
+  baseline: NoticeTemplate; draft: NoticeDraft; validDaysInput?: string;
+  touched?: Partial<Record<NoticeFieldPath, boolean>>; submitted?: boolean; rejected?: NoticeFieldErrors;
+}, overview: NoticeOverview) {
+  const { baseline, draft, validDaysInput } = form;
+  const errors = validateNoticeChange(baseline, { action: "edit", draft }, overview);
+  // NumberInput 保留空串和小数的编辑过程，不能把它上一次的整数当成这次的值。
+  if (validDaysInput !== undefined && !/^\d+$/.test(validDaysInput)) errors.validDays = "要填 1–30 的整数";
+  Object.assign(errors, form.rejected);
+  const dirty = noticeDraftChanged(baseline, draft) || !!errors.validDays;
+  const fieldErrors = form.submitted ? errors : Object.fromEntries(
+    Object.entries(errors).filter(([path]) => form.touched?.[path as NoticeFieldPath]),
+  );
+  const saveBlockedReason = !dirty ? "还没有改动，不能保存"
+    : Object.keys(fieldErrors).length ? "请先修正标出的问题，才能保存"
+      : Object.keys(errors).length ? "先填齐必填内容再保存" : undefined;
+  return { dirty, fieldErrors, saveBlockedReason };
+}
+
 /** OperationConfirmModal 还会按当前理由政策核对可见字数。模板接口额外限制去首尾空白后的 UTF-16 长度。 */
 export function noticeReasonError(reason: string) {
   const length = visibleReasonLength(reason);
@@ -271,7 +291,9 @@ export function noticeFailure(error: unknown) {
   const details = object(info.details) ? info.details : undefined;
   const field = details?.field;
   const invalid = info.status === 422 && (code === INVALID || code === "APP_TEXT_CHINESE_NOT_ALLOWED");
-  if (invalid && fieldPath(field)) fields[field] = message;
+  const pageNotAllowed = invalid && details?.reason === "PAGE_NOT_ALLOWED";
+  if (pageNotAllowed) fields.pageRoute = message;
+  else if (invalid && fieldPath(field)) fields[field] = message;
   const reasonError = invalid && field === "reason" || typeof code === "string" && /^REASON_TOO_(SHORT_MIN|LONG_MAX)_\d+$/.test(code)
     ? message : undefined;
   const kind = error instanceof OutcomeUnknownError ? "unknown"
@@ -281,7 +303,7 @@ export function noticeFailure(error: unknown) {
     : info.status === 401 || info.status === 403 ? "access"
     : code === "IMPORTANT_NOTICE_TEMPLATE_NOT_FOUND" || invalid && (field === "expectedVersion" || field === "enabled") ? "refresh"
     : invalid || reasonError ? "validation" : "rejected";
-  return { kind, fields, reasonError, message: kind === "mismatch" ? displayAdminError("I9_COMMAND_MISMATCH") : message } as const;
+  return { kind, fields, reasonError, pageNotAllowed, message: kind === "mismatch" ? displayAdminError("I9_COMMAND_MISMATCH") : message } as const;
 }
 
 export interface NoticeCommand extends PendingMutationRecord {
@@ -295,7 +317,8 @@ export interface NoticeCommand extends PendingMutationRecord {
 }
 
 function requestFor(base: NoticeTemplate, change: NoticeChange, reason: string): NoticeSaveRequest {
-  const source = change.action === "edit" ? noticeDraft(change.draft) : base;
+  // 这里只序列化；校验存量记录时必须原样重建旧请求，不能按今天的规则重新 trim。
+  const source = change.action === "edit" ? change.draft : base;
   return {
     expectedVersion: base.version, reason: reason.trim(), enabled: change.action === "edit" ? base.enabled : change.action === "enable",
     validDays: source.validDays, content: mapContent((language, field) => source.content[language][field]), ...destination(source),
@@ -342,21 +365,6 @@ function matchesSave(template: NoticeTemplate, request: NoticeSaveRequest) {
   return template.version === request.expectedVersion + 1 && template.enabled === request.enabled && sameDraft(template, request);
 }
 
-// 已确认成功和待确认是两条路径。重放可能拿到历史成功，页面只取最新列表。
-async function readBack(record: NoticeCommand): Promise<NoticeSaveResult> {
-  try {
-    const overview = await fetchNoticeOverview(record.commandOwnerId);
-    const current = overview.templates.find(t => t.eventKey === record.base.eventKey);
-    const request = noticeCommandRequest(record);
-    if (record.queryOnly !== "mismatch" && (!current || current.version <= request.expectedVersion
-      || current.version === request.expectedVersion + 1 && !matchesSave(current, request))) throw new Error("I9_RESPONSE_INVALID");
-    return { kind: "saved", overview };
-  } catch (readError) {
-    const subject = record.queryOnly === "mismatch" ? "原操作" : "";
-    return { kind: "saved-stale", readError, message: `${subject}已保存，最新列表暂时读不到。请刷新列表。` };
-  }
-}
-
 async function send(record: NoticeCommand, replay: boolean) {
   const { path, method, commandKey, body, fingerprint } = record;
   try {
@@ -375,7 +383,7 @@ async function send(record: NoticeCommand, replay: boolean) {
     throw error;
   }
   recovery.settleAcknowledged(record);
-  return readBack(record);
+  return record;
 }
 
 /** 只传可写的最新快照，首次未读到或刷新失败时传 null。列表开关不接受编辑草稿。 */
@@ -388,8 +396,8 @@ export async function saveNoticeTemplate(actorId: number, overview: NoticeOvervi
   const errors = validateNoticeChange(current, change, overview);
   const reasonError = noticeReasonError(reason);
   if (Object.keys(errors).length || reasonError) throw new NoticeValidationError(errors, reasonError);
-  const request = requestFor(current, change, reason);
-  if (request.enabled === current.enabled && sameDraft(request, current)) throw new Error("还没有修改内容，请修改后再保存。");
+  const request = requestFor(current, change.action === "edit" ? { ...change, draft: noticeDraft(change.draft) } : change, reason);
+  if (request.enabled === current.enabled && !noticeDraftChanged(current, request)) throw new Error("还没有修改内容，请修改后再保存。");
   const method = "PUT", path = `${TEMPLATES}/${current.eventKey}`, body = JSON.stringify(request);
   const fingerprint = `${method}:${path}:${body}`, commandKey = `i9-${crypto.randomUUID()}`;
   commands.remember(fingerprint, commandKey, { base: current, action: change.action, method, path, body });
@@ -418,7 +426,7 @@ export async function queryNoticeCommand(original: NoticeCommand): Promise<Notic
     return { state: receipt.state, message: "原操作的结果仍未确认，请稍后再查，不要重复提交。" };
   }
   if (!recovery.settleFromQuery(record, conclusion)) return;
-  if (receipt.state === "SUCCEEDED") return { state: receipt.state, result: await readBack(record), originalOnly: record.queryOnly === "mismatch" };
+  if (receipt.state === "SUCCEEDED") return { state: receipt.state, record };
   if (receipt.state === "REJECTED") {
     const code = receipt.businessMessage;
     const error = apiError(receipt.businessCode ?? 422, code && /^[A-Z][A-Z0-9_]*$/.test(code) ? code : "I9_COMMAND_REJECTED");
