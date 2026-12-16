@@ -342,8 +342,10 @@ a.hm-stk:hover, .hm-stk[data-stretch]:hover { background: var(--rd-surface-hover
   .hm-stk > .hm-chev { position: absolute; right: 10px; top: 12px; }
 }
 
-/* ───── 首屏图表弱化：淡渐变统一规则（对比条、活动进度、设备分段条） ───── */
-.hm-camp-track > i,
+/* ───── 首屏图表弱化：活动进度单条淡实色；进出对比条与设备分段条淡渐变（VS-46） ───── */
+.hm-camp-track > i {
+  background-color: color-mix(in srgb, var(--rd-hue) var(--rd-soft-flat), var(--rd-spine-base));
+}
 .hm-rail > i,
 .hm-segbar > i {
   --rd-soft-a: color-mix(in srgb, var(--rd-hue) var(--rd-soft-from), var(--rd-surface));

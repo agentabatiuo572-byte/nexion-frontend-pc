@@ -987,6 +987,7 @@ table.ta-lt {
 /* 选中层整行高亮 + 选中行主条高对比（probe §6：浅/深均 ≥3:1） */
 .ta-lt tr.is-picked > * {
   background: var(--rd-surface-hover);
+  --rd-gfx-surface: var(--rd-surface-hover);
 }
 
 .ta-lt tr.is-picked th[scope="row"] {
@@ -1103,7 +1104,7 @@ table.ta-lt {
   top: 0;
   bottom: 0;
   border-radius: 3px;
-  background: var(--rd-chart-2);
+  background: color-mix(in srgb, var(--rd-chart-2) var(--rd-soft-flat), var(--rd-gfx-surface, var(--rd-surface)));
   display: block;
 }
 

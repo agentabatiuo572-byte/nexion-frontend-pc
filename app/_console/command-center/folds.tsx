@@ -144,7 +144,7 @@ function FoldMeter({ ariaLabel, rows, marks, max }: {
           </div>
           <div className="fc-mt-track" role="img" aria-label={`${r.label} ${r.text}，${marksSentence}`}>
             {r.value !== null && r.value > 0 && (
-              <i data-tone={r.tone} data-seg-value={r.value} style={{ width: `${pos(r.value).toFixed(2)}%` }} />
+              <i data-tone={r.tone} data-seg-value={r.value} data-soft-flat="" style={{ width: `${pos(r.value).toFixed(2)}%` }} />
             )}
             {marks.map((m) => (
               <s key={m.key} data-tone={m.tone} style={{ left: `${pos(m.value).toFixed(2)}%` }} />
@@ -182,7 +182,7 @@ function FoldBarList({ ariaLabel, tone, two, max: explicitMax, rows }: {
             <span className="fc-bn">{r.label}</span>
             <span className="fc-bv">{r.text}</span>
             <span className="fc-bt" aria-hidden>
-              {v > 0 && <i data-seg-value={v} style={{ width: `${w.toFixed(2)}%` }} />}
+              {v > 0 && <i data-seg-value={v} data-soft-flat="" style={{ width: `${w.toFixed(2)}%` }} />}
             </span>
           </li>
         );

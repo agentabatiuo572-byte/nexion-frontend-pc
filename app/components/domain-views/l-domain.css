@@ -234,7 +234,11 @@
 .l3-page .l3-groups-table { width: 100%; }
 .l3-page .l3-groups[data-kind="due"] li { grid-template-columns: minmax(0, 148px) minmax(96px, 1fr) max-content; }
 .l3-page .l3-groups[data-kind="due"] .l3-groups-label { flex-direction: row; }
-.l3-page .l3-groups[data-kind="due"] .l3-groups-bar i { flex: 1 1 auto; --rd-soft-start: var(--rd-soft-from); }
+.l3-page .l3-groups[data-kind="due"] .l3-groups-bar i {
+  flex: 1 1 auto;
+  background-color: color-mix(in srgb, var(--rd-hue) var(--rd-soft-flat), var(--rd-track-soft));
+  background-image: none;
+}
 :is(.l3-page, .l4-page) .rd-filter-group > label { white-space: nowrap; }
 .l3-page .l3-toolbar-end { margin-left: auto; }
 .l3-page .l3-actions > .l3-pair:last-child > .rd-explain:last-child { margin-right: -3px; }

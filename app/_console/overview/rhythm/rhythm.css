@@ -74,8 +74,8 @@
 .rhythmpage .b4-bar-name span { color: var(--rd-ink-3); font-size: var(--rd-text-axis); white-space: nowrap; }
 .rhythmpage .b4-track { display: block; min-width: 0; }
 .rhythmpage .b4-track .rd-ratio { max-width: none; }
-.rhythmpage .b4-track .rd-ratio > .rd-ratio-main { --rd-hue: var(--rd-emerald-bar); --rd-soft-end: var(--rd-soft-to); }
-.rhythmpage .b4-bars li[data-out] .rd-ratio > .rd-ratio-main { --rd-hue: var(--rd-dev-other); --rd-soft-end: var(--rd-soft-to); }
+.rhythmpage .b4-track .rd-ratio > .rd-ratio-main { --rd-hue: var(--rd-emerald-bar); }
+.rhythmpage .b4-bars li[data-out] .rd-ratio > .rd-ratio-main { --rd-hue: var(--rd-dev-other); }
 .rhythmpage .b4-bars .rd-barlist-text { display: inline-flex; justify-content: flex-end; gap: var(--rd-space-3); font-weight: var(--rd-weight-semibold); color: var(--rd-ink); }
 .rhythmpage .b4-bars [data-zero] { color: var(--rd-ink-zero); font-weight: var(--rd-weight-regular); }
 .rhythmpage .b4-share { min-width: 48px; color: var(--rd-ink-3); font-weight: var(--rd-weight-regular); }
