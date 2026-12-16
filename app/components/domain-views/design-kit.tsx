@@ -886,6 +886,14 @@ function multiFieldEmptyError(field: MultiFieldSpec["fields"][number]): string {
   return field.inputKind === "select" || field.inputKind === "multi-select" ? `请选择${field.label}` : `请填写${field.label}`;
 }
 
+/** 焦点只是在一个下拉里走动，不算离开字段（OP-15）：从下拉自己的触发器进它控制的选项列表，或在列表的选项之间、从选项出来（选项不是字段，离开看触发器）。
+ * 从别的字段直接用鼠标按开另一个下拉时，焦点从原字段直接进了那个下拉的列表，原字段照样算离开。 */
+function focusMovesInsideListbox(event: FocusEvent<Element>) {
+  if (event.target.closest('[role="listbox"]')) return true;
+  const list = event.relatedTarget instanceof Element ? event.relatedTarget.closest('[role="listbox"]') : null;
+  return !!list?.id && event.target.getAttribute("aria-controls") === list.id;
+}
+
 /** multi-field 一项字段下现在亮着的错误：离开过这一项或点过提交才报（OP-15、VS-107），指向这一项的跨字段校验也按这一项自己离开过算；live 的不等。确认框用同一个判断，亮着的不再写进按钮提示（DT-12）。传 value 时必填项空着也报（改版页面）。 */
 function multiFieldShownError(spec: MultiFieldSpec, key: string, issues: Record<string, string>, feedback: ReturnType<NonNullable<MultiFieldSpec["feedback"]>> | undefined, attempted: boolean, left: BusinessFormLeft, value?: BusinessFormValue) {
   const field = spec.fields.find((f) => f.key === key);
@@ -2136,8 +2144,7 @@ export function BusinessFormBlock({ spec, value, attempted = false, onChange, on
       {surface && f.explain && <Explain label={`${f.label}的说明`} content={f.explain} />}
     </>;
     const onFormBlur = (event: FocusEvent<HTMLDivElement>) => {
-      // 打开下拉时焦点进了选项列表，人还在这一项里，不算离开。
-      if (event.relatedTarget instanceof Element && event.relatedTarget.closest('[role="listbox"]')) return;
+      if (focusMovesInsideListbox(event)) return;
       setFormLeft(true);
       const key = event.target.id.startsWith(`${formId}-`) ? event.target.id.slice(formId.length + 1) : "";
       if (key) setLeftFields((current) => current[key] ? current : { ...current, [key]: true });
