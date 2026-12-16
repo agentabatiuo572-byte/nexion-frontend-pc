@@ -3236,11 +3236,11 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
             throw new Error(F4_PAYOUT_REVIEW_REQUIRED);
           }
           const approvalUnconfirmed = "结果未知。批准已发出，这张单的最新状态没加载出来。先别重复批准，刷新后再核对。";
-          // 建号复核撞名：共用路径已读回审批单，不能拿批准的 409 当作结案依据。
+          // 建号复核撞花名：后端按复核驳回结案（B320），共用路径已读回审批单，不能拿批准的 409 当作结案依据。登录名重名现在不结案，照旧走下面的通用路径。
           if (w.operationCode === "a1_account_create") {
             const latest = mainRef.current;
             const failure = latest?.operationQueue.find(row => row.id === w.id)?.approvalFailureReason || code;
-            if (failure === "ADMIN_ALIAS_TAKEN" || failure === "ADMIN_USERNAME_EXISTS") {
+            if (failure === "ADMIN_ALIAS_TAKEN") {
               blockAfterWrite(ticketStatus(latest, w.id)?.status === "rejected" ? displayAdminError(failure) : approvalUnconfirmed);
               return false;
             }
