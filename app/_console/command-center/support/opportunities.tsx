@@ -289,10 +289,10 @@ export function SupportOpportunities({
     } else {
       const growthGridTemplate = [
         "minmax(160px, 1fr)",
-        ...(showAdvisorColumn ? ["minmax(96px, clamp(96px, 100% - 876px, 210px))"] : []),
+        ...(showAdvisorColumn ? ["minmax(88px, clamp(88px, 100% - 878px, 210px))"] : []),
         "104px",
         "104px",
-        "126px",
+        "128px",
         "134px",
         "102px",
         "136px",
@@ -389,9 +389,9 @@ export function SupportOpportunities({
     } else {
       const teamGridTemplate = [
         "minmax(160px, 1fr)",
-        ...(showAdvisorColumn ? ["minmax(132px, clamp(132px, 100% - 840px, 210px))"] : []),
+        ...(showAdvisorColumn ? ["minmax(120px, clamp(120px, 100% - 842px, 210px))"] : []),
         "104px",
-        "126px",
+        "128px",
         "134px",
         "68px",
         "102px",
