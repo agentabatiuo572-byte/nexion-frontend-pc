@@ -501,7 +501,7 @@ function CoreSpecimens() {
       <Panel title="ScaleBar · 刻度条与分界色带" sub="区间/色带 8→6px · 轴、刻度、目标线、值点不变">
         <div className="cp-stack">
           <div className="cp-case">
-            <div className="cp-cap"><b>已到账对预估区间（2px 渐变填充 + 6px 区间带）</b><span>E5 用法 · role-2</span></div>
+            <div className="cp-cap"><b>已到账对预估区间（2px 实色读数线 + 6px 区间带）</b><span>E5 用法 · role-2</span></div>
             <div className="cp-scale-row">
               <ScaleBar
                 quiet

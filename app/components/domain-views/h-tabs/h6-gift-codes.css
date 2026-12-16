@@ -232,11 +232,11 @@
   bottom: 0;
   min-width: 4px;
   border-radius: var(--rd-r-pill);
-  background: var(--rd-ink-2);
+  background: color-mix(in srgb, var(--rd-ink-2) var(--rd-soft-flat), var(--rd-seg-track));
 }
 
 .h6-prog-fill-bad {
-  background: var(--rd-rose-bar);
+  background: color-mix(in srgb, var(--rd-rose-bar) var(--rd-soft-flat), var(--rd-seg-track));
 }
 
 .h6-prog-text {
