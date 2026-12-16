@@ -7,7 +7,7 @@ import { permName } from "@/lib/admin/rbac-labels";
 import { useReach } from "@/lib/nav/use-reach";
 import { customerConversations, replyTimeout } from "@/lib/admin/customer-conversations";
 
-import { startTransition, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useOptimistic, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode, type SetStateAction } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode, type SetStateAction } from "react";
 import * as Tooltip from "@radix-ui/react-tooltip";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -316,13 +316,15 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
   const initialMode = scopeRetry === 0 ? verifiedMode : undefined;
   const awaitingInbox = !initialMode && !scopeRetry && ctx.contentLoading;
   const reviewGeneration = useRef(0);
+  const openingWorkbench = ctx.openingWorkbench;
   // Apply this inbox's verified scope before paint so restoring the selected
   // conversation's URL does not race the next navigation from the visible list.
   useLayoutEffect(() => {
-    if (!adminId || !initialMode) return;
+    // Do not let a newly arriving list save its default row before restoring the previous selection.
+    if (!adminId || !initialMode || openingWorkbench) return;
     setDeniedScopeIdentity(null);
     setReviewScope({ identity: scopeIdentity, mode: initialMode });
-  }, [adminId, initialMode, scopeIdentity]);
+  }, [adminId, initialMode, scopeIdentity, openingWorkbench]);
   useEffect(() => {
     const controller = new AbortController(), generation = ++reviewGeneration.current;
     setReviewScopeError("");
@@ -358,19 +360,6 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
   const selectionRestored = useRef(false);
   // A deep link or restored selection opens in whichever inbox scope holds it (supervisors default to "mine").
   const followSelection = useRef(false);
-  // Join the link's transition. A cancelled navigation releases the pause automatically.
-  const [openingWorkbench, setOpeningWorkbench] = useOptimistic(false);
-  useLayoutEffect(() => {
-    const leaving = (event: MouseEvent) => {
-      if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-      const link = event.target instanceof Element ? event.target.closest("a") : null;
-      if (link?.origin === location.origin && link.pathname === "/service/overview" && !link.target) {
-        startTransition(() => setOpeningWorkbench(true));
-      }
-    };
-    window.addEventListener("click", leaving, true);
-    return () => window.removeEventListener("click", leaving, true);
-  }, [setOpeningWorkbench]);
   const [screen, setScreen] = useState<"list" | "chat" | "profile">("list");
   const [query, setQuery] = useState("");
   const inboxSize = useListSize(30, size => setListLimit(size), [20, 30, 50, 100]);
