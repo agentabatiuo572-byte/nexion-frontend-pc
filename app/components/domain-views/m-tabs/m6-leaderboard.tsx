@@ -533,6 +533,11 @@ export function M6Leaderboard() {
   /** 「清除筛选」可用：时间段不是「本月」（点过的「本月」也算默认）、范围不是全员榜、币种不是 USDT，或有已提交的搜索。当前绑定客户页签上时间段置灰，不算条件（ST-22）。 */
   const periodFiltered = rangeAvailable ? filterRange.preset !== "thisMonth" : !!currentQuery.month && currentQuery.month !== today.slice(0, 7);
   const filtered = board !== "customers" && periodFiltered || query.scope !== "all" || query.currency !== "USDT" || !!query.keyword;
+  const clearDisabledReason = board === "customers" && periodFiltered
+    ? rangeAvailable
+      ? "当前绑定客户不分时间段，没有可清除的筛选；切回业绩额或首充人数榜可清除时间段"
+      : "当前绑定客户不分月份，没有可清除的筛选；切回业绩额或首充人数榜可清除月份"
+    : "当前已是默认筛选条件";
   const clearFilters = () => {
     closeDetail(); setNotice(undefined); setKeyword("");
     if (board !== "customers") {
@@ -598,7 +603,7 @@ export function M6Leaderboard() {
       <PageTabs label="榜单" ids={tabs} value={board} onChange={(next: SupportBoardKey) => changeQuery({ ...currentQuery, board: next })}
         items={(["netContribution", "firstPayment", "customers"] as const).map(key => ({ value: key, label: BOARD_LABEL[key], disabled: !options && !readFailed && key !== board }))} />
       <div {...tabs.panel(board)} className="m6-board">
-        {rangeAvailable ? <FilterBar onSubmit={rangeDraft.open && board !== "customers" ? applyRange : undefined} action={<></>} onClear={clearFilters} canClear={filtered}
+        {rangeAvailable ? <FilterBar onSubmit={rangeDraft.open && board !== "customers" ? applyRange : undefined} action={<></>} onClear={clearFilters} canClear={filtered} clearDisabledReason={clearDisabledReason}
           sort={<span className="m6-board-line">{definition.line}<Explain label={`${BOARD_LABEL[board]}怎么算`} rows={definitionRows} /></span>}
           notice={rangeDraft.open && board !== "customers" && draftProblem ? `${draftProblem}这次没有查询。` : undefined}
           scope={board === "customers"
@@ -631,7 +636,7 @@ export function M6Leaderboard() {
             groups={[{ label: "榜单范围", options: scopeSelect.map(option => ({ value: option.scope, label: option.scope === "ownGroup" ? `${scopeLabels.ownGroup}（${option.groups[0]?.name ?? "本组"}）` : option.scope === "managedGroups" ? `${scopeLabels.managedGroups}（全部负责组）` : scopeLabels[option.scope] })) },
               ...(managedOption ? [{ label: "负责的单个组", options: managedOption.groups.map(group => ({ value: scopeValue("managedGroups", group.id), label: group.name })) }] : [])]} /></span></FilterField>
         </FilterBar>
-        : <FilterBar onClear={clearFilters} canClear={filtered} sort={<span className="m6-board-line">{BOARD_DEFINITION[board].line}<Explain label={`${BOARD_LABEL[board]}怎么算`} rows={BOARD_DEFINITION[board].rows} /></span>}>
+        : <FilterBar onClear={clearFilters} canClear={filtered} clearDisabledReason={clearDisabledReason} sort={<span className="m6-board-line">{BOARD_DEFINITION[board].line}<Explain label={`${BOARD_LABEL[board]}怎么算`} rows={BOARD_DEFINITION[board].rows} /></span>}>
           <FilterField label="月份">{board === "customers"
             ? <Select aria-label="月份" disabled value="now" onChange={() => undefined} options={[{ value: "now", label: "不分月份" }]} />
             : <Select aria-label="月份" disabled={!options?.selectableMonths.length} value={options ? currentQuery.month : ""} onChange={value => changeQuery({ ...currentQuery, month: value })} options={(options?.selectableMonths ?? []).map(value => ({ value, label: value }))} placeholder="加载后可选" />}</FilterField>
