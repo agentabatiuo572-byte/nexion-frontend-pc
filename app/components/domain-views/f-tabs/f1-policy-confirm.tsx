@@ -264,12 +264,12 @@ export function F1PolicyConfirm({ editor: requested, ctx, onClose, onPendingChan
         </div>,
       } : undefined,
       recover: (reason, values) => submit(reason, values, "lookup"),
-      renderForm: (values, change, locked, _approval, shown) => {
+      renderForm: (values, change, locked, _approval, shown, check) => {
         if (remove && opening.pending) return <Notice tone="warn" title="原请求结果未知">内容和理由已锁定。先查询原操作；明确查不到后，才可以按原操作重试。</Notice>;
         const changeField = (key: string, value: string) => change({ ...values, [key]: value });
         const inputError = f1PolicyInputError(editor, values, ctx.voucherOptions, ctx.skuOptions);
         const loosen = f1PolicyNeedsApproval(editor, values);
-        const option = (key: string, label: string, options: string[], labels: Record<string, string>) => <Field label={label} required>
+        const option = (key: string, label: string, options: string[], labels: Record<string, string>) => <Field id={check.id(key)} label={label} required>
           {(control) => <Select {...control} aria-label={label} value={values[key] ?? ""} disabled={locked} placeholder="请选择" onChange={(value) => changeField(key, value)}
             options={[
               ...(values[key] && !options.includes(values[key]) ? [{ value: values[key], label: "当前选项不可用，请重新选择", disabled: true }] : []),
@@ -278,14 +278,14 @@ export function F1PolicyConfirm({ editor: requested, ctx, onClose, onPendingChan
         </Field>;
         if (isCondition) {
           const changed = (values.value ?? "").trim() !== "" && (values.value ?? "").trim() !== (editor.row[editor.field!] ?? "");
-          const conditionError = (values.value ?? "").trim() !== "" ? inputError : undefined;
-          // 字段下写着的，按钮提示不再写一遍（DT-12）。
+          // 离开这一项或点过提交才画（OP-15）；字段下写着的，按钮提示不再写一遍（DT-12）。
+          const conditionError = (values.value ?? "").trim() !== "" && check.shows("value") ? inputError : undefined;
           if (conditionError) shown(conditionError);
           const state = baselineReady && changed && !inputError ? loosen
             ? <StatusTag tone="warn" icon={LockOpen}>放宽</StatusTag>
             : <StatusTag tone="neutral" icon={Lock}>收紧</StatusTag> : undefined;
           return <>
-            <DiffField before={currentLabel} unit={baselineReady ? UNIT[condition] : undefined} hint={editor.field === "legRank" ? "选比这一级低的等级，或者「未设置」" : RANGE[editor.field!]}
+            <DiffField id={check.id("value")} before={currentLabel} unit={baselineReady ? UNIT[condition] : undefined} hint={editor.field === "legRank" ? "选比这一级低的等级，或者「未设置」" : RANGE[editor.field!]}
               state={state} error={conditionError}
               note={editor.field === "legCount" || editor.field === "legRank" ? "人数为 0 时不看这一项；大于 0 时还要设好最低等级，否则判不满足。" : undefined}>
               {(control) => editor.field === "legRank"
@@ -296,19 +296,22 @@ export function F1PolicyConfirm({ editor: requested, ctx, onClose, onPendingChan
           </>;
         }
         if (remove) return null;
-        // 同一句只写一处（DT-12）：金额下写着的，组尾不再写，按钮提示也不再写。
-        const amountError = isF1FundReward(values.rtype) && (values.amount ?? "").trim() !== "" ? inputError : undefined;
-        const formError = !amountError && inputError && JSON.stringify(values) !== JSON.stringify(form) ? inputError : undefined;
+        // 同一句只写一处（DT-12）：资金奖励的错误写在金额下，其余写在组尾，按钮提示不再写。
+        // 离开这一项或点过提交才画（OP-15）：组尾的按它说的那一项（类型、券、商品、自定义奖品）自己离开算。
+        const fund = isF1FundReward(values.rtype);
+        const amountError = fund && check.shows("amount") ? inputError : undefined;
+        const formKey = values.rtype === "voucher" ? "voucherId" : values.rtype === "sku" ? "skuId" : values.rtype === "custom" ? "custom" : "rtype";
+        const formError = !fund && inputError && JSON.stringify(values) !== JSON.stringify(form) && check.shows(formKey) ? inputError : undefined;
         if (amountError || formError) shown((amountError || formError)!);
         return <div className="rd-form-grid" data-cols="2" data-dense="">
           {option("rtype", "奖励类型", Object.keys(typeLabels), typeLabels)}
-          {isF1FundReward(values.rtype) && <Field label={values.rtype === "usdt" ? "金额" : "数量"} required help={`${values.rtype === "usdt" ? "USDT" : "UVT"}，大于 0，最多 6 位小数`}
+          {fund && <Field id={check.id("amount")} label={values.rtype === "usdt" ? "金额" : "数量"} required help={`${values.rtype === "usdt" ? "USDT" : "UVT"}，大于 0，最多 6 位小数`}
             error={amountError}>
             <Input inputMode="decimal" value={values.amount ?? ""} disabled={locked} onChange={(event) => changeField("amount", event.target.value)} />
           </Field>}
           {values.rtype === "voucher" && option("voucherId", "券", ctx.voucherOptions, ctx.voucherLabels)}
           {values.rtype === "sku" && option("skuId", "商品", ctx.skuOptions, ctx.skuLabels)}
-          {values.rtype === "custom" && <Field label="自定义奖品" required hint="写奖品名">
+          {values.rtype === "custom" && <Field id={check.id("custom")} label="自定义奖品" required hint="写奖品名">
             <Input disabled={locked} value={values.custom ?? ""} onChange={(event) => changeField("custom", event.target.value)} />
           </Field>}
           {formError && <p className="rd-form-error f1-form-wide" role="alert">{formError}</p>}

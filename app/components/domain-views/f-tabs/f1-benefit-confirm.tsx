@@ -197,16 +197,17 @@ export function F1BenefitConfirm({ editor: requested, field, ctx, onPendingChang
       resolve: () => undefined,
       recover: () => submit("lookup"),
       retry: async () => { await submit("retry-original"); },
-      renderForm: (values, change, locked, _approval, shown) => {
+      renderForm: (values, change, locked, _approval, shown, check) => {
         const text = values.value ?? "";
         const up = direction(text);
         const error = text.trim() ? inputError(field, text) ?? (up === 0 ? "新值和现在一样，改了才能保存。" : undefined) : undefined;
-        // 字段下写着的，按钮提示不再写一遍（DT-12）。
-        if (error) shown(error);
-        return <DiffField before={current} unit={unitOf(field)}
+        // 离开这一项或点过提交才画（OP-15）；字段下写着的，按钮提示不再写一遍（DT-12）。
+        const shownError = check.shows("value") ? error : undefined;
+        if (shownError) shown(shownError);
+        return <DiffField id={check.id("value")} before={current} unit={unitOf(field)}
           hint={isRate(field) ? "填 0–100，最多 2 位小数" : "填不小于 0 的数，最多 6 位小数"}
           state={up === 1 ? <StatusTag tone="warn" icon={LockOpen}>调高</StatusTag> : up === -1 ? <StatusTag tone="neutral" icon={Lock}>调低</StatusTag> : undefined}
-          note={error ? undefined : note(text)} error={error}>
+          note={error ? undefined : note(text)} error={shownError}>
           {(control) => <NumberInput {...control} unit={unitOf(field)} min={0} max={isRate(field) ? 100 : undefined} step={isRate(field) ? 0.01 : 0.000001}
             value={text} disabled={locked} onChange={(event) => change({ ...values, value: event.target.value })} />}
         </DiffField>;

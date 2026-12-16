@@ -4033,11 +4033,15 @@ export type OperationApproval = {
   completionCopy?: string;
 };
 
+/** 自己画的业务表单什么时候报错（OP-15、VS-107）：控件的 id 用 id(key)，确认框按 id 记离开过哪一项；shows(key) 是这一项离开过或点过提交，shows() 是整组离开过或点过提交。 */
+export type OwnFormField = { id: (key: string) => string; shows: (key?: string) => boolean };
+
 export type InlineOperationApproval = {
   resolve: (value: BusinessFormValue, editValue: string) => OperationApproval | undefined;
   /** 页面自己画业务表单。shown：框里这次实际写着的校验句（字段下、组下，或审批提示已写明的同一件事），每句调一次，要和业务表单校验（feedback、字段的范围或格式）写的一字不差；
-   * 确认框只把交回的从按钮提示里去掉，没交回的照旧写在按钮提示（DT-12）。where 传 "notice"：这件事写在审批提示里（按钮已写「见框里的提示」），字段没标出，不算进「先改好标出的项」。 */
-  renderForm?: (value: BusinessFormValue, onChange: (value: BusinessFormValue) => void, locked: boolean, approval: boolean, shown: (message: string, where?: "notice") => void) => ReactNode;
+   * 确认框只把交回的从按钮提示里去掉，没交回的照旧写在按钮提示（DT-12）。where 传 "notice"：这件事写在审批提示里（按钮已写「见框里的提示」），字段没标出，不算进「先改好标出的项」。
+   * field：错误刚打开不画，按 field.shows 离开这一项或点过提交才画、才交回；按钮照旧按校验即时禁用，没画出来的原文留在按钮提示。 */
+  renderForm?: (value: BusinessFormValue, onChange: (value: BusinessFormValue) => void, locked: boolean, approval: boolean, shown: (message: string, where?: "notice") => void, field: OwnFormField) => ReactNode;
   recover: (reason: string, value: BusinessFormValue, editValue: string) => Promise<boolean>;
   recoverLabel?: string;
   readbackNote?: string;
@@ -4112,6 +4116,8 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
   const [editLeft, setEditLeft] = useState(false);
   const businessLeftState = useState<BusinessFormLeft>(NOTHING_LEFT);
   const [businessLeft, setBusinessLeft] = businessLeftState;
+  // 页面自己画的表单也按控件记离开过哪一项（OP-15）：控件 id 带这个前缀。
+  const ownFormId = useId();
   const [openedForm, setOpenedForm] = useState(() => JSON.stringify([newVal, businessValue]));
   const [approvalRecovery, setApprovalRecovery] = useState<"lookup" | "retry" | null>(inlineApproval?.pending ? inlineApproval.initialRecovery ?? "lookup" : null);
   const [lastScope, setLastScope] = useState(inputScope);
@@ -4232,7 +4238,15 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
   // 自己画表单的页面边画边交回框里写着的校验句（DT-12）：只有交回的算已显示，没交回的照旧写在按钮提示。
   const ownFormErrors: string[] = [];
   const ownNoticeErrors: string[] = [];
-  const ownForm = activeBusinessForm && inlineApproval?.renderForm ? inlineApproval.renderForm(businessValue, setBusinessValue, formLocked, !!approval, (message, where) => { (where === "notice" ? ownNoticeErrors : ownFormErrors).push(message); }) : undefined;
+  const ownForm = activeBusinessForm && inlineApproval?.renderForm ? inlineApproval.renderForm(businessValue, setBusinessValue, formLocked, !!approval, (message, where) => { (where === "notice" ? ownNoticeErrors : ownFormErrors).push(message); }, {
+    id: (key) => `${ownFormId}-${key}`,
+    shows: (key) => attempted || (key === undefined ? businessLeft.form : !!businessLeft.fields[key]),
+  }) : undefined;
+  const onOwnFormBlur = (event: FocusEvent<HTMLFieldSetElement>) => {
+    if (focusMovesInsideListbox(event)) return;
+    const key = event.target.id.startsWith(`${ownFormId}-`) ? event.target.id.slice(ownFormId.length + 1) : "";
+    setBusinessLeft((current) => ({ form: true, fields: key && !current.fields[key] ? { ...current.fields, [key]: true } : current.fields }));
+  };
   // BusinessFormBlock 画的表单：字段下和整组下面现在写着的，按缺项的写法列出。必填项空着按字段认：字段下写「请填写…」，缺项里是裸字段名。
   const blockForm = surface && !inlineApproval?.renderForm ? activeBusinessForm : undefined;
   const blockIssues = blockForm?.kind === "multi-field" ? multiFieldIssues(blockForm, businessValue) : {};
@@ -4285,7 +4299,8 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
   const editRejectedShown = editShown && editReview?.kind === "error" && editReview.rejected;
   const businessShown = [...shownInForm, ...ownFormErrors, ...(surface && attempted ? listedMissing.slice(0, 4) : [])];
   const reasonShown = !reasonOk && showReasonError;
-  const markedShown = editShown || reasonShown || businessMissing.some((message) => businessShown.includes(message));
+  // 页面画在字段下的错误（ownFormErrors）都是标出的项，哪怕缺项里写的是同组另一句。
+  const markedShown = editShown || reasonShown || ownFormErrors.length > 0 || businessMissing.some((message) => businessShown.includes(message));
   // 框里已经写着的原因（提示条、核对区块、理由字段名旁的「正在加载」），按钮提示只写「见框里的提示」，同一个原因只说一处（DT-12）；业务阻断本来就常显在框里（OP-126）。
   // 框里没写出来的照旧写原文：读取冲突的提示条顶替了业务阻断、带标题的审批说明里低于红线只列了数字、重试时理由规则读失败不画提示条、对比改值被拒不在字段下。
   const inNotice = "见框里的提示";
@@ -4647,7 +4662,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
       {coverageFirst && !shownFacts && coverageNotice}
       {surface && content}
       {activeBusinessForm && (
-        <fieldset disabled={formLocked} style={{ border: 0, padding: 0, marginInline: 0, minWidth: 0 }}>
+        <fieldset disabled={formLocked} style={{ border: 0, padding: 0, marginInline: 0, minWidth: 0 }} onBlur={inlineApproval?.renderForm ? onOwnFormBlur : undefined}>
         {inlineApproval?.renderForm ? ownForm : (
           <BusinessFormBlock spec={activeBusinessForm} value={businessValue} attempted={attempted} leftState={businessLeftState} onChange={setBusinessValue} onSelectionChange={(next) => void handleBusinessSelectionChange(next)} onUploadStateChange={(key, state) => setUploadStates((current) => ({ ...current, [key]: state }))} />
         )}

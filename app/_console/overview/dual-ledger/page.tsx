@@ -37,7 +37,7 @@ import { HELD_LIABILITY_CATEGORIES, LIABILITY_EXPLANATIONS, liabilityDisplayName
 import { businessListTime, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
 import { fmtConfigPct, fmtNum, fmtPct } from "@/lib/format";
-import { OperationConfirmModal, useToast, type BusinessFormValue } from "@/app/components/domain-views/design-kit";
+import { OperationConfirmModal, useToast, type BusinessFormValue, type OwnFormField } from "@/app/components/domain-views/design-kit";
 import { useReach } from "@/lib/nav/use-reach";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { formatCoverageNumber, smallCoverageDistance } from "./coverage-format";
@@ -1078,18 +1078,21 @@ export default function DualLedgerPage() {
     const order = !redBad && !healthyBad && Number.isFinite(red) && Number.isFinite(healthy) && healthy <= red ? "健康线要高于红线。" : undefined;
     return { red, healthy, redBad, healthyBad, healthyError: healthyBad ?? order };
   };
-  const thresholdForm = (value: BusinessFormValue, onChange: (value: BusinessFormValue) => void, locked: boolean, approval: boolean, shown: (message: string) => void) => {
+  const thresholdForm = (value: BusinessFormValue, onChange: (value: BusinessFormValue) => void, locked: boolean, approval: boolean, shown: (message: string) => void, check: OwnFormField) => {
     if (!thresholdBaseline) return null;
     const { valuationReliable, noLiabilities, coverageRatio } = dialogFacts;
     const { red, healthy, redBad, healthyBad, healthyError } = thresholdErrors(value);
-    if (redBad) shown(redBad);
-    if (healthyError) shown(healthyError);
+    // 离开这一项或点过提交才画（OP-15）；两线顺序错写在健康线下，按健康线自己的离开算，只写这一处。
+    const redShown = check.shows("redlinePct") ? redBad : undefined;
+    const healthyShown = check.shows("healthyPct") ? healthyError : undefined;
+    if (redShown) shown(redShown);
+    if (healthyShown) shown(healthyShown);
     const redChanged = Number.isFinite(red) && !redBad && round2(red) !== thresholdBaseline.redlinePct;
     const healthyChanged = Number.isFinite(healthy) && !healthyBad && round2(healthy) !== thresholdBaseline.healthyPct;
     const lowering = redChanged && round2(red) < thresholdBaseline.redlinePct;
     return (
       <div className="rd-stack">
-        <DiffField before={pointsText(thresholdBaseline.redlinePct)} beforeLabel={factWhen} unit="%" label="红线" hint="80–150，步长 0.1" error={redBad}
+        <DiffField id={check.id("redlinePct")} before={pointsText(thresholdBaseline.redlinePct)} beforeLabel={factWhen} unit="%" label="红线" hint="80–150，步长 0.1" error={redShown}
           explain="覆盖率低于红线时，提现审核不能放行，会让平台多付钱的调整也会被拒。"
           state={redChanged ? (lowering
             ? <StatusTag tone="warn">放宽 · 批准后生效</StatusTag>
@@ -1099,7 +1102,7 @@ export default function DualLedgerPage() {
             : `红线从 ${fmtConfigPct(thresholdBaseline.redlinePct)} 提到 ${fmtConfigPct(round2(red))}：覆盖率低于 ${fmtConfigPct(round2(red))} 就停止放行提现，比现在更早触发。`) : undefined}>
           {(control) => <NumberInput {...control} aria-label="红线 (%)" unit="%" min={80} max={150} step={0.1} disabled={locked || !canConfigureThresholds} value={value.redlinePct ?? ""} onChange={(event) => onChange({ ...value, redlinePct: event.target.value })} />}
         </DiffField>
-        <DiffField size="body" before={pointsText(thresholdBaseline.healthyPct)} beforeLabel={factWhen} unit="%" label="健康线" hint="100–200，步长 0.1，要高于红线" error={healthyError}
+        <DiffField id={check.id("healthyPct")} size="body" before={pointsText(thresholdBaseline.healthyPct)} beforeLabel={factWhen} unit="%" label="健康线" hint="100–200，步长 0.1，要高于红线" error={healthyShown}
           explain="覆盖率低于健康线算警戒。已确认的告警要等系统读到覆盖率回到健康线以上才会清掉。"
           state={healthyChanged ? <StatusTag tone="progress">{approval ? "批准后生效" : "立即生效"}</StatusTag> : undefined}
           note={healthyChanged ? `健康线从 ${fmtConfigPct(thresholdBaseline.healthyPct)} 改到 ${fmtConfigPct(round2(healthy))}：覆盖率低于 ${fmtConfigPct(round2(healthy))} 就提示警戒，回到它以上才算恢复。` : undefined}>
