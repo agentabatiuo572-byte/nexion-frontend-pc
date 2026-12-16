@@ -282,9 +282,9 @@ export function F3PayoutConfirm({ open, ctx, onClose }: { open: F3PayoutOpen; ct
           else if (isA2OutcomeUncertainError(error)) Object.assign(error, { confirmCopy: "结果未知，可能已建审批单。先点「查询原操作」；关框后在页面上方原操作列表也能查询。" });
           throw error;
         });
-        ctx.toast(result.kind === "unchanged" ? "和现在一样，没有提交"
-          : result.kind === "direct" ? auto ? "自动发放已关闭，立即生效" : `全平台封顶比例已改为 ${payoutValueText(key, value)}，立即生效`
-            : auto ? "开启自动发放已提交审批，批准前仍是关闭" : `调高全平台封顶比例已提交审批，批准前仍按 ${capText}`);
+        // 走审批的由提交函数报带票号的结果（OP-60、ST-57），这里只报直接生效和没改动。
+        if (result.kind !== "proposal") ctx.toast(result.kind === "unchanged" ? "和现在一样，没有提交"
+          : auto ? "自动发放已关闭，立即生效" : `全平台封顶比例已改为 ${payoutValueText(key, value)}，立即生效`);
         onClose();
       }}
     />

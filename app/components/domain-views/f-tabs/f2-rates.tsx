@@ -151,7 +151,6 @@ function f2LayerEditors(ctx: FViewCtx) {
       detail: `${level} USDT 奖励比例 · 现在 ${current ? `${current}%` : "未配置"}。只影响之后的结算。`,
       coverageCheck: COVERAGE_CHECK, coverageLead: layerPaused ? "恢复这一层后，平台每笔订单多付钱" : "调高这一层，平台每笔订单多付钱",
       submit: async (reason, next) => { if (!next) throw new Error("请填写新值"); await ctx.updateF2Config(`F.unilevel.${level}`, next, reason, rates); },
-      done: "已提交，等待审批后执行",
     };
   };
   const nexEditor = (level: Layer): F2Confirm => {
@@ -193,7 +192,6 @@ function f2LayerEditors(ctx: FViewCtx) {
       detail: `${level} 每发 1 USDT 奖励，另发多少 UVT · 现在 ${current || "未配置"}。只影响之后的结算。`,
       coverageCheck: COVERAGE_CHECK, coverageLead: "调高这一层，平台每笔订单多发 UVT",
       submit: async (reason, next) => { if (!next) throw new Error("请填写新值"); await ctx.updateF2Config(`F.unilevel.nex.${level}`, next, reason, rates); },
-      done: "已提交，等待审批后执行",
     };
   };
   const pauseEditor = (): F2Confirm => ({
@@ -215,7 +213,6 @@ function f2LayerEditors(ctx: FViewCtx) {
     submit: async (reason, _next, values) => {
       if (!values || LAYERS.some((level) => values[level] !== "on" && values[level] !== "off")) throw new Error("请选择 L1–L7 全部的暂停状态");
       await ctx.updateFConfigBatch("F2", LAYERS.map((level) => ({ key: `F.unilevel.${level}.paused`, value: values[level] })), reason);
-      ctx.toast("已提交，等待审批后执行");
     },
   });
   return { rateEditor, nexEditor, pauseEditor };
@@ -414,7 +411,6 @@ function f2ParamEditor(ctx: FViewCtx, paramKey: string): F2Confirm {
     detail: `${name} · 现在 ${value || "未配置"}。只影响之后的购买奖励结算。`,
     coverageCheck: COVERAGE_CHECK, coverageLead: "调高倍率，每层都多付钱",
     submit: async (reason, next) => { if (!next) throw new Error("请填写新值"); await ctx.updateF2Config(paramKey, next, reason); },
-    done: "已提交，等待审批后执行",
   };
 }
 
@@ -505,7 +501,6 @@ function f2CoolingEditor(ctx: FViewCtx): F2Confirm {
     detail: `购买与其他奖励冷却期 · ${coolingState}。缩短前先看兑付覆盖率；不影响好友设备收益奖励的冷却期。`,
     coverageCheck: COVERAGE_CHECK, coverageLead: "缩短冷却，钱更早能提",
     submit: async (reason, next) => { if (!next) throw new Error("请填写新值"); await ctx.updateF2Config("F.cooldown", next, reason); },
-    done: "已提交，等待审批后执行",
   };
 }
 
@@ -591,7 +586,6 @@ function f2PartnerEditor(ctx: FViewCtx): F2Confirm {
         throw new Error("门槛要逐档不降低（基础 ≤ 认证 ≤ 高级 ≤ 钻石）");
       }
       await ctx.updateF2Config("F.partner.tiers", JSON.stringify({ standard, verified, premium, diamond }), reason);
-      ctx.toast("已提交，等待审批后执行");
     },
   };
 }

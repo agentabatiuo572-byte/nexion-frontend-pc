@@ -19,6 +19,7 @@ export type MActionConfirmReq = import("../k-tabs/types").ActionConfirmReq & { m
 export type M1LiveSource = "conversations" | "roster";
 
 export type MCtx = {
+  openingWorkbench?: boolean;
   pget: (k: string) => string | undefined;
   params: Record<string, string>;
   setParam: (k: string, v: string, meta: { action: string; reason: string; idempotencyKey?: string; commandKey?: string; onBackendResult?: (result: unknown) => void; /** 传了就把失败原因交给调用方，写在确认框里，不弹 toast。 */ onFailure?: MWriteFailureHandler }) => Promise<boolean>;

@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, Gauge, Headset, LogOut, Search, UserRound, UserRoundPen } from "lucide-react";
 import dynamic from "next/dynamic";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { canAccessResolvedPath, findByPath, roleLabel, type AdminRole, type NavDomain } from "@/lib/nav/console-nav";
 import { isCommandPaletteBlockedByModal } from "@/lib/nav/leave-navigation";
 import { useReach } from "@/lib/nav/use-reach";
@@ -245,6 +245,21 @@ function SearchBox({ domains, showHome }: { domains: NavDomain[]; showHome: bool
 // 未读来自客服页已加载的会话（不在客服页时不显示）；待办来自 M1 TODO 分页的服务端 total，按客户去重。
 function SupportInboxPill({ pending, pendingHref, sessionsReachable }: { pending: SupportPendingCount; pendingHref: string; sessionsReachable: boolean }) {
   const unread = useSupportUnreadTotal();
+  const openOverview = () => {
+    const { authEpoch, session } = useAdminAuth.getState();
+    if (!session?.supportReadModes?.includes("ALL") || location.pathname === "/service/overview") return;
+    // Another click or Back can supersede the navigation before the chunk arrives.
+    const navigation = new AbortController();
+    const cancel = () => navigation.abort();
+    const options = { capture: true, once: true, signal: navigation.signal };
+    window.addEventListener("click", cancel, options);
+    window.addEventListener("popstate", cancel, options);
+    window.addEventListener("support-scope-invalidated", cancel, options);
+    window.setTimeout(cancel, 2000);
+    void import("../domain-views/m-tabs/m1-analytics-workbench")
+      .then(module => module.beginOverviewOpening(authEpoch, navigation.signal))
+      .catch(error => console.warn("M1 entry will load on arrival", error));
+  };
   return (
     <span className="admin-topbar-support rd-top-item relative inline-flex items-center gap-2">
       {sessionsReachable && <Link href="/service/sessions" prefetch={true} title="专属会话 · 未读消息" aria-label={unread > 0 ? `专属会话，${unread} 条未读` : "专属会话"} className="rd-top-link inline-flex items-center gap-1.5">
@@ -253,7 +268,7 @@ function SupportInboxPill({ pending, pendingHref, sessionsReachable }: { pending
         {unread > 0 && <span className="admin-topbar-support-count rd-top-count font-mono-tabular inline-flex items-center justify-center">{unread}</span>}
       </Link>}
       {pending ? (
-        <Link href={pendingHref} prefetch={true} title="待办客户：待回复、待首次联系、待维护" aria-label={pending === "—" ? undefined : `${pending} 位待办客户`} className="rd-top-link hidden md:inline-flex items-center gap-1">
+        <Link href={pendingHref} prefetch={true} onNavigate={pendingHref === B0_SUPPORT_TODO_PATH ? openOverview : undefined} title="待办客户：待回复、待首次联系、待维护" aria-label={pending === "—" ? undefined : `${pending} 位待办客户`} className="rd-top-link hidden md:inline-flex items-center gap-1">
           待办 <span className="rd-top-count font-mono-tabular" data-unknown={pending === "—" ? "" : undefined}>{pending}</span>
         </Link>
       ) : null}
@@ -283,6 +298,13 @@ export function TopBar({
   const coverageDestinationName = findByPath(COVERAGE_PATH, domains)?.l2.name;
   const sessionsReachable = canAccessResolvedPath(domains, "/service/sessions");
   const pending = blocks.supportHome || workbenchReachable ? servicePending : undefined;
+  // Fetch only the authorized route shell while the toolbar still awaits the task count.
+  const router = useRouter();
+  const warmOverview = servicePending === undefined && session?.supportReadModes?.includes("ALL")
+    && authorities.includes("service_m1_read") && workbenchReachable;
+  useEffect(() => {
+    if (warmOverview && location.pathname !== B0_SUPPORT_TODO_PATH) router.prefetch(B0_SUPPORT_TODO_PATH);
+  }, [router, warmOverview]);
   return (
     <header
       className="admin-topbar rd-top flex items-center justify-between gap-4 px-3 sm:px-5"

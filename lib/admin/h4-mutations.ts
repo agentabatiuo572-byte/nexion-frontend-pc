@@ -461,7 +461,7 @@ async function send(r: H4Command, recovery: boolean): Promise<Record<string, any
         const response = await guardedFetch(`/api/admin${request.path}`, { method: "POST", headers: { "Idempotency-Key": r.commandKey, "Content-Type": b.multipartContentType }, body: file, cache: "no-store" });
         const envelope = await response.json().catch(() => null);
         if (!response.ok || envelope?.code !== 0 || response.headers.get("X-Nexion-Upstream-Outcome") === "unknown") {
-          throw Object.assign(new Error(formatAdminApiError(envelope?.message, `MEDIA_REQUEST_FAILED_${response.status}`)), { status: response.status, apiCode: envelope?.code, reasonCode: envelope?.message, bodyUnreadable: !envelope, unknownOutcome: response.headers.get("X-Nexion-Upstream-Outcome") === "unknown" });
+          throw Object.assign(new Error(formatAdminApiError(envelope?.message, `MEDIA_REQUEST_FAILED_${response.status}`)), { status: response.status, apiCode: envelope?.code, reasonCode: envelope?.message, bodyUnreadable: !envelope, unknownOutcome: response.headers.get("X-Nexion-Upstream-Outcome") === "unknown" || envelope?.unknownOutcome === true });
         }
         const asset = envelope.data;
         if (!asset || typeof asset.assetId !== "string" || !asset.assetId || typeof asset.objectKey !== "string" || typeof asset.previewUrl !== "string") throw new OutcomeUnknownError("H4_RESPONSE_INVALID");
@@ -505,7 +505,7 @@ async function send(r: H4Command, recovery: boolean): Promise<Record<string, any
       if (recovery || isHGrowthReadConflict(error)) markH4Read(h4CommandResource(r.scope), false);
       throw error;
     }
-    throw new OutcomeUnknownError("proposal" in r.request ? "H4_PROPOSAL_RESULT_UNKNOWN" : "H4_RESULT_UNKNOWN");
+    throw new OutcomeUnknownError("proposal" in r.request ? "H4_PROPOSAL_RESULT_UNKNOWN" : media ? "H4_UPLOAD_RESULT_UNKNOWN" : "H4_RESULT_UNKNOWN");
   }
   retain({ ...r, acknowledged: true, ...(raffleReceipt ? { raffleReceipt } : {}), ...(media ? { asset: result as UploadedAsset } : {}) });
   if (media) {

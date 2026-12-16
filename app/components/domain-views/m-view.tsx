@@ -6,7 +6,7 @@
  * 业务数据读写后端 content 接口;I.support.* / I.session.* 仅作为子组件视图态适配键。
  * MC 显式 edit 契约:调参传 edit、处置不传。MessageThread 共享组件复用于 M2/M3。
  */
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useOptimistic, useRef, useState, useSyncExternalStore } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -158,6 +158,20 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
   const search = useSearchParams();
   const fromList = tab === "M3" ? search.get("from") : null;
   const canSeeHome = useCanSeeHome();
+  // Join the link's transition. A cancelled navigation releases the pause automatically.
+  const [openingWorkbench, setOpeningWorkbench] = useOptimistic(false);
+  useLayoutEffect(() => {
+    if (tab !== "M3") return;
+    const leaving = (event: MouseEvent) => {
+      if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const link = event.target instanceof Element ? event.target.closest("a") : null;
+      if (link?.origin === location.origin && link.pathname === "/service/overview" && !link.target) {
+        startTransition(() => setOpeningWorkbench(true));
+      }
+    };
+    window.addEventListener("click", leaving, true);
+    return () => window.removeEventListener("click", leaving, true);
+  }, [tab, setOpeningWorkbench]);
   const [mc, setActionConfirm] = useState<MActionConfirmReq | null>(null);
   const [replayBlockedConfirm, setReplayBlockedConfirm] = useState<MActionConfirmReq | null>(null);
   const [sharedWriteQueryErrors, setSharedWriteQueryErrors] = useState<Record<string, string>>({});
@@ -795,6 +809,7 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
   const shownScopeNotice = scopeNotice && scopeNotice === lastScopeNotice && scopeNotice.adminId === session?.adminId && scopeNotice.page === tab ? scopeNotice.text : "";
   const dismissScopeNotice = () => { lastScopeNotice = null; setScopeNotice(null); };
   const ctx: MCtx = {
+    openingWorkbench,
     actionConfirm: mc,
     unboundAlertMinutes: alertMinutes,
     pget: (k) => mergedParams[k] as string | undefined,

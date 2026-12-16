@@ -368,7 +368,6 @@ export function f4Confirmation(ctx: FViewCtx, snapshot: F4ConfirmationSnapshot, 
                   throw new Error("奖池要填 0 或正数");
                 }
                 await ctx.updateF4Config("F.pool.periodPrize", `{"today":${today},"week":${week},"month":${month},"allTime":${allTime}}`, reason);
-                ctx.toast(`各榜奖池已提交，批准后生效 · 日 ${today} / 周 ${week} / 月 ${month} / 总 ${allTime}；批准前仍按原设置执行`);
               },
             };
       break;

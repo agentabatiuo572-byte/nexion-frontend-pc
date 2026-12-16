@@ -265,7 +265,6 @@ export function F1Vrank({ ctx }: { ctx: FViewCtx }) {
         }
         await ctx.queryV8Review?.();
       },
-      done: "已提交，等待审批后执行",
     });
   };
 
@@ -503,7 +502,6 @@ export function F1Vrank({ ctx }: { ctx: FViewCtx }) {
         : { impact: "批准后，用户下一次被评估时没达标也保留现在的等级；已经降过级的用户不会恢复原来的等级，人工降级不受影响。", check: "核对开启范围是全部九级；理由写清依据或工单号。" },
       detail: "不降级保护",
       submit: async (reason) => { await ctx.updateF1Config("F.vrank.permanent", next, reason); },
-      done: "已提交，等待审批后执行",
     });
   };
   const openPrize = (draft?: FDomainAttempt, initialValue?: string) => {
@@ -519,7 +517,6 @@ export function F1Vrank({ ctx }: { ctx: FViewCtx }) {
         if (!newValue) throw new Error("请填写新值");
         await ctx.updateF1Config("F.prize.name", newValue, reason);
       },
-      done: "已提交，等待审批后执行",
     });
   };
   const openTitles = (draft?: FDomainAttempt, initial?: BusinessFormValue) => setConfirm({
@@ -542,7 +539,6 @@ export function F1Vrank({ ctx }: { ctx: FViewCtx }) {
         titles[row.v] = title;
       }
       await ctx.updateF1Config("F.vrank.titles", JSON.stringify(titles), reason);
-      ctx.toast("已提交，等待审批后执行");
     },
   });
   const titleCount = Object.keys(titlesByLevel).length;
