@@ -833,7 +833,7 @@ function WorkbenchPreviewScene({
         () => onToast("复制失败，请手动选中链接复制", "error"),
       );
     } else {
-      onToast("已复制 IM 链接", "ok");
+      onToast("复制失败，请手动选中链接复制", "error");
     }
   };
 

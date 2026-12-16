@@ -864,10 +864,9 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
     window.setTimeout(() => document.querySelector<HTMLElement>(".m1-drawer-main [data-ps-detail]")?.focus(), 0);
   };
   const copySelfIm = (link: string) => {
-    void navigator.clipboard.writeText(link).then(
-      () => ctx.toast("已复制 IM 链接", "success"),
-      () => ctx.toast("复制失败，请手动选中链接复制", "error"),
-    );
+    const failed = () => ctx.toast("复制失败，请手动选中链接复制", "error");
+    if (!navigator.clipboard) { failed(); return; }
+    void navigator.clipboard.writeText(link).then(() => ctx.toast("已复制 IM 链接", "success"), failed);
   };
   // 本人一栏（头像、姓名、更换本人头像、我的 IM 工具和链接、我的邀请码）：专属客服在首页，主管兼客服在「我的客户」顶部，同一块（01 PG-15：本人设置不放页头）。
   const identity = <section className="m1-identity" aria-label="本人"><div className="m1-identity-line"><SupportAvatar name={(selfAgent?.name ?? operatorName) || "本人专属客服"} path={selfAvatarSnapshot ? selfAvatarSnapshot.assetId ? "/api/admin/platform/accounts/self/avatar/content" : undefined : selfAgent?.avatarAssetId && adminId ? advisorAvatarPath(adminId) : undefined} version={selfAvatarSnapshot?.avatarVersion ?? selfAgent?.avatarVersion ?? undefined} />
