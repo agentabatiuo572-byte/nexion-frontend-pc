@@ -1064,6 +1064,11 @@ function SessionBusyDialog({ customer, hold, onRead, onClose }: { customer: stri
   </Modal>;
 }
 
+// A return visit can start a fresh period read using only the last calendar bounds.
+// Neither the authorized scope nor the statistics survive a page change.
+let overviewMonth: { epoch: number; adminId: number; window: SupportAnalyticsMonth } | undefined;
+type EntryPeriod = { query: string; controller: AbortController; read: Promise<PromiseSettledResult<SupportAnalyticsResponse>[]> };
+
 export function M1AnalyticsWorkbench(props: { permission: Permission; ctx: MCtx }) {
   const session = useAdminAuth(state => state.session), epoch = useAdminAuth(state => state.authEpoch);
   return <ResolvedAnalyticsWorkbench key={adminShellSessionKey(session, epoch)} {...props} />;
@@ -1214,7 +1219,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
   const waitingForGroup = unavailableGroupId !== undefined;
   useEffect(() => { if (!waitingForGroup) setRestoreNotice(""); }, [queryState.groupId, section]);
   const controllerRef = useRef<AbortController | null>(null), scopeControllerRef = useRef<AbortController | null>(null), generation = useRef(0);
-  const entryStatistics = useRef<{ query: string; data: SupportAnalyticsResponse } | null>(null);
+  const entryStatistics = useRef<{ query: string; data: SupportAnalyticsResponse; period?: EntryPeriod } | null>(null);
   const isPersonal = scope?.scopeSummary.mode === "PERSONAL";
   const custRecords = data?.view === "CUSTOMERS" ? data.records : undefined;
   const custShowInviter = custRecords && custRecords.length > 0
@@ -1309,11 +1314,17 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     }) : analytics.months(controller.signal);
     void calendar.then(({ months, generation }) => {
       if (controller.signal.aborted) return;
+      if (adminId && scope?.scopeSummary.mode === "ALL" && generation === "READY") {
+        const current = months.find(row => row.month === analyticsBusinessMonth());
+        if (current) overviewMonth = { epoch: useAdminAuth.getState().authEpoch, adminId, window: current };
+      }
       setMonthCalendar(months); setCalendarGeneration(generation);
       if (months[0]) setQueryState(previous => months.some(month => month.month === previous.month) ? previous : changeAnalyticsQuery(previous, { month: months[0].month }));
     })
       .catch(cause => {
         if (controller.signal.aborted || isSupportSessionExpired(cause)) return;
+        entryStatistics.current?.period?.controller.abort();
+        entryStatistics.current = null;
         if (cause instanceof SupportClientError && analyticsResponseStatus(cause) === 403) setCalendarDenied(true);
         else setCalendarError(analyticsErrorText(cause));
       });
@@ -1323,9 +1334,23 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     if (noStatisticsMode) return;
     setPendingPager(null);
     const controller = new AbortController(); scopeControllerRef.current = controller; entryStatistics.current = null; if (!targetedRefresh.current) setScope(null); targetedRefresh.current = false; setScopeError(""); setScopeDenied(false); setData(null); setProfileId(null);
-    entryCalendar.current = !scopeRetry && !window.location.search && !managementReturnQuery.current
+    const params = new URLSearchParams(window.location.search);
+    const overviewTab = entryReadMode === "ALL" && params.get("view") === "data"
+      && params.get("dataset") === "OVERVIEW" && params.get("basis") === "PERIOD_EVENT"
+      && params.get("currency") === "USDT" && !params.has("groupId") && !params.has("agentId")
+      && params.get("month") === analyticsBusinessMonth();
+    entryCalendar.current = !scopeRetry && (!window.location.search || overviewTab) && !managementReturnQuery.current
       && readModes?.length && (entryReadMode === "ALL" || entryReadMode === "PERSONAL")
       ? Promise.allSettled([analytics.months(controller.signal)]) : null;
+    let period: EntryPeriod | undefined;
+    if (entryCalendar.current && readModes?.includes("ALL") && overviewMonth
+      && overviewMonth.adminId === adminId && overviewMonth.epoch === useAdminAuth.getState().authEpoch
+      && overviewMonth.window.month === analyticsBusinessMonth()) {
+      const query = analyticsWireQuery({ ...initialAnalyticsQuery("ALL", overviewMonth.window.month), basis: "PERIOD_EVENT" }, [overviewMonth.window]);
+      const periodController = new AbortController();
+      const signal = AbortSignal.any([controller.signal, periodController.signal]);
+      period = { query: JSON.stringify(query), controller: periodController, read: Promise.allSettled([analytics.query({ ...query, signal })]) };
+    }
     (async () => {
       const agentId = analyticsEntryAgent(window.location.search);
       let query = analyticsWireQuery(initialAnalyticsQuery(entryReadMode), []);
@@ -1341,7 +1366,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       return { next, agentId, query };
     })().then(({ next, agentId, query }) => {
       if (controller.signal.aborted) return;
-      entryStatistics.current = { query: JSON.stringify(query), data: next };
+      entryStatistics.current = { query: JSON.stringify(query), data: next, period };
       const remembered = managementReturnQuery.current;
       managementReturnQuery.current = null;
       const customerGroup = managementCustomerGroup.current;
@@ -1526,6 +1551,17 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       const query = analyticsWireQuery(queryState, statisticsCalendar ?? []);
       const entry = entryStatistics.current;
       entryStatistics.current = null;
+      if (entry?.period) {
+        const period = entry.period;
+        if (scope?.scopeSummary.mode === "ALL" && scope.generation === "READY" && calendarGeneration === "READY"
+          && period.query === JSON.stringify(query)) {
+          controller.signal.addEventListener("abort", () => period.controller.abort(), { once: true });
+          const [result] = await period.read;
+          if (result.status === "rejected") throw result.reason;
+          if (result.value.generation === scope.generation) return result.value;
+        }
+        period.controller.abort();
+      }
       // 范围探测永远走原接口，不能充当带团队统计的客户表结果。
       if (query.view === "CUSTOMERS") {
         const read = (pageNum: number, expectedVersion?: string, expectedTeamVersion?: string) =>
