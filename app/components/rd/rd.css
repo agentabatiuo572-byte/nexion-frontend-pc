@@ -1820,6 +1820,8 @@ button.rd-dist-item[aria-pressed="true"] { background: var(--rd-selected); color
 
 /* 单行裁切：有花名时先收显示名前段（到 2em），再收行内登录名，再收显示名末词，最后收花名末尾；花名绝不先于显示名被切。 */
 .rd-aid-line { display: flex; align-items: baseline; min-width: 0; max-width: 100%; }
+/* 表格里按全文要宽度：同表有占满的列时不会被压成「王…」，只有表格放不下或格子有上限时才按顺序省略（PRD《A1 后台账号花名》4.1「放不下时」）。 */
+.rd-table td .rd-aid-line { width: max-content; }
 .rd-aid-line .rd-aid-head { flex: 1 0 2em; min-width: 2em; max-width: max-content; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; white-space: normal; word-break: break-all; overflow: hidden; }
 .rd-aid-line .rd-aid-head-short { flex: none; white-space: pre; }
 .rd-aid-line .rd-aid-tail { flex: 0 1000 auto; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; white-space: normal; word-break: break-all; overflow: hidden; }
