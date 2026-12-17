@@ -371,6 +371,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
     if (scopeDenied && ctx.actionConfirm) ctx.closeActionConfirm?.(ctx.actionConfirm);
   }, [scopeDenied, ctx]);
   const canWriteM3 = session?.role === "super" || session?.role === "superadmin" || Boolean(session?.authorities?.includes("service_m3_write"));
+  const personalReadable = Boolean(session?.supportReadModes?.includes("PERSONAL"));
   const searchParams = useSearchParams();
   const linkedConversationNo = searchParams.get("conversationNo") || null;
   const linkedCustomerId = searchParams.get("customerId");
@@ -978,10 +979,11 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
   useEffect(() => {
     if (qualificationUnknown) return;
     const controller = new AbortController();
-    if (canWriteM3) void supportClient.customers({ mode: "PERSONAL", pageNum: 1, pageSize: 1, filter: "ALL", keyword: "", signal: controller.signal }).then(page => { if (!controller.signal.aborted) setOwnCustomers(page.total); }).catch(() => undefined);
+    // 只有会话的读取范围含 PERSONAL（有效客服资格）才读本人客户数；纯主管读 PERSONAL 会被后端 403（BUG-1060）。
+    if (canWriteM3 && personalReadable) void supportClient.customers({ mode: "PERSONAL", pageNum: 1, pageSize: 1, filter: "ALL", keyword: "", signal: controller.signal }).then(page => { if (!controller.signal.aborted) setOwnCustomers(page.total); }).catch(() => undefined);
     void supportEnhancements.bulkJobs(1, controller.signal).then(page => { if (!controller.signal.aborted) setBulkBatches(page.total); }).catch(() => undefined);
     return () => controller.abort();
-  }, [canWriteM3, qualificationUnknown, adminId, authEpoch, snapshotRevision, rosterSource, entryCheck]);
+  }, [canWriteM3, personalReadable, qualificationUnknown, adminId, authEpoch, snapshotRevision, rosterSource, entryCheck]);
   useEffect(() => {
     setNoAdvisorToAssign(false);
     if (!selectedUnbound || !canWriteAssignment || pendingAssignment || !selected?.customerId) return;
