@@ -75,13 +75,17 @@ export function teamReadFailure(error: unknown) {
   return { status, apiCode, code, kind } as const;
 }
 
+export function supportReadVersionChanged(error: unknown) {
+  const { status, apiCode, code } = teamReadFailure(error);
+  return (status === 200 ? apiCode : status) === 409
+    && ["TEAM_STATISTICS_CHANGED", "SUPPORT_BINDING_SOURCES_CHANGED", "SUPPORT_PAYABLE_VERSION_CHANGED", "SUPPORT_ANALYTICS_QUERY_CHANGED", "SUPPORT_ANALYTICS_VERSION_UNVERIFIABLE"].includes(code ?? "");
+}
+
 /** 首页和 M1 的无版本首读：只在指定换版错误时用原条件重读一次。 */
 export async function readSupportFirstPage<T>(read: () => Promise<T>, signal: AbortSignal) {
   try { return await read(); }
   catch (error) {
-    const { status, apiCode, code } = teamReadFailure(error);
-    if (signal.aborted || (status === 200 ? apiCode : status) !== 409
-        || !["TEAM_STATISTICS_CHANGED", "SUPPORT_PAYABLE_VERSION_CHANGED", "SUPPORT_ANALYTICS_QUERY_CHANGED", "SUPPORT_ANALYTICS_VERSION_UNVERIFIABLE"].includes(code ?? "")) throw error;
+    if (signal.aborted || !supportReadVersionChanged(error)) throw error;
     return read();
   }
 }

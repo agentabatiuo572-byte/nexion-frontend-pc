@@ -2,7 +2,8 @@ import { supportContractMalformed } from "./m-support-read-contract";
 import { parseSupportCount, parseSupportPage, supportClient, supportObject, supportQuery, supportRequest, supportWireId, type SupportOverview } from "./m-support-client";
 import { payableVersion } from "./support-opportunities";
 import { performanceInstant } from "./support-performance-contract";
-import { supportPerformanceAnalyticsClient, type SupportAnalyticsResponse } from "./support-analytics-client";
+import { supportPerformanceAnalyticsClient, type parseSupportDevices, type SupportAnalyticsResponse } from "./support-analytics-client";
+import { parseBindingSources, parseDailyBindings, type BindingDays, type BindingScope } from "./support-binding-sources";
 import type { TeamGrowth, TeamStats } from "./team-statistics";
 import { teamStatsView } from "./team-display";
 import { businessListTime } from "./business-time";
@@ -120,12 +121,25 @@ export function checkHomeAnalytics(scope: HomeCustomerScope, result: SupportAnal
   }
 }
 
-export async function readHomeDevices(scope: HomeCustomerScope, signal: AbortSignal) {
+export function readBindingSources({ mode, groupId }: BindingScope, signal: AbortSignal) {
+  return supportRequest(`/support-workbench/binding-sources${supportQuery({ mode, groupId })}`,
+    value => parseBindingSources(value, { mode, groupId }), { signal });
+}
+
+export function readDailyBindings({ mode, groupId }: BindingScope, days: BindingDays, signal: AbortSignal) {
+  return supportRequest(`/support-workbench/binding-sources/daily${supportQuery({ mode, groupId, days })}`,
+    value => parseDailyBindings(value, { mode, groupId }, days), { signal });
+}
+
+export async function readHomeDevices(scope: HomeCustomerScope, signal: AbortSignal, explicitPersonal = false) {
   const managed = scope.mode === "MANAGED";
   const result = await supportPerformanceAnalyticsClient.query({ view: "DEVICES", basis: "CURRENT_ASSET",
-    category: managed ? "BOUND" : "ALL", groupId: scope.groupId, pageNum: 1, pageSize: 1, signal });
+    mode: explicitPersonal ? "PERSONAL" : undefined, category: managed ? "BOUND" : "ALL", groupId: scope.groupId, pageNum: 1, pageSize: 1, signal });
   checkHomeAnalytics(scope, result);
-  const devices = (managed ? result.selectedCurrent : result.scopeSummary.current)?.devices;
+  return { asOf: result.asOf, ...homeDeviceCounts((managed ? result.selectedCurrent : result.scopeSummary.current)?.devices) };
+}
+
+export function homeDeviceCounts(devices: ReturnType<typeof parseSupportDevices> | undefined) {
   if (!devices || (devices.status !== "AVAILABLE" && devices.status !== "PARTIAL")) supportContractMalformed("home.devices");
   const unknownHoldingCount = devices.unknownHolding.confirmed;
   const total = devices.held.confirmed ?? devices.held.observed;
@@ -138,5 +152,5 @@ export async function readHomeDevices(scope: HomeCustomerScope, signal: AbortSig
     notApplicable = connection("NOT_APPLICABLE");
   if (total === null || unknownHoldingCount === null || (!unknownHoldingCount && devices.held.confirmed === null)
       || online + offline + connectionUnknown + notApplicable !== total) supportContractMalformed("home.held");
-  return { asOf: result.asOf, total, online, offline, connectionUnknown, notApplicable, unknownHoldingCount };
+  return { total, online, offline, connectionUnknown, notApplicable, unknownHoldingCount };
 }

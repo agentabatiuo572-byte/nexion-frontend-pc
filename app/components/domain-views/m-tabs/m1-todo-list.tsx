@@ -15,7 +15,7 @@ import { gapped, useEvenGaps } from "../even-gaps";
 import { AdvisorCell } from "@/app/components/support-advisor-view";
 import { InviterCell, type InviterView } from "@/app/components/invitation/invitation-view";
 
-/** 待办原因筛选：全部待办和三种原因，取值就是接口的 filter。 */
+/** 管理待办原因筛选，取值就是接口的 filter；严重超时是待回复的子集。 */
 import { TODO_PAGE_SIZES, type TodoFilter } from "@/lib/admin/support-todo-route";
 /** 名单一行。三种原因按后端判断给（首次待联系、待维护已含「维护开启」），起点和判断时刻是 B116 的四个时间，没有时传 null。 */
 export type TodoRow = {
@@ -60,6 +60,7 @@ const REASON_ICON = { WAITING_REPLY: MessageSquare, FIRST_CONTACT: UserRound, DU
 const FILTER_ITEMS: { value: TodoFilter; label: string }[] = [
   { value: "TODO", label: "全部待办" },
   { value: "WAITING_REPLY", label: "待回复" },
+  { value: "SEVERE_OVERDUE", label: "严重超时" },
   { value: "FIRST_CONTACT", label: "首次待联系" },
   { value: "DUE", label: "待维护" },
 ];
@@ -125,6 +126,7 @@ export type TodoPanelProps = {
   scope: TodoScope;
   read: TodoListRead;
   filter: TodoFilter;
+  showSevere: boolean;
   onFilter: (filter: TodoFilter) => void;
   keyword: string;
   onKeyword: (keyword: string) => void;
@@ -170,6 +172,8 @@ function optionsOf(options: TodoOptions, all: string): { list: TodoOption[]; dis
 
 export function M1TodoPanel(props: TodoPanelProps) {
   const { read, filter } = props;
+  const filters = props.showSevere ? FILTER_ITEMS : FILTER_ITEMS.filter(item => item.value !== "SEVERE_OVERDUE");
+  const repliesOnly = filter === "WAITING_REPLY" || filter === "SEVERE_OVERDUE";
   const ready = read.state === "ready" ? read : null;
   const filtered = props.canClear;
   const groups = optionsOf(props.groupOptions, "全部负责组");
@@ -178,13 +182,13 @@ export function M1TodoPanel(props: TodoPanelProps) {
   const list = ready && ready.rows.length > 0 ? { rows: ready.rows, total: ready.total } : kept ? { rows: null, total: kept } : null;
   // 列宽和间隙（ST-75）：各列收到内容宽，余下的宽度平分到列间隙；表出现、换行数据时重新量。
   useEvenGaps("m1-todo-table", [list?.rows, list === null]);
-  const sub = <>{scopeNode(props.scope)}{ready && ready.rows.length > 0 && <>{filter === "WAITING_REPLY" ? "" : " · 待回复在前"} · {asOf(ready.evaluatedAt)}</>}</>;
+  const sub = <>{scopeNode(props.scope)}{ready && ready.rows.length > 0 && <>{repliesOnly ? (filter === "SEVERE_OVERDUE" ? " · 等得最久的在前" : "") : " · 待回复在前"} · {asOf(ready.evaluatedAt)}</>}</>;
   return <Panel className="m1-todo" title="待跟进客户" sub={sub} explainLabel="待跟进客户的说明"
     explain="一位客户只算一次、占一行。不带筛选时和今日概览用同一范围，各自刷新。待回复的排在前面。">
     <FilterBar onSubmit={props.onSubmit} querying={props.querying} onClear={props.onClear} canClear={props.canClear} moreCount={props.moreCount} applied={props.applied}
       // 「条件未应用」由共用筛选条放在「查询」旁（ST-18）。
       result={props.draftChanged ? "条件未应用" : undefined}
-      scope={<FilterField><div className="rd-field"><span aria-hidden="true">待办原因</span><Segments label="待办原因" value={filter} items={FILTER_ITEMS} onChange={props.onFilter} /></div></FilterField>}
+      scope={<FilterField><div className="rd-field"><span aria-hidden="true">待办原因</span><Segments label="待办原因" value={filter} items={filters} onChange={props.onFilter} /></div></FilterField>}
       more={<>
         <FilterField label="负责组"><Select aria-label="负责组" value={props.groupValue} options={groups.list} disabled={groups.disabled} onChange={props.onGroup} /></FilterField>
         <FilterField label="客服"><Select aria-label="客服" value={props.agentValue} options={agents.list.map(option => ({ value: option.value, label: adminIdentityFullText(option.nameIdentity, option.label) }))} disabled={agents.disabled} onChange={props.onAgent} /></FilterField>
@@ -220,7 +224,7 @@ export function M1TodoPanel(props: TodoPanelProps) {
           <Td key="customer"><span className="m1-todo-customer"><SupportAvatar name={row.name} path={row.avatarPath} size={28} /><Cell title={row.name + " · " + row.customerCode} main={row.name} sub={<span className="m-user-code">{row.customerCode}</span>} /></span></Td>,
           <Td key="agent" className="m1-todo-col-agent">{row.agentName || row.agentIdentity ? <AdminIdentityCell identity={row.agentIdentity} fallback={row.agentName ? <AdvisorCell name={row.agentName} account={row.agentAccount} /> : <span className="rd-weak">—</span>} /> : <span className="rd-weak">—</span>}</Td>,
           <Td key="inviter" className="m1-todo-col-inviter"><InviterCell view={row.inviter} /></Td>,
-          <Td key="reasons" className="m1-todo-col-reasons"><TodoReasons row={row} quietReply={filter === "WAITING_REPLY"} /></Td>,
+          <Td key="reasons" className="m1-todo-col-reasons"><TodoReasons row={row} quietReply={repliesOnly} /></Td>,
           <Td key="login"><ListTime value={row.lastLoginAt} /></Td>,
           <Td key="action" sticky="end" data-fit=""><TodoRowActions row={row} access={props.access} checking={props.checkingId === row.customerId} refreshing={props.querying} onStart={() => props.onStart(row)} onRead={() => props.onRead(row)} onProfile={() => props.onProfile(row)} /></Td>,
         ])}</Tr>)}</tbody>

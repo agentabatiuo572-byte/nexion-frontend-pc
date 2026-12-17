@@ -1,13 +1,14 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { rangeDates, rangeProblem, rangeStart } from "@/app/components/domain-views/m-tabs/m6-leaderboard-range";
 import { boardExtra, leaderboardTotals } from "@/app/components/domain-views/m-tabs/perf-wiring";
 import { businessListTime, businessZone } from "@/lib/admin/business-time";
 import { supportContractMalformed } from "@/lib/admin/m-support-read-contract";
 import { supportPerformanceAnalyticsClient } from "@/lib/admin/support-analytics-client";
-import { missingHomeData } from "@/lib/admin/support-home-client";
+import { ADMIN_ERROR_MESSAGES } from "@/lib/admin/error-messages";
+import { capabilityStatus, readFirstPaymentCapability } from "@/lib/admin/support-home-capabilities";
 import { LEADERBOARD_RANGE_CONTRACT, LeaderboardUpgrading, supportLeaderboardClient, type LeaderboardQuery } from "@/lib/admin/support-leaderboard-client";
 import { replacePersonalFilter, supportHomeLeaderboardHref, supportHomeM1Href } from "@/lib/nav/support-home";
 import { useSupportRead, type SupportHomeScope } from "../use-support-read";
@@ -29,7 +30,7 @@ function dates(period: PersonalPerformancePeriod, zone: string) {
   return { from: monday.toISOString().slice(0, 10), to };
 }
 
-async function readBoard(actor: number, query: Pick<LeaderboardQuery, "board" | "month" | "from" | "to">,
+async function readBoard(actor: number, query: Pick<LeaderboardQuery, "board" | "month" | "from" | "to" | "includeFirstPaymentBreakdown">,
   signal: AbortSignal, dataStart?: string) {
   const page = await supportLeaderboardClient.page({ ...query, scope: "all", currency: "USDT",
     leaderboardContract: LEADERBOARD_RANGE_CONTRACT, pageNum: 1, pageSize: 5 }, signal,
@@ -46,6 +47,8 @@ async function readPerformance(actor: number, period: PersonalPerformancePeriod,
   const monthly = period === "thisMonth" || period === "lastMonth";
   let start: ReturnType<typeof rangeStart> | undefined;
   let dataStart: string | undefined;
+  // 日历和能力并读，日历升级不依赖分项。
+  const pending = readFirstPaymentCapability();
   if (period !== "thisMonth") {
     const calendar = await supportPerformanceAnalyticsClient.months(signal);
     if (calendar.generation === "UPGRADING") throw new LeaderboardUpgrading();
@@ -54,14 +57,21 @@ async function readPerformance(actor: number, period: PersonalPerformancePeriod,
     dataStart = oldest.from;
     start = rangeStart(dataStart, oldest.businessZone ?? zone);
   }
+  // 时段超时只中止本卡的等待，不取消其他区块共享的能力请求。
+  signal.throwIfAborted();
+  const capability = await new Promise<Awaited<typeof pending>>((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
+    pending.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+  });
   const from = start && start.day > range.from ? start.day : range.from;
   const to = range.to;
   if (rangeProblem(from, to, rangeDates({ preset: "today" }, zone).to, start)) supportContractMalformed("home.leaderboard.range");
   const query = monthly ? { month: to.slice(0, 7) } : { from, to };
-  const page = await readBoard(actor, { board: "netContribution", ...query }, signal, dataStart);
-  if (page.self.row && missingHomeData("B313") === "error") supportContractMalformed("home.leaderboard.firstPaymentBreakdown");
+  const page = await readBoard(actor, { board: "netContribution", ...query,
+    includeFirstPaymentBreakdown: capability === "supported" ? true : undefined }, signal, dataStart);
   const target = monthly ? { month: page.rankMonth! } : { range: "custom" as const, from, to };
-  return { page, target, rangeNote: start && range.from <= start.day ? `数据从 ${start.text} 起` : undefined };
+  return { page, target, capability, rangeNote: start && range.from <= start.day ? `数据从 ${start.text} 起` : undefined };
 }
 
 type PerformanceRead = ReturnType<typeof useSupportRead<Awaited<ReturnType<typeof readPerformance>>>>;
@@ -101,7 +111,15 @@ export function usePersonalBoards(scope: SupportHomeScope) {
   };
   const zone = businessZone().zoneId;
   const month = useMemo(() => dates("thisMonth", zone).to.slice(0, 7), [zone, refreshKey]);
-  const current = useSupportRead(key && `${key}|${month}`, refreshKey, signal => readPerformance(adminId!, "thisMonth", zone, signal));
+  // 子组件的读榜 effect 先于父级能力刷新，先让两份榜单加入同一次重试。
+  const previousRefresh = useRef(refreshKey);
+  const { data, onRetry } = scope.capabilities;
+  useEffect(() => {
+    if (key && previousRefresh.current !== refreshKey && capabilityStatus("B313", data) === "failed") onRetry();
+    previousRefresh.current = refreshKey;
+  }, [key, refreshKey, data, onRetry]);
+  const current = useSupportRead(key && `${key}|${month}`, refreshKey,
+    signal => readPerformance(adminId!, "thisMonth", zone, signal));
   const first = useSupportRead(key && `${key}|${month}`, refreshKey, signal => readBoard(adminId!, { board: "firstPayment", month }, signal));
   const customers = useSupportRead(key, refreshKey, signal => readBoard(adminId!, { board: "customers" }, signal));
   const other = useSupportRead(key && period !== "thisMonth" ? `${key}|${zone}|${period}` : null, refreshKey,
@@ -135,6 +153,12 @@ export function usePersonalBoards(scope: SupportHomeScope) {
   const myData = supportHomeM1Href(state, reach, { view: "my-data" });
   const performance: PersonalPerformanceCardProps = {
     ...boardState(read), period, onPeriodChange, rangeNote: read.data?.rangeNote,
+    // 无本人行时沿用榜单状态，不依赖首充分项。
+    ...(row && read.data?.capability === "failed" && { status: "error", errorDetail: ADMIN_ERROR_MESSAGES.SUPPORT_CONTRACT_MALFORMED }),
+    onRetry: () => {
+      if (capabilityStatus("B313", data) === "failed") onRetry();
+      read.onRetry();
+    },
     unrankedTitle: period === "thisMonth" ? undefined : "这段时间没有业绩数据",
     leaderboardLink: leaderboardLink(read), myDataLink: myData ? { label: "在我的数据看按月明细", href: myData } : undefined,
     netContributionUsdt: totals?.amount.value ?? null, netUnavailableReason: reason(mapped?.amount),
@@ -143,6 +167,7 @@ export function usePersonalBoards(scope: SupportHomeScope) {
     depositCustomerCount: row?.extra?.withInflow.value ?? null, depositCountReason: reason(extra?.withInflow),
     withdrawCustomerCount: row?.extra?.withWithdrawal.value ?? null, withdrawCountReason: reason(extra?.withWithdrawal),
     firstPaymentCount: row?.firstPayment.coverage === "complete" && row.firstPayment.value !== null ? Number(row.firstPayment.value) : null,
+    firstPaymentBreakdown: row?.firstPaymentBreakdown && { status: "ready", ...row.firstPaymentBreakdown },
     firstPaymentUnavailableReason: row?.firstPayment.reason || "暂时无法确认",
     newBoundCount: row?.extra?.newlyBound.value ?? null, newBoundUnavailableReason: reason(extra?.newlyBound),
   };

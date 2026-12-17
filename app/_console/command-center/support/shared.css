@@ -205,6 +205,36 @@
 
 .sh-lnk:hover { color: var(--rd-ink); }
 
+/* 裂变机会表内可点人数（VS-06，对齐 M1 / C1 .tm-num-btn：安静实线下划线，不改首页其他 .sh-lnk） */
+.sh-num-lnk {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--rd-ink);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-decoration-color: var(--rd-ink-3);
+  text-underline-offset: 3px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+b > .sh-num-lnk {
+  font-weight: 700;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .sh-num-lnk:hover {
+    color: var(--rd-ink);
+    text-decoration-color: var(--rd-ink);
+    text-decoration-thickness: 1.5px;
+  }
+}
+
 .sh-soon {
   display: inline-flex;
   align-items: center;
@@ -1416,6 +1446,26 @@
   overflow: hidden;
   text-overflow: ellipsis;
   font-variant-numeric: tabular-nums;
+}
+
+/* 付费 / 团队人数格：允许在「/」后折成两行，不裁数字、不缩字号（DP-13） */
+.sh-ftab td.sh-cell-ratio {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+.sh-team-ratio {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 4px;
+  row-gap: 2px;
+  line-height: var(--rd-lh-axis);
+}
+
+.sh-team-ratio-part {
+  white-space: nowrap;
 }
 
 .sh-ftab tbody tr:last-child td {

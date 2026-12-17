@@ -203,14 +203,13 @@ function PersonalPreviewSample({ stateName }: { stateName: PersonalStateName }) 
   };
 
   const activeDays = range === "30d" ? fixture.bindingsDays30d : fixture.bindingsDays7d;
+  const network = useMemo(() => networkRecovered ? buildPersonalFixture("peak").network : fixture.network, [networkRecovered, fixture]);
   const networkProps = {
-    ...fixture.network,
-    status: networkRecovered ? ("ready" as const) : fixture.network.status,
-    overviewStatus: overviewRecovered ? ("ready" as const) : fixture.network.overviewStatus,
-    boundTotal: overviewRecovered && fixture.network.boundTotal === null ? 186 : fixture.network.boundTotal,
+    ...network,
+    overviewStatus: overviewRecovered ? ("ready" as const) : network.overviewStatus,
     onRetry: () => setNetworkRecovered(true),
     onRetryOverview: () => setOverviewRecovered(true),
-    stats: fixture.network.stats.map((stat) => {
+    stats: network.stats.map((stat) => {
       if (stat.key === "withdrawing" && stat.status === "error") {
         if (withdrawingRecovered) {
           return { ...stat, status: "ready" as const, count: 3, errorDetail: undefined, onRetry: undefined };
@@ -228,7 +227,7 @@ function PersonalPreviewSample({ stateName }: { stateName: PersonalStateName }) 
       return stat;
     }),
     bindings: {
-      ...fixture.network.bindings,
+      ...network.bindings,
       range,
       onRangeChange: setRange,
       days: activeDays,
@@ -452,16 +451,14 @@ function PersonalPreviewSample({ stateName }: { stateName: PersonalStateName }) 
 }
 
 function ManagedPreviewSample({ stateName }: { stateName: ManagedStateName }) {
-  const fixture = useMemo(() => buildManagedFixture(stateName), [stateName]);
+  const [selectedGroupId, setSelectedGroupId] = useState<string | null>(stateName === "sup-single" ? "1" : null);
+  const fixture = useMemo(() => buildManagedFixture(stateName, selectedGroupId), [stateName, selectedGroupId]);
   const [range, setRange] = useState<SupportBindingsRange>(fixture.network.bindings.range);
   const [combo, setCombo] = useState<SupportCustomerCombo>(fixture.customers?.activeCombo ?? "service");
   const [oppTab, setOppTab] = useState<SupportOpportunityTabKey>(fixture.opportunities.activeTab);
   const [drawerOpen, setDrawerOpen] = useState(fixture.quickView.initialOpen);
   const [drawerCustomer, setDrawerCustomer] = useState<SupportCustomerIdentity | null>(null);
   const [activeView, setActiveView] = useState<ManagedViewKey>("managed");
-  const [selectedGroupId, setSelectedGroupId] = useState<string | null>(
-    fixture.exclusive.headerControls.groupScope?.selectedGroupId ?? null,
-  );
   const [severeOpen, setSevereOpen] = useState(fixture.exclusive.severeInitialOpen);
   const [perfPeriod, setPerfPeriod] = useState<ManagedPerfPeriod>(fixture.exclusive.groupPerformance.period);
   const [totalRecovered, setTotalRecovered] = useState(false);
@@ -612,22 +609,7 @@ function ManagedPreviewSample({ stateName }: { stateName: ManagedStateName }) {
     totalMemberCount: activePeriodSample.members.length,
   };
 
-  const baseNow = fixture.exclusive.nowPanel;
-  const nowPanelProps = {
-    ...baseNow,
-    groupReply: baseNow.groupReply
-      ? {
-          ...baseNow.groupReply,
-          severeAction: baseNow.groupReply.severeAction
-            ? {
-                ...baseNow.groupReply.severeAction,
-                expanded: severeOpen,
-                onClick: () => setSevereOpen((prev) => !prev),
-              }
-            : undefined,
-        }
-      : null,
-  };
+  const nowPanelProps = fixture.exclusive.nowPanel;
 
   const dualCards = fixture.exclusive.dualMeCard
     ? [<ManagedDualMeCard key="dual-me" {...fixture.exclusive.dualMeCard} />]

@@ -19,7 +19,8 @@ import type { SupportAgentIdentity, SupportCustomerCombo, SupportCustomerComboOp
 import { customerSession, readHomeFirstPage, useHomeAsOf, useHomeTeamAsOf, useSupportRead, type SupportHomeScope } from "./use-support-read";
 
 export function homeCustomer(customerId: string, nickname?: string | null, avatarUrl?: string | null, customerNo?: string | null): SupportCustomerIdentity {
-  const code = customerNo || m1CustomerCode(customerId);
+  // 本人版客户接口的 customerNo 是裸数字（后端待办已登记），只认 U 开头、至少 8 位数字的写法，其余按客户 ID 统一成全站编码。
+  const code = customerNo && /^U\d{8,}$/.test(customerNo) ? customerNo : m1CustomerCode(customerId);
   return { customerId, code, name: operatorNicknameText(nickname || "") || code, avatarUrl };
 }
 

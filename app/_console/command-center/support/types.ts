@@ -252,6 +252,7 @@ export interface SupportCustomerNetworkProps {
   sourcesEmptyText?: string;
   sourcesErrorDetail?: string;
   onRetrySources?: () => void;
+  retryingSources?: boolean;
   sourcesUnavailableText?: string;
   /** Status cells: personal passes 3 (active, dormant, withdrawing); supervisor passes 2 (active, dormant). */
   stats: readonly SupportNetworkStatItem[];

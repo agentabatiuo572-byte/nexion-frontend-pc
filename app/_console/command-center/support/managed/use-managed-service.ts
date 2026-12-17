@@ -146,7 +146,7 @@ export function useManagedService(home: SupportHomeContext, scope: SupportHomeSc
     if (!expanded) trigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setExpanded(value => !value);
   };
-  // 从页下方「现在」也能展开页首的同一份名单；收起后回到原触发处。
+  // 横幅仍原位展开名单；收起后回到原触发处。
   useEffect(() => {
     if (expanded) document.querySelector<HTMLButtonElement>(".sh-sup-sevlist button")?.focus();
     else trigger.current?.focus();
@@ -166,6 +166,7 @@ export function useManagedService(home: SupportHomeContext, scope: SupportHomeSc
   const unassignedHref = inbox && supportHomeSessionHref(state, scope.reach, { tab: "unassigned" });
   const replyHref = m1Href(scope, { view: "todo", filter: "WAITING_REPLY" });
   const staleInbox = inbox?.staleMessage ? `会话${inbox.staleMessage}` : undefined;
+  const severeEntry = inbox?.severe?.length && !staleInbox ? inbox.severeEntry : undefined;
   const followClock = follow.readAt ? businessClock(follow.readAt) : undefined;
   const staleFollow = follow.errorDetail && follow.data
     ? `待跟进自动刷新失败，下面是${followClock ? ` ${followClock} ` : "上次加载"}的数据`
@@ -173,7 +174,7 @@ export function useManagedService(home: SupportHomeContext, scope: SupportHomeSc
   const stale = [staleInbox, staleFollow].filter(Boolean).join("；");
   const now: ManagedNowPanelProps = {
     status: "ready", sessionReadAt: inbox?.asOf, reconnectingNotice: home.connection?.notice,
-    subtitle: state.groupId && inbox ? "当前 · 所选组组员名下的会话，一位客户只算一次" : undefined,
+    subtitle: state.groupId && inbox ? "当前 · 所选组组员名下和分到本组没人接的会话，一位客户只算一次" : undefined,
     staleNotice: stale ? { message: stale, onRetry: () => {
       if (staleInbox) inbox?.index.onRetry();
       if (staleFollow) follow.onRetry();
@@ -183,8 +184,7 @@ export function useManagedService(home: SupportHomeContext, scope: SupportHomeSc
       onRetry: inbox.index.onRetry, retrying: inbox.index.retrying,
     } : null,
     unassigned: inbox && {
-      status: state.groupId ? (inbox.unassignedStatus === "unavailable" ? "unavailable" : "error")
-        : inbox.unassigned ? "ready" : inbox.index.status,
+      ...inbox.unassignedRead,
       count: inbox.unassigned?.length, maxWaitMinutes: inbox.unassigned?.[0]?.minutes, lane: inbox.unassignedLane,
       exceededThreshold: !!inbox.unassignedOverdue?.length,
       thresholdError: unboundPolicy.error ? { onRetry: unboundPolicy.reload, retrying: unboundPolicy.loading } : null,
@@ -193,9 +193,11 @@ export function useManagedService(home: SupportHomeContext, scope: SupportHomeSc
     groupReply: inbox && {
       status: inbox.waiting ? "ready" : inbox.index.errorDetail || (scope.m1 && roster.errorDetail) ? "error" : "loading",
       count: inbox.waiting?.length, lane: inbox.waitLane, severeCount: inbox.severe?.length ?? null,
-      severeAction: inbox.severe?.length && !staleInbox ? { label: expanded ? "收起" : "查看严重超时", expanded, onClick: toggle } : undefined,
+      severeAction: severeEntry?.href ? { label: "查看严重超时", href: severeEntry.href } : undefined,
       actionLink: replyHref ? { label: "去待跟进", href: replyHref } : undefined,
-      policyError: inbox.thresholds.errorDetail ? { onRetry: inbox.thresholds.onRetry, retrying: inbox.thresholds.retrying } : null,
+      policyError: inbox.thresholds.errorDetail ? { onRetry: inbox.thresholds.onRetry, retrying: inbox.thresholds.retrying }
+        : severeEntry?.reason ? { message: `严重超时 · ${severeEntry.reason}`,
+          onRetry: severeEntry.failed ? scope.capabilities.onRetry : undefined, retrying: severeEntry.failed && scope.capabilities.retrying } : null,
       errorDetail: inbox.index.errorDetail ?? roster.errorDetail,
       onRetry: inbox.index.errorDetail ? inbox.index.onRetry : roster.onRetry,
       retrying: inbox.index.errorDetail ? inbox.index.retrying : roster.retrying,

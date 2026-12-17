@@ -1,3 +1,4 @@
+import { parsePlatformCoverage } from "@/lib/admin/support-analytics-client";
 import type { AdminSupportPendingInput } from "@/app/_console/command-center/pending";
 import type { SupportBindingsDay, SupportBindingsRange } from "@/app/_console/command-center/support";
 import type {
@@ -193,8 +194,19 @@ export function buildAdminSupportPendingInput(
       severeOverdue: {
         status: "ready",
         count: 0,
-        href: "/service/overview?view=todo&filter=WAITING_REPLY&entry=overview",
-        inWaitingReplyFallback: true,
+        href: "/service/overview?view=todo&filter=SEVERE_OVERDUE&entry=overview",
+        inWaitingReplyFallback: false,
+      },
+    };
+  }
+  if (stateName === "admin-pre-backend") {
+    return {
+      unassignedOverdue: { status: "ready", count: 3, href: "/service/sessions?tab=unassigned" },
+      severeOverdue: {
+        status: "ready",
+        count: 11,
+        sub: "暂未开放",
+        inWaitingReplyFallback: false,
       },
     };
   }
@@ -207,8 +219,8 @@ export function buildAdminSupportPendingInput(
         ? {
             status: "ready",
             count: 11,
-            href: "/service/overview?view=todo&filter=WAITING_REPLY&entry=overview",
-            inWaitingReplyFallback: true,
+            href: "/service/overview?view=todo&filter=SEVERE_OVERDUE&entry=overview",
+            inWaitingReplyFallback: false,
           }
         : { status: "unknown", reason: "超时策略加载失败", onRetry: () => onRecover("severe") },
     };
@@ -218,8 +230,8 @@ export function buildAdminSupportPendingInput(
     severeOverdue: {
       status: "ready",
       count: 11,
-      href: "/service/overview?view=todo&filter=WAITING_REPLY&entry=overview",
-      inWaitingReplyFallback: true,
+      href: "/service/overview?view=todo&filter=SEVERE_OVERDUE&entry=overview",
+      inWaitingReplyFallback: false,
     },
   };
 }
@@ -266,21 +278,12 @@ export function buildAdminSupportCardProps(
     coverage: {
       status: isLoading ? "loading" : isPreBackend ? "unavailable" : "ready",
       asOf: "当前 · 截至 13:05",
-      counts: isNoGroups
-        ? {
-            boundWithGroup: 0,
-            boundWithoutGroup: 8732,
-            groupPool: 0,
-            globalUnrouted: 137,
-            abnormal: 7,
-          }
-        : {
-            boundWithGroup: 8420,
-            boundWithoutGroup: 312,
-            groupPool: 96,
-            globalUnrouted: 41,
-            abnormal: 7,
-          },
+      counts: isLoading || isPreBackend ? undefined : parsePlatformCoverage({
+        mode: "ALL", status: "AVAILABLE", total: 8876,
+        platformCoverage: isNoGroups
+          ? { boundWithGroup: 0, boundWithoutGroup: 8732, groupPool: 0, globalUnrouted: 137, abnormal: 7 }
+          : { boundWithGroup: 8420, boundWithoutGroup: 312, groupPool: 96, globalUnrouted: 41, abnormal: 7 },
+      }),
     },
     sources: {
       status: isLoading ? "loading" : isPreBackend ? "unavailable" : "ready",

@@ -1,4 +1,5 @@
 import type { CapabilityStatus } from "./support-home-capabilities";
+import { isBindingSource, type BindingSource } from "./support-binding-sources.ts";
 import { checkOpportunityRow, customerOrderMetadata, fixedOrderKeys, payableVersion, type FixedOrder, type PayableMetadata } from "./support-opportunities.ts";
 import { checkTeamSort, parseTeamContext, parseListTeamRow, teamGrowthParams, type TeamContext, type TeamDirection, type TeamRow, type TeamSort, type TeamWindow } from "./team-statistics";
 import { parseCustomerPhoneFields, type CustomerPhoneFields } from "./customer-phone";
@@ -14,7 +15,7 @@ import { LIST_FUND_LEAVES, UNFINISHED_STAGES, WITHDRAWAL_STAGES, type FundEarlie
 
 const BASE = "/api/admin/content";
 // WITHDRAWING（提现中）只在 PERSONAL 范围可用（B153）；旧后端回 422 SUPPORT_FILTER_INVALID（SupportWorkbenchService.java:60），算不出时 customers.available=false。
-const FILTERS = ["ALL", "WINDOW_ACTIVE", "ACTIVE", "DORMANT", "UNKNOWN", "TODO", "DUE", "WAITING_REPLY", "FIRST_CONTACT", "STOPPED", "WITHDRAWING"] as const;
+const FILTERS = ["ALL", "WINDOW_ACTIVE", "ACTIVE", "DORMANT", "UNKNOWN", "TODO", "DUE", "WAITING_REPLY", "SEVERE_OVERDUE", "FIRST_CONTACT", "STOPPED", "WITHDRAWING"] as const;
 const POOL_REASONS = ["NO_INVITER", "INVITER_UNBOUND", "DEPTH_LIMIT", "RULE_UNCONFIGURED", "AGENT_UNAVAILABLE", "MIGRATION_REVIEW"] as const;
 const MODES = ["UNCONFIGURED", "UNLIMITED", "LIMITED"] as const;
 
@@ -607,7 +608,7 @@ function workbenchSnapshot(value: unknown, team?: TeamContext): SupportWorkbench
   // B153：「提现中」算不出时 available=false、total=null；旧后端其他不可用的筛选给 0。不可用时页面不读总数（名单区是可重试的错误卡，总数写「—」），按 0 记。
   const customers = { ...page(!available && rawPage.total === null ? { ...rawPage, total: 0 } : rawPage, value => customer(value, overview.evaluatedAt, team)), evaluatedAt: overview.evaluatedAt, available, filter: enumValue(rawPage.filter, FILTERS, "workbench.customers.filter") };
   if (!customers.available && (customers.total !== 0 || customers.records.length !== 0)) malformed("workbench.customers.records");
-  if (!customers.available && ["TODO", "WAITING_REPLY", "FIRST_CONTACT"].includes(customers.filter)) malformed("workbench.customers.available");
+  if (!customers.available && ["TODO", "WAITING_REPLY", "SEVERE_OVERDUE", "FIRST_CONTACT"].includes(customers.filter)) malformed("workbench.customers.available");
   const completenessValue = {
     unknownCount: count(completeness.unknownCount, "workbench.completeness.unknownCount"),
     unknownWindowCount: count(completeness.unknownWindowCount, "workbench.completeness.unknownWindowCount"),
@@ -723,25 +724,26 @@ export function supportSessionBusy(error: unknown): SupportSessionHold | null {
 }
 
 export type SupportTeamOrder = { teamSort?: TeamSort; teamDirection?: TeamDirection; teamWindow?: TeamWindow; opportunity?: FixedOrder };
-export type SupportTeamQuery = SupportTeamOrder & { growthCapability?: CapabilityStatus; expectedTeamVersion?: string; expectedPayableVersion?: string };
+export type SupportTeamQuery = SupportTeamOrder & { bindingSource?: BindingSource; growthCapability?: CapabilityStatus; expectedTeamVersion?: string; expectedPayableVersion?: string };
 
-export function supportTeamParams({ teamSort, teamDirection, teamWindow, expectedTeamVersion, growthCapability, opportunity, expectedPayableVersion }: SupportTeamQuery, pageNum: number) {
+export function supportTeamParams({ teamSort, teamDirection, teamWindow, expectedTeamVersion, growthCapability, opportunity, expectedPayableVersion, bindingSource }: SupportTeamQuery, pageNum: number) {
   if (expectedTeamVersion !== undefined) nonempty(expectedTeamVersion, "expectedTeamVersion");
-  const growth = teamGrowthParams(growthCapability, teamSort, teamWindow);
+  if (bindingSource !== undefined && !isBindingSource(bindingSource)) malformed("bindingSource");
+  const selection = { ...teamGrowthParams(growthCapability, teamSort, teamWindow), bindingSource };
   if (expectedPayableVersion !== undefined && opportunity !== "PAYABLE_ONLY") malformed("expectedPayableVersion");
   if (opportunity !== undefined) {
     if (!fixedOrderKeys.includes(opportunity) || teamSort || teamDirection) malformed("team.opportunity");
     if (opportunity === "PAYABLE_ONLY") {
       if (pageNum > 1 || expectedPayableVersion !== undefined) payableVersion(expectedPayableVersion);
-      return { payableOnly: "true" as const, expectedPayableVersion, expectedTeamVersion, ...growth };
+      return { payableOnly: "true" as const, expectedPayableVersion, expectedTeamVersion, ...selection };
     }
-    if (opportunity === "FASTEST_GROWTH" && !growth.includeTeamGrowth) malformed("team.opportunity");
-    return { opportunity, expectedTeamVersion, ...growth };
+    if (opportunity === "FASTEST_GROWTH" && !selection.includeTeamGrowth) malformed("team.opportunity");
+    return { opportunity, expectedTeamVersion, ...selection };
   }
-  if (!teamSort || teamSort === "DEFAULT") return { expectedTeamVersion, ...growth };
+  if (!teamSort || teamSort === "DEFAULT") return { expectedTeamVersion, ...selection };
   const direction = teamDirection ?? "ASC";
   checkTeamSort(teamSort, direction);
-  return { teamSort, teamDirection: direction, expectedTeamVersion, ...growth };
+  return { teamSort, teamDirection: direction, expectedTeamVersion, ...selection };
 }
 
 export function missingSupportTeamRoute(error: unknown) {
@@ -755,7 +757,7 @@ async function teamCustomers(options: PersonalCustomersQuery, team: SupportTeamQ
   const { signal, includeFunds = true, ...params } = options;
   const pageNum = positive(options.pageNum, "pageNum");
   const pageSize = positive(options.pageSize, "pageSize");
-  if (pageSize > 100 || !FILTERS.includes(options.filter)) malformed("workbench.customers.query");
+  if (pageSize > 100 || options.filter === "SEVERE_OVERDUE" || !FILTERS.includes(options.filter)) malformed("workbench.customers.query");
   const path = "/support-workbench/customers/team-stats";
   const search = query({ ...params, mode: "PERSONAL", includeFunds: includeFunds ? "true" : undefined, ...supportTeamParams(team, pageNum) });
   try {
@@ -764,14 +766,14 @@ async function teamCustomers(options: PersonalCustomersQuery, team: SupportTeamQ
       const metadata = customerOrderMetadata(root, team.opportunity, team.expectedPayableVersion);
       const context = parseTeamContext(root, team.expectedTeamVersion, team.growthCapability);
       const result = workbenchSnapshot(value, context);
-      if (team.opportunity) {
+      if (team.opportunity || team.bindingSource) {
         const { records, total } = result.customers;
-        if (team.opportunity !== "PAYABLE_ONLY" && context.mode !== "PUBLISHED"
+        if (team.opportunity && team.opportunity !== "PAYABLE_ONLY" && context.mode !== "PUBLISHED"
           || records.length !== Math.min(pageSize, Math.max(0, total - (pageNum - 1) * pageSize))
           || new Set(records.map(row => row.customerId)).size !== records.length) malformed("team.opportunity");
         for (const row of records) {
           if (row.robot || row.agentAdminId !== result.overview.scope.actorId) malformed("team.customer");
-          checkOpportunityRow(team.opportunity, row);
+          if (team.opportunity) checkOpportunityRow(team.opportunity, row);
         }
       }
       if (result.overview.scope.mode !== "PERSONAL" || result.customers.filter !== options.filter
@@ -782,20 +784,35 @@ async function teamCustomers(options: PersonalCustomersQuery, team: SupportTeamQ
     // cd70b4faf 把这个固定路径匹配到 /customers/{customerId: Long}。新入口的类型参数均由上方固定或校验。
     const oldDetailBinding = error instanceof SupportClientError && error.status === 400
       && error.apiCode === 400 && error.backendMessage === "REQUEST_PARAMETER_INVALID";
-    if (team.opportunity || team.growthCapability === "supported" || !oldDetailBinding && !missingSupportTeamRoute(error)) throw error;
+    if (team.bindingSource || team.opportunity || team.growthCapability === "supported" || !oldDetailBinding && !missingSupportTeamRoute(error)) throw error;
     const result = await supportClient.snapshot({ ...options, mode: "PERSONAL", includeFunds });
     return { ...result, team: { mode: "LEGACY" } };
   }
+}
+
+function customerFilter(filter?: SupportCustomerFilter, mode?: SupportReadMode) {
+  if (filter === "WITHDRAWING" && mode !== "PERSONAL") malformed("filter");
+  if (filter === "SEVERE_OVERDUE" && mode !== "MANAGED" && mode !== "ALL") malformed("filter");
+  return filter;
 }
 
 export const supportClient = {
   teamCustomers,
   /** includeFunds（B153 名单资金块）和「提现中」筛选只给本人客户表用，只在 mode=PERSONAL 时发。 */
   snapshot: (options: { pageNum: number; pageSize: number; keyword?: string; filter?: SupportCustomerFilter; agentId?: number; mode?: SupportReadMode; groupId?: number; from?: string; to?: string; includeFunds?: boolean; signal?: AbortSignal }) =>
-    request(`/support-workbench/customers${query({ pageNum: positive(options.pageNum, "pageNum"), pageSize: positive(options.pageSize, "pageSize"), keyword: options.keyword, filter: options.filter === "WITHDRAWING" && options.mode !== "PERSONAL" ? malformed("filter") : options.filter, includeFunds: options.includeFunds ? options.mode === "PERSONAL" ? "true" : malformed("includeFunds") : undefined, agentId: options.agentId, mode: options.mode === undefined ? undefined : enumValue(options.mode, ["PERSONAL", "MANAGED", "ALL"] as const, "mode"), groupId: options.groupId === undefined ? undefined : positive(options.groupId, "groupId"), from: options.from, to: options.to })}`, value => {
+    request(`/support-workbench/customers${query({ pageNum: positive(options.pageNum, "pageNum"), pageSize: positive(options.pageSize, "pageSize"), keyword: options.keyword, filter: customerFilter(options.filter, options.mode), includeFunds: options.includeFunds ? options.mode === "PERSONAL" ? "true" : malformed("includeFunds") : undefined, agentId: options.agentId, mode: options.mode === undefined ? undefined : enumValue(options.mode, ["PERSONAL", "MANAGED", "ALL"] as const, "mode"), groupId: options.groupId === undefined ? undefined : positive(options.groupId, "groupId"), from: options.from, to: options.to })}`, value => {
       const result = workbenchSnapshot(value);
       if (options.mode !== undefined && result.overview.scope.mode !== options.mode) malformed("workbench.scope.modeMismatch");
       if (result.customers.filter !== (options.filter ?? "ALL")) malformed("workbench.customers.filter");
+      if (options.filter === "SEVERE_OVERDUE") {
+        const { records, total, pageNum, pageSize } = result.customers;
+        if (result.overview.scope.groupId !== (options.groupId ?? null) || result.overview.scope.agentAdminId !== (options.agentId ?? null)
+          || pageNum !== options.pageNum || pageSize !== options.pageSize
+          || records.length !== Math.min(pageSize, Math.max(0, total - (pageNum - 1) * pageSize))
+          || new Set(records.map(row => row.customerId)).size !== records.length
+          || records.some(row => row.robot || !row.agentAdminId || !row.waitingReply || !row.pendingReplyCount
+            || !row.pendingConversationNo || !row.pendingThroughMessageId)) malformed("workbench.customers.severeOverdue");
+      }
       return result;
     }, { signal: options.signal }),
   overview: async (options: { from?: string; to?: string; mode?: SupportReadMode; groupId?: number; agentId?: number; signal?: AbortSignal } = {}) =>

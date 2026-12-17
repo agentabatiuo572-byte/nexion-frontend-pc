@@ -95,7 +95,7 @@ function ManagedBlocks({ home, managed, profileLoading }: ManagedProps) {
   const roster = useManagedRoster(scope, directory.data);
   const memberIds = roster.data?.memberIds ?? directory.data?.memberIds;
   const performance = useManagedPerformance(scope, groups);
-  const { network, overviewAsOf, deviceAsOf } = useSupportNetwork(scope);
+  const { network, loading: networkLoading } = useSupportNetwork(scope, home.replace);
   const quick = useSupportQuickView(scope, () => {
     customers?.onRetry?.();
     service.inboxRetry?.();
@@ -107,13 +107,12 @@ function ManagedBlocks({ home, managed, profileLoading }: ManagedProps) {
   const opportunities = useSupportOpportunities(scope, opportunity => home.replace({ opportunity }), quick.openQuickView, advisors);
   const service = useManagedService(home, scope, roster, memberIds, quick.openQuickView);
   const loading = profileLoading || service.loading || quick.loading || performance?.loading
-    || network?.retrying || network?.devices.retrying || customers?.retrying || opportunities?.retrying;
+    || networkLoading || customers?.retrying || opportunities?.retrying;
   return <>
     <Header home={home} managed={managed} loading={loading} />
     <ManagedBannerSection {...service.banner} />
     {performance && <ManagedGroupPerformance {...performance.props} />}
-    {network && <SupportCustomerNetwork {...network} overviewStatus={network.status} currentAsOf={overviewAsOf}
-      devices={{ ...network.devices, asOf: deviceAsOf !== overviewAsOf ? deviceAsOf : undefined }} />}
+    {network && <SupportCustomerNetwork {...network} />}
     {customers && <SupportCustomerListPreview {...customers} />}
     {opportunities && <SupportOpportunities {...opportunities} />}
     <div className="sh-extra-ops">
