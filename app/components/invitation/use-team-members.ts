@@ -175,6 +175,8 @@ export function useTeamMembers({
 
   // 打开另一个对象或从另一个入口进入时重置抽屉状态。
   useEffect(() => {
+    // C1 详情切回也会重连 effect；同一名单沿用已读行、展开状态和未应用的筛选草稿。
+    if (scope === "c1" && tableKey === "detail-team-members-v2" && activeKey === subjectKey) return;
     setActiveKey(subjectKey);
     setLoading(false);
     const nextRel = initialViewState?.relation ?? initialRelation;

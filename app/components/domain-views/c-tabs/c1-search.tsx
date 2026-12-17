@@ -33,6 +33,7 @@ import { inviterView } from "@/app/components/invitation/wiring";
 import { teamFreshness } from "@/lib/admin/team-display";
 import { TEAM_GROWTH_COLUMNS, teamGrowthColumns, useTeamTableColumns } from "@/app/components/invitation/team-columns";
 import { readTeamWindow } from "@/lib/admin/team-filter-url";
+import { userDetail } from "../page-modules";
 import { listKeyword, rememberTeamReturn, readTeamReturn, clearTeamReturn, teamResume, teamTriggerElement, type TeamDrawerEntry, type TeamResume, type TeamReturn } from "./c1-team-return";
 import { useCapabilities } from "@/lib/admin/support-home-capabilities";
 import { DEFAULT_TEAM_WINDOW, teamSorts, teamInvitationCounts, type TeamContext, type TeamDirection, type TeamSort, type TeamWindow } from "@/lib/admin/team-statistics";
@@ -594,7 +595,8 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const [exportCountLoading, setExportCountLoading] = useState(false);
   const [readAt, setReadAt] = useState<number | null>(null);
   // 后端按角色裁掉字段（UserProfileListView）：读到相应字段才显示列及选项；零行不推断可见，读取中沿用上一次。
-  const [inviteScope, setInviteScope] = useState<string | null>(null);
+  // 保留页重显也会重跑 effect；用读取时的账号和权限代次判断资格，不在重显时清掉它。
+  const [inviteScope, setInviteScope] = useState<{ scope: string; epoch: typeof phoneEpoch } | null>(null);
   const [shape, setShape] = useState<ListShape>(EMPTY_SHAPE);
   useEffect(() => {
     setShape(canRead ? readCachedShape(scope) : EMPTY_SHAPE);
@@ -632,7 +634,6 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     setInviteesView(null);
     memberView.current = null;
     inviteesTrigger.current = null;
-    setInviteScope(null);
     setTeamUpdatedNotice(null);
   }, [phoneEpoch]);
   const [overview, setOverview] = useState<Overview | null>(null);
@@ -876,9 +877,9 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       setFreshNow(Date.now());
       // 新路由即使没有真人行也能判断资格。仅旧路由沿用人数投影探测。
       if (data.team.mode !== "LEGACY") {
-        setInviteScope(data.team.mode === "NO_ACCESS" ? null : scope);
+        setInviteScope(data.team.mode === "NO_ACCESS" ? null : { scope, epoch: phoneEpoch });
       } else if (data.records.some(row => !isRobotRow(row))) {
-        setInviteScope(data.records.some(row => row.invitationCounts !== undefined) ? scope : null);
+        setInviteScope(data.records.some(row => row.invitationCounts !== undefined) ? { scope, epoch: phoneEpoch } : null);
       }
       if (data.records.length) {
         const nextShape: ListShape = {
@@ -1118,6 +1119,9 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const profileHref = (userNo: string, returnTo: string) =>
     `/users/search/${encodeURIComponent(userNo)}?returnTo=${encodeURIComponent(returnTo)}`;
   const shown = !lostAppliedPhone && !requiresQuery && !presenceWaiting && list?.key === listKey ? list.data : null;
+  // 列表出来后再下载用户详情的代码，点开时不用等。
+  const listShown = !!shown && canOpenDetail;
+  useEffect(() => { if (listShown) void userDetail.preload().catch(() => {}); }, [listShown]);
   const listReturnTo = safeReturnTo(new URLSearchParams(searchParams.toString()));
   const drawerRoot = inviteesView && shown?.records.find(row => row.userNo === inviteesView.subject.userNo);
   const blockedRoot = drawerRoot && (drawerRoot.robot || drawerRoot.status?.toUpperCase() === "DELETED"
@@ -1362,7 +1366,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   // 只有已确认团队资格的账号在首读中、首读失败时保留完整团队表头和控件。
   const teamUnresolved = canReadTeam && teamQualified === true && activeTeam === undefined;
   const showInviter = shape.inviter || rows.some(row => row.inviter !== undefined);
-  const showInviteCounts = canReadTeam && (inviteScope === scope || teamUnresolved);
+  const showInviteCounts = canReadTeam && (teamUnresolved || (inviteScope?.scope === scope && inviteScope.epoch === phoneEpoch));
   // 专属客服只发给超管和客服主管（B158）。列键一直留在偏好里（回包带了字段才显示列和列选项），免得读到数据前把用户关掉这列的选择当成坏记录清掉。
   const advisorAccount = session?.role === "superadmin" || Boolean(session?.supportReadModes?.includes("MANAGED"));
   const visibleFilterKeys = presenceSupported ? FILTER_KEYS : FILTER_KEYS.filter((key) => key !== "presence");

@@ -115,6 +115,7 @@ export const H4LegacyCenter = part(() => import("./h-tabs/h4-legacy-center").the
 
 export const RetainedDomain = part(() => import("./registry").then(m => m.RetainedDomain));
 export const home = part(() => import("@/app/_console/page").then(m => m.default));
+export const userDetail = part(() => import("@/app/_console/users/search/[id]/page").then(m => m.default));
 
 export function preloadPage(id: string) {
   if (!Object.hasOwn(tabs, id)) return; // Other entries have their own Next page.
