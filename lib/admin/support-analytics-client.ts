@@ -489,9 +489,9 @@ export function parseSupportAnalyticsMonths(value: unknown): SupportAnalyticsMon
 export const supportAnalyticsClient = {
   // B315 固定全平台范围，不接受客户列表的筛选条件，也不走业绩版本回退。
   platformCoverage: (signal: AbortSignal) => {
-    const request = { view: "OVERVIEW", basis: "CURRENT_ASSET", includePlatformCoverage: "true" } as const;
+    const request = { view: "OVERVIEW", basis: "CURRENT_ASSET", includePlatformCoverage: "true", pageNum: "1", pageSize: "1" } as const;
     return supportRequest(`/support-workbench/analytics?${new URLSearchParams(request)}`, value => {
-      const result = parseSupportAnalyticsResponse(value, { ...request, pageNum: 1, pageSize: 20 });
+      const result = parseSupportAnalyticsResponse(value, { ...request, pageNum: 1, pageSize: 1 });
       return { asOf: result.asOf, counts: result.scopeSummary.platformCoverage };
     }, { signal });
   },
