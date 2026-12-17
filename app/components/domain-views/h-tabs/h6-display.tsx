@@ -222,8 +222,7 @@ export function formatClaimRewards(rewards: H6Rewards): string {
   return parts.length > 0 ? parts.join(" + ") : "—";
 }
 
-/** 提交与批准次行文字。自动驳回写「提交 {提交人} · 未批准」，人工驳回保留「驳回 {人}」。 */
-/** 「提交」和「批准 / 驳回 / 未批准」两段；列表有后台账号身份时分两行写（look-eh EH-2），其余地方用 formatBatchActors 连成一行。 */
+/** 提交与批准两段：「提交 {提交人}」和「批准 / 驳回 {人}」或「未批准」。自动驳回写「未批准」，人工驳回保留「驳回 {人}」。列表有后台账号身份时分两行写（look-eh EH-2）。 */
 export function batchActorLines(batch: H6Batch): readonly [string, string] {
   const maker = adminIdentityFullText(batch.makerIdentity, batch.maker ?? `管理员 #${batch.makerId}`);
   const checker = batch.checkerIdentity
@@ -244,6 +243,7 @@ export function batchActorLines(batch: H6Batch): readonly [string, string] {
   return [makerLine, "未批准"];
 }
 
+/** 提交与批准次行文字，两段用「 · 」连成一行。 */
 export function formatBatchActors(batch: H6Batch): string {
   return batchActorLines(batch).join(" · ");
 }

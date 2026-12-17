@@ -232,18 +232,23 @@
 .g4x-node-table th:nth-child(4) { width: 18%; }
 .g4x-sim-table th:nth-child(1) { width: 26%; }
 .g4x-sim-table th:nth-child(2) { width: 12%; }
-.g4x-sim-table:has(.rd-aid-cell, .rd-aid-line) th:nth-child(1) { width: 16%; }
-.g4x-sim-table:has(.rd-aid-cell, .rd-aid-line) th:nth-child(2) { width: 8%; }
-.g4x-sim-table:has(.rd-aid-cell, .rd-aid-line) th:nth-child(3) { width: 11%; }
-.g4x-sim-table:has(.rd-aid-cell, .rd-aid-line) th:nth-child(4) { width: 13%; }
-.g4x-sim-table:has(.rd-aid-cell, .rd-aid-line) th:nth-child(5) { width: 13%; }
-.g4x-sim-table:has(.rd-aid-cell, .rd-aid-line) th:nth-child(6) { width: 30%; }
+/* 有身份数据时：编号（SIM- 加 24 位）1440 写全，其余按内容收（look-re2 R2-1）。 */
+.g4x-sim-table:has(.rd-aid-cell, .rd-aid-line) th:nth-child(1) { width: 24%; }
+.g4x-sim-table:has(.rd-aid-cell, .rd-aid-line) th:nth-child(2) { width: 6%; }
+.g4x-sim-table:has(.rd-aid-cell, .rd-aid-line) th:nth-child(3) { width: 10%; }
+.g4x-sim-table:has(.rd-aid-cell, .rd-aid-line) th:nth-child(4) { width: 12%; }
+.g4x-sim-table:has(.rd-aid-cell, .rd-aid-line) th:nth-child(5) { width: 12%; }
+.g4x-sim-table:has(.rd-aid-cell, .rd-aid-line) th:nth-child(6) { width: 27%; }
 .g4x-sim-table .rd-aid-cell[data-no-alias] .rd-cell-sub,
 .g4x-sim-table .rd-aid-cell[data-no-alias] .rd-aid-sub-account { white-space: normal; overflow-wrap: anywhere; }
 @media (max-width: 1279px) {
   .g4x-node-table th:nth-child(1) { width: 24%; }
   .g4x-sim-table th:nth-child(1) { width: 24%; }
   .g4x-sim-table:has(.rd-aid-cell, .rd-aid-line) th:nth-child(1) { width: 15%; }
+  .g4x-sim-table:has(.rd-aid-cell, .rd-aid-line) th:nth-child(2) { width: 8%; }
+  .g4x-sim-table:has(.rd-aid-cell, .rd-aid-line) th:nth-child(3) { width: 11%; }
+  .g4x-sim-table:has(.rd-aid-cell, .rd-aid-line) th:nth-child(4) { width: 13%; }
+  .g4x-sim-table:has(.rd-aid-cell, .rd-aid-line) th:nth-child(5) { width: 13%; }
   .g4x-sim-table:has(.rd-aid-cell, .rd-aid-line) th:nth-child(6) { width: 32%; }
 }
 /* ============================ G3 UVT 价格管理（改版，RdPage） ============================
