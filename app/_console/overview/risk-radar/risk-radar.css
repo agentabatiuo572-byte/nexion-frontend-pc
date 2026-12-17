@@ -358,7 +358,7 @@
 .radarpage .b5-empty { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--rd-space-2); }
 
 /* 列：级别 · 风险信号（占满）、处理进度 · 发送、[被拦入口]、记录时间、去处理、操作 */
-.radarpage .b5-signals :is(th, td):nth-child(2) { width: 140px; }
+.radarpage .b5-signals :is(th, td):nth-child(2) { min-width: 140px; }
 .radarpage .b5-signals:not([data-blocked]) :is(th, td):nth-child(3) { width: 175px; }
 .radarpage .b5-signals:not([data-blocked]) :is(th, td):nth-child(4) { width: 174px; white-space: nowrap; }
 .radarpage .b5-signals[data-blocked] :is(th, td):nth-child(3) { width: 140px; }
@@ -368,6 +368,9 @@
 .radarpage .b5-signals .rd-cell-main > .rd-tag { margin-right: var(--rd-space-2); vertical-align: middle; }
 .radarpage .b5-signal-fact { color: var(--rd-ink-2); }
 .radarpage .b5-handler { margin-left: var(--rd-space-2); color: var(--rd-ink-2); }
+.radarpage .b5-handling-main { display: flex; align-items: center; gap: var(--rd-space-2); min-width: 0; }
+.radarpage .b5-handling-main > .rd-tag { flex: none; margin-right: 0; }
+.radarpage .b5-handling-main > .b5-handler { margin-left: 0; min-width: 0; flex: 1 1 auto; }
 .radarpage .b5-inbox th:nth-child(2), .radarpage .b5-inbox td:nth-child(2) { width: 200px; }
 .radarpage .b5-inbox th:nth-child(3), .radarpage .b5-inbox td:nth-child(3) { width: 160px; }
 .radarpage .b5-inbox th:nth-child(4), .radarpage .b5-inbox td:nth-child(4) { width: 200px; }
