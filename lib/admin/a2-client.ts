@@ -718,7 +718,7 @@ function roleGrantsReview(diff: A2RoleGrantsDiff, permissions?: ReadonlyMap<stri
 }
 
 /** Optional names never add an A2 read/approval permission requirement or invalidate a ticket receipt. */
-async function withRoleGrantsNames(rows: A2OperationRow[]): Promise<A2OperationRow[]> {
+async function withRoleGrantsNames(rows: A2OperationRow[], signal?: AbortSignal): Promise<A2OperationRow[]> {
   const diffs = rows.flatMap(row => row.roleGrantsDiff ? [row.roleGrantsDiff] : []);
   if (!diffs.length) return rows;
   const authorities = useAdminAuth.getState().session?.authorities ?? [];
@@ -728,6 +728,7 @@ async function withRoleGrantsNames(rows: A2OperationRow[]): Promise<A2OperationR
       const catalogue = new Map<string, A8Permission>();
       let total = Infinity;
       for (let pageNum = 1; catalogue.size < total; pageNum++) {
+        signal?.throwIfAborted();
         const page = await fetchA8Permissions({ pageNum, pageSize: 100 });
         total = page.total;
         if (!page.records.length && catalogue.size < total) throw new Error("A8_CATALOG_TRUNCATED");
@@ -1202,6 +1203,17 @@ function downloadBlob(blob: Blob, fileName: string) {
   link.click();
   link.remove();
   URL.revokeObjectURL(url);
+}
+
+/** The M1/M3 bell only renders pending approvals. Keep the same ticket parsing and enrich only these rows. */
+export async function readSupportBellApprovals(signal: AbortSignal): Promise<A2OperationRow[]> {
+  const data = await a2Request<BackendOverview>("/overview", {
+    signal, priority: "low", headers: { "X-Support-Bell": "1" },
+  });
+  if (!Array.isArray(data?.operationQueue)) throw new Error("F2_APPROVAL_RESPONSE_INVALID");
+  const rows = data.operationQueue.map(ticket => fromTicket(ticket, true));
+  signal.throwIfAborted();
+  return withRoleGrantsNames(rows.filter(ticket => ticket.status === "pending"), signal);
 }
 
 export async function fetchA2Overview(filter: A2AuditFilter = {}, requireQueue = false): Promise<A2Overview> {

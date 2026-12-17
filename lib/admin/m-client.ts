@@ -503,6 +503,7 @@ export type MSupportAgentPage = AdminPage<MSupportAgent> & {
 export type MContentData = {
   tickets: SupportTicket[];
   conversations: SessionConvo[];
+  inbox?: InboxSnapshot;
   faqs: SupportFaq[];
   faqLastModifiedBy?: Record<string, string | null> | null;
   sla: SupportSla[];
@@ -577,7 +578,7 @@ function supportWorkbenchQueryString(query: Record<string, string | number | und
   return text ? `?${text}` : "";
 }
 
-const CONTENT_API_TIMEOUT_MS = 8_000;
+export const CONTENT_API_TIMEOUT_MS = 8_000;
 
 export function explicitMContentRejectionCode(error: unknown): string | undefined {
   if (!(error instanceof MContentReadError)) return;
@@ -1775,8 +1776,8 @@ export async function sendM5Command(command: M5Command, commandKey: string): Pro
   }
 }
 
-export async function readSupportKnowledge() {
-  const knowledge = assertSupportKnowledgeOverview(await apiRequest<unknown>("/knowledge/overview"));
+export async function readSupportKnowledge(signal?: AbortSignal) {
+  const knowledge = assertSupportKnowledgeOverview(await apiRequest<unknown>("/knowledge/overview", signal ? { signal, priority: "low" } : undefined));
   return { faqs: knowledge.faqs!.map(adaptFaq), faqLastModifiedBy: knowledge.faqLastModifiedBy, sla: knowledge.sla!.map(adaptSla), knowledgeAvailable: true, knowledgeReadAt: Date.now(), knowledgeError: undefined };
 }
 
@@ -1821,14 +1822,101 @@ const INCOMPLETE_CONVERSATION_READ = new Set([
   "M3_CONVERSATION_SNAPSHOT_UNSTABLE",
 ]);
 
-export async function readMContentConversations({ bounded = false } = {}): Promise<Pick<MContentData,
-  "conversations" | "conversationsAvailable" | "conversationsError" | "conversationsDenied" | "conversationsFailure"
+export type InboxQuery = { summaryOnly: boolean; dock?: string };
+type InboxSnapshot = {
+  version: string;
+  mode: "PERSONAL" | "MANAGED" | "ALL";
+  records: SessionConvo[];
+  summary?: { waiting: number; unassigned: number; oldest: number | null };
+};
+type InboxPreview = { id: number; conversationNo: string; version: number; lastMessage?: string | null };
+
+function inboxScope(value: unknown) {
+  const row = supportObject(value, "inbox.scope");
+  const mode = row.mode;
+  if (mode !== "PERSONAL" && mode !== "MANAGED" && mode !== "ALL") throw new Error("SUPPORT_READ_SCOPE_INVALID");
+  return { actorId: supportWireId(row.actorId, "inbox.actorId"), mode } as const;
+}
+
+export function readInboxScope(signal: AbortSignal) {
+  return supportRequest("/conversations/inbox/scope", inboxScope, { signal });
+}
+
+function parsePreviews(value: unknown): InboxPreview[] {
+  if (!Array.isArray(value) || value.some(row => !row || !Number.isSafeInteger(row.id) || !Number.isSafeInteger(row.version)
+      || typeof row.conversationNo !== "string" || row.lastMessage != null && typeof row.lastMessage !== "string")) {
+    throw new Error("M3_CONVERSATION_PAGE_MALFORMED");
+  }
+  return value;
+}
+
+export function readInboxPreviews(ids: number[], signal: AbortSignal) {
+  return supportRequest("/conversations/inbox/previews?ids=" + ids.join(","), parsePreviews, { signal });
+}
+
+export async function fetchInbox(query: InboxQuery, signal?: AbortSignal, previous?: InboxSnapshot): Promise<InboxSnapshot> {
+  const auth = useAdminAuth.getState();
+  const params = new URLSearchParams();
+  if (query.summaryOnly) params.set("summaryOnly", "true");
+  if (query.dock) params.set("dock", query.dock);
+  if (previous) params.set("knownVersion", previous.version);
+  const result = supportObject(await apiRequest<unknown>("/conversations/inbox?" + params, { signal }), "inbox");
+  const { actorId, mode } = inboxScope(result);
+  const current = useAdminAuth.getState();
+  if (auth.authEpoch !== current.authEpoch || actorId !== current.session?.adminId || auth.session?.adminId !== actorId)
+    throw new Error("M3_CONVERSATION_IDENTITY_CHANGED");
+  if (result.unchanged === true && previous && result.version === previous.version && mode === previous.mode) return previous;
+  if (result.unchanged !== false || !Array.isArray(result.records) || typeof result.version !== "string" || !/^[a-f0-9]{64}$/.test(result.version))
+    throw new Error("M3_CONVERSATION_PAGE_INCOMPLETE");
+  const previews = new Map(parsePreviews(result.previews).map(row => [row.conversationNo, row]));
+  const records = result.records.map(item => {
+    const row = assertConversationRow(item);
+    const preview = previews.get(row.conversationNo!);
+    if (preview && (preview.id !== row.id || preview.version !== row.version)) throw new Error("M3_CONVERSATION_SNAPSHOT_UNSTABLE");
+    const conversation = adaptConversation(row);
+    if (preview) conversation.lastPreview = preview.lastMessage ?? "";
+    else if (!query.summaryOnly && !row.robot) conversation.previewId = row.id;
+    return conversation;
+  });
+  if (query.summaryOnly) {
+    if (!Array.isArray(result.history)) throw new Error("M3_CONVERSATION_PAGE_INCOMPLETE");
+    const complete = new Set(records.map(row => row.id));
+    for (const item of result.history) {
+      const row = assertConversationRow(item);
+      if (complete.has(row.conversationNo!)) continue; // The dock has a complete row.
+      const type = conversationType(row.conversationType);
+      const owner = str(row.ownerAgentName, "Unassigned");
+      const customerId = String(supportWireId(row.userId, "history.customer"));
+      records.push({ id: row.conversationNo!, version: row.version!, customerId, type, roleKey: roleKey(type),
+        owner, agentName: owner, ownerAgentId: str(row.ownerAgentId), ownerUnbound: row.ownerAgentId === null,
+        ownerAdminId: row.ownerAgentId == null ? null : supportWireId(row.ownerAgentId, "history.owner"),
+        customer: row.customerNickname?.trim() || "用户 U-" + customerId.padStart(5, "0"), unread: row.unreadCount!,
+        status: conversationStatus(row.status), lastTs: asTs(row.lastMessageAt, asTs(row.updatedAt)),
+        archived: row.archived === true, messages: [], pendingReplyCount: row.pendingReplyCount,
+        pendingReplySince: row.pendingReplySince ? parseBusinessTime(row.pendingReplySince) : null });
+    }
+  }
+  if (new Set(records.map(row => row.id)).size !== records.length) throw new Error("M3_CONVERSATION_PAGE_INCOMPLETE");
+  const snapshot: InboxSnapshot = { version: result.version, mode, records };
+  if (query.summaryOnly) {
+    const summary = supportObject(result.summary, "inbox.summary");
+    const oldest = summary.oldest == null ? null : parseBusinessTime(String(summary.oldest));
+    if (oldest !== null && !Number.isFinite(oldest)) throw new Error("M3_CONVERSATION_PAGE_MALFORMED");
+    snapshot.summary = { waiting: parseSupportCount(summary.waiting, "inbox.waiting"),
+      unassigned: parseSupportCount(summary.unassigned, "inbox.unassigned"), oldest };
+  }
+  return snapshot;
+}
+
+export async function readMContentConversations({ bounded = false, query, signal }: { bounded?: boolean; query?: InboxQuery; signal?: AbortSignal } = {}): Promise<Pick<MContentData,
+  "conversations" | "inbox" | "conversationsAvailable" | "conversationsError" | "conversationsDenied" | "conversationsFailure"
 >> {
   // M1 retries include scope checks outside the individual content request timeout.
-  const deadline = bounded ? AbortSignal.timeout(CONTENT_API_TIMEOUT_MS) : undefined;
+  const deadline = bounded ? AbortSignal.timeout(CONTENT_API_TIMEOUT_MS) : signal;
   try {
-    const conversations = await fetchMConversationSnapshot(deadline, false);
-    return { conversations, conversationsAvailable: true, conversationsError: undefined, conversationsDenied: false, conversationsFailure: undefined };
+    const inbox = query ? await fetchInbox(query, deadline) : undefined;
+    const conversations = inbox?.records ?? await fetchMConversationSnapshot(deadline, false);
+    return { conversations, inbox, conversationsAvailable: true, conversationsError: undefined, conversationsDenied: false, conversationsFailure: undefined };
   } catch (error) {
     const permission = (error instanceof MContentReadError || error instanceof SupportClientError)
       && (error.status === 403 || error.apiCode === 403);
@@ -1836,6 +1924,7 @@ export async function readMContentConversations({ bounded = false } = {}): Promi
       && (INCOMPLETE_CONVERSATION_READ.has(error.message) || error.message.startsWith("SUPPORT_CONTRACT_MALFORMED:"));
     return {
       conversations: [],
+      inbox: undefined,
       conversationsAvailable: false,
       conversationsError: displayAdminReadError(deadline?.aborted ? new Error("CONTENT_API_TIMEOUT") : error),
       conversationsDenied: error instanceof MContentReadError && error.status === 403,
@@ -1844,8 +1933,8 @@ export async function readMContentConversations({ bounded = false } = {}): Promi
   }
 }
 
-export async function readSupportTemplates() {
-  const templates = requireSessionTemplateOverview(await apiRequest<unknown>("/session-templates/overview"));
+export async function readSupportTemplates(signal?: AbortSignal) {
+  const templates = requireSessionTemplateOverview(await apiRequest<unknown>("/session-templates/overview", signal ? { signal, priority: "low" } : undefined));
   const scripts = templates.scripts!.map(adaptScript);
   return {
         categories: templates.categories!.map(adaptCategory),
@@ -1869,12 +1958,12 @@ export async function readSupportTemplates() {
       };
 }
 
-export async function fetchMContentData(onProgress?: (data: MContentData) => void, page?: string): Promise<MContentData> {
+export async function fetchMContentData(onProgress?: (data: MContentData) => void, page?: string, inboxQuery?: InboxQuery, signal?: AbortSignal): Promise<MContentData> {
   const mContentSessionKey = currentMContentSessionKey();
   let snapshot = initialMContentData();
   const authorities = useAdminAuth.getState().session?.authorities ?? [];
   const publish = (patch: Partial<MContentData>, warning?: string) => {
-    if (!isMContentSessionCurrent(mContentSessionKey)) return;
+    if (signal?.aborted || !isMContentSessionCurrent(mContentSessionKey)) return;
     const loadWarnings = warning && !snapshot.loadWarnings.includes(warning)
       ? [...snapshot.loadWarnings, warning]
       : snapshot.loadWarnings;
@@ -1889,7 +1978,7 @@ export async function fetchMContentData(onProgress?: (data: MContentData) => voi
       publish({ conversations: [], conversationsAvailable: false, conversationsFailure: "permission", transferTargets: [] });
       return;
     }
-    const result = await readMContentConversations();
+    const result = await readMContentConversations({ query: inboxQuery, signal });
     publish(result, result.conversationsAvailable ? undefined : "会话数据");
   })();
 
@@ -1908,7 +1997,7 @@ export async function fetchMContentData(onProgress?: (data: MContentData) => voi
     // The M3 transfer dialog depends only on the validated support-agent
     // overview.  Start the unrelated load-config read concurrently, but never
     // make a usable transfer target wait for it to settle.
-    const loadConfigTask: Promise<PromiseSettledResult<Record<string, unknown>>> | null = page === "M1" ? null : apiRequest<Record<string, unknown>>("/tickets/load-config")
+    const loadConfigTask: Promise<PromiseSettledResult<Record<string, unknown>>> | null = page === "M1" ? null : apiRequest<Record<string, unknown>>("/tickets/load-config", { signal })
       .then((value) => ({ status: "fulfilled", value }) as const)
       .catch((reason: unknown) => ({ status: "rejected", reason }) as const);
     const roster = await readMContentRoster();
@@ -1953,7 +2042,7 @@ export async function fetchMContentData(onProgress?: (data: MContentData) => voi
       return;
     }
     try {
-      publish(await readSupportKnowledge());
+      publish(await readSupportKnowledge(signal));
     } catch (error) {
       publish({ faqs: [], sla: [], knowledgeAvailable: false, knowledgeError: displayAdminReadError(error) }, "响应时限");
     }
@@ -1965,7 +2054,7 @@ export async function fetchMContentData(onProgress?: (data: MContentData) => voi
       return;
     }
     try {
-      publish(await readSupportTemplates());
+      publish(await readSupportTemplates(signal));
     } catch {
       publish({
         categories: [],
@@ -1982,12 +2071,12 @@ export async function fetchMContentData(onProgress?: (data: MContentData) => voi
   const m3RuntimeTask = (async () => {
     if (!authorities.includes("service_m3_read")) return;
     try {
-      const transferTargets = await apiRequest<Array<Record<string, unknown>>>("/conversations/transfer-targets");
+      const transferTargets = await apiRequest<Array<Record<string, unknown>>>("/conversations/transfer-targets", { signal });
       if (authorities.includes("service_m5_read")) {
         publish({ transferTargets: Array.isArray(transferTargets) ? transferTargets : [] });
         return;
       }
-      const runtime = await apiRequest<SessionTemplateOverview>("/session-templates/runtime");
+      const runtime = await apiRequest<SessionTemplateOverview>("/session-templates/runtime", { signal });
       publish({
         transferTargets: Array.isArray(transferTargets) ? transferTargets : [],
         workbenchPolicy: { timeoutFallback: bool(runtime.workbenchPolicy?.timeoutFallback, false) ? "on" : "off" },
@@ -2207,6 +2296,9 @@ export function buildMLegacyParams(data: MContentData): Record<string, string> {
     "I.support.ticketAssigneeCandidatesAvailable": data.ticketAssigneeCandidatesAvailable ? "1" : "0",
     "I.support.advisorAssignments": JSON.stringify(data.advisorAssignments),
     "I.session.convos": JSON.stringify(data.conversations),
+    "I.session.inboxVersion": data.inbox?.version ?? "",
+    "I.session.inboxMode": data.inbox?.mode ?? "",
+    "I.session.summary": data.inbox?.summary ? JSON.stringify(data.inbox.summary) : "",
     "I.session.categories": JSON.stringify(data.categories),
     "I.session.scripts": JSON.stringify(data.scripts),
     "I.session.replyTemplates": JSON.stringify(data.replyTemplates),

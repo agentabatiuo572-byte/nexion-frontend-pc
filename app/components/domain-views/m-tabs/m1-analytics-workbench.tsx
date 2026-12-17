@@ -429,6 +429,55 @@ function SessionBusyDialog({ customer, hold, onRead, onClose }: { customer: stri
   </Modal>;
 }
 
+// A return visit can start a fresh period read using only the last calendar bounds.
+// Neither the authorized scope nor the statistics survive a page change.
+let overviewCalendar: { epoch: number; adminId: number; months: readonly SupportAnalyticsMonth[] } | undefined;
+type EntryPeriod = { query: string; controller: AbortController; read: Promise<PromiseSettledResult<SupportAnalyticsResponse>[]> };
+
+function readEntryPeriod(month: string, months: readonly SupportAnalyticsMonth[], parent: AbortSignal): EntryPeriod {
+  const query = analyticsWireQuery({ ...initialAnalyticsQuery("ALL", month), basis: "PERIOD_EVENT" }, months);
+  const controller = new AbortController();
+  const signal = AbortSignal.any([parent, controller.signal]);
+  return { query: JSON.stringify(query), controller, read: Promise.allSettled([analytics.query({ ...query, signal })]) };
+}
+
+type OverviewOpening = {
+  epoch: number; adminId: number; controller: AbortController;
+  calendar: Promise<PromiseSettledResult<Awaited<ReturnType<typeof analytics.months>>>[]>;
+  scope: Promise<PromiseSettledResult<SupportAnalyticsResponse>[]>;
+  period?: EntryPeriod;
+};
+let opening: OverviewOpening | undefined;
+
+// A single toolbar navigation owns these reads. Do not keep results for subsequent visits.
+export function beginOverviewOpening(epoch: number, navigation: AbortSignal) {
+  const { session, authEpoch, isAuthenticated } = useAdminAuth.getState();
+  if (navigation.aborted || !isAuthenticated || epoch !== authEpoch || !session?.supportReadModes?.includes("ALL")
+    || location.pathname === "/service/overview" || (overviewCalendar?.epoch === epoch && overviewCalendar.adminId === session.adminId)) return;
+  opening?.controller.abort();
+  const controller = new AbortController();
+  const { signal } = controller;
+  const query = analyticsWireQuery(initialAnalyticsQuery("ALL"), []);
+  const entry: OverviewOpening = {
+    epoch, adminId: session.adminId, controller,
+    calendar: Promise.allSettled([analytics.months(signal)]),
+    scope: Promise.allSettled([analytics.query({ ...query, signal })]),
+  };
+  opening = entry;
+  const discard = () => {
+    if (opening !== entry) return;
+    opening = undefined;
+    controller.abort();
+  };
+  navigation.addEventListener("abort", discard, { once: true, signal });
+  void entry.calendar.then(([result]) => {
+    if (opening !== entry || result.status !== "fulfilled" || result.value.generation !== "READY") return;
+    if (useAdminAuth.getState().authEpoch !== epoch) return discard();
+    const month = analyticsBusinessMonth();
+    if (result.value.months.some(row => row.month === month)) entry.period = readEntryPeriod(month, result.value.months, signal);
+  });
+}
+
 export function M1AnalyticsWorkbench(props: { permission: Permission; ctx: MCtx }) {
   const session = useAdminAuth(state => state.session), epoch = useAdminAuth(state => state.authEpoch);
   return <ResolvedAnalyticsWorkbench key={adminShellSessionKey(session, epoch)} {...props} />;
@@ -510,7 +559,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
   const waitingForGroup = unavailableGroupId !== undefined;
   useEffect(() => { if (!waitingForGroup) setRestoreNotice(""); }, [queryState.groupId, section]);
   const controllerRef = useRef<AbortController | null>(null), scopeControllerRef = useRef<AbortController | null>(null), generation = useRef(0);
-  const entryStatistics = useRef<{ query: string; data: SupportAnalyticsResponse } | null>(null);
+  const entryStatistics = useRef<{ query: string; data: SupportAnalyticsResponse; period?: EntryPeriod } | null>(null);
   const isPersonal = scope?.scopeSummary.mode === "PERSONAL";
   const readModes = authSession?.supportReadModes;
   const canMine = permission === "supervisor" && Boolean(readModes?.includes("PERSONAL"));
@@ -544,6 +593,8 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
   // A session hint only chooses the requested projection. The response still resolves current authority.
   const entryReadMode = readModes?.includes("ALL") ? "ALL" : readModes?.includes("MANAGED") ? "MANAGED" : readModes?.includes("PERSONAL") ? "PERSONAL" : "ALL";
   const needsCalendar = Boolean(scope && !noScopedContent && !todoActive && (isPersonal || queryState.basis === "PERIOD_EVENT"));
+  // Only overlap the default entry reads. Apply the calendar after the current scope is confirmed.
+  const entryCalendar = useRef<Promise<PromiseSettledResult<Awaited<ReturnType<typeof analytics.months>>>[]> | null>(null);
   useEffect(() => { if (queryState.view !== "CUSTOMERS") lastDataView.current = queryState.view; }, [queryState.view]);
   // The 正式转绑 links from M3 land on the customer's transfer form, whichever tab this role opens on. Personal mode keeps its drawer.
   const scopeMode = scope?.scopeSummary.mode;
@@ -568,13 +619,28 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     const controller = new AbortController();
     setMonthCalendar(null); setCalendarGeneration(undefined); setCalendarError(""); setCalendarDenied(false);
     if (!needsCalendar) return () => controller.abort();
-    void analytics.months(controller.signal).then(({ months, generation }) => {
+    const pending = entryCalendar.current;
+    entryCalendar.current = null;
+    if (!pending && entryStatistics.current?.period) {
+      entryStatistics.current.period.controller.abort();
+      entryStatistics.current = null;
+    }
+    const calendar = pending ? pending.then(([result]) => {
+      if (result.status === "rejected") throw result.reason;
+      return result.value;
+    }) : analytics.months(controller.signal);
+    void calendar.then(({ months, generation }) => {
       if (controller.signal.aborted) return;
+      if (adminId && scope?.scopeSummary.mode === "ALL" && generation === "READY") {
+        overviewCalendar = { epoch: useAdminAuth.getState().authEpoch, adminId, months };
+      }
       setMonthCalendar(months); setCalendarGeneration(generation);
       if (months[0]) setQueryState(previous => months.some(month => month.month === previous.month) ? previous : changeAnalyticsQuery(previous, { month: months[0].month }));
     })
       .catch(cause => {
         if (controller.signal.aborted || isSupportSessionExpired(cause)) return;
+        entryStatistics.current?.period?.controller.abort();
+        entryStatistics.current = null;
         if (cause instanceof SupportClientError && analyticsResponseStatus(cause) === 403) setCalendarDenied(true);
         else setCalendarError(analyticsErrorText(cause));
       });
@@ -583,12 +649,36 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
   useEffect(() => {
     if (noStatisticsMode) return;
     const controller = new AbortController(); scopeControllerRef.current = controller; entryStatistics.current = null; if (!targetedRefresh.current) setScope(null); targetedRefresh.current = false; setScopeError(""); setScopeDenied(false); setData(null); setProfileId(null);
+    const params = new URLSearchParams(window.location.search);
+    const entryMonth = params.get("month") ?? analyticsBusinessMonth();
+    const early = opening && !scopeRetry && !window.location.search && !managementReturnQuery.current && readModes?.includes("ALL")
+      && opening.adminId === adminId && opening.epoch === useAdminAuth.getState().authEpoch ? opening : undefined;
+    if (opening && opening !== early) opening.controller.abort();
+    opening = undefined;
+    if (early) controller.signal.addEventListener("abort", () => early.controller.abort(), { once: true });
+    const overviewTab = entryReadMode === "ALL" && params.get("view") === "data"
+      && params.get("dataset") === "OVERVIEW" && params.get("basis") === "PERIOD_EVENT"
+      && params.get("currency") === "USDT" && !params.has("groupId") && !params.has("agentId")
+      && params.getAll("month").length === 1;
+    entryCalendar.current = !scopeRetry && (!window.location.search || overviewTab) && !managementReturnQuery.current
+      && readModes?.length && (entryReadMode === "ALL" || entryReadMode === "PERSONAL")
+      ? early?.calendar ?? Promise.allSettled([analytics.months(controller.signal)]) : null;
+    let period = early?.period;
+    if (entryCalendar.current && readModes?.includes("ALL") && overviewCalendar
+      && overviewCalendar.adminId === adminId && overviewCalendar.epoch === useAdminAuth.getState().authEpoch
+      && overviewCalendar.months.some(row => row.month === entryMonth)) {
+      period = readEntryPeriod(entryMonth, overviewCalendar.months, controller.signal);
+    }
     (async () => {
       const agentId = analyticsEntryAgent(window.location.search);
       let query = analyticsWireQuery(initialAnalyticsQuery(entryReadMode), []);
       let next: SupportAnalyticsResponse;
       try {
-        next = await analytics.query({ ...query, signal: controller.signal });
+        if (early) {
+          const [result] = await early.scope;
+          if (result.status === "rejected") throw result.reason;
+          next = result.value;
+        } else next = await analytics.query({ ...query, signal: controller.signal });
       } catch (cause) {
         // A stale seat/supervisor hint can request a projection no longer allowed to this operator.
         if (controller.signal.aborted || query.view === "OVERVIEW" || !(cause instanceof SupportClientError) || cause.status !== 403) throw cause;
@@ -598,7 +688,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       return { next, agentId, query };
     })().then(({ next, agentId, query }) => {
       if (controller.signal.aborted) return;
-      entryStatistics.current = { query: JSON.stringify(query), data: next };
+      entryStatistics.current = { query: JSON.stringify(query), data: next, period };
       const remembered = managementReturnQuery.current;
       managementReturnQuery.current = null;
       const customerGroup = managementCustomerGroup.current;
@@ -659,9 +749,11 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       if (scopeRetry > 0 && next.scopeSummary.mode === "MANAGED" && next.scopeSummary.groups.length === 0 && !readModes?.includes("PERSONAL")) {
         setExportScopeRevision(revision => revision + 1);
       }
+      if (!personal && restored.basis !== "PERIOD_EVENT") entryCalendar.current = null;
       setScope(next); setQueryState(restored);
     }).catch(cause => {
       if (controller.signal.aborted || isSupportSessionExpired(cause)) return;
+      period?.controller.abort();
       setScope(null);
       if (cause instanceof SupportClientError && analyticsResponseStatus(cause) === 403) setScopeDenied(true);
       else setScopeError(analyticsErrorText(cause));
@@ -677,7 +769,11 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     return () => window.removeEventListener("support-scope-invalidated", invalidate);
   }, [queryState, todoActive]);
   useEffect(() => {
-    if (!showStatistics || waitingForGroup) { entryStatistics.current = null; return; }
+    if (!showStatistics || waitingForGroup) {
+      entryStatistics.current?.period?.controller.abort();
+      entryStatistics.current = null;
+      return;
+    }
     if (queryState.basis === "PERIOD_EVENT" && !statisticsCalendar?.some(month => month.month === queryState.month)) return;
     const current = ++generation.current, controller = new AbortController(); controllerRef.current = controller;
     setData(null); setProfileId(null); setError(""); setLoading(true); setCancelled(false);
@@ -685,6 +781,17 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       const query = analyticsWireQuery(queryState, statisticsCalendar ?? []);
       const entry = entryStatistics.current;
       entryStatistics.current = null;
+      if (entry?.period) {
+        const period = entry.period;
+        if (scope?.scopeSummary.mode === "ALL" && scope.generation === "READY" && calendarGeneration === "READY"
+          && period.query === JSON.stringify(query)) {
+          controller.signal.addEventListener("abort", () => period.controller.abort(), { once: true });
+          const [result] = await period.read;
+          if (result.status === "rejected") throw result.reason;
+          if (result.value.generation === scope.generation) return result.value;
+        }
+        period.controller.abort();
+      }
       // Reuse only this mount's just-authorized response for the identical first query.
       return entry?.query === JSON.stringify(query) ? entry.data : analytics.query({ ...query, signal: controller.signal }, scope?.generation);
     })().then(next => {
@@ -878,7 +985,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
   const exportAccessPending = (noScopedContent || statisticsUnavailable) && exportsPorts === undefined;
   const guideId = exportsOnly ? "M1-export-mine"
     : noScopedContent && !exportAccessPending ? "M1-no-group" : undefined;
-  const conversationSnapshot = ctx.pget("I.session.convos");
+  const conversationSnapshot = ctx.pget("I.session.inboxVersion") || ctx.pget("I.session.convos");
   const refreshWorkbench = () => {
     if (todoActive) {
       clearSessionFeedback();

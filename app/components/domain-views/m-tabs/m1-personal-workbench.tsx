@@ -316,7 +316,7 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
     window.history.replaceState(null, "", url);
     try { sessionStorage.setItem(personalSearchKey, keyword); } catch { /* Search still works without memory. */ }
   }, [active, view, filter, page, keyword, personalSearchKey]);
-  const conversationSnapshot = ctx.pget("I.session.convos");
+  const conversationSnapshot = ctx.pget("I.session.inboxVersion") || ctx.pget("I.session.convos");
   const priorConversationSnapshot = useRef(conversationSnapshot);
   useEffect(() => { if (priorConversationSnapshot.current === conversationSnapshot) return; priorConversationSnapshot.current = conversationSnapshot; setRowsRefresh(n => n + 1); setRecentRefresh(n => n + 1); }, [conversationSnapshot]);
   const activeFilter = view === "dashboard" ? "TODO" : filter;

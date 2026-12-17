@@ -25,7 +25,8 @@ import { isDeterministicRejection } from "@/lib/admin/outcome-classification";
 import { userNicknameText } from "@/lib/admin/brand-copy";
 import { supportClient, isSupportScopeDenial, isSupportSessionExpired, supportAssignmentChanged, supportCustomerNotFound, querySupportMessage, SupportClientError, readSupportPoolCustomer, isIndeterminateSupportError, supportAttachmentUnavailableText, supportSessionBusy, agentSwitchText, SUPPORT_SESSION_ROLE_LABEL, type SupportAttachmentPolicy, type SupportCustomerDetail, type SupportReadMode, type SupportSessionHold } from "@/lib/admin/m-support-client";
 import { readStrongReminderDowngrade, supportStrongReminderRejection, type SupportMessageResult } from "@/lib/admin/m-support-client";
-import { fetchMConversationDetail, markM3MessagePageRead, resolveMConversationContinuation, fetchMConversationTimeoutPolicy, updateMConversationTimeoutPolicy, parseMConversationTimeoutPolicy, type ConversationTimeoutPolicy } from "@/lib/admin/m-client";
+import { CONTENT_API_TIMEOUT_MS, fetchMConversationDetail, markM3MessagePageRead, resolveMConversationContinuation, fetchMConversationTimeoutPolicy, updateMConversationTimeoutPolicy, parseMConversationTimeoutPolicy, type ConversationTimeoutPolicy } from "@/lib/admin/m-client";
+import { readInboxPreviews, readInboxScope } from "@/lib/admin/m-client";
 import { businessClock, businessStamp, businessZone, parseBusinessTime } from "@/lib/admin/business-time";
 import { RETRY_EXPIRED_TEXT, createPendingMutationStore, isPendingCommandOwnedBy, isRetryExpired, type PendingMutationRecord } from "@/lib/admin/pending-mutation-store";
 import { shouldSendOnEnter } from "@/lib/keyboard-submit";
@@ -305,18 +306,34 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
   const authEpoch = useAdminAuth((state) => state.authEpoch);
   const adminId = session?.adminId ?? 0;
   const scopeIdentity = `${authEpoch}:${adminId}`;
+  const inboxMode = ctx.pget("I.session.inboxMode");
   const auditHref = useMAuditHref();
   const [reviewScope, setReviewScope] = useState<{ identity: string; mode: SupportReadMode } | null>(null);
   const [reviewScopeError, setReviewScopeError] = useState("");
   const [deniedScopeIdentity, setDeniedScopeIdentity] = useState<string | null>(null);
   const scopeDenied = deniedScopeIdentity === scopeIdentity;
   const [scopeRetry, setScopeRetry] = useState(0);
+  const verifiedMode = inboxMode === "ALL" || inboxMode === "PERSONAL" || inboxMode === "MANAGED" ? inboxMode : undefined;
+  const initialMode = scopeRetry === 0 ? verifiedMode : undefined;
+  const awaitingInbox = !initialMode && !scopeRetry && ctx.contentLoading;
   const reviewGeneration = useRef(0);
+  const openingWorkbench = ctx.openingWorkbench;
+  // Apply this inbox's verified scope before paint so restoring the selected
+  // conversation's URL does not race the next navigation from the visible list.
+  useLayoutEffect(() => {
+    // Do not let a newly arriving list save its default row before restoring the previous selection.
+    if (!adminId || !initialMode || openingWorkbench) return;
+    setDeniedScopeIdentity(null);
+    setReviewScope({ identity: scopeIdentity, mode: initialMode });
+  }, [adminId, initialMode, scopeIdentity, openingWorkbench]);
   useEffect(() => {
     const controller = new AbortController(), generation = ++reviewGeneration.current;
-    setReviewScope(null); setReviewScopeError("");
-    if (adminId) void supportClient.overview({ signal: controller.signal }).then(({ scope }) => {
-      if (controller.signal.aborted || generation !== reviewGeneration.current || scope.actorId !== adminId) return;
+    setReviewScopeError("");
+    const deadline = AbortSignal.timeout(CONTENT_API_TIMEOUT_MS);
+    // Explicit invalidation and manual retries still require a fresh scope read.
+    if (adminId && !initialMode && !awaitingInbox) void readInboxScope(AbortSignal.any([controller.signal, deadline])).then(scope => {
+      if (controller.signal.aborted || generation !== reviewGeneration.current) return;
+      if (scope.actorId !== adminId) throw new Error("SUPPORT_READ_SCOPE_INVALID");
       setDeniedScopeIdentity(null);
       setReviewScope({ identity: scopeIdentity, mode: scope.mode });
     }).catch((cause: unknown) => {
@@ -328,7 +345,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
     const invalidate = () => { controller.abort(); reviewGeneration.current++; setReviewScope(null); setScopeRetry(value => value + 1); };
     window.addEventListener("support-scope-invalidated", invalidate);
     return () => { controller.abort(); reviewGeneration.current++; window.removeEventListener("support-scope-invalidated", invalidate); };
-  }, [adminId, scopeIdentity, scopeRetry]);
+  }, [adminId, scopeIdentity, scopeRetry, initialMode, awaitingInbox]);
   useLayoutEffect(() => {
     if (scopeDenied && ctx.actionConfirm) ctx.closeActionConfirm?.(ctx.actionConfirm);
   }, [scopeDenied, ctx]);
@@ -462,7 +479,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
     catch { return []; }
   }, [ctx.params, ctx]);
   const myAgent = agents.find((agent) => agent.adminId === adminId);
-  const scopeMode = reviewScope?.identity === scopeIdentity ? reviewScope.mode : undefined;
+  const scopeMode = reviewScope?.identity === scopeIdentity ? verifiedMode ?? reviewScope.mode : undefined;
   const canReviewAll = scopeMode === "MANAGED" || scopeMode === "ALL";
   const qualificationUnknown = scopeMode === undefined || session?.role !== "superadmin" && session?.role !== "super"
     && Boolean(session?.authorities?.includes("service_m1_read")) && ctx.pget("I.support.agentsAvailable") !== "1";
@@ -524,7 +541,8 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
   const selectedSummary = linkedConversationNo ? exactSelection ?? null
     : requestedCustomerId ? requestedConvo ?? null
     : selectedId ? originalSelection ?? customerRows.find(row => row.customerId === exactSelection?.customerId) ?? null
-    : pickDefaultConversation ? customerRows.find(convo => !convo.archived) ?? null : null;
+    : pickDefaultConversation && (!openingWorkbench || selectionRestored.current)
+      ? customerRows.find(convo => !convo.archived) ?? null : null;
   const pageScope = `${scopeIdentity}:${scopeGeneration.current}:${scopeRetry}:${qualificationUnknown}:${conversationsAvailable}`;
   const recoveryTargets = savedSends.flatMap(entry => {
     const { row, reply, first, locator } = entry;
@@ -596,6 +614,48 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
   const filtered = identityRows.filter(convo => tabMatch(convo,listTab,adminId) && (!query.trim() || [convo.customer ?? "", convo.profile?.nickname ?? "", convo.profile?.uid ?? "", `U${customerIdOf(convo).padStart(8, "0")}`, customerIdOf(convo), convo.id].some(value => value.toLowerCase().includes(query.trim().toLowerCase()))))
     .sort(listTab === "pending" || listTab === "unassigned" ? (a, b) => (a.pendingReplySince ?? Infinity) - (b.pendingReplySince ?? Infinity) : (a, b) => (b.lastHumanTs ?? b.lastTs) - (a.lastHumanTs ?? a.lastTs));
   const listRows = filtered.slice(0, listLimit);
+  // Keep text scoped to the current authorized inbox. Sorting, tab counts and bulk operations use the complete index.
+  const previewScope = pageScope + ":" + (ctx.pget("I.session.inboxVersion") || snapshotRevision);
+  const [texts, setTexts] = useState<{ scope: string; values: Map<string, string> }>({ scope: "", values: new Map() });
+  const previewRows = listRows.filter(row => row.previewId !== undefined && !row.detailReady &&
+    (texts.scope !== previewScope || !texts.values.has(row.id + ":" + row.version))).slice(0, 100);
+  const previewRequest = JSON.stringify(previewRows.map(row => [row.previewId, row.id, row.version]));
+  const inboxActions = useRef(ctx);
+  const stalePreview = useRef("");
+  inboxActions.current = ctx;
+  useEffect(() => {
+    if (previewRequest === "[]") return;
+    const rows: [number, string, number][] = JSON.parse(previewRequest);
+    const controller = new AbortController();
+    void readInboxPreviews(rows.map(([id]) => id), AbortSignal.any([controller.signal, AbortSignal.timeout(CONTENT_API_TIMEOUT_MS)]))
+      .then(async result => {
+        if (controller.signal.aborted) return;
+        const incoming = new Map(result.map(row => [row.id, row]));
+        const updates = new Map<string, string>();
+        for (const [id, no, version] of rows) {
+          const row = incoming.get(id);
+          if (!row || row.conversationNo !== no || row.version !== version) {
+            const mismatch = previewScope + ":" + previewRequest;
+            if (stalePreview.current === mismatch) throw new Error("M3_CONVERSATION_SNAPSHOT_UNSTABLE");
+            stalePreview.current = mismatch;
+            await inboxActions.current.refreshConversations();
+            return;
+          }
+          updates.set(no + ":" + version, row.lastMessage ?? "");
+        }
+        stalePreview.current = "";
+        setTexts(previous => {
+          const values = new Map<string, string>(previous.scope === previewScope ? previous.values : undefined);
+          updates.forEach((value, key) => values.set(key, value));
+          return { scope: previewScope, values };
+        });
+      }).catch(cause => {
+        if (controller.signal.aborted) return;
+        // A batch error cannot establish revocation of a specific customer. Keep drafts and retry on the next snapshot.
+        inboxActions.current.toast(displayAdminReadError(cause), "error");
+      });
+    return () => controller.abort();
+  }, [previewRequest, previewScope, snapshotRevision]);
   const paneMessages = messagePages.page ? messagePages.messages : null;
   const historyComplete = Boolean(messagePages.page && !messagePages.hasMore);
   const conversationError = messagePages.error;
@@ -925,16 +985,16 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
       setScreen("chat");
     }
   }, [linkedConversationNo, linkedCustomerId]);
-  useEffect(() => {
-    if (selectionRestored.current || !pickDefaultConversation || !conversationsAvailable || qualificationUnknown) return;
+  useLayoutEffect(() => {
+    if (openingWorkbench || selectionRestored.current || !pickDefaultConversation || !conversationsAvailable || qualificationUnknown) return;
     selectionRestored.current = true;
     const saved = ctx.pget("I.session.ui.lastConvo") || savedSends.find(entry => entry.reply)?.reply?.conversationId;
     // 网址写了范围就听网址的：上次的会话不在这个范围里就不恢复。
     const urlScoped = new URLSearchParams(window.location.search).has("scope");
     if (saved && visible.some(convo => convo.id === saved && !convo.archived) && (!urlScoped || scoped.some(convo => convo.id === saved))) { setRestoredId(saved); followSelection.current = true; }
-  }, [conversationsAvailable, visible, ctx, qualificationUnknown, savedSends, pickDefaultConversation]);
-  useEffect(() => {
-    if (!followSelection.current || !conversationsAvailable || qualificationUnknown) return;
+  }, [openingWorkbench, conversationsAvailable, visible, ctx, qualificationUnknown, savedSends, pickDefaultConversation]);
+  useLayoutEffect(() => {
+    if (openingWorkbench || !followSelection.current || !conversationsAvailable || qualificationUnknown) return;
     const target = linkedConversationNo ? exactSelection : linkedCustomerId ? visible.find(convo => customerIdOf(convo) === linkedCustomerId)
       : requestedCustomerId ? visible.find(convo => customerIdOf(convo) === requestedCustomerId) : exactSelection;
     if (!target && requestedCustomerId === null && !selectedId) return;
@@ -942,7 +1002,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
     if (!target || !canReviewAll) return;
     const fits = target.ownerAdminId === adminId ? scopeView === "mine" : scopeView === "team" && (!agentFilter || target.ownerAdminId === agentFilter);
     if (!fits) changeScope(target.ownerAdminId === adminId ? "mine" : "team");
-  }, [conversationsAvailable, qualificationUnknown, visible, linkedConversationNo, linkedCustomerId, requestedCustomerId, selectedId, canReviewAll, adminId]);
+  }, [openingWorkbench, conversationsAvailable, qualificationUnknown, visible, linkedConversationNo, linkedCustomerId, requestedCustomerId, selectedId, canReviewAll, adminId]);
   // 网址里的客服已不在可见范围：回到全部专属客服，不留一个看着像空的筛选。
   useEffect(() => {
     if (agentFilter && conversationsAvailable && !qualificationUnknown && canReviewAll && visible.length > 0 && !teamAgents.some(([id]) => id === agentFilter)) changeScope("team");
@@ -2500,7 +2560,8 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
             const holdText = convo.holder ? convo.holder.adminId === adminId ? `你在接待${convo.ownerAdminId !== adminId ? ` · 专属客服 ${ownerLabel(convo.owner)}` : ""}` : convo.holder.role !== "ADVISOR" ? `${convo.holder.role === "ADMIN" ? "超级管理员" : "主管"}接待中 · ${convo.holder.name}` : "" : "";
             const origin = convo.origin ? `${{ user: "客户发起", advisor: "客服主动联系", support: "客服主动联系" }[convo.origin]} · ` : "";
             // 消息预览是客户发来的原文：单行省略，整行悬停的 title 第一行、键盘聚焦时的气泡都给全文（ST-04）。
-            const fullPreview = kind === "IMAGE" || kind === "SKU" || kind === "LINK" ? undefined : message?.text || convo.lastPreview || undefined;
+            const fullPreview = kind === "IMAGE" || kind === "SKU" || kind === "LINK" ? undefined : message?.text || convo.lastPreview
+              || (texts.scope === previewScope && texts.values.get(convo.id + ":" + convo.version)) || undefined;
             const previewId = `m3s-preview-${convo.id}`;
             return <div key={convo.id} className="m3s-row-wrap">
               {archiveMode && <label className="m3s-row-check" title={archiveMemberBlock(archiveMembers(convo)) ?? `选择会话 ${convo.id}`}><Checkbox aria-label={`选择会话 ${convo.id}`} checked={archiveIds.has(convo.id)} disabled={!archiveIds.has(convo.id) && !canSelectArchive(convo)} onChange={e => setArchiveIds(old => { const next = new Set(old); if (e.target.checked) next.add(convo.id); else next.delete(convo.id); return next; })} /></label>}
@@ -2509,7 +2570,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
                 <SupportAvatar name={userNicknameText(convo.customer || convo.profile?.nickname || "客户", convo.profile?.phone)} path={convo.customerAvatarRef ?? undefined} size={36} />
                 <span className="m3s-row-main">
                   <span className="m3s-row-top"><strong title={name}>{name}</strong><time title={`${messageDay(convo.lastTs)} ${messageTime(convo.lastTs)}（${zoneLabel}）`}>{agoText(convo.lastTs, timeoutNow)}</time></span>
-                  <span id={previewId} className="m3s-row-preview" data-user-content="" title={fullPreview}>{kind === "IMAGE" ? "[图片]" : kind === "SKU" ? "[商品推荐]" : kind === "LINK" ? "[页面链接]" : message?.text || convo.lastPreview || (hasMessage === false ? "尚无人工消息" : "消息摘要暂不可用")}</span>
+                  <span id={previewId} className="m3s-row-preview" data-user-content="" title={fullPreview}>{kind === "IMAGE" ? "[图片]" : kind === "SKU" ? "[商品推荐]" : kind === "LINK" ? "[页面链接]" : fullPreview || (hasMessage === false ? "尚无人工消息" : "消息摘要暂不可用")}</span>
                   <span className="m3s-row-meta">
                     <StatusTag tone={tagTone} explain={STATE_HELP[timeoutLabel ? "late" : replyLabel]}>{timeoutLabel || replyLabel}</StatusTag>
                     {isRobotConversation(convo) && <RobotBadge />}

@@ -6,7 +6,7 @@
  * 业务数据读写后端 content 接口;I.support.* / I.session.* 仅作为子组件视图态适配键。
  * MC 显式 edit 契约:调参传 edit、处置不传。MessageThread 共享组件复用于 M2/M3。
  */
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useOptimistic, useRef, useState, useSyncExternalStore } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -21,6 +21,7 @@ import {
   agentIdForName,
   buildMLegacyParams,
   explicitMContentRejectionCode,
+  fetchInbox,
   fetchMConversationSnapshot,
   fetchMConversationDetail,
   fetchM3CustomerConversations,
@@ -107,6 +108,12 @@ function readDockUi(adminId: number): Record<string, string> {
   } catch { return {}; }
 }
 
+function inboxQuery(tab: string, adminId?: number) {
+  if (tab === "M3") return { summaryOnly: false };
+  if (tab !== "M1" || !adminId) return undefined;
+  return { summaryOnly: true, dock: readDockUi(adminId)[DOCK_LAST_KEY] };
+}
+
 function saveDockUi(adminId: number, params: Record<string, string>) {
   try {
     sessionStorage.setItem(dockUiStorageKey(adminId), JSON.stringify(Object.fromEntries(
@@ -147,6 +154,20 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
   const session = useAdminAuth((state) => state.session);
   const search = useSearchParams();
   const fromList = tab === "M3" ? search.get("from") : null;
+  // Join the link's transition. A cancelled navigation releases the pause automatically.
+  const [openingWorkbench, setOpeningWorkbench] = useOptimistic(false);
+  useLayoutEffect(() => {
+    if (tab !== "M3") return;
+    const leaving = (event: MouseEvent) => {
+      if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const link = event.target instanceof Element ? event.target.closest("a") : null;
+      if (link?.origin === location.origin && link.pathname === "/service/overview" && !link.target) {
+        startTransition(() => setOpeningWorkbench(true));
+      }
+    };
+    window.addEventListener("click", leaving, true);
+    return () => window.removeEventListener("click", leaving, true);
+  }, [tab, setOpeningWorkbench]);
   const [mc, setActionConfirm] = useState<MActionConfirmReq | null>(null);
   const [replayBlockedConfirm, setReplayBlockedConfirm] = useState<MActionConfirmReq | null>(null);
   const [sharedWriteQueryErrors, setSharedWriteQueryErrors] = useState<Record<string, string>>({});
@@ -185,6 +206,7 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
   const [mError, setMError] = useState<string | null>(null);
   const [uiParams, setUiParams] = useState<Record<string, string>>({});
   const mLoadCoordinator = useRef(new MDomainLoadCoordinator());
+  const pageReads = useRef<AbortController | null>(null);
   const m1LiveReads = useRef<Partial<Record<M1LiveSource, { pending?: Promise<void>; result?: Partial<MContentData> }>>>({});
   const [liveSourceRefreshing, setLiveSourceRefreshing] = useState<MCtx["liveSourceRefreshing"]>({});
   const mDataAuthEpoch = useRef<number | null>(null);
@@ -202,10 +224,13 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
   const reloadMContent = useCallback(async () => {
     if (currentAuthEpoch.current !== authEpoch) return;
     const generation = mLoadCoordinator.current.beginFullLoad();
+    pageReads.current?.abort();
+    const controller = tab === "M1" || tab === "M3" ? new AbortController() : null;
+    pageReads.current = controller;
     const liveReads: typeof m1LiveReads.current = {};
     m1LiveReads.current = liveReads;
     if (tab === "M1") setLiveSourceRefreshing({});
-    const isCurrent = () => currentAuthEpoch.current === authEpoch
+    const isCurrent = () => !controller?.signal.aborted && currentAuthEpoch.current === authEpoch
       && mLoadCoordinator.current.isFullLoadCurrent(generation);
     // A targeted re-read may finish before the remaining full-load tasks.
     // Their progress must not replace a newer result for either M1 source.
@@ -224,10 +249,13 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
     setMError(null);
     setMLoading(true);
     try {
+      // Start the required M3 bundle alongside the inbox instead of after the first response.
+      if (tab === "M3") void import("./m-tabs/m3-dedicated-chat").catch(error =>
+        console.warn("M3 module preload failed", error));
       const next = await fetchMContentData((partial) => {
         if (!isCurrent()) return;
         applySnapshot(partial);
-      }, tab);
+      }, tab, inboxQuery(tab, useAdminAuth.getState().session?.adminId), controller?.signal);
       if (!isCurrent()) return;
       applySnapshot(next);
       setMError(null);
@@ -251,7 +279,7 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
     const conversationGeneration = source === "conversations" ? mLoadCoordinator.current.beginConversationSnapshot() : undefined;
     const completeRead = async () => {
       try {
-        const result = source === "conversations" ? await readMContentConversations({ bounded: true }) : await readMContentRoster(true);
+        const result = source === "conversations" ? await readMContentConversations({ bounded: true, query: inboxQuery(tab, auth.session?.adminId) }) : await readMContentRoster(true);
         if (reads !== m1LiveReads.current || useAdminAuth.getState().authEpoch !== authEpoch) return;
         if (conversationGeneration && !mLoadCoordinator.current.isConversationSnapshotCurrent(conversationGeneration)) return;
         read.result = result;
@@ -293,6 +321,7 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
 
   useEffect(() => {
     void reloadMContent();
+    return () => pageReads.current?.abort();
   }, [authEpoch, reloadMContent]);
 
   const invalidateScope = useCallback((conversationNo?: string, customerId?: string, notice?: SupportScopeNotice, changedAssignmentKey?: string,
@@ -336,6 +365,7 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
     window.dispatchEvent(new CustomEvent("support-scope-invalidated", { detail: { conversationNo, customerId, cleared, changedAssignmentKey } }));
     setMData((previous) => previous ? {
       ...previous,
+      inbox: undefined,
       conversations: previous.conversations.filter((conversation) =>
         conversationNo || customerId
           ? conversation.id !== conversationNo && conversation.customerId !== customerId
@@ -372,18 +402,38 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
     }
     const generation = mLoadCoordinator.current.beginConversationSnapshot();
     const snapshotAuthEpoch = authEpoch;
-    const conversations = await fetchMConversationSnapshot(signal, verifySet);
+    const query = inboxQuery(tab, session?.adminId);
+    // A preview refresh can finish before the initial knowledge and template reads.
+    // Preserve its scoped result (including denial) when those reads publish later.
+    const publishConversations = (result: Partial<MContentData>) => {
+      if (query) m1LiveReads.current.conversations = { result };
+      setMData(previous => previous && { ...previous, ...result });
+      setConversationSnapshotRevision(revision => revision + 1);
+    };
+    let inbox: MContentData["inbox"];
+    if (query) {
+      try {
+        inbox = await fetchInbox(query, signal, verifySet ? mDataRef.current?.inbox : undefined);
+      } catch (cause) {
+        if (!signal.aborted && mLoadCoordinator.current.isConversationSnapshotCurrent(generation)
+            && useAdminAuth.getState().authEpoch === snapshotAuthEpoch && cause instanceof MContentReadError
+            && (cause.status === 403 || cause.apiCode === 403)) {
+          publishConversations({ inbox: undefined, conversations: [], conversationsError: undefined,
+            conversationsAvailable: false, conversationsDenied: true, conversationsFailure: "permission" });
+        }
+        throw cause;
+      }
+    }
+    const conversations = inbox?.records ?? await fetchMConversationSnapshot(signal, verifySet);
     if (signal.aborted) return;
     if (!mLoadCoordinator.current.isConversationSnapshotCurrent(generation) || mDataAuthEpoch.current !== snapshotAuthEpoch) {
       throw new Error("M3_CONVERSATION_SNAPSHOT_SUPERSEDED");
     }
     const previousThreads = mDataRef.current?.conversations ?? [];
-    setConversationSnapshotRevision(revision => revision + 1);
     // Replace the scoped snapshot; never merge prior details (a scope change must not keep old private detail).
     // The open thread keeps its last loaded messages on screen while the detail reloads (M-9, m3-dedicated-chat).
-    setMData((previous) => previous
-      ? { ...previous, conversations, conversationsAvailable: true }
-      : previous);
+    publishConversations({ conversations, inbox, conversationsAvailable: true, conversationsError: undefined,
+      conversationsFailure: undefined, conversationsDenied: false });
     if (!session?.adminId) return;
     const revoked = await revokedPrivateTargets(session.adminId, previousThreads, conversations, signal);
     if (!revoked.length || signal.aborted || useAdminAuth.getState().authEpoch !== snapshotAuthEpoch
@@ -434,7 +484,7 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
       if (signal) return true as const;
       await reconcileConversationSnapshot(new AbortController().signal);
     };
-    if (!row?.customerId) return requireSnapshot();
+    if (tab === "M1" || !row?.customerId) return requireSnapshot();
     const customerId = row.customerId;
     const reads = customerReads.current;
     const running = reads.get(customerId);
@@ -456,11 +506,12 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
         })) return requireSnapshot();
         setMData(previous => previous && {
           ...previous,
+          inbox: undefined,
           conversations: previous.conversations.map(conversation => {
             const updated = byNo.get(conversation.id);
             return updated && conversation.customerId === customerId && conversation.ownerAdminId === updated.ownerAdminId
               && conversation.assignmentId === updated.assignmentId && conversation.version <= updated.version
-              ? { ...conversation, ...updated, robot: Boolean(updated.robot ?? conversation.robot), messages: conversation.messages, profile: conversation.profile,
+              ? { ...conversation, ...updated, previewId: undefined, robot: Boolean(updated.robot ?? conversation.robot), messages: conversation.messages, profile: conversation.profile,
                 customer: conversation.customer, detailReady: conversation.id !== no && updated.version === conversation.version && conversation.detailReady,
                 writeState: conversation.status === updated.status ? conversation.writeState : undefined }
               : conversation;
@@ -474,7 +525,7 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
     } finally {
       if (reads.get(customerId) === entry) reads.delete(customerId);
     }
-  }, [authEpoch, invalidateScope, reconcileConversationSnapshot]);
+  }, [authEpoch, invalidateScope, reconcileConversationSnapshot, tab]);
 
   const applyReplySnapshot = (no: string, receipt: unknown) => {
     const updated = parseM3ReplySnapshot(receipt);
@@ -488,7 +539,7 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
       conversations: previous.conversations.map(row => row.id === no && row.customerId === updated.customerId
         && row.ownerAdminId === updated.ownerAdminId && row.assignmentId === original.assignmentId && row.version < updated.version
         ? { ...row, detailReady: false, version: updated.version, lastTs: updated.lastTs, lastHumanTs: updated.lastHumanTs, lastPublicMessageId: updated.lastPublicMessageId,
-          lastPreview: updated.lastPreview, lastMessageKind: updated.lastMessageKind, unread: updated.unread,
+          lastPreview: updated.lastPreview, previewId: undefined, lastMessageKind: updated.lastMessageKind, unread: updated.unread,
           pendingReplyCount: updated.pendingReplyCount, pendingReplySince: updated.pendingReplySince, status: updated.status, robot: Boolean(updated.robot || row.robot) }
         : row),
     });
@@ -751,6 +802,7 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
   const shownScopeNotice = scopeNotice && scopeNotice === lastScopeNotice && scopeNotice.adminId === session?.adminId && scopeNotice.page === tab ? scopeNotice.text : "";
   const dismissScopeNotice = () => { lastScopeNotice = null; setScopeNotice(null); };
   const ctx: MCtx = {
+    openingWorkbench,
     actionConfirm: mc,
     unboundAlertMinutes: alertMinutes,
     pget: (k) => mergedParams[k] as string | undefined,
