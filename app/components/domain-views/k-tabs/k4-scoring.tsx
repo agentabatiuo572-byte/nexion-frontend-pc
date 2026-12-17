@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { ArrowLeft, BellDot, BellRing, CircleHelp, Clock, FilePenLine, PenLine, History, RefreshCw, RotateCcw, Scale, ShieldAlert, ShieldCheck, TriangleAlert, SlidersHorizontal, Upload, UserRound, Users } from "lucide-react";
 import {
-  ListTime,
+  AdminIdentityCell, AdminIdentityInline, ListTime,
   BlockState, Button, Cell, Change, Conclusion, Decision, Drawer, Explain, Fact, Facts, Fold, IrreversibleTag, JudgmentPoints,
   Notice, PageHeader, PageTabs, Pager, Panel, ScaleBar, SearchSelect, StatusTag, Table, TableMessage, Td, Th, Tr, useTabIds,
 } from "@/app/components/rd";
@@ -903,8 +903,8 @@ export function K4Scoring({ ctx, rereadPending, onRereadRequired, onCommandsChan
       <Panel title={`生效中 · v${overview.model.version}`} sub={businessZone().label}
         explain="新的评分和提现时的风控判断按这一版算。发布后用户分批重算，还没算到的人暂时是旧分数；人工改的分保留；已发出的告警保留当时的分数和版本。">
         <VersionFacts rows={[
-          { key: "pub", label: "发布", value: overview.model.publishedAt ? `${actorText(overview.model.publishedBy ?? "—")} · ${stamp(overview.model.publishedAt)}` : "—" },
-          { key: "by", label: "起草", value: `${actorText(overview.model.createdBy)} · ${stamp(overview.model.createdAt)}` },
+          { key: "pub", label: "发布", value: overview.model.publishedAt ? <><AdminIdentityInline identity={overview.model.publishedByIdentity} fallback={actorText(overview.model.publishedBy ?? "—")} /> · {stamp(overview.model.publishedAt)}</> : "—" },
+          { key: "by", label: "起草", value: <><AdminIdentityInline identity={overview.model.createdByIdentity} fallback={actorText(overview.model.createdBy)} /> · {stamp(overview.model.createdAt)}</> },
           { key: "why", label: "理由", value: overview.model.reason },
         ]} />
       </Panel>
@@ -916,7 +916,7 @@ export function K4Scoring({ ctx, rereadPending, onRereadRequired, onCommandsChan
         </span>}>
         {overview.draft ? (
           <VersionFacts rows={[
-            { key: "saved", label: "保存", value: `${overview.draft.createdBy} · ${stamp(overview.draft.createdAt)}` },
+            { key: "saved", label: "保存", value: <><AdminIdentityInline identity={overview.draft.createdByIdentity} fallback={overview.draft.createdBy} /> · {stamp(overview.draft.createdAt)}</> },
             { key: "diff", label: "和生效版比", value: changedCount(draftRows) > 0 ? `改了 ${changedCount(draftRows)} 项，见下面标出的值` : "配置无变化" },
             { key: "why", label: "理由", value: overview.draft.reason },
           ]} />
@@ -971,8 +971,8 @@ export function K4Scoring({ ctx, rereadPending, onRereadRequired, onCommandsChan
             {overview.modelHistory.map((model) => (
               <Tr key={`${model.version}-${model.state}`}>
                 <Td><span className="k4-version">v{model.version}<StatusTag tone={model.state === "active" ? "ok" : model.state === "draft" ? "warn" : "done"}>{STATE_TEXT[model.state] ?? "状态未知"}</StatusTag></span></Td>
-                <Td><Cell main={model.createdBy} sub={<ListStamp value={model.createdAt} />} /></Td>
-                <Td><Cell main={model.publishedBy ?? "—"} sub={model.publishedAt ? <ListStamp value={model.publishedAt} /> : undefined} /></Td>
+                <Td><AdminIdentityCell identity={model.createdByIdentity} sub={<ListStamp value={model.createdAt} />} fallback={<Cell main={model.createdBy} sub={<ListStamp value={model.createdAt} />} />} /></Td>
+                <Td><AdminIdentityCell identity={model.publishedByIdentity} sub={model.publishedAt ? <ListStamp value={model.publishedAt} /> : undefined} fallback={<Cell main={model.publishedBy ?? "—"} sub={model.publishedAt ? <ListStamp value={model.publishedAt} /> : undefined} />} /></Td>
                 <Td grow><Cell main={model.reason} title={model.reason} /></Td>
                 <Td align="right" data-fit="">
                   {canModelWrite && model.state === "archived"
@@ -1142,7 +1142,7 @@ export function K4Scoring({ ctx, rereadPending, onRereadRequired, onCommandsChan
                         <Td>{row.scoreState === "manually-overridden" ? <StatusTag tone="warn" icon={PenLine}>人工改分</StatusTag> : <StatusTag tone="neutral">{SCORE_STATE_TEXT[row.scoreState] ?? "未知"}</StatusTag>}</Td>
                         <Td>{versionText(row.modelVersion)}</Td>
                         <Td align="right"><Cell num main={row.modelScore === row.effectiveScore ? `${row.effectiveScore} 分` : `${row.modelScore} → ${row.effectiveScore} 分`} /></Td>
-                        <Td><Cell main={row.operator} /></Td>
+                        <Td><AdminIdentityCell identity={row.operatorIdentity} fallback={<Cell main={row.operator} />} /></Td>
                       </Tr>
                     ))}
                   </tbody>
@@ -1161,19 +1161,19 @@ export function K4Scoring({ ctx, rereadPending, onRereadRequired, onCommandsChan
       </span> : undefined}
       flush>
       <Table label="手动改分记录" className="k4-overrides">
-        <thead><tr><Th>用户</Th><Th align="right">系统评分 → 改后</Th><Th>原因</Th><Th>操作者 · 时间</Th><Th>状态</Th>{canRecompute && <Th align="right">操作</Th>}</tr></thead>
+        <thead><tr><Th sticky="start">用户</Th><Th align="right">系统评分 → 改后</Th><Th>原因</Th><Th>操作者 · 时间</Th><Th>状态</Th>{canRecompute && <Th sticky="end" align="right">操作</Th>}</tr></thead>
         <tbody>
           {overrides.length === 0 && <TableMessage columns={canRecompute ? 6 : 5}>暂无手动改分记录</TableMessage>}
           {overrides.map((row) => (
             <Tr key={`${row.userNo}-${row.timeText}`} selected={lookupUser?.userNo === row.userNo && row.active}>
-              <Td><Cell mono main={<button type="button" className="rd-link k4-user-link" onClick={() => { setUserSearch(row.userNo); void loadUser(row.userNo).then(() => document.getElementById("k4-user")?.scrollIntoView({ block: "start", behavior: "instant" as ScrollBehavior })); }}>{row.userNo}</button>} /></Td>
+              <Td sticky="start"><Cell mono main={<button type="button" className="rd-link k4-user-link" onClick={() => { setUserSearch(row.userNo); void loadUser(row.userNo).then(() => document.getElementById("k4-user")?.scrollIntoView({ block: "start", behavior: "instant" as ScrollBehavior })); }}>{row.userNo}</button>} /></Td>
               <Td align="right"><span className="k4-change">{row.systemScoreState === "SCORED"
                 ? <Change from={String(row.systemScoreBefore)} to={String(row.overrideScore)} settled={!row.active} tone={row.active ? (row.overrideScore > row.systemScoreBefore ? "danger" : "ok") : undefined} />
                 : <Change from={row.systemScoreState === "UNSCORED" ? "还没有评分" : "未知"} to={String(row.overrideScore)} settled />} <span className="k4-unit">分</span></span></Td>
               <Td grow><Cell main={row.reason} title={row.reason} /></Td>
-              <Td><Cell main={row.operator} sub={<ListStamp value={row.timeText} />} /></Td>
+              <Td><AdminIdentityCell identity={row.operatorIdentity} sub={<ListStamp value={row.timeText} />} fallback={<Cell main={row.operator} sub={<ListStamp value={row.timeText} />} />} /></Td>
               <Td>{row.active ? <StatusTag tone="progress" icon={PenLine}>生效中</StatusTag> : <StatusTag tone="done">已失效</StatusTag>}</Td>
-              {canRecompute && <Td align="right" data-fit="">
+              {canRecompute && <Td sticky="end" align="right" data-fit="">
                 {row.active
                   ? <Button size="sm" disabledReason={pollWriteBlock} onClick={async () => { await prepareRecompute(row.userNo); }}>恢复系统评分</Button>
                   : <span className="k4-quiet">—</span>}
@@ -1257,7 +1257,7 @@ export function K4Scoring({ ctx, rereadPending, onRereadRequired, onCommandsChan
           { label: "来源", value: SCORE_STATE_TEXT[historyEntry.scoreState] ?? "未知", state: historyEntry.scoreState === "manually-overridden" ? "warn" : undefined },
           { label: "有效分", value: `${historyEntry.effectiveScore} 分` },
           { label: "系统评分", value: `${historyEntry.modelScore} 分 · 规则版本 ${versionText(historyEntry.modelVersion)}` },
-          { label: "操作者", value: historyEntry.operator },
+          { label: "操作者", value: <AdminIdentityInline identity={historyEntry.operatorIdentity} fallback={historyEntry.operator} /> },
           { label: "理由", value: historyEntry.reason },
         ]} />
         <ContributionTable rows={historyEntry.contributions} total={historyEntry.modelScore} label="这次评分的五维贡献" plain />

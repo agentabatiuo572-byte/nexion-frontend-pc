@@ -12,7 +12,7 @@ import { useCustomerPhoneAccess } from "@/lib/admin/customer-phone-access";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Lock } from "lucide-react";
 import { useReasonRule } from "@/lib/admin/use-reason-rule";
-import { Button, DiffList, Field as RdField, Notice, NumberInput, Select, StatusTag, Textarea } from "@/app/components/rd";
+import { AdminIdentityInline, adminIdentityFullText, Button, DiffList, Field as RdField, Notice, NumberInput, Select, StatusTag, Textarea } from "@/app/components/rd";
 import { visibleReasonLength } from "@/lib/admin/a2-client";
 import { ADMIN_ERROR_MESSAGES } from "@/lib/admin/error-messages";
 import { Icon, Modal } from "../design-kit";
@@ -387,7 +387,7 @@ export function QuickActionModal({
               <div key={n.id} className="itint">
                 <div style={{ fontSize: 13, color: "var(--ink)", whiteSpace: "pre-wrap", lineHeight: 1.55 }}>{n.text}</div>
                 <div className="row" style={{ gap: 8, marginTop: 5, alignItems: "center" }}>
-                  <span className="tiny" style={{ color: "var(--ink-4)" }} suppressHydrationWarning>{n.author} · {relWhen(n.ts)}</span>
+                  <span className="tiny" style={{ color: "var(--ink-4)" }} suppressHydrationWarning><AdminIdentityInline identity={n.authorIdentity} fallback={n.author} /> · {relWhen(n.ts)}</span>
                   <span style={{ flex: 1 }} />
                   <button type="button" className="btn btn-sec btn-sm" onClick={() => onRemoveNote(n.id)}>删除</button>
                 </div>
@@ -499,7 +499,7 @@ export function InitiateModal({
       <div className="pa-grid">
         <div className="pa-col">
           <Field label="发起身份">
-            <Select aria-label="发起身份" value={identId} onChange={setIdentId} options={identities.length === 0 ? [{ value: "", label: "暂无可发起身份" }] : identities.map((i) => ({ value: i.id, label: `${i.label} · ${i.name}（${i.id}）` }))} />
+            <Select aria-label="发起身份" value={identId} onChange={setIdentId} options={identities.length === 0 ? [{ value: "", label: "暂无可发起身份" }] : identities.map((i) => ({ value: i.id, label: `${i.label} · ${adminIdentityFullText(i.nameIdentity, i.name)}（${i.id}）` }))} />
             <span className="hint" style={{ color: isAdvisor ? "var(--m-wait)" : "var(--ink-4)" }}>
               {identity ? (isAdvisor ? "顾问身份 · 可带主动话术与转化跳转" : "客服身份 · 中性答复,无主动话术 / 跳转") : "请先在「服务规则与话术」给客服设置可用的服务类型"}
             </span>
@@ -566,7 +566,7 @@ export function InitiateModal({
 
 /* ============ 跨坐席转交(选目标 + 转交原因)============
  * 例行内部交接:不弹操作确认(MC)、不写 A2 审计;转交原因记入会话系统消息。 */
-type TransferAgentOption = { id: string; name: string; position?: string };
+type TransferAgentOption = { id: string; name: string; nameIdentity?: InitiateIdentity["nameIdentity"]; position?: string };
 export type TransferPayload = { to: TransferTarget; reason: string };
 export function TransferModal({
   currentOwnerId,
@@ -636,7 +636,7 @@ export function TransferModal({
                 >
                   <MAvatar name={a.name} size="sm" />
                   <span style={{ flex: 1, minWidth: 0 }}>
-                    <span style={{ display: "block", fontSize: 13, color: "var(--ink)" }}>{a.name}</span>
+                    <span style={{ display: "block", fontSize: 13, color: "var(--ink)" }}><AdminIdentityInline identity={a.nameIdentity} fallback={a.name} /></span>
                     {a.position && <span className="dim2" style={{ fontSize: 11.5 }}>{a.position}</span>}
                     <span className="dim2 mono" style={{ display: "block", fontSize: 11.5 }}>坐席ID {a.id}</span>
                   </span>

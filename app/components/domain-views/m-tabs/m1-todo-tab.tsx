@@ -9,6 +9,7 @@ import { operatorNicknameText } from "@/lib/admin/brand-copy";
 import { isOverviewTodoEntry, readTodoLocation, SUPPORT_TODO_PATH, todoListHref, type TodoListLocation } from "@/lib/admin/support-todo-route";
 import { overviewEntryState, useOverviewEntry } from "@/lib/nav/use-overview-entry";
 import { isSupportHomeM1Entry } from "@/lib/nav/support-home";
+import { adminIdentityFullText } from "@/app/components/rd";
 import { inviterView } from "@/app/components/invitation/wiring";
 import { allAgents } from "./m1-customer-transfer";
 import { m1CustomerCode } from "./m1-customer-code";
@@ -26,6 +27,7 @@ function todoRowOf(row: SupportCustomer): TodoRow {
     name: operatorNicknameText(row.displayName || "") || code,
     avatarPath: row.customerAvatarRef ?? undefined,
     agentName: row.agentName ?? null,
+    agentIdentity: row.agentIdentity,
     agentAccount: row.agentAccount ?? null,
     inviter: inviterView(row.inviter),
     waitingReply: row.waitingReply,
@@ -125,7 +127,7 @@ export function M1TodoTab({ adminId, mode, groups, revision, conversationSnapsho
     setAgentDirectory(undefined);
     void allAgents(query.groupId ? Number(query.groupId) : undefined, signal)
       .then(rows => {
-        if (!signal.aborted) setAgentDirectory({ groupId: query.groupId, options: rows.map(row => ({ value: String(row.adminId), label: row.name })) });
+        if (!signal.aborted) setAgentDirectory({ groupId: query.groupId, options: rows.map(row => ({ value: String(row.adminId), label: row.name, nameIdentity: row.nameIdentity })) });
       })
       .catch(cause => {
         if (!signal.aborted && !isSupportSessionExpired(cause)) setAgentDirectory({ groupId: query.groupId, options: { unavailable: displayAdminReadError(cause) } });
@@ -187,13 +189,14 @@ export function M1TodoTab({ adminId, mode, groups, revision, conversationSnapsho
   const change = (next: Partial<Query>) => apply({ ...query, ...next, page: 1 });
   const agents = agentDirectory?.groupId === query.groupId ? agentDirectory.options : { unavailable: "" };
   const groupName = Array.isArray(groups) ? groups.find(option => option.value === query.groupId)?.label : undefined;
-  const agentName = Array.isArray(agents) ? agents.find(option => option.value === query.agentId)?.label : undefined;
-  const scope: TodoScope = query.agentId ? { kind: "agent", name: agentName ?? "账号 " + query.agentId }
+  const selectedAgent = Array.isArray(agents) ? agents.find(option => option.value === query.agentId) : undefined;
+  const agentName = selectedAgent?.label;
+  const scope: TodoScope = query.agentId ? { kind: "agent", nameIdentity: selectedAgent?.nameIdentity, name: agentName ?? "账号 " + query.agentId }
     : query.groupId ? { kind: "group", name: groupName ?? "组名未同步" }
     : mode === "ALL" ? { kind: "all" } : { kind: "managed", groups: Array.isArray(groups) ? groups.length : null };
   const chips = [
     ...(query.groupId ? [{ key: "group", label: "负责组：" + (groupName ?? "组名未同步"), onRemove: () => change({ groupId: "", agentId: "" }) }] : []),
-    ...(query.agentId ? [{ key: "agent", label: "客服：" + (agentName ?? "账号 " + query.agentId), onRemove: () => change({ agentId: "" }) }] : []),
+    ...(query.agentId ? [{ key: "agent", label: "客服：" + adminIdentityFullText(selectedAgent?.nameIdentity, agentName ?? "账号 " + query.agentId), onRemove: () => change({ agentId: "" }) }] : []),
     ...(query.keyword ? [{ key: "keyword", label: "关键词：" + query.keyword, onRemove: () => { setKeyword(""); change({ keyword: "" }); } }] : []),
   ];
   const read: TodoListRead = result?.query === query ? result.read : { state: "loading" };

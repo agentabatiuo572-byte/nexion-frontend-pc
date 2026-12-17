@@ -22,7 +22,7 @@ import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-mess
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { amountDisplay } from "@/lib/format";
 import { isOutcomeUnknownError } from "@/lib/admin/outcome-classification";
-import { Button, Change, Fact, Facts, StatusTag } from "@/app/components/rd";
+import { AdminIdentityCell, Button, Change, Fact, Facts, StatusTag } from "@/app/components/rd";
 import { FundRecoveryPanel, type FundRecoveryRow } from "../fund-command-check";
 import type { ActionConfirmReq } from "./types";
 
@@ -1477,7 +1477,7 @@ export function I8Website({ openActionConfirm }: { openActionConfirm: (request: 
                   <tr key={rev.version}>
                     <td style={{ padding: "10px 12px", fontSize: 13, borderBottom: "1px solid var(--v5-border)", fontFamily: "var(--font-jet-mono)" }}>v{rev.version}</td>
                     <td style={{ padding: "10px 12px", fontSize: 13, borderBottom: "1px solid var(--v5-border)" }}>{rev.summary}</td>
-                    <td style={{ padding: "10px 12px", fontSize: 13, borderBottom: "1px solid var(--v5-border)", fontFamily: "var(--font-jet-mono)" }}>{rev.actor}</td>
+                    <td style={{ padding: "10px 12px", fontSize: 13, borderBottom: "1px solid var(--v5-border)", fontFamily: rev.actorIdentity ? undefined : "var(--font-jet-mono)" }}><AdminIdentityCell identity={rev.actorIdentity} fallback={rev.actor} /></td>
                     <td style={{ padding: "10px 12px", fontSize: 13, borderBottom: "1px solid var(--v5-border)", fontFamily: "var(--font-jet-mono)", color: "var(--v5-ink-3)" }}>{rev.updatedAt}</td>
                     <td style={{ padding: "10px 12px", fontSize: 13, borderBottom: "1px solid var(--v5-border)" }}>
                       {rev.version === overview.version ? (

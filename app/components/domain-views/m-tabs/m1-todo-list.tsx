@@ -4,9 +4,10 @@
  * 客服工作台「待跟进」名单的界面（超管、主管；design-plan 板 4，画板 4-sa、4-sv、4-ix）。
  * 只管样子：数据、筛选条件、翻页和动作都由挂载处（m1-todo-tab.tsx）传进来，这里不发请求。
  */
+import type { AdminIdentity } from "@/lib/admin/admin-identity";
 import type { ReactNode } from "react";
 import { Clock3, Hourglass, Info, MessageSquare, UserRound, Users } from "lucide-react";
-import { ListTime, BlockState, Button, Cell, Drawer, Explain, FilterBar, FilterField, Input, Notice, Pager, Panel, Segments, Select, StatusTag, Table, TableLoading, Td, Th, Tr } from "@/app/components/rd";
+import { AdminIdentityCell, AdminIdentityInline, adminIdentityFullText, ListTime, BlockState, Button, Cell, Drawer, Explain, FilterBar, FilterField, Input, Notice, Pager, Panel, Segments, Select, StatusTag, Table, TableLoading, Td, Th, Tr } from "@/app/components/rd";
 import { businessZone, parseBusinessTime } from "@/lib/admin/business-time";
 import { durationText } from "./m1-live-service";
 import { SupportAvatar } from "./support-avatar";
@@ -23,6 +24,7 @@ export type TodoRow = {
   name: string;
   avatarPath?: string;
   agentName: string | null;
+  agentIdentity?: AdminIdentity | null;
   /** 专属客服的登录账号（B200），接在名字后面弱化写；后端没给时 null，只写名字。 */
   agentAccount: string | null;
   /** 邀请人：名单每行都带，没读到时 undefined，格子写「—」。 */
@@ -46,8 +48,8 @@ export type TodoListRead =
   | { state: "unconfigured" }
   | { state: "ready"; rows: TodoRow[]; total: number; evaluatedAt: string };
 /** 副标题里的范围：超管全部客服、主管负责组 N 个，或已选的组、客服。 */
-export type TodoScope = { kind: "all" } | { kind: "managed"; groups: number | null } | { kind: "group"; name: string } | { kind: "agent"; name: string };
-type TodoOption = { value: string; label: string };
+export type TodoScope = { kind: "all" } | { kind: "managed"; groups: number | null } | { kind: "group"; name: string } | { kind: "agent"; name: string; nameIdentity?: AdminIdentity | null };
+type TodoOption = { value: string; label: string; nameIdentity?: AdminIdentity | null };
 export type TodoOptions = TodoOption[] | { unavailable: string };
 /** 行和抽屉里的动作。reply：有回复权（发起会话）；read：只有会话页查看权（查看会话记录）；none：只给查看资料。 */
 export type TodoAccess = "reply" | "read" | "none";
@@ -100,8 +102,8 @@ export function TodoReasons({ row, quietReply = false, full = false }: { row: To
 }
 const asOf = (value: string) => <>截至 <ListTime value={value} />（{businessZone().label}）</>;
 
-function scopeText(scope: TodoScope): string {
-  return scope.kind === "all" ? "全部客服" : scope.kind === "managed" ? "负责组 " + (scope.groups ?? "—") + " 个" : scope.kind === "group" ? "负责组 " + scope.name : "客服 " + scope.name;
+function scopeNode(scope: TodoScope): ReactNode {
+  return scope.kind === "all" ? "全部客服" : scope.kind === "managed" ? "负责组 " + (scope.groups ?? "—") + " 个" : scope.kind === "group" ? "负责组 " + scope.name : <>客服 <AdminIdentityInline identity={scope.nameIdentity} fallback={scope.name} /></>;
 }
 
 export function TodoRowActions({ row, access, checking, refreshing, onStart, onRead, onProfile }: { row: TodoRow; access: TodoAccess; checking: boolean; refreshing: boolean; onStart: () => void; onRead: () => void; onProfile?: () => void }) {
@@ -176,7 +178,7 @@ export function M1TodoPanel(props: TodoPanelProps) {
   const list = ready && ready.rows.length > 0 ? { rows: ready.rows, total: ready.total } : kept ? { rows: null, total: kept } : null;
   // 列宽和间隙（ST-75）：各列收到内容宽，余下的宽度平分到列间隙；表出现、换行数据时重新量。
   useEvenGaps("m1-todo-table", [list?.rows, list === null]);
-  const sub = <>{scopeText(props.scope)}{ready && ready.rows.length > 0 && <>{filter === "WAITING_REPLY" ? "" : " · 待回复在前"} · {asOf(ready.evaluatedAt)}</>}</>;
+  const sub = <>{scopeNode(props.scope)}{ready && ready.rows.length > 0 && <>{filter === "WAITING_REPLY" ? "" : " · 待回复在前"} · {asOf(ready.evaluatedAt)}</>}</>;
   return <Panel className="m1-todo" title="待跟进客户" sub={sub} explainLabel="待跟进客户的说明"
     explain="一位客户只算一次、占一行。不带筛选时和今日概览用同一范围，各自刷新。待回复的排在前面。">
     <FilterBar onSubmit={props.onSubmit} querying={props.querying} onClear={props.onClear} canClear={props.canClear} moreCount={props.moreCount} applied={props.applied}
@@ -185,7 +187,7 @@ export function M1TodoPanel(props: TodoPanelProps) {
       scope={<FilterField><div className="rd-field"><span aria-hidden="true">待办原因</span><Segments label="待办原因" value={filter} items={FILTER_ITEMS} onChange={props.onFilter} /></div></FilterField>}
       more={<>
         <FilterField label="负责组"><Select aria-label="负责组" value={props.groupValue} options={groups.list} disabled={groups.disabled} onChange={props.onGroup} /></FilterField>
-        <FilterField label="客服"><Select aria-label="客服" value={props.agentValue} options={agents.list} disabled={agents.disabled} onChange={props.onAgent} /></FilterField>
+        <FilterField label="客服"><Select aria-label="客服" value={props.agentValue} options={agents.list.map(option => ({ value: option.value, label: adminIdentityFullText(option.nameIdentity, option.label) }))} disabled={agents.disabled} onChange={props.onAgent} /></FilterField>
         {groups.reason && <p className="m1-todo-more-note">负责组：{groups.reason}</p>}
         {agents.reason && <p className="m1-todo-more-note">客服：{agents.reason}</p>}
       </>}>
@@ -216,7 +218,7 @@ export function M1TodoPanel(props: TodoPanelProps) {
         ])}</Tr></thead>
         <tbody>{list.rows === null ? <TableLoading columns={11} rows={Math.min(props.pageSize, 10)} /> : list.rows.map(row => <Tr key={row.customerId} selected={row.customerId === props.selectedId} onOpen={() => props.onProfile(row)}>{gapped("td", [
           <Td key="customer"><span className="m1-todo-customer"><SupportAvatar name={row.name} path={row.avatarPath} size={28} /><Cell title={row.name + " · " + row.customerCode} main={row.name} sub={<span className="m-user-code">{row.customerCode}</span>} /></span></Td>,
-          <Td key="agent" className="m1-todo-col-agent">{row.agentName ? <AdvisorCell name={row.agentName} account={row.agentAccount} /> : <span className="rd-weak">—</span>}</Td>,
+          <Td key="agent" className="m1-todo-col-agent">{row.agentName || row.agentIdentity ? <AdminIdentityCell identity={row.agentIdentity} fallback={row.agentName ? <AdvisorCell name={row.agentName} account={row.agentAccount} /> : <span className="rd-weak">—</span>} /> : <span className="rd-weak">—</span>}</Td>,
           <Td key="inviter" className="m1-todo-col-inviter"><InviterCell view={row.inviter} /></Td>,
           <Td key="reasons" className="m1-todo-col-reasons"><TodoReasons row={row} quietReply={filter === "WAITING_REPLY"} /></Td>,
           <Td key="login"><ListTime value={row.lastLoginAt} /></Td>,

@@ -121,7 +121,7 @@ type WithdrawalApprovalQueue = {
   error?: string;
 };
 export type PendingWithdrawalRow = Pick<A2OperationRow, "id">
-  & Partial<Pick<A2OperationRow, "operator" | "ts" | "rawTs" | "before" | "after" | "withdrawalChanges">>;
+  & Partial<Pick<A2OperationRow, "operator" | "operatorIdentity" | "ts" | "rawTs" | "before" | "after" | "withdrawalChanges">>;
 const EMPTY_WITHDRAWAL_QUEUE: WithdrawalApprovalQueue = { readId: 0, state: "loading", rows: [] };
 const WITHDRAWAL_APPROVAL_PENDING = "等另一位超级管理员批准，批准前参数不变。";
 

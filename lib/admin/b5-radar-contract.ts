@@ -1,3 +1,4 @@
+import { parseAdminIdentity, type AdminIdentity } from "./admin-identity.ts";
 import { GIFT_CODE_GATE, hasCompleteGateKeys, type J1GateKey } from "./j1-gates.ts";
 import { parseStrictFiniteNumber } from "./strict-number.ts";
 import { isConsecutiveDayLabels } from "./time-series-contract.ts";
@@ -98,6 +99,7 @@ export type B5Signal = {
   userNo?: string | null;
   facts?: B5SignalFacts | null;
   handledBy?: string | null;
+  handledByIdentity?: AdminIdentity | null;
   handledAt?: string | null;
   category?: SignalCategory;
   categoryName?: string;
@@ -233,6 +235,7 @@ export function normalizeB5Signal(value: unknown, field = "signal", legacy = fal
     handlingStatus,
     handlingVersion: whole(item.handlingVersion, `${field}.handlingVersion`),
     handledBy: optionalText(item.handledBy, `${field}.handledBy`),
+    handledByIdentity: parseAdminIdentity(item.handledByIdentity),
     handledAt: item.handledAt == null ? null : timestamp(item.handledAt, `${field}.handledAt`),
     deliveryStatus: text(item.deliveryStatus, `${field}.deliveryStatus`),
     ...(legacy ? {} : {

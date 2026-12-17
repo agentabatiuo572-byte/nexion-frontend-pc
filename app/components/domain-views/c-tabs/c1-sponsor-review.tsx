@@ -5,8 +5,8 @@
  * C1 弹窗第 2 步和 A2 审批单详情共用，同一份数据同一种写法（OP-69）。只管显示：快照里有什么画什么，
  * 非超管读者的快照没有专属客服那一块（B166），这里按有没有这一块画，不判断角色。
  */
-import type { ReactNode } from "react";
-import { Change, Fact, Facts, KeepText, StatusTag, Table, Td, Th } from "@/app/components/rd";
+import { Fragment, type ReactNode } from "react";
+import { AdminIdentityCell, AdminIdentityInline, adminIdentityFullText, Change, Fact, Facts, KeepText, StatusTag, Table, Td, Th } from "@/app/components/rd";
 import { CircleCheck, PauseCircle } from "lucide-react";
 import { ASSIGNMENT_SOURCE_LABELS, type SupportAssignmentSource } from "@/lib/admin/support-advisor-contract";
 import { fmtNum } from "@/lib/format";
@@ -50,7 +50,11 @@ export function SponsorParties({ id, preview, title, oldLabel = "现在的邀请
             <Td key="status"><span className="c1sp-status" data-tone={view.tone}><Icon size={14} strokeWidth={1.9} aria-hidden />{statusCell(view.label)}</span></Td>,
             <Td key="rank">{party.vRank || <span className="rd-weak">—</span>}</Td>,
             advisor && <Td key="advisor">{party.supportAdvisorName
-              ? <><span className="c1sp-line1">{party.supportAdvisorName}</span>{self && sourceText(party.supportBindingSource) && <span className="c1sp-weak c1sp-line2">{sourceText(party.supportBindingSource)}</span>}</>
+              ? <AdminIdentityCell
+                  identity={party.supportAdvisorIdentity}
+                  sub={self ? sourceText(party.supportBindingSource) : undefined}
+                  fallback={<><span className="c1sp-line1">{party.supportAdvisorName}</span>{self && sourceText(party.supportBindingSource) && <span className="c1sp-weak c1sp-line2">{sourceText(party.supportBindingSource)}</span>}</>}
+                />
               : <span className="c1sp-weak">无</span>}</Td>,
           ])}</tr>;
         })}</tbody>
@@ -60,20 +64,22 @@ export function SponsorParties({ id, preview, title, oldLabel = "现在的邀请
 }
 
 /** 「换成林佳 214 人 · 本来就是林佳 20 人 · 不换 3 人（已注销）」这一行，各状态的写法（05b、05c）。 */
-export function advisorTotals(plan: SponsorAdvisorPlan) {
+export function advisorTotals(plan: SponsorAdvisorPlan): ReactNode {
   const gone = plan.skipped.deregistered ? ` · 不换 ${n(plan.skipped.deregistered)} 人（已注销）` : "";
-  const name = plan.target?.name ?? "";
+  const target = plan.target;
+  const nameNode = <AdminIdentityInline identity={target?.nameIdentity} fallback={target?.name ?? ""} />;
   if (plan.targetState !== "AVAILABLE") return `全部保留原专属客服 ${n(plan.keptAll)} 人${gone}`;
-  if (plan.rebindTotal === 0) return `不用换，保留现在的绑定：本来就是${name} ${n(plan.keptSameAdvisor)} 人${gone}`;
-  return `换成${name} ${n(plan.rebindTotal)} 人 · 本来就是${name} ${n(plan.keptSameAdvisor)} 人${gone}`;
+  if (plan.rebindTotal === 0) return <>不用换，保留现在的绑定：本来就是{nameNode} {n(plan.keptSameAdvisor)} 人{gone}</>;
+  return <>换成{nameNode} {n(plan.rebindTotal)} 人 · 本来就是{nameNode} {n(plan.keptSameAdvisor)} 人{gone}</>;
 }
 
 /** 新邀请人没有可用客服时那一句（05c）。 */
-function keepAllText(plan: SponsorAdvisorPlan, newSponsor: string) {
+function keepAllText(plan: SponsorAdvisorPlan, newSponsor: string): ReactNode {
   if (plan.targetState === "NONE" || !plan.target) return `${newSponsor}没有专属客服，本人和团队成员都保留原专属客服。`;
+  const targetNode = <AdminIdentityInline identity={plan.target.nameIdentity} fallback={plan.target.name} />;
   return plan.target.unavailableReason === "QUALIFICATION_REVOKED"
-    ? `${plan.target.name}已没有专属客服资格，本人和团队成员都保留原专属客服。`
-    : `${plan.target.name}的客服账号已停用，本人和团队成员都保留原专属客服。`;
+    ? <>{targetNode}已没有专属客服资格，本人和团队成员都保留原专属客服。</>
+    : <>{targetNode}的客服账号已停用，本人和团队成员都保留原专属客服。</>;
 }
 
 /** 专属客服怎么变（05b 4b）：目标客服一行、按原客服拆的小表、合计。 */
@@ -89,7 +95,7 @@ export function SponsorAdvisorSplit({ id, preview, title }: { id: string; previe
         <p className="c1sp-line">{keepAllText(plan, preview.newSponsor.nickname)}</p>
         <p className="c1sp-line">{advisorTotals(plan)}</p>
       </> : <>
-        <p className="c1sp-target">{rebind ? "换成" : "目标客服"} <b>{target.name}</b>
+        <p className="c1sp-target">{rebind ? "换成" : "目标客服"} <b><AdminIdentityInline identity={target.nameIdentity} fallback={target.name} /></b>
           {target.paused
             ? <StatusTag tone="neutral" icon={PauseCircle}>暂停接单</StatusTag>
             : <StatusTag tone="neutral" icon={CircleCheck}>接单中</StatusTag>}
@@ -98,9 +104,9 @@ export function SponsorAdvisorSplit({ id, preview, title }: { id: string; previe
         {rebind && plan.changes.length > 0 && <Table id={id} label="原来的专属客服" className="c1sp-table">
           <thead><tr>{gapped("th", [<Th key="from">原来的专属客服</Th>, <Th key="count" align="right">人数</Th>, <Th key="how">怎么分到的</Th>])}</tr></thead>
           <tbody>{plan.changes.map((change, index) => <tr key={change.fromAgentAdminId ?? `pool-${index}`}>{gapped("td", [
-            <Td key="from">{change.fromAgentName ?? "待分配"}</Td>,
+            <Td key="from">{change.fromAgentName ? <AdminIdentityCell identity={change.fromAgentIdentity} fallback={change.fromAgentName} /> : "待分配"}</Td>,
             <Td key="count" align="right" className="c1sp-count">{n(change.count)}</Td>,
-            <Td key="how" className="c1sp-weak">{change.fromAgentName === null ? `还没分配，批准后直接分给${target.name}`
+            <Td key="how" className={target.nameIdentity || plan.changes.some((item) => item.fromAgentIdentity) ? "c1sp-weak c1sp-how" : "c1sp-weak"}>{change.fromAgentName === null ? `还没分配，批准后直接分给${adminIdentityFullText(target.nameIdentity, target.name)}`
               : Object.entries(change.bySource).filter(([, count]) => count).map(([source, count]) => `${sourceText(source)} ${n(count)}`).join(" · ")}</Td>,
           ])}</tr>)}</tbody>
         </Table>}
@@ -153,14 +159,26 @@ export function SponsorCountNote({ preview, approval, brief }: { preview: Sponso
 /** 关键信息区的几行：影响人数、（对象）、邀请人前后、专属客服前后（05b）。C1 第 2 步和 A2 批准框同一份（OP-69）；专属客服只在快照里有客服那一块时出现（B166）。 */
 export function SponsorKeyRows({ preview, label = "影响人数（预览时）", before, object }: { preview: SponsorPreview; label?: string; before?: SponsorPreview; object?: ReactNode }) {
   const plan = preview.advisor;
-  const fromNames = plan ? [...new Set(plan.changes.map((change) => change.fromAgentName ?? "待分配"))].join("、") : "";
+  const fromEntries = plan ? [...new Map(plan.changes.map((change) => {
+    const fallback = change.fromAgentName ?? "待分配";
+    const key = change.fromAgentIdentity ? adminIdentityFullText(change.fromAgentIdentity, fallback) : fallback;
+    return [key, { key, identity: change.fromAgentIdentity, fallback }] as const;
+  })).values()] : [];
+  const fromNode = fromEntries.length > 0
+    ? fromEntries.map((entry, index) => (
+        <Fragment key={entry.key}>
+          {index > 0 && "、"}
+          <AdminIdentityInline identity={entry.identity} fallback={entry.fallback} />
+        </Fragment>
+      ))
+    : "—";
   const rebind = plan?.targetState === "AVAILABLE" && (plan.rebindTotal ?? 0) > 0 && plan.target;
   const lastRebind = before?.advisor?.rebindTotal;
   return <>
     <Fact k={label} lead unit={preview.affected.total === null ? undefined : <>人{before && <span className="c1sp-was">上次 {n(before.affected.total)} 人</span>}</>}>{n(preview.affected.total)}</Fact>
     {object !== undefined && <Fact k="对象">{object}</Fact>}
     <Fact k="邀请人"><Change from={preview.oldSponsor ? <Who party={preview.oldSponsor} /> : <span className="rd-weak">无</span>} to={<Who party={preview.newSponsor} />} /></Fact>
-    {rebind && <Fact k="专属客服"><Change from={fromNames || "—"} to={plan!.target!.name} /> 换 {n(plan!.rebindTotal)} 人{before && lastRebind !== undefined && ` · 上次 ${n(lastRebind)} 人`}</Fact>}
+    {rebind && <Fact k="专属客服"><Change from={fromNode} to={<AdminIdentityInline identity={plan!.target!.nameIdentity} fallback={plan!.target!.name} />} /> 换 {n(plan!.rebindTotal)} 人{before && lastRebind !== undefined && ` · 上次 ${n(lastRebind)} 人`}</Fact>}
   </>;
 }
 
@@ -179,12 +197,12 @@ export function SponsorUndoFact({ preview }: { preview: SponsorPreview }) {
 /** 已批准的执行结果（06 ④）：实际人数、和提交时比、专属客服变更结果。 */
 export function SponsorResultBlock({ preview, result }: { preview: SponsorPreview; result: SponsorResult }) {
   const plan = preview.advisor;
-  const target = plan?.target?.name ?? "";
+  const target = <AdminIdentityInline identity={plan?.target?.nameIdentity} fallback={plan?.target?.name ?? ""} />;
   const gone = result.actualSkipped?.deregistered ? ` · 不换 ${n(result.actualSkipped.deregistered)} 人（已注销）` : "";
-  const advisorLine = !plan ? undefined
+  const advisorLine: ReactNode = !plan ? undefined
     : plan.targetState !== "AVAILABLE" || result.actualRebound === null || result.actualRebound === undefined
       ? `全部保留原专属客服 ${n(result.actualKeptAll)} 人${gone}`
-      : `换成${target} ${n(result.actualRebound)} 人${result.actualFromPool ? `（其中 ${n(result.actualFromPool)} 人从待分配移出）` : ""} · 本来就是${target} ${n(result.actualKeptSameAdvisor)} 人${gone}`;
+      : <>换成{target} {n(result.actualRebound)} 人{result.actualFromPool ? `（其中 ${n(result.actualFromPool)} 人从待分配移出）` : ""} · 本来就是{target} {n(result.actualKeptSameAdvisor)} 人{gone}</>;
   return <>
     <Facts>
       <Fact k="影响人数（实际）" lead unit="人">{n(result.actualTotal)}</Fact>
@@ -204,6 +222,6 @@ export function partiesSummary(preview: SponsorPreview) {
 }
 export function advisorSummary(plan: SponsorAdvisorPlan) {
   if (plan.targetState !== "AVAILABLE" || !plan.target) return "全部保留原专属客服";
-  return plan.rebindTotal ? `${n(plan.rebindTotal)} 人换成${plan.target.name}` : "不用换，保留现在的绑定";
+  return plan.rebindTotal ? `${n(plan.rebindTotal)} 人换成${adminIdentityFullText(plan.target.nameIdentity, plan.target.name)}` : "不用换，保留现在的绑定";
 }
 

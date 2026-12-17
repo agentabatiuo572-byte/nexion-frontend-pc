@@ -51,6 +51,7 @@
 .m6-page .m6-podium-name[data-account] { white-space: normal; overflow-wrap: anywhere; }
 .m6-page .m6-podium-card:has(> .m6-podium-account) { grid-template-areas: "avatar rank" "avatar name" "avatar account" "group group" "value value"; }
 .m6-page .m6-podium-account { grid-area: account; min-width: 0; color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); overflow-wrap: anywhere; }
+.m6-page :is(.m6-podium-account, .m6-account)[data-mono] { font-family: var(--rd-font-mono); }
 /* 组名最多两行换行，资格标签不裁切；超长省略时悬停和键盘聚焦看全文（ST-04）。 */
 .m6-page .m6-podium-group { grid-area: group; display: flex; flex-wrap: wrap; align-items: center; gap: var(--rd-space-1) var(--rd-space-2); min-width: 0; margin-top: var(--rd-space-2); color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
 .m6-page .m6-podium-group-name { max-width: 100%; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
@@ -138,17 +139,22 @@
    组名带 rd-cell-clip，进 Cell 的截断测量，悬停和键盘聚焦名字都看得到全文。客服列按这些留宽，见列宽。 */
 .m6-page .m6-identity-text .rd-note { display: flex; align-items: center; gap: var(--rd-space-2); min-width: 0; white-space: nowrap; }
 .m6-page .m6-identity-text .rd-note > * { flex: none; }
-.m6-page .m6-identity-text .rd-note > .m6-group { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.m6-page .m6-identity-text .rd-note > .m6-group,
+.m6-page .m6-identity-text .rd-note > .m6-account-clip { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* 第二行里的标签跟第二行同字号，不撑高这一行（同 .rd-cell-sub .rd-tag）。 */
 .m6-page .m6-identity-text .rd-note .rd-tag { font-size: inherit; line-height: inherit; }
 /* 「账号 · 组」的点：flex 间距 8 两边各收成 4，和「名字 · 账号」的点一样宽。 */
 .m6-page .m6-identity-text .m6-account-sep { margin-inline: calc(var(--rd-space-1) - var(--rd-space-2)); }
 /* 公开成绩副标题里的账号整段换行，不在「-」处断开；比整行还长才按字折行。 */
 .m6-page .m6-sub-account { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
+/* 公开成绩抽屉副标题：长身份跟着「· 业绩额榜」自然换行，不让「· 业绩额榜」单独掉到下一行（look-m3 G）。 */
+.m6-page .rd-drawer-sub .rd-aid-inline { display: inline; max-width: none; margin-left: 0; clip-path: none; }
+.m6-page .rd-drawer-sub .rd-aid-inline > span { margin-left: 0; }
+.m6-page .rd-drawer-sub .rd-aid-inline > .rd-aid-dot::before { content: "\00a0· "; display: inline; width: auto; margin-left: 0; }
 .m6-page .m6-identity-text .m6-name { min-width: 0; max-width: 100%; justify-content: flex-start; padding-inline: 0; color: var(--rd-text); font-weight: var(--rd-weight-medium); }
 .m6-page .m6-identity-text .m6-name .rd-btn-face { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* 客服格包在 Cell 里（ST-04）：名字那段是块，Cell 才量得到有没有被省略；格子不设 280 上限，宽屏仍吃满客服列；不裁内容，名字按钮的聚焦框不被切。 */
-.m6-page .m6-identity-text .m6-name .rd-cell-clip { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.m6-page .m6-identity-text .m6-name > .rd-btn-face > .rd-cell-clip { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .m6-page .m6-table .rd-cell:has(> .rd-cell-main > .m6-identity) { max-width: none; }
 .m6-page .m6-table .rd-cell-main:has(> .m6-identity) { overflow: visible; }
 /* 账号和名字相同、只写一份时（B259），这一份也是账号：一行写完，不省略、不折行，组写在第二行；客服列按它留宽。 */

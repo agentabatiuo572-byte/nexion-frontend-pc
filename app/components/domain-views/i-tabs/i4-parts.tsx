@@ -11,7 +11,7 @@ import { localizedTrustSectionField, mapTrustSectionLanguageFields } from "@/lib
 import type { OperatingLanguageCode } from "@/lib/admin/platform-experience-client";
 import { useState, type ReactNode } from "react";
 import { BadgeCheck, CircleHelp, Coins, FileSearch, Landmark, ShieldCheck, Store, Users, type LucideIcon } from "lucide-react";
-import { Button, Explain, Field, IconTile, Input, ListTime, LocaleTabs, Notice, StatusTag, Textarea, type StateTone } from "@/app/components/rd";
+import { AdminIdentityInline, Button, Explain, Field, IconTile, Input, ListTime, LocaleTabs, Notice, StatusTag, Textarea, type StateTone } from "@/app/components/rd";
 import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { APP_FIELD_LIMIT, appBlanking, i4AppFieldIssue, i4HasEnglishFields } from "@/lib/admin/i4-trust-contract";
 export { APP_FIELD_LIMIT, APP_SECTION_ORDER, appBlanking } from "@/lib/admin/i4-trust-contract";
@@ -174,6 +174,7 @@ export type SectionCardModel = {
   updatedAt?: string;
   /** 当前版本最后保存的人（系统迁移写「系统迁移」）。 */
   operator?: string;
+  operatorIdentity?: TrustSectionVersionView["operatorIdentity"];
   preview: TrustField[];
   blankedAll?: string;
   /** 内容块的标题：App 里 / 后台存的内容（公开时清空）/ 下架前的内容。 */
@@ -221,7 +222,7 @@ export function SectionCard({ card }: { card: SectionCardModel }) {
       </div>}
       <footer className="i4-card-foot">
         <div className="i4-card-change">
-          <span className="i4-card-who"><ListTime value={card.updatedAt} /> · {card.operator ?? "—"}</span>
+          <span className="i4-card-who"><ListTime value={card.updatedAt} /> · <AdminIdentityInline identity={card.operatorIdentity} fallback={card.operator ?? "—"} /></span>
           <span>最近改动：{card.lastChange ? <span data-user-content="">{card.lastChange}</span> : "—"}</span>
         </div>
         <span className="rd-row-actions">{card.actions}</span>

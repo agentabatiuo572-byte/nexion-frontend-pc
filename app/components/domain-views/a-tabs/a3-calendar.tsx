@@ -8,7 +8,7 @@
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CalendarClock, CalendarPlus, CalendarX2, History } from "lucide-react";
-import { ListTime, BlockState, Button, Cell, Change, Fact, Facts, Field, Fold, Modal, Notice, Panel, Select, StatusTag, Table, TableMessage, Td, Textarea, Th, Tr, Input } from "@/app/components/rd";
+import { AdminIdentityCell, AdminIdentityInline, ListTime, BlockState, Button, Cell, Change, Fact, Facts, Field, Fold, Modal, Notice, Panel, Select, StatusTag, Table, TableMessage, Td, Textarea, Th, Tr, Input } from "@/app/components/rd";
 import { isRetryExpired } from "@/lib/admin/pending-mutation-store";
 import { type A3RecoveryProps } from "@/lib/admin/a3-mutations";
 import { displayAdminError } from "@/lib/admin/error-messages";
@@ -257,7 +257,7 @@ export function A3Calendar({ commands, recovery, onRecovered, nonce, onSummary, 
           {pendingDays.map(({ track, hours }) => <Fact key={track.key} k={`${track.name}那一天`} tone={hours !== null && hours !== 24 ? "warn" : undefined}>
             {hours === null ? "—" : `${previousDay(pending.effectiveDate)} 共 ${hoursText(hours)}，${dayChange(hours)}`}
           </Fact>)}
-          <Fact k="安排人">{operatorText(pending.operator)} · {formatBusinessTimeCompact(pending.createdAt, "—")}</Fact>
+          <Fact k="安排人"><AdminIdentityInline identity={pending.operatorIdentity} fallback={operatorText(pending.operator)} /> · {formatBusinessTimeCompact(pending.createdAt, "—")}</Fact>
           <Fact k="理由">{pending.reason || "—"}</Fact>
         </Facts>
         <p className="rd-note">切换时刻是新旧时区当天零点里较早的那个，不一定是新时区的 00:00；之前的日子不按新时区重算。生效前可以撤销，生效后撤销不了，只能再安排新的。</p>
@@ -266,16 +266,16 @@ export function A3Calendar({ commands, recovery, onRecovered, nonce, onSummary, 
 
     <Fold title="版本记录" summary={`${history.length} 条 · 最新在上 · 时间按${zoneText}`} explain="已撤销的安排不在这里显示。">
       <Table label="业务时区版本记录">
-        <thead><tr><Th>适用模块</Th><Th>时区</Th><Th>生效日</Th><Th>状态</Th><Th>操作者</Th><Th>理由</Th></tr></thead>
+        <thead><tr><Th sticky="start">适用模块</Th><Th>时区</Th><Th>生效日</Th><Th>状态</Th><Th>操作者</Th><Th style={{ minWidth: 160 }}>理由</Th></tr></thead>
         <tbody>
           {[...history].reverse().map((row) => {
             const current = TRACKS.some((track) => currentOf(track.key)?.id === row.id);
             return <Tr key={row.id}>
-              <Td><Cell main={TRACK_LABEL[row.track] ?? row.track} /></Td>
+              <Td sticky="start"><Cell main={TRACK_LABEL[row.track] ?? row.track} /></Td>
               <Td><Cell main={zoneLabel(row.zoneId)} sub={row.offset} /></Td>
               <Td><Cell num main={dateText(row.effectiveDate)} /></Td>
               <Td><Cell main={row.pending ? <StatusTag tone="progress">安排中</StatusTag> : current ? <StatusTag tone="ok">现在用</StatusTag> : <StatusTag tone="done">已被替换</StatusTag>} /></Td>
-              <Td><Cell main={operatorText(row.operator)} sub={<ListTime value={row.createdAt} />} /></Td>
+              <Td><AdminIdentityCell identity={row.operatorIdentity} fallback={<Cell main={operatorText(row.operator)} sub={<ListTime value={row.createdAt} />} />} sub={<ListTime value={row.createdAt} />} /></Td>
               <Td grow><Cell main={row.reason || "—"} title={row.reason} /></Td>
             </Tr>;
           })}

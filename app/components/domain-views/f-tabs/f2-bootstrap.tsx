@@ -9,7 +9,7 @@
 import { F_APPROVAL_PERMISSION_NAMES, fApprovalPermissionText } from "@/lib/admin/f-approval-names";
 import Link from "next/link";
 import { Clock3, Lock } from "lucide-react";
-import { Button, Cell, Explain, Fact, Facts, Figure, Notice, NumberInput, ScaleBar, StatusTag, Table, Td, Th } from "@/app/components/rd";
+import { AdminIdentityInline, Button, Cell, Explain, Fact, Facts, Figure, Notice, NumberInput, ScaleBar, StatusTag, Table, Td, Th } from "@/app/components/rd";
 import { f4Decimal } from "@/lib/admin/f4-money";
 import { F2_BOOTSTRAP_SLOT } from "@/lib/admin/f2-approval";
 import { F2BootstrapReview, f2BootstrapUsesRank, type F2RankedRange, F2_APP_LIMIT_COPY, F2_APP_TOTAL_LIMIT, f2AppLimitIssue, f2PctSum, parseF2BootstrapAfter, type F2BootstrapRow } from "./f2-bootstrap-ticket";
@@ -71,7 +71,7 @@ export function F2Bootstrap({ ctx, openConfirm, draft, setDraft, cap }: {
     const rows = parseF2BootstrapAfter(pending.after);
     return <div className="f2-boot">
       <Notice tone="warn" title={<>首次配置在等{SUPER_APPROVER}批准<StatusTag tone="warn" icon={Clock3}>待审批</StatusTag></>} action={auditLink}>
-        <p>{pending.operator}{pending.mine ? "（你）" : ""} 提交于 {pending.rawTs ? stamp(pending.rawTs) : pending.ts} · 审批单 <span data-mono>{pending.id}</span></p>
+        <p><AdminIdentityInline identity={pending.operatorIdentity} fallback={pending.operator} />{pending.mine ? "（你）" : ""} 提交于 {pending.rawTs ? stamp(pending.rawTs) : pending.ts} · 审批单 <span data-mono>{pending.id}</span></p>
         <p>批准前七层仍没有规则，也不能再提交首次配置。</p>
       </Notice>
       {rows ? <BootstrapGrid rows={rows} ranked={f2BootstrapUsesRank(rows[0].usdtPct, rows[1].usdtPct) ? f2Ranked(ctx) ? ctx.f2RankPurchaseRange : null : undefined} /> : <p className="f2-boot-note">七层各是多少，到「操作记录与审批」的这张单里看。</p>}

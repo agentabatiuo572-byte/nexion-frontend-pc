@@ -6,7 +6,7 @@
  */
 import type { ReactNode } from "react";
 import { CircleHelp, Clock3, Hourglass, LockKeyhole, LockKeyholeOpen, TriangleAlert, type LucideIcon } from "lucide-react";
-import { ListTime, Cell, Explain, IconTile, Notice, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr } from "@/app/components/rd";
+import { AdminIdentityCell, ListTime, Cell, Explain, IconTile, Notice, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr } from "@/app/components/rd";
 import type { StateTone } from "@/app/components/rd";
 import type { LExportAuditRow, LExportTask } from "@/lib/admin/l-client";
 import type { financeRerunState } from "@/lib/admin/l5-task-commands";
@@ -251,7 +251,7 @@ export function AuditTable({ rows, loading, error }: { rows: LExportAuditRow[]; 
         {!loading && !error && rows.map((row, index) => (
           <Tr key={`${row.ts}-${index}`} mark={row.mask === "decrypted" ? "danger" : undefined}>
             <Td><Cell num main={auditTime(row.ts)} /></Td>
-            <Td><Cell main={row.who} title={row.who} /></Td>
+            <Td><AdminIdentityCell identity={row.whoIdentity} fallback={<Cell main={row.who} title={row.who} />} /></Td>
             <Td grow><Cell main={row.what} sub={row.chain} title={`${row.what} · ${row.chain}`} /></Td>
             <Td align="right"><Cell num main={String(row.rows)} /></Td>
             <Td><span className="l5-pii">{row.pii ? <StatusTag tone="warn">含隐私</StatusTag> : <span className="l5-weak">无</span>}{(row.pii || row.mask !== "—") && <MaskTag mask={row.mask} pii={row.pii} policy={row.maskingPolicy} />}</span></Td>

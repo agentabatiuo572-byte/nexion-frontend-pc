@@ -22,9 +22,10 @@ import { announcePermissionDenied, isPermissionDenied } from "@/lib/admin/operat
 import { fmtConfigPct } from "@/lib/format";
 import { financeChannelHref } from "@/lib/nav/finance-channel-link";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AlertTriangle, CalendarClock, CalendarRange, CircleDot, CircleMinus, Gauge, Lock, LockOpen, Network, RefreshCw, Zap, type LucideIcon } from "lucide-react";
 import {
+  AdminIdentityInline,
   BlockState,
   Button,
   Conclusion,
@@ -1227,18 +1228,20 @@ export function D5Params({ ctx, channelView, refreshTick }: {
     { id: "phase", label: "运营阶段" },
   ];
   const nav = useSectionNav(sections, { ready: !channelView && !!params, onReveal: (id) => { if (id === "phase") setPhaseOpen(true); } });
-  const approvalLine = (row: typeof pendingApproval[number]) => {
+  const approvalLine = (row: PendingWithdrawalRow) => {
     if (!row.operator) return `审批单 ${row.id}`;
     const time = businessListTime(row.rawTs);
     const submittedAt = time.iso ? `${time.short}（${zone}）提交` : time.short;
-    return `审批单 ${row.id} · ${row.operator} · ${submittedAt}`;
+    return <>审批单 {row.id} · <AdminIdentityInline identity={row.operatorIdentity} fallback={row.operator} /> · {submittedAt}</>;
   };
+  const approvalLines = (rows: readonly (PendingWithdrawalRow)[]) =>
+    rows.map((row, index) => <Fragment key={row.id}>{index > 0 && "；"}{approvalLine(row)}</Fragment>);
   const queueReadNotice = canQuery && (approvals.queueState === "failed" || approvals.queueRetrying) && (
     <Notice tone="neutral" title="待批列表加载失败" action={<InlineRetry onRetry={() => void loadApprovals()} retrying={approvals.queueRetrying} />}>{approvals.queueError}{auditLink && <> {auditLink}</>}</Notice>
   );
   const queueRowsOutsideConfig = approvals.rows.filter(row => row.id !== approvals.ownId || !approvals.ownNotice);
   const queueNoticeOutsideConfig = queueRowsOutsideConfig.length > 0 && (
-    <Notice tone="warn" title={pendingTitle}>{queueRowsOutsideConfig.map(approvalLine).join("；")}。<ProposalFacts rows={queueRowsOutsideConfig} />{approvals.pendingDetail}{auditLink && <> {auditLink}</>}</Notice>
+    <Notice tone="warn" title={pendingTitle}>{approvalLines(queueRowsOutsideConfig)}。<ProposalFacts rows={queueRowsOutsideConfig} />{approvals.pendingDetail}{auditLink && <> {auditLink}</>}</Notice>
   );
 
   const channelRecovery = <>{pendingNotices}{queueNoticeOutsideConfig}{queueReadNotice}</>;
@@ -1297,7 +1300,7 @@ export function D5Params({ ctx, channelView, refreshTick }: {
       : networks.outage
       ? <Conclusion state="warn" lead hint={<>{networks.outage}。{outageNext} {coverageLine}</>} explain={NETWORK_RULE}>App、H5 用户现在不能发起 USDT 提现</Conclusion>
       : pendingApproval.length
-        ? <Conclusion state="warn" hint={<>{pendingApproval.map(approvalLine).join("；")}。<ProposalFacts rows={pendingApproval} />{reach(auditHref, "platform_a2_read") && <><Link className="rd-link" href="/platform/audit?domain=D&object=current" prefetch={false}>到操作记录与审批查看</Link> </>}{coverageLine}</>} explain={APPROVAL_NOTE}>
+        ? <Conclusion state="warn" hint={<>{approvalLines(pendingApproval)}。<ProposalFacts rows={pendingApproval} />{reach(auditHref, "platform_a2_read") && <><Link className="rd-link" href="/platform/audit?domain=D&object=current" prefetch={false}>到操作记录与审批查看</Link> </>}{coverageLine}</>} explain={APPROVAL_NOTE}>
           {ownStale || approvals.checking ? pendingTitle : `${pendingTitle}，批准前当前值不变`}
         </Conclusion>
         : networks.unknown.length > 0
@@ -1311,7 +1314,7 @@ export function D5Params({ ctx, channelView, refreshTick }: {
       <Notice tone="warn" title="App、H5 用户现在不能发起 USDT 提现">{networks.outage}。{outageNext}</Notice>
     )}
     {pendingApproval.length > 0 && (tightenPending.length || loosenRecord || coverageBlock || networks.outage) && (
-      <Notice tone="warn" title={pendingTitle}>{pendingApproval.map(approvalLine).join("；")}。<ProposalFacts rows={pendingApproval} />{approvals.pendingDetail}{auditLink && <> {auditLink}</>}</Notice>
+      <Notice tone="warn" title={pendingTitle}>{approvalLines(pendingApproval)}。<ProposalFacts rows={pendingApproval} />{approvals.pendingDetail}{auditLink && <> {auditLink}</>}</Notice>
     )}
     {networks.unknown.length > 0 && (tightenPending.length || loosenRecord || coverageBlock || pendingApproval.length > 0) && (
       <Notice tone="warn" title="部分提现网络的实际状态暂未知">配置照常显示，请到「网络和费用」核对原因。</Notice>

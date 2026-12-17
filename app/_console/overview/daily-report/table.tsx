@@ -8,7 +8,7 @@
 import type { ReactNode } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import { ArrowDown, ArrowUp, Clock3, Pencil, Trash2 } from "lucide-react";
-import { Button, Cell, Explain, useRdSurface } from "@/app/components/rd";
+import { AdminIdentityInline, Button, Cell, Explain, useRdSurface } from "@/app/components/rd";
 import { amountText, averageText, countText, daysBetween, netScale, shortDate, weekday, type Metrics, type Remark, type Report, type ReportDay } from "./model";
 
 // 原型列宽，日期列让出 3px（82→79）：本壳主区留了滚动条槽，1554 下表格内容宽 1245，原型合计 1248 会压进右侧 16px 留白
@@ -208,7 +208,7 @@ function Band({ remark, report, rows, open, actions }: { remark: Remark; report:
           <dl className="dr-pop-facts">
             <div><dt>起止日期</dt><dd>{fullRange} · 共 {remark.totalDays} 天</dd></div>
             <div><dt>说明</dt><dd data-empty={remark.description ? undefined : ""}>{remark.description || "无"}</dd></div>
-            <div><dt>最后修改</dt><dd>{remark.updatedBy.name} <span className="dr-acct">{remark.updatedBy.account}</span> · <span className="dr-pop-at">{remark.updatedAtText.full}（{actions.zoneLabel}）</span></dd></div>
+            <div><dt>最后修改</dt><dd><AdminIdentityInline identity={remark.updatedBy.nameIdentity} fallback={<>{remark.updatedBy.name} <span className="dr-acct">{remark.updatedBy.account}</span></>} /> · <span className="dr-pop-at">{remark.updatedAtText.full}（{actions.zoneLabel}）</span></dd></div>
           </dl>
           {/* 同一段还有结果未知的操作：原因常显，编辑、删除照样在、不可点（copy ③，⑲ d） */}
           {locked && <p className="dr-pop-note">{lockedText}</p>}

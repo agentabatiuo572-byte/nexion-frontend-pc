@@ -4,7 +4,7 @@ import { useListSize, usePagerSnapshot } from "@/app/components/rd/use-list-size
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AlertTriangle, BellRing, Clock, Coins, FileSearch, Inbox, Power, RefreshCw, ShieldAlert, ShieldCheck, XCircle } from "lucide-react";
 import {
-  BlockState, Button, Cell, ConfigList, ConfigRow, Decision, Drawer, Explain, Fact, Facts, Fold, Input, IrreversibleTag, JudgmentPoints, KeyValues, MoreMenu, Notice,
+  AdminIdentityCell, BlockState, Button, Cell, ConfigList, ConfigRow, Decision, Drawer, Explain, Fact, Facts, Fold, Input, IrreversibleTag, JudgmentPoints, KeyValues, MoreMenu, Notice,
   PageTabs, Panel, Select, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, useTabIds, FilterBar, FilterField, Change, ListTime,
 } from "@/app/components/rd";
 import { ScopeAdvisorField, ScopeDateField, scopeChips, scopeDateProblem, useAdvisorScope, useScopeFilter, type AdvisorOptionsState } from "../advisor-scope";
@@ -18,6 +18,7 @@ import { ADMIN_ERROR_MESSAGES, displayAdminError, displayAdminReadError } from "
 import { ConfirmReadConflict } from "@/lib/admin/h-conflict-review";
 import { formatBusinessTimeCompact, parseBusinessTime } from "@/lib/admin/business-time";
 import { useAdminAuth } from "@/lib/store/admin-auth";
+import { parseAdminIdentity, type AdminIdentity } from "@/lib/admin/admin-identity";
 import { exceptionId, exceptionObject, getCregisUser, isExceptionId, parseCregisUser, parseCregisMakerName } from "@/lib/admin/cregis-exceptions";
 import { PREPARATION_STATE } from "@/lib/admin/cregis-funds-preparation";
 import { cregisTrc20ReplayBlock, needsCregisReplayTarget, trc20ReplayReason, TRC20_CLOSED } from "@/lib/admin/trc20-closed";
@@ -34,7 +35,7 @@ import { CregisPoolPolicy } from "./cregis-pool-policy";
 import { settledText } from "../fund-command-check";
 import { CregisDepositPolicy, type DepositProposalActivity } from "./cregis-deposit-policy";
 import { CregisDustRecords } from "./cregis-dust-records";
-import { D1ErrorInfo, LongValue, PendingNotices, withD1Recovery, longText, SwitchTag, countText, d1MakerLabel, catAmount, fixedCatAmount, useD1Params, usdt, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem } from "./d1-shared";
+import { D1ErrorInfo, D1MakerInline, LongValue, PendingNotices, withD1Recovery, longText, SwitchTag, countText, d1MakerLabel, d1MakerText, catAmount, fixedCatAmount, useD1Params, usdt, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem } from "./d1-shared";
 import { DListBand } from "./d-list-band";
 import { formatFixedAmount } from "./d-amount";
 import { amountDisplay } from "@/lib/format";
@@ -58,6 +59,7 @@ type AddressResolution = {
     outcome?: AddressOutcome;
     makerId?: string;
     makerName?: string | null;
+    makerIdentity?: AdminIdentity | null;
     checkerId?: string;
     confirmedAddress?: string;
     evidenceReference?: string;
@@ -74,7 +76,7 @@ function parseAddressResolution(value: unknown): AddressResolution {
   if (typeof row.eligible !== "boolean" || !proposal || typeof proposal !== "object" || Array.isArray(proposal)) return invalid();
   const { makerName: rawName, ...record } = proposal as Record<string, unknown>;
   const makerName = parseCregisMakerName(rawName, invalid);
-  return { eligible: row.eligible, proposal: { ...record, ...(makerName === undefined ? {} : { makerName }) } };
+  return { eligible: row.eligible, proposal: { ...record, makerIdentity: parseAdminIdentity(record.makerIdentity), ...(makerName === undefined ? {} : { makerName }) } };
 }
 
 const ADDRESS_OUTCOME_LABEL = { NO_ADDRESS: "确认未建成", ADDRESS_CREATED: "确认已建成" };
@@ -609,7 +611,7 @@ export function CregisDepositHistory({ advisors, reloadKey }: { advisors: Adviso
                   : items.map((item) => <Tr key={item.id} selected={item.id === selected} onOpen={() => setSelected(item.id)}>
                     <Td sticky="start"><Cell mono main={`CID ${item.cid}`} sub={item.depositNo ? <span data-mono>{item.depositNo}</span> : item.status === "CREDITED" ? "缺失，请核对" : "—"} /></Td>
                     <Td><D1UserCell row={item} href={userHref(item)} /></Td>
-                    {advisor && <Td className="d1-col-advisor"><D1AdvisorCell name={item.supportAdvisorName} account={item.supportAdvisorAccount} /></Td>}
+                    {advisor && <Td className="d1-col-advisor"><D1AdvisorCell name={item.supportAdvisorName} account={item.supportAdvisorAccount} identity={item.supportAdvisorIdentity} /></Td>}
                     <Td><Cell main={rowNetwork(item) ?? "待核实"} /></Td>
                     {/* 未入账的净额和手续费是后端占位的 0：按入账时间判断，未入账写「—」，入账后真实的 0 照写（ST-45）。 */}
                     <Td align="right"><Cell num main={item.creditedAt ? fixedCatAmount(item.netAmount, "flow") : "—"} sub={depositNetSubCell(item)} title={depositNetSub(item)} /></Td>
@@ -1450,7 +1452,7 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
   };
   const proposal = resolution?.proposal;
   const resolutionMaker = canResolveAddress && proposal?.makerId != null
-    ? d1MakerLabel(proposal.makerName, text(proposal.makerId), proposal.makerId === String(adminId))
+    ? <D1MakerInline identity={proposal.makerIdentity} name={proposal.makerName} fallback={text(proposal.makerId)} own={proposal.makerId === String(adminId)} />
     : undefined;
   const pendingResolution = proposal?.status === "MAKER_DONE" && proposal.caseId;
   const decisionPath = `${resolutionPath}/${proposal?.caseId}/decision`;
@@ -1796,9 +1798,9 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
             <tbody>{openCases.map(row => { const user = getCregisUser(row); const own = isMaker(row, session?.adminId); return <Tr key={String(row.id)} onOpen={() => openReviewCase(row)}>
               <Td><Cell mono main={`#${text(row.id)}`} sub={`CID ${text(row.cid)}${row.action === "CREDIT_DUST_HOLD" ? ` · ${LOW_AMOUNT_REVIEW_LABEL}` : ""}`} /></Td>
               <Td className="d1-col-user"><D1UserCell row={user} href={user ? userHref(user) : undefined} /></Td>
-              {reviewAdvisor && <Td className="d1-col-advisor"><D1AdvisorCell name={user?.supportAdvisorName} account={user?.supportAdvisorAccount} /></Td>}
+              {reviewAdvisor && <Td className="d1-col-advisor"><D1AdvisorCell name={user?.supportAdvisorName} account={user?.supportAdvisorAccount} identity={user?.supportAdvisorIdentity} /></Td>}
               <Td align="right"><Cell num main={fixedCatAmount(text(row.proposedNetAmount), "flow")} sub={<>毛额 {fixedCatAmount(text(row.grossAmount), "flow")}</>} /></Td>
-              <Td><Cell main={d1MakerLabel(row.makerName, `管理员 ${text(row.makerId)}`)} sub={own ? "你发起的" : undefined} title={d1MakerLabel(row.makerName, `管理员 ${text(row.makerId)}`, own)} /></Td>
+              <Td><AdminIdentityCell identity={row.makerIdentity} sub={own ? "你发起的" : undefined} fallback={<Cell main={d1MakerLabel(row.makerName, `管理员 ${text(row.makerId)}`)} sub={own ? "你发起的" : undefined} title={d1MakerLabel(row.makerName, `管理员 ${text(row.makerId)}`, own)} />} /></Td>
               <Td sticky="end" align="right"><Button size="sm" variant="ghost" onClick={() => openReviewCase(row)}>打开工单</Button></Td>
             </Tr>; })}</tbody>
           </Table>}
@@ -1866,9 +1868,12 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
                 const stale = row.expectedVersion !== gate?.version || (!!row.network && data.networkSwitches?.find(item => item.network === row.network)?.version !== row.expectedNetworkVersion);
                 // 只挡打开 TRC20 的提案；关掉 TRC20 的提案照常能复核通过，是收紧。
                 const closed = row.network === "TRC20" && !!row.creditEnabled;
-                const makerLine = `发起人 ${d1MakerLabel(row.makerName, text(row.makerId), own)}`;
+                const makerLine = `发起人 ${d1MakerText(row.makerIdentity, row.makerName, text(row.makerId), own)}`;
+                const makerSub = row.makerIdentity
+                  ? <span className="d1-sub-maker"><span>发起人{"\u00a0"}</span><D1MakerInline identity={row.makerIdentity} name={row.makerName} fallback={text(row.makerId)} own={own} clip wrap={false} showTitle={false} /></span>
+                  : makerLine;
                 return <tr key={String(row.id)}>
-                  <Td><Cell mono main={`#${text(row.id)}`} sub={makerLine} title={makerLine} /></Td>
+                  <Td><Cell mono full={Boolean(row.makerIdentity)} main={`#${text(row.id)}`} sub={makerSub} title={makerLine} /></Td>
                   <Td><Cell main={target} sub={closed ? `${TRC20_CLOSED}，不能复核通过` : stale ? "配置版本已变，请拒绝后重新申请" : undefined} /></Td>
                   <Td><Cell main={text(row.reason)} title={text(row.reason)} /></Td>
                   {canManage && <Td sticky="end" align="right">{own ? <span className="rd-note">等另一位管理员复核</span> : toD8(row.network ? "cregis-" + network : "cregis-payout")}</Td>}
@@ -2231,7 +2236,7 @@ function ReviewDrawer({ cid: targetCid, network, caseRow, lowAmount: requestedLo
     <Fact k="用户">{caseUser ? <D1UserText row={caseUser} /> : "—"}</Fact>
     <Fact k="地址">{caseRow.address ? <LongValue value={String(caseRow.address)} kind="address" label="地址" /> : "—"}</Fact>
     <Fact k="交易哈希">{caseRow.txid ? <LongValue value={String(caseRow.txid)} kind="hash" label="交易哈希" /> : "—"}</Fact>
-    <Fact k="发起人">{d1MakerLabel(caseRow.makerName, `管理员 ${text(caseRow.makerId)}`, own)}</Fact>
+    <Fact k="发起人"><D1MakerInline identity={caseRow.makerIdentity} name={caseRow.makerName} fallback={`管理员 ${text(caseRow.makerId)}`} own={own} /></Fact>
     <Fact k="发起理由">{text(caseRow.reason)}</Fact>
   </Facts>;
   return <Drawer open onClose={onClose} title={lowAmount ? LOW_AMOUNT_REVIEW_LABEL : caseRow ? "入金复核工单" : observationId ? "人工核对" : "入金复核"} sub={cid ? `CID ${cid}` : `链上记录 #${observationId}`} icon={ShieldCheck} tone="role-2" busy={busy}
@@ -2278,7 +2283,7 @@ function ReviewDrawer({ cid: targetCid, network, caseRow, lowAmount: requestedLo
         value: evidenceBlock ? (account === "closed" ? "因为用户账户已注销，没有核验证据" : `因为${ACCOUNT_NOW[account ?? "unavailable"]}，没有核验证据`) : error ? "—" : !evidence ? (caseRow ? "还没刷新证据" : "正在核验") : `收款服务${evidence.providerMatched ? "匹配" : "未匹配"} · 链上${evidence.chainMatched ? "匹配" : "未匹配"}`,
         // 已开工单能单笔重读账户时，恢复后点「刷新证据」；其余路径的「刷新证据」仍禁用，要重开抽屉（fix3 D1R3-02）。
         reason: evidenceBlock && account !== "closed" ? (canRecheckAccount ? "账户恢复后点「刷新证据」" : "账户恢复后关掉抽屉重新打开") : evidence ? `核对时间 ${time(evidence.checkedAt)}` : undefined },
-      ...(caseRow ? [{ label: "发起", value: d1MakerLabel(caseRow.makerName, `管理员 ${text(caseRow.makerId)}`, own), reason: text(caseRow.reason), state: own ? "warn" as const : undefined }] : []),
+      ...(caseRow ? [{ label: "发起", value: <D1MakerInline identity={caseRow.makerIdentity} name={caseRow.makerName} fallback={`管理员 ${text(caseRow.makerId)}`} own={own} />, reason: text(caseRow.reason), state: own ? "warn" as const : undefined }] : []),
     ]} />
     {user && <D1UserBlock row={user} href={userHref(user)} />}
     {(evidence || caseRow) && <Fold inset title="链上证据" summary={`确认数 ${text(evidence?.confirmations ?? caseRow?.confirmations)}`}>

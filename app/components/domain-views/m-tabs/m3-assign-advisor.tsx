@@ -5,7 +5,7 @@ import { displayAdminError } from "@/lib/admin/error-messages";
 import { supportClient, readFirstAssignmentCommand, readSupportPoolCustomer, type SupportAgentCandidate, type SupportBindingPoolItem } from "@/lib/admin/m-support-client";
 import { RETRY_EXPIRED_TEXT, isRetryExpired, createPendingMutationStore } from "@/lib/admin/pending-mutation-store";
 import { useSupportManagementCommand, type SupportIntent } from "@/lib/admin/use-support-management-command";
-import { Button, Fact, Facts, Field, Fold, Notice, StatusTag, Textarea } from "@/app/components/rd";
+import { AdminIdentityInline, adminIdentityFullText, adminIdentityToastText, Button, Fact, Facts, Field, Fold, Notice, StatusTag, Textarea } from "@/app/components/rd";
 import { visibleReasonLength } from "@/lib/admin/a2-client";
 import { useReasonRule } from "@/lib/admin/use-reason-rule";
 import { Modal } from "../design-kit";
@@ -13,7 +13,7 @@ import { SupportAvatar, advisorAvatarPath } from "./support-avatar";
 
 /** D-7: a routine first assignment gets a preset reason; it can still be edited. */
 const FIRST_ASSIGNMENT_REASON = "新客户首次咨询分配";
-type Assignment = { targetName: string; request: Parameters<typeof supportClient.transfer>[0] };
+type Assignment = { targetName: string; targetNameIdentity?: SupportAgentCandidate["nameIdentity"]; request: Parameters<typeof supportClient.transfer>[0] };
 const assignmentCommands = createPendingMutationStore<SupportIntent<Assignment>>({
   storageKey: "nexion-m3-first-assignment-v1", retainExpiredRecords: true,
   isValidRecord: row => typeof row.payload?.targetName === "string" && row.payload.request?.customers?.length === 1,
@@ -38,7 +38,7 @@ export function AssignAdvisorDialog({ adminId, customerId, customerName, canWrit
     store: assignmentCommands, slot: assignmentSlot(adminId, customerId), canQuery: true, canWrite,
     write: async ({ request }, key) => (await supportClient.transfer(request, key)).assignments[0].assignmentId,
     query: (key, { request }) => readFirstAssignmentCommand(key, customerId, request.targetAgentAdminId),
-    onSuccess: (_, payload) => onAssigned(payload.targetName),
+    onSuccess: (_, payload) => onAssigned(adminIdentityToastText(payload.targetNameIdentity, payload.targetName)),
     onFailure: ({ request }) => { setTarget(request.targetAgentAdminId); setReason(request.reason); setRetry(value => value + 1); },
   });
   const { busy: saving, pending, message: error } = command;
@@ -64,7 +64,7 @@ export function AssignAdvisorDialog({ adminId, customerId, customerName, canWrit
 
   function assign() {
     if (isRobot || item?.robot || !item || !chosen || !reasonOk || saving || !canWrite) return;
-    void command.run("submit", { targetName: chosen.name, request: {
+    void command.run("submit", { targetName: chosen.name, targetNameIdentity: chosen.nameIdentity, request: {
       targetAgentAdminId: chosen.adminId, customers: [{ id: customerId, expectedAssignmentId: null, expectedVersion: item.version }], reason: reason.trim(),
     } });
   }
@@ -78,7 +78,7 @@ export function AssignAdvisorDialog({ adminId, customerId, customerName, canWrit
       <Notice tone="warn">{saving ? "正在查询原操作…" : error || "上次分配结果未知，请先查询原操作。"}</Notice>
       {!command.denied && <Facts>
         <Fact k="客户">{customerName}</Fact>
-        <Fact k="原定的专属客服">{pending.payload.targetName} · 客服编号 {pending.payload.request.targetAgentAdminId}</Fact>
+        <Fact k="原定的专属客服"><AdminIdentityInline identity={pending.payload.targetNameIdentity} fallback={pending.payload.targetName} /> · 客服编号 {pending.payload.request.targetAgentAdminId}</Fact>
         <Fact k="系统编号">{customerId}</Fact>
         <Fact k="原分配原因">{pending.payload.request.reason}</Fact>
       </Facts>}
@@ -88,7 +88,7 @@ export function AssignAdvisorDialog({ adminId, customerId, customerName, canWrit
 
   return <Modal title="分配专属客服" icon="users" sub={<StatusTag tone="progress" filled>立即生效</StatusTag>} busy={saving} onClose={onClose} footer={<>
     <Button disabled={saving} onClick={onClose}>取消</Button>
-    <Button variant="primary" loading={saving} loadingText="分配中…" disabled={!canWrite || !chosen || !reasonOk} onClick={assign}>{chosen ? `分配给 ${chosen.name}` : "选择专属客服"}</Button>
+    <Button variant="primary" loading={saving} loadingText="分配中…" disabled={!canWrite || !chosen || !reasonOk} title={chosen?.nameIdentity ? `分配给 ${adminIdentityFullText(chosen.nameIdentity, chosen.name)}` : undefined} onClick={assign}>{chosen ? `分配给 ${adminIdentityToastText(chosen.nameIdentity, chosen.name)}` : "选择专属客服"}</Button>
   </>}>
     <div className="m3s-assign">
       <Facts><Fact k="客户">{customerName}</Fact></Facts>
@@ -99,7 +99,7 @@ export function AssignAdvisorDialog({ adminId, customerId, customerName, canWrit
           {agents.map((agent, index) => <label key={agent.adminId} className={`m3-assign-card${target === agent.adminId ? " on" : ""}`}>
             <input type="radio" name="m3-assign-target" checked={target === agent.adminId} disabled={saving} onChange={() => setTarget(agent.adminId)} />
             <SupportAvatar name={agent.name} path={agent.avatarAssetId ? advisorAvatarPath(agent.adminId) : undefined} version={agent.avatarVersion} size={32} />
-            <span className="m3-assign-name"><strong>{agent.name}</strong>{index === 0 && <span className="m3-assign-tag">推荐</span>}{agent.busy && <span className="m3-assign-busy">忙碌</span>}</span>
+            <span className="m3-assign-name"><strong><AdminIdentityInline identity={agent.nameIdentity} fallback={agent.name} /></strong>{index === 0 && <span className="m3-assign-tag">推荐</span>}{agent.busy && <span className="m3-assign-busy">忙碌</span>}</span>
             <span className="m3-assign-load">绑定客户 {agent.assignedUserCount}{agent.currentActiveSessions !== undefined ? ` · 进行中会话 ${agent.currentActiveSessions}` : ""}</span>
           </label>)}
         </div>}

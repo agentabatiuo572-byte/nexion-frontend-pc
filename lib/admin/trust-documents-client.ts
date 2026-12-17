@@ -1,3 +1,4 @@
+import { parseAdminIdentity, type AdminIdentity } from "./admin-identity";
 import { formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
 import { isDeterministicRejection, isIdempotencyOutcomeOpen, OutcomeUnknownError } from "./outcome-classification";
 
@@ -15,6 +16,7 @@ export interface TrustDocument {
   pageCount: number;
   sha256: string;
   updatedBy: string | null;
+  updatedByIdentity?: AdminIdentity | null;
   updatedAt: string | null;
 }
 
@@ -87,6 +89,7 @@ export function normalizeTrustDocument(raw: unknown): TrustDocument {
     pageCount: row.pageCount as number,
     sha256: row.sha256,
     updatedBy: text(row.updatedBy),
+    updatedByIdentity: parseAdminIdentity(row.updatedByIdentity),
     updatedAt: text(row.updatedAt),
   };
 }

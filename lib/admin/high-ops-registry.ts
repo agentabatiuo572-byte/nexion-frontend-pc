@@ -194,6 +194,7 @@ export const HIGH_OPS: HighOpDef[] = [
       params: {
         username: ctx.username,
         displayName: ctx.displayName,
+        ...(typeof ctx.alias === "string" && ctx.alias.trim() ? { alias: ctx.alias.trim() } : {}),
         email: ctx.email ?? null,
         ...accountAvatarFields(ctx, true),
         role: ctx.role,

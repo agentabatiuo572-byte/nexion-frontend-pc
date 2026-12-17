@@ -1,5 +1,6 @@
 "use client";
 
+import { parseAdminIdentity, type AdminIdentity } from "./admin-identity";
 import { guardedFetch, UNMAPPED_ADMIN_ERROR_TEXT } from "@/lib/admin/error-messages";
 import { isDeterministicRejection, isIdempotencyOutcomeOpen, OutcomeUnknownError } from "./outcome-classification";
 import { createPendingMutationStore, ORIGINAL_UNKNOWN_TEXT, type PendingMutationRecord } from "./pending-mutation-store";
@@ -87,6 +88,7 @@ export interface WebsiteRevision {
   summary: string;
   snapshot?: WebsiteDynamicConfig;
   actor: string;
+  actorIdentity?: AdminIdentity | null;
   updatedAt: string;
 }
 
@@ -134,8 +136,12 @@ export function hasWebsiteConfig(config?: WebsiteDynamicConfig): config is Websi
 }
 
 function isOverview(data: WebsiteOverviewResponse) {
-  return Number.isSafeInteger(data?.version) && data.version > 0 && Array.isArray(data.revisions)
-    && Array.isArray(data.synced?.e1ActiveSkus) && !!data.synced.h9Stats && hasWebsiteConfig(data.config);
+  if (!(Number.isSafeInteger(data?.version) && data.version > 0 && Array.isArray(data.revisions)
+    && Array.isArray(data.synced?.e1ActiveSkus) && !!data.synced.h9Stats && hasWebsiteConfig(data.config))) return false;
+  try {
+    for (const revision of data.revisions) revision.actorIdentity = parseAdminIdentity(revision.actorIdentity);
+    return true;
+  } catch { return false; }
 }
 
 /** 写前落盘；只有可读的拒绝或有效成功回包才能结清。上传只存文件指纹，不重发二进制。 */

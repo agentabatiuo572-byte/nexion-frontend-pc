@@ -9,7 +9,7 @@
  */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
-import { BlockState, Cell, Change, Explain, ListTime, Pager, Panel, Table, TableLoading, Td, Th, Tr, type ExplainRow } from "@/app/components/rd";
+import { AdminIdentityCell, AdminIdentityInline, adminIdentityFullText, BlockState, Cell, Change, Explain, ListTime, Pager, Panel, Table, TableLoading, Td, Th, Tr, type ExplainRow } from "@/app/components/rd";
 import { isAccountRoutedBank } from "@/lib/admin/bank-routing";
 import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { fetchRobotLogs, fetchRobotOptions, INTERFACE_LANGUAGES, normalizeDecimalString, type RobotLog, type RobotLogValue, type RobotPage } from "@/lib/admin/robots-api";
@@ -96,7 +96,7 @@ const PROFILE_FIELD_LABEL: Record<string, string> = {
   nickname: "昵称", language: "语言", tags: "用途标签", remark: "备注", registeredAt: "注册时间",
 };
 
-type LogObj = Record<string, RobotLogValue>;
+type LogObj = Extract<RobotLogValue, Record<string, RobotLogValue>>;
 const asObj = (value: RobotLogValue): LogObj | null =>
   value !== null && typeof value === "object" && !Array.isArray(value) ? value : null;
 const strField = (obj: LogObj | null, key: string): string | null =>
@@ -293,19 +293,27 @@ function content(
   }
 
   if (action === "SUPPORT_AGENT_CHANGE") {
-    const agentOf = (value: RobotLogValue) => {
-      if (value === null) return T.none;
-      if (typeof value === "string") return plain(value);
+    const agentOf = (value: RobotLogValue): { node: ReactNode; text: string } | null => {
+      if (value === null) return { node: T.none, text: T.none };
+      if (typeof value === "string") {
+        const text = plain(value);
+        return text ? { node: text, text } : null;
+      }
       const obj = asObj(value);
       if (!obj) return null;
       const name = strField(obj, "supportAgentName");
-      if (name !== null) return name;
-      if (obj.supportAgentName === null) return T.none;
+      if (name !== null) {
+        return {
+          node: <AdminIdentityInline identity={obj.supportAgentIdentity} fallback={name} />,
+          text: adminIdentityFullText(obj.supportAgentIdentity, name),
+        };
+      }
+      if (obj.supportAgentName === null) return { node: T.none, text: T.none };
       return null;
     };
     const from = agentOf(before);
     const to = agentOf(after);
-    if (from && to) return { node: <Change settled from={from} to={to} />, title: `${from} → ${to}`, raw: false };
+    if (from && to) return { node: <Change settled from={from.node} to={to.node} />, title: `${from.text} → ${to.text}`, raw: false };
   }
 
   if (action === "F3_LEG_ASSIGN" && afterObj) {
@@ -632,7 +640,7 @@ export function C7LogsTab() {
                       </span>
                     </Td>
                     <Td><Cell full main={<span className="c7-logs-content">{shown.node}</span>} title={shown.title} /></Td>
-                    <Td><Cell main={operator} title={operator} /></Td>
+                    <Td><AdminIdentityCell identity={log.operator === "SYSTEM" ? null : log.operatorIdentity} fallback={<Cell main={operator} title={operator} />} /></Td>
                     <Td><Cell main={log.note?.trim() ? log.note : "—"} title={log.note?.trim() || undefined} /></Td>
                   </Tr>
                 );

@@ -525,6 +525,11 @@
   text-overflow: ellipsis;
 }
 
+.i9-mod-n .rd-aid-cell[data-no-alias] .rd-aid-sub-account.rd-aid-keep {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .i9-mod-t {
   color: var(--rd-ink-3);
   font-size: var(--rd-text-aux);

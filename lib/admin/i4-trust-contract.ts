@@ -1,3 +1,4 @@
+import { parseAdminIdentity } from "./admin-identity";
 import type { TrustPublishedSnapshotView, TrustSectionVersionView } from "./i-client";
 
 export type TrustField = { key: string; label: string; value: string };
@@ -48,6 +49,7 @@ export function parseI4SectionVersion(value: unknown): TrustSectionVersionView {
     || !row.fields.every(field => field && typeof field === "object" && ["key", "label", "value"].every(key => typeof field[key] === "string"))) {
     throw new Error("数据暂时读不出来，请刷新重试。");
   }
+  row.operatorIdentity = parseAdminIdentity(row.operatorIdentity);
   return row as TrustSectionVersionView;
 }
 

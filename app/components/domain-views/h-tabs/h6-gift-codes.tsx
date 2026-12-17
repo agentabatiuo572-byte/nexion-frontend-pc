@@ -75,6 +75,7 @@ import {
   H6_STATE_META,
   MaskedGiftCode,
   MiddleIdText,
+  batchActorLines,
   batchHasGeneratedCodes,
   formatBatchActors,
   formatBatchRewards,
@@ -1209,6 +1210,8 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
                       (batchData?.items ?? []).map((batch) => {
                         const reward = formatBatchRewards(batch);
                         const actorsText = formatBatchActors(batch);
+                        const hasActorIdentity = Boolean(batch.makerIdentity || batch.checkerIdentity);
+                        const actorLines = hasActorIdentity ? batchActorLines(batch) : null;
                         return (
                           <Tr
                             key={batch.batchId}
@@ -1221,9 +1224,16 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
                                 full
                                 main={<span className="h6-main-strong">{batch.batchId}</span>}
                                 sub={
-                                  <span className="h6-sub-ellipsis" title={actorsText} aria-label={actorsText}>
-                                    {actorsText}
-                                  </span>
+                                  actorLines ? (
+                                    <span className="h6-actors-wrap" title={actorsText} aria-label={actorsText}>
+                                      <span>{actorLines[0]}</span>
+                                      <span>{actorLines[1]}</span>
+                                    </span>
+                                  ) : (
+                                    <span className="h6-sub-ellipsis rd-cell-clip" title={actorsText} aria-label={actorsText}>
+                                      {actorsText}
+                                    </span>
+                                  )
                                 }
                                 title={`${batch.batchId} · ${actorsText}`}
                               />

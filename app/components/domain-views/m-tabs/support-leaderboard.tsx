@@ -1,5 +1,6 @@
 "use client";
 
+import type { AdminIdentity } from "@/lib/admin/admin-identity";
 import { nexGridBrandText } from "@/lib/admin/brand-copy";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -13,6 +14,7 @@ export type SupportBoardCount = { value: string | null; coverage: SupportBoardCo
 export type SupportBoardAmount = SupportBoardCount & { currency: string; periodLabel: string; sourceVersion: string };
 export type SupportBoardQualification = "ACTIVE" | "DISABLED" | "REMOVED" | "HANDOVER_REQUIRED" | "UNKNOWN";
 export type SupportBoardRow = {
+  nameIdentity?: AdminIdentity | null;
   id: string; name: string; account?: string; groupName: string; avatarUrl?: string;
   /** Published with every row by the backend; only the preview fixture leaves it out. */
   qualification?: SupportBoardQualification;

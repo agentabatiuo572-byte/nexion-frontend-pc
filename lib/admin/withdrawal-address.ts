@@ -1,3 +1,4 @@
+import type { AdminIdentity } from "./admin-identity.ts";
 import type { CustomerPhoneFields } from "./customer-phone.ts";
 
 export type WithdrawalAddressInput =
@@ -29,6 +30,7 @@ export interface WithdrawalAddressUser extends CustomerPhoneFields {
   avatarRef: string | null;
   supportAdvisorName: string | null;
   supportAdvisorAccount: string | null;
+  supportAdvisorIdentity?: AdminIdentity | null;
   relations: WithdrawalAddressRelation[];
   withdrawalCount: number;
   paidWithdrawalCount: number;

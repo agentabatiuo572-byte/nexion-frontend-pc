@@ -8,7 +8,7 @@ import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Ban, ReceiptText } from "lucide-react";
 import {
-  BlockState, Cell, Drawer, Explain, Fact, Facts, Fold, KeyValues, Pager, Panel, StatusTag, Table, TableMessage, Td, Th, Tr,
+  AdminIdentityInline, adminIdentityFullText, BlockState, Cell, Drawer, Explain, Fact, Facts, Fold, KeyValues, Pager, Panel, StatusTag, Table, TableMessage, Td, Th, Tr,
   type DrawerNav, type StateTone, ListTime,
 } from "@/app/components/rd";
 import type { LucideIcon } from "lucide-react";
@@ -37,9 +37,11 @@ const MODE: Record<string, string> = { MANUAL: "人工结算", AUTOMATIC: "自�
 export const f3ModeText = (mode: string | null) => mode === null ? null : MODE[mode] ?? "方式没认出";
 
 /** 发起人、批准人、审批单：自动结算本来就没有，人工结算没记下的写「没有记下」。 */
-function people(mode: string | null, proposer: string | null, approver: string | null) {
+function people(row: F3Settlement | F3BlockedSettlementAttempt) {
+  const { settlementMode: mode, proposerName: proposer, approverName: approver, proposerIdentity, approverIdentity } = row;
   const auto = mode === "AUTOMATIC";
   return {
+    proposerIdentity, approverIdentity,
     proposer: proposer ?? (auto ? "系统按周期结算" : NONE),
     approver: approver ?? (auto ? "不用批准" : NONE),
   };
@@ -63,7 +65,7 @@ export function F3SettlementDrawer({ row, state, nav, onClose }: {
   if (!row || !state) return <Drawer open={false} onClose={onClose} title="这一期结算">{null}</Drawer>;
   const reviewed = [row.residualTrackARaw, row.residualTrackBRaw, row.residualAmountUsdt, row.residualPolicy, row.settlementMode, row.proposerName, row.approverName, row.a2OperationId]
     .some((value) => value !== null);
-  const who = people(row.settlementMode, row.proposerName, row.approverName);
+  const who = people(row);
   const amount = (raw: string | null | undefined, legacy: number) => raw === undefined ? `${legacy.toLocaleString("en-US")} USDT` : money(raw) ?? "—";
   const residualKnown = row.residualAmountUsdt !== null;
   const capped = [row.platformReductionPct, row.platformUsedUsdt, row.platformCapUsdt].some((value) => value !== null);
@@ -109,8 +111,8 @@ export function F3SettlementDrawer({ row, state, nav, onClose }: {
             <Panel plain headingLevel={3} title="谁经手">
               <Facts>
                 <Fact k="结算方式">{f3ModeText(row.settlementMode) ?? NONE}</Fact>
-                <Fact k="发起人">{who.proposer}</Fact>
-                <Fact k="批准人">{who.approver}</Fact>
+                <Fact k="发起人"><AdminIdentityInline identity={who.proposerIdentity} fallback={who.proposer} /></Fact>
+                <Fact k="批准人"><AdminIdentityInline identity={who.approverIdentity} fallback={who.approver} /></Fact>
                 <Fact k="审批单"><TicketLink id={row.a2OperationId} mode={row.settlementMode} /></Fact>
               </Facts>
             </Panel>
@@ -159,14 +161,21 @@ export function F3BlockedAttempts({ attempts }: { attempts: F3BlockedSettlementA
       </tr></thead>
       <tbody>
         {pager.pageRows.map((row, i) => {
-          const who = people(row.settlementMode, row.proposerName, row.approverName);
+          const who = people(row);
           const mode = f3ModeText(row.settlementMode);
           return (
             <Tr key={`${row.settlementNo}:${row.blockedAt}:${pager.startIndex + i}`} selected={row === current} onOpen={() => setCurrent(row)}>
               <Td><Cell num main={<ListTime value={row.blockedAt} />} /></Td>
               <Td><Cell main={<span data-mono>{row.user ?? "—"}</span>} sub={`结算日 ${row.settlementDate ?? "—"}`} /></Td>
               <Td grow><Cell main={reasonShort(row.reason)} title={reasonText(row.reason)} /></Td>
-              <Td><Cell main={mode ?? NONE} sub={row.settlementMode === "MANUAL" ? `批准人 ${who.approver}` : undefined} /></Td>
+              <Td><Cell main={mode ?? NONE}
+                full={row.settlementMode === "MANUAL" && Boolean(who.approverIdentity && !who.approverIdentity.alias)}
+                title={row.settlementMode === "MANUAL" && who.approverIdentity ? `批准人 ${adminIdentityFullText(who.approverIdentity, who.approver)}` : undefined}
+                sub={row.settlementMode === "MANUAL"
+                  ? who.approverIdentity
+                    ? <span className="f3-approver-sub"><span>批准人</span><AdminIdentityInline identity={who.approverIdentity} fallback={who.approver} clip wrap={false} showTitle={false} /></span>
+                    : `批准人 ${who.approver}`
+                  : undefined} /></Td>
             </Tr>
           );
         })}
@@ -177,7 +186,7 @@ export function F3BlockedAttempts({ attempts }: { attempts: F3BlockedSettlementA
       onPage={pager.setPage} onPageSize={pager.setPageSize} note={attempts.length >= 100 ? "只列最近 100 次" : undefined} />}
     <p className="f3-dates-note">时间为{businessZone().label}</p>
   </>;
-  const who = current ? people(current.settlementMode, current.proposerName, current.approverName) : null;
+  const who = current ? people(current) : null;
   return (
     <>
       <Fold title="被拦下的结算" icon={Ban} tone="role-other" summary={summary}
@@ -195,8 +204,8 @@ export function F3BlockedAttempts({ attempts }: { attempts: F3BlockedSettlementA
               <Fact k="时间">{formatBusinessTimeCompact(current.blockedAt, "—")}（{businessZone().label}）</Fact>
               <Fact k="为什么被拦下" tone="warn">{reasonText(current.reason)}</Fact>
               <Fact k="结算方式">{f3ModeText(current.settlementMode) ?? NONE}</Fact>
-              <Fact k="发起人">{who.proposer}</Fact>
-              <Fact k="批准人">{who.approver}</Fact>
+              <Fact k="发起人"><AdminIdentityInline identity={who.proposerIdentity} fallback={who.proposer} /></Fact>
+              <Fact k="批准人"><AdminIdentityInline identity={who.approverIdentity} fallback={who.approver} /></Fact>
               <Fact k="审批单"><TicketLink id={current.a2OperationId} mode={current.settlementMode} /></Fact>
             </Facts>
             <Fold inset title="技术信息" summary="结算号、审批单号和原因代码">

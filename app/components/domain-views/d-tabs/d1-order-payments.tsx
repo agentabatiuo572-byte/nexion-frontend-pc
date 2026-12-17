@@ -9,7 +9,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Coins, CreditCard, ReceiptText, RefreshCw } from "lucide-react";
 import {
-  BlockState, Button, Cell, Change, ConfigList, ConfigRow, Decision, Drawer, Fact, Facts, FilterBar, FilterField, Fold, IrreversibleTag, JudgmentPoints, KeyValues,
+  AdminIdentityInline, BlockState, Button, Cell, Change, ConfigList, ConfigRow, Decision, Drawer, Fact, Facts, FilterBar, FilterField, Fold, IrreversibleTag, JudgmentPoints, KeyValues,
   Notice, Pager, Panel, RecordList, Select, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, ListTime,
 } from "@/app/components/rd";
 import type { StateTone } from "@/app/components/rd";
@@ -369,7 +369,7 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
                   return <Tr key={row.intentNo} selected={row.intentNo === selected} onOpen={() => setSelected(row.intentNo)}>
                     <Td sticky="start" className="d1-col-id"><Cell mono full title={row.intentNo} main={<MidId value={row.intentNo} />} sub={<ListTime value={row.createdAt} />} /></Td>
                     <Td><D1UserCell row={row} href={userHref(row)} /></Td>
-                    {advisor && <Td className="d1-col-advisor"><D1AdvisorCell name={row.supportAdvisorName} account={row.supportAdvisorAccount} /></Td>}
+                    {advisor && <Td className="d1-col-advisor"><D1AdvisorCell name={row.supportAdvisorName} account={row.supportAdvisorAccount} identity={row.supportAdvisorIdentity} /></Td>}
                     <Td><Cell main={kindText[row.kind] ?? "待确认"} sub={methodText[row.paymentMethod]} /></Td>
                     <Td align="right"><Cell num main={fixedCatAmount(row.totalUsdt, "flow")} sub={<>订单 {fixedCatAmount(row.subtotalUsdt, "flow")}</>} /></Td>
                     <Td className="d-judge"><Cell main={<StatusTag filled tone={shownStateTone(row)}>{shownStateText(row)}</StatusTag>} sub={rowPending ? "有操作结果未知" : purchaseWasDelivered(row) && row.status !== "DELIVERED" ? "业务已完成" : reason} title={reason} /></Td>
@@ -416,7 +416,8 @@ function keepIdentity(previous: PurchasePaymentRecord | null, next: PurchasePaym
       .filter(key => Object.hasOwn(previous, key))
       .map(key => [key, previous[key]]),
   );
-  return { ...identity, ...next };
+  const keepAdvisor = !Object.hasOwn(next, "supportAdvisorName") && !Object.hasOwn(next, "supportAdvisorAccount");
+  return { ...identity, ...(keepAdvisor ? { supportAdvisorIdentity: previous.supportAdvisorIdentity } : {}), ...next };
 }
 
 function PaymentDetail({ intentNo, owner, owns, ctx, reloadTick, pending, nav, onChanged, onClose }: { intentNo: string | null; owner: number; owns: () => boolean; ctx: DCtx; reloadTick: number; pending: boolean; nav: { hasPrev: boolean; hasNext: boolean; onPrev: () => void; onNext: () => void }; onChanged: () => void; onClose: () => void }) {
@@ -667,7 +668,7 @@ function PaymentDetail({ intentNo, owner, owns, ctx, reloadTick, pending, nav, o
             { key: "arrival", label: "对应原到账", value: <LongValue value={r.refundReceipt.arrivalTxid} kind="hash" label="原到账交易号" />, mono: true, sub: `日志序号 ${r.refundReceipt.arrivalLogIndex}` },
           ]),
           { key: "closed", label: `结案时间（${zoneLabel()}）`, value: time(r.refundReceipt.closedAt) },
-          { key: "admin", label: "结案管理员编号", value: r.refundReceipt.adminId, mono: true },
+          { key: "admin", label: r.refundReceipt.adminIdentity ? "结案管理员" : "结案管理员编号", value: <AdminIdentityInline identity={r.refundReceipt.adminIdentity} fallback={r.refundReceipt.adminId} />, mono: !r.refundReceipt.adminIdentity, sub: r.refundReceipt.adminIdentity ? `编号 ${r.refundReceipt.adminId}` : undefined },
           { key: "reason", label: "结案理由", value: r.refundReceipt.reason },
         ]} />
       </Fold>}

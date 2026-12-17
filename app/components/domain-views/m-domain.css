@@ -497,6 +497,7 @@
 .mdom .msg-role.advisor { color: var(--m-wait); background: var(--m-wait-soft); }
 .mdom .msg-role.user { color: var(--ink-3); background: var(--surface-2); }
 .mdom .msg-name { font-size: 13px; font-weight: 500; color: var(--ink-2); white-space: nowrap; }
+.mdom .msg-sender { margin-bottom: 2px; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }
 .mdom .msg-vlevel { font-size: 11.5px; font-weight: 500; color: var(--m-wait); background: var(--m-wait-soft); padding: 1px 5px; border-radius: 4px; white-space: nowrap; flex: none; }
 .mdom .msg-script { font-family: var(--m-mono); font-size: 11px; color: var(--m-wait); background: var(--m-wait-soft); padding: 1px 6px; border-radius: 5px; }
 .mdom .msg-bubble { position: relative; font-size: 14px; line-height: 1.5; padding: 8px 56px 8px 13px; border-radius: 14px; word-break: break-word; max-width: 100%; }
@@ -610,6 +611,13 @@
 .m4-page .m4-table th.m4-col-state { width: 88px; }
 .m4-page .m4-table th.m4-col-sort { width: 56px; }
 .m4-page .m4-table th.m4-col-upd { width: 136px; }
+@media (min-width: 1200px) {
+  .m4-page .m4-table td:has(.m4-upd-ver:not([data-no-alias])) > .rd-cell { max-width: 380px; }
+}
+.m4-page .m4-table .rd-cell-sub:has(> .m4-upd-ver[data-no-alias]) { overflow: visible; text-overflow: clip; }
+.m4-page .m4-upd-ver { display: flex; align-items: baseline; min-width: 0; max-width: 100%; }
+.m4-page .m4-upd-ver[data-no-alias] { max-width: none; }
+.m4-page .m4-upd-ver-prefix { flex: none; white-space: pre; }
 .m4-page .m4-table td[data-grow] { min-width: 160px; }
 .m4-page .m4-table td:not([data-grow]) { white-space: nowrap; }
 .m4-page .m4-row-actions { display: inline-flex; align-items: center; gap: var(--rd-space-1); white-space: nowrap; }
@@ -638,6 +646,7 @@
 .m4-fact-text { white-space: normal; overflow-wrap: anywhere; }
 .m4-confirm-note { margin: 0; font-size: var(--rd-text-aux); color: var(--rd-text-2); }
 .m4-form-id { font-family: var(--rd-font-mono); font-size: var(--rd-text-aux); color: var(--rd-text-3); }
+.m4-form-author { font-family: var(--rd-font); }
 
 /* 新建、编辑问答：左边按写的顺序填，右边跟着显示帮助中心里的样子 */
 .rd-modal.m4-faq-form { width: min(960px, calc(100vw - 48px)); container-type: inline-size; }
@@ -777,9 +786,11 @@
 }
 .m5-page .m5-agent { display: flex; align-items: center; gap: var(--rd-space-3); min-width: 0; }
 /* 客服格（ST-04）：名字和第二行放不下时省略，格子可聚焦看全文；第二行的登录账号不缩，列按它撑宽，身份和邮箱在它后面省略。 */
-.m5-page .m5-agent > .rd-cell { flex: 1 1 auto; }
+.m5-page .m5-agent > .rd-cell, .m5-page .m5-agent > .rd-aid-cell { flex: 1 1 auto; min-width: 0; }
 .m5-page .m5-agent .rd-cell-main { font-weight: var(--rd-weight-medium); }
 .m5-page .m5-agent .rd-cell-sub { display: flex; gap: var(--rd-space-1); }
+.m5-page .m5-agent .rd-cell-sub > .rd-aid-sub-account:not(.rd-aid-keep) { min-width: 0; }
+.m5-page .m5-agent .rd-cell-sub > .rd-aid-sub-account.rd-aid-keep { flex: none; }
 .m5-page .m5-agent-account { flex: none; }
 .m5-page .m5-agent .rd-cell-sub > [data-proof] { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .m5-page .m5-agent .rd-cell-sub > .m5-agent-account + [data-proof]::before { content: "· "; }

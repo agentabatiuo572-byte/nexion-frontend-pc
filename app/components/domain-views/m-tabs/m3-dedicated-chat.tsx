@@ -13,7 +13,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { defaultConsolePath, resolveVisibleDomains } from "@/lib/nav/console-nav";
 import { Bell, BellOff, BellRing, Check as CheckIcon, Clock3, Copy, Image as ImageIcon, Lock, Megaphone, Plus, Search, SendHorizontal, Square, TimerOff } from "lucide-react";
-import { ListTime, BlockState, Button, Cell, Check, Checkbox, Conclusion, Explain, Fact, Facts, Field, Fold, IconButton, Input, Modal as RdModal, MoreMenu, Notice, PageHeader, Pager, Panel, RecordList, Segments, Select, StatusTag, Textarea, type MoreMenuItem, type StateTone } from "@/app/components/rd";
+import { AdminIdentityInline, adminIdentityFullText, ListTime, BlockState, Button, Cell, Check, Checkbox, Conclusion, Explain, Fact, Facts, Field, Fold, IconButton, Input, Modal as RdModal, MoreMenu, Notice, PageHeader, Pager, Panel, RecordList, Segments, Select, StatusTag, Textarea, type MoreMenuItem, type StateTone } from "@/app/components/rd";
 import { rejectedTag, useVerifiedRelease, VerifiedReleaseButton } from "../verified-release";
 import { RETRY_REJECTED_TEXT } from "@/lib/admin/retry-rejected";
 import { mRecoveryView } from "@/lib/admin/m-recovery-copy";
@@ -86,12 +86,34 @@ const sessionEndCommands = createPendingMutationStore<SessionEndRecord>({ storag
  * 单行省略的字在能聚焦的控件旁边（会话行整行的点击区、「看全部」）：键盘聚焦这个控件、字确实被省略时，弹出全文气泡（ST-04，同 rd Cell 的做法）。
  * 鼠标悬停看控件的 title。按 Esc 关掉气泡，焦点留在控件上（同共用问号气泡，I07）。
  */
-function FocusFullText({ text, clipped, children }: { text?: string; clipped: (trigger: HTMLElement) => Element | null | undefined; children: ReactElement }) {
-  const [open, setOpen] = useState(false);
-  if (!text) return children;
-  return <Tooltip.Provider><Tooltip.Root open={open} onOpenChange={next => { if (!next) setOpen(false); }}>
-    <Tooltip.Trigger asChild onFocus={event => { const target = clipped(event.currentTarget); setOpen(event.currentTarget.matches(":focus-visible") && !!target && target.scrollWidth > target.clientWidth + 1); }} onBlur={() => setOpen(false)}>{children}</Tooltip.Trigger>
-    <Tooltip.Portal><Tooltip.Content className="rd-tip" side="bottom" align="start" sideOffset={4}>{text}</Tooltip.Content></Tooltip.Portal>
+function isElementClipped(target: Element | null | undefined): boolean {
+  if (!target) return false;
+  return [target, ...target.querySelectorAll(".rd-cell-clip, .rd-aid-head, .rd-aid-tail, .rd-aid-alias, .rd-aid-account")].some((node) =>
+    node.scrollWidth > node.clientWidth + 1
+    || getComputedStyle(node).webkitLineClamp !== "none" && node.scrollHeight > node.clientHeight + 1
+  );
+}
+function FocusFullText({ text, clipped, parts, children }: {
+  text?: string;
+  clipped?: (trigger: HTMLElement) => Element | null | undefined;
+  parts?: (trigger: HTMLElement) => Array<{ text?: string; target: Element | null | undefined }>;
+  children: ReactElement;
+}) {
+  const [shown, setShown] = useState<string | null>(null);
+  if (!text && !parts) return children;
+  return <Tooltip.Provider><Tooltip.Root open={shown !== null} onOpenChange={next => { if (!next) setShown(null); }}>
+    <Tooltip.Trigger asChild onFocus={event => {
+      if (!event.currentTarget.matches(":focus-visible")) { setShown(null); return; }
+      if (parts) {
+        const lines = parts(event.currentTarget)
+          .filter(item => item.text && isElementClipped(item.target))
+          .map(item => item.text!);
+        setShown(lines.length > 0 ? lines.join("\n") : null);
+        return;
+      }
+      setShown(text && isElementClipped(clipped?.(event.currentTarget)) ? text : null);
+    }} onBlur={() => setShown(null)}>{children}</Tooltip.Trigger>
+    <Tooltip.Portal><Tooltip.Content className="rd-tip rd-cell-tip" side="bottom" align="start" sideOffset={4}>{shown}</Tooltip.Content></Tooltip.Portal>
   </Tooltip.Root></Tooltip.Provider>;
 }
 
@@ -217,12 +239,12 @@ function SupportMessage({message,previous,customerId,customerAvatarRef,customerN
   // System notices are not anyone's speech: a centred strip without bubble, avatar or receipt (M-11).
   // 系统消息是会话记录里的内容（后端写入），和聊天气泡一样是数据，不是页面的说明。
   if(message.sourceSenderType==="SYSTEM")return <div className="m3s-system" role="note" data-user-content=""><span>{(message).text}</span>{message.ts>0&&<ListTime value={message.ts}/>}</div>;
-  if(message.sourceSenderType==="INTERNAL")return <div className="m3s-internal" role="note"><span className="m3s-internal-label">内部备注 · {message.agentName&&message.agentName!=="系统"?message.agentName:"客服"}{message.ts>0&&<> · <ListTime value={message.ts}/></>}</span><span className="rd-pre">{(message).text}</span></div>;
+  if(message.sourceSenderType==="INTERNAL")return <div className="m3s-internal" role="note"><span className="m3s-internal-label">内部备注 · <AdminIdentityInline identity={message.senderIdentity} fallback={message.agentName&&message.agentName!=="系统"?message.agentName:"客服"} />{message.ts>0&&<> · <ListTime value={message.ts}/></>}</span><span className="rd-pre">{(message).text}</span></div>;
   const mine=message.sender==="agent";
   return <div className="m3s-msg" data-side={mine?"agent":"customer"} data-new={newlyArrived?"":undefined}>
     {grouped?<span className="m3s-msg-gap"/>:<SupportAvatar name={name} path={path} version={message.senderAvatar?.version} size={32}/>}
     <div className="m3s-msg-copy">
-      {!grouped&&<span className="m3s-msg-author">{name}{mine&&message.senderRole&&<span className="m3s-role" data-tone={message.senderRole==="ADVISOR"?"role-2":message.senderRole==="SUPERVISOR"?"role-3":"role-4"}>{SUPPORT_SESSION_ROLE_LABEL[message.senderRole]}</span>}{message.origin==="WELCOME"&&<span className="m3s-role" data-tone="neutral" title="注册后系统自动发送，不是客服手动输入">自动欢迎语</span>}{!ownerlessWelcome&&message.authorConfidence!=="VERIFIED"?" · 作者身份未确认":""}{message.ts>0&&<> · <ListTime value={message.ts}/></>}</span>}
+      {!grouped&&<span className="m3s-msg-author">{mine?<AdminIdentityInline identity={message.senderIdentity} fallback={name} />:name}{mine&&message.senderRole&&<span className="m3s-role" data-tone={message.senderRole==="ADVISOR"?"role-2":message.senderRole==="SUPERVISOR"?"role-3":"role-4"}>{SUPPORT_SESSION_ROLE_LABEL[message.senderRole]}</span>}{message.origin==="WELCOME"&&<span className="m3s-role" data-tone="neutral" title="注册后系统自动发送，不是客服手动输入">自动欢迎语</span>}{!ownerlessWelcome&&message.authorConfidence!=="VERIFIED"?" · 作者身份未确认":""}{message.ts>0&&<> · <ListTime value={message.ts}/></>}</span>}
       <div className="m3s-bubble" data-user-content="">
         {message.kind==="IMAGE"?message.attachmentId?<PrivateImage id={message.attachmentId} onRevoked={onRevoked}/>:"图片暂不可用":<span style={{whiteSpace:"pre-wrap"}}>{(message).text}</span>}
         {imageCaption&&imageCaption!=="[图片]"&&<div className="m3s-caption">{message.text}</div>}
@@ -521,7 +543,8 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
   const hasOwn = visible.some((convo) => convo.ownerAdminId === adminId);
   const reviewing = canReviewAll && (scopeView ?? (hasOwn && listTab !== "unassigned" ? "mine" : "team")) === "team";
   const scoped = useMemo(() => !canReviewAll ? visible : reviewing ? visible.filter((convo) => convo.ownerAdminId !== adminId && (!agentFilter || convo.ownerAdminId === agentFilter)) : visible.filter((convo) => convo.ownerAdminId === adminId), [visible, canReviewAll, reviewing, agentFilter, adminId]);
-  const teamAgents = useMemo(() => [...new Map(visible.filter((convo) => convo.ownerAdminId && convo.ownerAdminId !== adminId).map((convo) => [convo.ownerAdminId!, convo.owner])).entries()], [visible, adminId]);
+  const teamAgents = useMemo(() => Array.from(new Map(visible.filter((convo) => convo.ownerAdminId && convo.ownerAdminId !== adminId)
+    .map((convo) => [convo.ownerAdminId!, convo])), ([id, convo]) => [id, convo.owner, convo.ownerAgentIdentity] as const), [visible, adminId]);
   const customerRows = customerConversations(scoped);
   // 「我接待中」 needs the inbox holder field (B15); hidden while the backend does not send it.
   const holderKnown = customerRows.some(row => row.holder !== undefined);
@@ -872,13 +895,15 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
   const threadNotice = (state: ConversationWriteState) => {
     const reassigned = Boolean(state.threadOwnerAgentId && state.currentAssignmentAgentId && state.threadOwnerAgentId !== state.currentAssignmentAgentId);
     const otherNo = state.writableConversationNo && state.writableConversationNo !== selected?.id ? state.writableConversationNo : null;
+    const threadOwner = (fallback: string) => <AdminIdentityInline identity={state.threadOwnerAgentIdentity} fallback={state.threadOwnerAgentName ?? fallback} />;
+    const currentOwner = <AdminIdentityInline identity={state.currentAssignmentAgentIdentity} fallback={state.currentAssignmentAgentName ?? "其他客服"} />;
     // BUG-424：客户现在归本人时给下一步；按钮写的去向跟着后端给的当前会话走（有就打开，没有就首次联系）。
     if (canContinueConversation) return <Notice tone="neutral" action={<>
       {!state.writableConversationNo && <Explain label="点了会怎样" content="进入首次联系，发出第一条消息后开始对话。" />}
       <Button size="sm" variant="primary" loading={actionChecking} loadingText="正在核对…" onClick={() => void continueClosed()}>{state.writableConversationNo ? "打开当前会话" : "发起会话"}</Button>
-    </>}>{reassigned ? `旧会话发不出：客户已从${state.threadOwnerAgentName ?? "原客服"}改分给你。` : "这是旧会话，这里发不出。"}</Notice>;
-    const text = reassigned ? `这条会话原属${state.threadOwnerAgentName ?? "其他客服"}，客户已改分给${state.currentAssignmentAgentName ?? "其他客服"}，这里不能再回复。`
-      : state.currentAssignmentAgentId ? `这是旧会话，客户现在归${state.currentAssignmentAgentName ?? "其他客服"}，这里不能再回复。`
+    </>}>{reassigned ? <>旧会话发不出：客户已从{threadOwner("原客服")}改分给你。</> : "这是旧会话，这里发不出。"}</Notice>;
+    const text = reassigned ? <>这条会话原属{threadOwner("其他客服")}，客户已改分给{currentOwner}，这里不能再回复。</>
+      : state.currentAssignmentAgentId ? <>这是旧会话，客户现在归{currentOwner}，这里不能再回复。</>
       : otherNo ? "这是旧会话，客户现在的会话是另一条，这里不能再回复。"
       : "读不到这条会话现在归谁，暂时不能回复。";
     return <Notice tone="neutral" action={!reassigned && !otherNo && !state.currentAssignmentAgentId ? <Button size="sm" onClick={() => void ctx.refreshConversations()}>刷新会话</Button> : undefined}>{text}</Notice>;
@@ -1755,7 +1780,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
         ...(currentReplyTarget && (intent === "SERVICE" || includeCurrentReply) ? [currentReplyTarget] : []),
         ...closedReplyTargets,
       ];
-      const message: SessionMsg = { ts: Date.now(), sender: "agent", agentName: session?.operator || session?.username || selected.owner, text: body, kind, attachmentId, skuId:kind==="SKU"&&contentChoice?.kind==="SKU"?contentChoice.skuId:undefined, linkTarget:kind==="LINK"&&contentChoice?.kind==="LINK"?contentChoice.linkTarget:undefined, intent, clientMessageId: crypto.randomUUID(), replyTargets: replyTargets.length ? replyTargets : undefined };
+      const message: SessionMsg = { ts: Date.now(), sender: "agent", agentName: session?.operator || session?.username || selected.owner, senderIdentity: session?.operatorIdentity, text: body, kind, attachmentId, skuId:kind==="SKU"&&contentChoice?.kind==="SKU"?contentChoice.skuId:undefined, linkTarget:kind==="LINK"&&contentChoice?.kind==="LINK"?contentChoice.linkTarget:undefined, intent, clientMessageId: crypto.randomUUID(), replyTargets: replyTargets.length ? replyTargets : undefined };
       return { conversationId: selected.id, customerId: customerIdOf(selected), key: newKey(), body, draftSlot: targetKey, draftDetached: kind !== "IMAGE", originalDraft: kind !== "IMAGE" && draft !== body ? draft : undefined, intent, kind, attachmentId, message, expectedAssignmentId: currentProfileDetail!.assignmentId!, expectedStatus: currentStatus, expectedVersion: currentVersion, ...(chosenStrongReminder && { strongReminder: true as const }) };
     })();
     const slot = retry ? activeEntry!.row.fingerprint : replySlot(adminId, customerIdOf(selected));
@@ -2338,7 +2363,8 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
   const lateCount = waitingRows.filter(row => late(row)).length;
   const oldestWaiting = waitingRows[0];
   // 结论只说当前筛选的范围；另一范围要处理的事单独写一句，主管的待分配不管停在哪个范围都要看到。
-  const filterName = reviewing && agentFilter ? teamAgents.find(([id]) => id === agentFilter)?.[1] : undefined;
+  const filterAgent = reviewing && agentFilter ? teamAgents.find(([id]) => id === agentFilter) : undefined;
+  const filterName = filterAgent?.[1];
   const unassignedCount = canReviewAll ? customerConversations(visible.filter(row => !row.robot && row.ownerAdminId !== adminId)).filter(row => tabMatch(row, "unassigned", adminId)).length : 0;
   const otherScopeWaiting = canReviewAll ? customerConversations(visible.filter(row => !row.robot && (filterName ? row.ownerAdminId !== agentFilter : reviewing ? row.ownerAdminId === adminId : row.ownerAdminId !== adminId))).filter(row => tabMatch(row, "pending", adminId)).length : 0;
   const otherScopeName = filterName ? "其他范围" : reviewing ? "我的客户" : (scopeMode === "ALL" ? "其他客户" : "组内其他客户");
@@ -2475,7 +2501,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
   const frontTabs = tabItems.slice(0, 2), moreTabs = tabItems.slice(2);
   const moreOn = moreTabs.some(item => item.value === listTab);
   const openElsewhere = Boolean(selected?.customerId) && conversationsAvailable && !filtered.some(row => row.customerId === selected?.customerId);
-  const teamWord = filterName ? `${filterName}的客户` : scopeMode === "ALL" ? "其他客户" : "组内其他客户";
+  const teamWord = filterAgent ? <><AdminIdentityInline identity={filterAgent[2]} fallback={filterAgent[1]} />的客户</> : scopeMode === "ALL" ? "其他客户" : "组内其他客户";
   const scopeWord = reviewing ? teamWord : "你的客户";
   const chatMenu: MoreMenuItem[] = [
     ...(profileCustomerId && !selectedUnbound ? [{ key: "profile", label: "在本页展开资料", onSelect: () => setProfileOpen(value => value + 1) }] : []),
@@ -2520,7 +2546,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
           : waitingRows.length
             ? <Conclusion state={lateCount ? "warn" : "neutral"} icon={Clock3} hint={waitingHint || undefined} explain={countExplain}
                 action={oldestWaiting && oldestWaiting.customerId !== selected?.customerId ? <Button size="sm" onClick={() => { if (listTab !== "pending") changeTab("pending"); select(oldestWaiting.id); }}>{reviewing ? "查看等得最久的" : "回复等得最久的"}</Button> : undefined}>
-                {reviewing ? `${teamWord}中有 ${waitingRows.length} 位待回复` : "有客户等你回复"}{lateCount ? `，${lateCount} 位已超时` : ""}{oldestWaiting?.pendingReplySince != null ? `，最久等了 ${waitText(timeoutNow - oldestWaiting.pendingReplySince)}` : ""}
+                {reviewing ? <>{teamWord}中有 {waitingRows.length} 位待回复</> : "有客户等你回复"}{lateCount ? `，${lateCount} 位已超时` : ""}{oldestWaiting?.pendingReplySince != null ? `，最久等了 ${waitText(timeoutNow - oldestWaiting.pendingReplySince)}` : ""}
               </Conclusion>
             : <Conclusion state={waitingHint ? "neutral" : "ok"} hint={waitingHint || undefined} explain={countExplain}
                 action={unassignedCount && !(reviewing && !agentFilter && listTab === "unassigned") ? <Button size="sm" onClick={() => { changeScope("team"); changeTab("unassigned"); }}>查看待分配</Button> : undefined}>
@@ -2539,7 +2565,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
           </div>
           <div className="m3s-filters">
             {canReviewAll && <Select aria-label="收件箱范围" value={!reviewing ? "mine" : agentFilter ? `agent:${agentFilter}` : "team"} onChange={value => { if (value === "mine") { changeScope("mine"); if (listTab === "unassigned") changeTab("pending"); } else changeScope("team", value === "team" ? 0 : Number(value.slice(6))); }}
-              groups={[{ label: "范围", options: [{ value: "mine", label: "我的客户" }, { value: "team", label: (scopeMode === "ALL" ? "其他客户" : "组内其他客户") }] }, ...(teamAgents.length > 0 ? [{ label: "按专属客服看", options: teamAgents.map(([id, name]) => ({ value: `agent:${id}`, label: name })) }] : [])]} />}
+              groups={[{ label: "范围", options: [{ value: "mine", label: "我的客户" }, { value: "team", label: (scopeMode === "ALL" ? "其他客户" : "组内其他客户") }] }, ...(teamAgents.length > 0 ? [{ label: "按专属客服看", options: teamAgents.map(([id, name, nameIdentity]) => ({ value: `agent:${id}`, label: adminIdentityFullText(nameIdentity, name) })) }] : [])]} />}
             <Input data-search value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索客户、会话" aria-label="搜索客户或会话编号" />
           </div>
           <div className="m3s-tabs">
@@ -2572,16 +2598,37 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
             const timeoutLabel = late(convo);
             const tagTone: StateTone = timeoutLabel ? "warn" : knownReplyState === false ? "done" : "neutral";
             const name = rowName(convo);
-            const holdText = convo.holder ? convo.holder.adminId === adminId ? `你在接待${convo.ownerAdminId !== adminId ? ` · 专属客服 ${ownerLabel(convo.owner)}` : ""}` : convo.holder.role !== "ADVISOR" ? `${convo.holder.role === "ADMIN" ? "超级管理员" : "主管"}接待中 · ${convo.holder.name}` : "" : "";
+            const ownerIdentity = convo.owner !== "Unassigned" ? convo.ownerAgentIdentity : undefined;
+            const ownerTitle = adminIdentityFullText(ownerIdentity, ownerLabel(convo.owner));
+            const rowIdentityNode = (id: typeof ownerIdentity, fallback: string) => id
+              ? <AdminIdentityInline identity={id} fallback={fallback} clip={Boolean(id.alias)} wrap={!id.alias} showTitle={false} />
+              : fallback;
+            const holdText = convo.holder ? convo.holder.adminId === adminId ? `你在接待${convo.ownerAdminId !== adminId ? ` · 专属客服 ${ownerTitle}` : ""}` : convo.holder.role !== "ADVISOR" ? `${convo.holder.role === "ADMIN" ? "超级管理员" : "主管"}接待中 · ${adminIdentityFullText(convo.holder.nameIdentity, convo.holder.name)}` : "" : "";
+            const holdNode = convo.holder
+              ? convo.holder.adminId === adminId
+                ? convo.ownerAdminId !== adminId
+                  ? <><span className="m3s-row-owner-prefix">你在接待 · 专属客服 </span>{rowIdentityNode(ownerIdentity, ownerLabel(convo.owner))}</>
+                  : "你在接待"
+                : convo.holder.role !== "ADVISOR"
+                  ? <><span className="m3s-row-owner-prefix">{`${convo.holder.role === "ADMIN" ? "超级管理员" : "主管"}接待中 · `}</span>{rowIdentityNode(convo.holder.nameIdentity, convo.holder.name)}</>
+                  : null
+              : null;
+            const statusPrefix = `${convo.archived ? "已归档" : conversationStateLabel(convo.status)} · `;
             const origin = convo.origin ? `${{ user: "客户发起", advisor: "客服主动联系", support: "客服主动联系" }[convo.origin]} · ` : "";
             // 消息预览是客户发来的原文：单行省略，整行悬停的 title 第一行、键盘聚焦时的气泡都给全文（ST-04）。
             const fullPreview = kind === "IMAGE" || kind === "SKU" || kind === "LINK" ? undefined : message?.text || convo.lastPreview
               || (texts.scope === previewScope && texts.values.get(convo.id + ":" + convo.version)) || undefined;
             const previewId = `m3s-preview-${convo.id}`;
+            const holdWithOwner = holdText
+              ? (convo.holder?.adminId === adminId && convo.ownerAdminId !== adminId ? holdText : `${holdText} · 当前专属客服：${ownerTitle}`)
+              : `当前专属客服：${ownerTitle}`;
             return <div key={convo.id} className="m3s-row-wrap">
               {archiveMode && <label className="m3s-row-check" title={archiveMemberBlock(archiveMembers(convo)) ?? `选择会话 ${convo.id}`}><Checkbox aria-label={`选择会话 ${convo.id}`} checked={archiveIds.has(convo.id)} disabled={!archiveIds.has(convo.id) && !canSelectArchive(convo)} onChange={e => setArchiveIds(old => { const next = new Set(old); if (e.target.checked) next.add(convo.id); else next.delete(convo.id); return next; })} /></label>}
               <div className="m3s-row" data-on={active ? "" : undefined}>
-                <FocusFullText text={fullPreview} clipped={button => button.parentElement?.querySelector(".m3s-row-preview")}><button type="button" className="m3s-row-hit" aria-label={`${name}，${timeoutLabel || replyLabel}`} aria-describedby={previewId} aria-current={active ? "true" : undefined} title={`${fullPreview ? `${fullPreview}\n` : ""}${origin}${replyLabel} · 当前专属客服：${ownerLabel(convo.owner)} · 会话 ${convo.id}`} onClick={() => select(convo.id)} /></FocusFullText>
+                <FocusFullText parts={button => [
+                  { text: fullPreview, target: button.parentElement?.querySelector(".m3s-row-preview") },
+                  { text: holdWithOwner, target: button.parentElement?.querySelector(".m3s-row-owner") },
+                ]}><button type="button" className="m3s-row-hit" aria-label={`${name}，${timeoutLabel || replyLabel}`} aria-describedby={previewId} aria-current={active ? "true" : undefined} title={`${fullPreview ? `${fullPreview}\n` : ""}${origin}${replyLabel} · ${holdWithOwner} · 会话 ${convo.id}`} onClick={() => select(convo.id)} /></FocusFullText>
                 <SupportAvatar name={userNicknameText(convo.customer || convo.profile?.nickname || "客户", convo.profile?.phone)} path={convo.customerAvatarRef ?? undefined} size={36} />
                 <span className="m3s-row-main">
                   <span className="m3s-row-top"><strong title={name}>{name}</strong><time title={`${messageDay(convo.lastTs)} ${messageTime(convo.lastTs)}（${zoneLabel}）`}>{agoText(convo.lastTs, timeoutNow)}</time></span>
@@ -2589,7 +2636,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
                   <span className="m3s-row-meta">
                     <StatusTag tone={tagTone} explain={STATE_HELP[timeoutLabel ? "late" : replyLabel]}>{timeoutLabel || replyLabel}</StatusTag>
                     {isRobotConversation(convo) && <RobotBadge />}
-                    {(holdText || !timeoutLabel) && <span className="m3s-row-owner" data-hold={holdText ? (convo.holder?.adminId === adminId ? "mine" : "other") : undefined} title={holdText || `${convo.archived ? "已归档" : conversationStateLabel(convo.status)} · ${ownerLabel(convo.owner)}`}>{holdText || `${convo.archived ? "已归档" : conversationStateLabel(convo.status)} · ${ownerLabel(convo.owner)}`}</span>}
+                    {(holdText || !timeoutLabel) && <span className="m3s-row-owner" data-hold={holdText ? (convo.holder?.adminId === adminId ? "mine" : "other") : undefined} title={holdText || `${statusPrefix}${ownerTitle}`}>{holdNode ?? <><span className="m3s-row-owner-prefix">{statusPrefix}</span>{rowIdentityNode(ownerIdentity, ownerLabel(convo.owner))}</>}</span>}
                     {convo.unread > 0 && <span className="m3s-unread" aria-label={`${convo.unread} 条未读`}>{convo.unread}<span className="sr-only"> 条未读</span></span>}
                   </span>
                 </span>
@@ -2606,7 +2653,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
           <SupportAvatar name={title} path={selected?.customerAvatarRef ?? undefined} size={36} />
           <div className="m3s-chat-id">
             <h2 title={title}>{title}</h2>
-            <div className="m3s-chat-sub">{selected ? <>当前专属客服：{ownerLabel(selected.owner)}{actsAsAdvisor && (hold?.state === "MINE" || heldByOther) ? "（你）" : ""} · {hold?.state === "MINE" ? <span className="m3s-hold" data-hold="mine">你正在接待{hold.autoEndAt && `，约 ${holdClock(hold.autoEndAt)} 自动结束`}{!actsAsAdvisor && <> <Explain label="接待是什么意思" content={`接待期间其他人不能给该客户发消息。${hold.endMinutes !== null ? `无人发言 ${hold.endMinutes} 分钟后自动结束。` : ""}`} /></>}</span> : heldByOther ? <span className="m3s-hold" data-hold="other">{holderRole} {hold.holder?.name} 接待中</span> : selected.status === "transferred" ? "已转出 · 只读" : selected.status === "open" ? selected.writeState?.canReply === false ? "旧会话 · 只读" : "当前会话" : "历史会话"}{presence?.online ? " · 客户在线" : ""}</> : requestedCustomerId ? hold?.state === "MINE" ? <span className="m3s-hold" data-hold="mine">你正在接待</span> : heldByOther ? <span className="m3s-hold" data-hold="other">{holderRole} {hold.holder?.name} 接待中</span> : "首次联系" : scopeLoading ? "正在加载…" : conversationsAvailable ? "选择客户查看会话" : "暂时读不到"}</div>
+            <div className="m3s-chat-sub">{selected ? <>当前专属客服：<AdminIdentityInline identity={selected.owner !== "Unassigned" ? selected.ownerAgentIdentity : undefined} fallback={ownerLabel(selected.owner)} />{actsAsAdvisor && (hold?.state === "MINE" || heldByOther) ? "（你）" : ""} · {hold?.state === "MINE" ? <span className="m3s-hold" data-hold="mine">你正在接待{hold.autoEndAt && `，约 ${holdClock(hold.autoEndAt)} 自动结束`}{!actsAsAdvisor && <> <Explain label="接待是什么意思" content={`接待期间其他人不能给该客户发消息。${hold.endMinutes !== null ? `无人发言 ${hold.endMinutes} 分钟后自动结束。` : ""}`} /></>}</span> : heldByOther ? <span className="m3s-hold" data-hold="other">{holderRole} <AdminIdentityInline identity={hold.holder?.nameIdentity} fallback={hold.holder?.name} /> 接待中</span> : selected.status === "transferred" ? "已转出 · 只读" : selected.status === "open" ? selected.writeState?.canReply === false ? "旧会话 · 只读" : "当前会话" : "历史会话"}{presence?.online ? " · 客户在线" : ""}</> : requestedCustomerId ? hold?.state === "MINE" ? <span className="m3s-hold" data-hold="mine">你正在接待</span> : heldByOther ? <span className="m3s-hold" data-hold="other">{holderRole} <AdminIdentityInline identity={hold.holder?.nameIdentity} fallback={hold.holder?.name} /> 接待中</span> : "首次联系" : scopeLoading ? "正在加载…" : conversationsAvailable ? "选择客户查看会话" : "暂时读不到"}</div>
           </div>
           <div className="m3s-chat-actions">
             {(selected || profileCustomerId) && <Button size="sm" className="m3s-profile-toggle" onClick={() => setScreen("profile")}>客户资料</Button>}
@@ -2719,10 +2766,10 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
             {(checkingOwner || presence?.typing) && <p className="m3s-aux" role="status">{checkingOwner ? "正在核对客户归属，核对完才能发送…" : "对方正在输入…"}</p>}
           </>}
           {composerMode === "unbound" && <div className="m3s-state">{canAssign ? <><span>该客户还没有专属客服，分配后由专属客服回复。</span><Button size="sm" variant="primary" disabledReason={noAdvisorToAssign ? "该客户所在组暂无可接待的专属客服。到「客服工作台 › 客服与分组」启用接待资格，或调整客户分组" : undefined} onClick={() => setAssignOpen(true)}>{assignLabel}</Button></> : "该客户还没有专属客服，等待主管分配后回复。"}</div>}
-          {composerMode === "review" && <div className="m3s-state">你以主管身份查看，不能回复。该客户由专属客服 {selected?.owner} 负责。</div>}
+          {composerMode === "review" && <div className="m3s-state">你以主管身份查看，不能回复。该客户由专属客服 <AdminIdentityInline identity={selected?.owner !== "Unassigned" ? selected?.ownerAgentIdentity : undefined} fallback={selected?.owner} /> 负责。</div>}
           {composerMode === "checking" && <div className="m3s-state" role="status">正在核对接待状态…</div>}
           {composerMode === "locked" && hold?.holder && <>
-            <Notice tone="warn"><Lock size={14} className="m3s-lock" aria-hidden />{holderRole} {hold.holder.name} 接待中，暂时不能回复{hold.autoEndAt && `，约 ${holdClock(hold.autoEndAt)} 可回复`} <Explain label="什么时候能回复" content={`对方结束会话${hold.endMinutes !== null ? `，或无人发言 ${hold.endMinutes} 分钟后` : ""}，你就可以继续回复。`} /></Notice>
+            <Notice tone="warn"><Lock size={14} className="m3s-lock" aria-hidden />{holderRole} <AdminIdentityInline identity={hold.holder.nameIdentity} fallback={hold.holder.name} /> 接待中，暂时不能回复{hold.autoEndAt && `，约 ${holdClock(hold.autoEndAt)} 可回复`} <Explain label="什么时候能回复" content={`对方结束会话${hold.endMinutes !== null ? `，或无人发言 ${hold.endMinutes} 分钟后` : ""}，你就可以继续回复。`} /></Notice>
             <div className="m3s-input"><Textarea aria-label="输入会话消息" value={draft} disabled readOnly /><Button variant="primary" disabled icon={<SendHorizontal size={16} />}>发送</Button></div>
             {draft.trim() && <p className="m3s-aux">草稿已保留，恢复后可以继续发送。</p>}
           </>}

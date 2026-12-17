@@ -1,3 +1,4 @@
+import { parseAdminIdentity, type AdminIdentity } from "./admin-identity";
 import { isAdminAuthFailure, resetAdminSession } from "@/lib/admin/auth-session";
 import { formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
 import { outcomeStaysUnknown } from "@/lib/admin/outcome-classification";
@@ -7,7 +8,7 @@ import { createPendingMutationStore, createPendingRecovery, type PendingMutation
 export type PlacementStatus = "ALL" | "ASSIGNED" | "UNASSIGNED";
 export type Placement = {
   ownerUserId: number; memberUserId: number; leg: "A" | "B" | null;
-  assignedBy: string | null; assignedAt: string | null; assignedAtIso?: string | null; assignmentSource: "AUTO" | "MANUAL" | null;
+  assignedBy: string | null; assignedByIdentity?: AdminIdentity | null; assignedAt: string | null; assignedAtIso?: string | null; assignmentSource: "AUTO" | "MANUAL" | null;
 };
 export type PlacementPage = {
   ownerUserId: number; status: PlacementStatus; page: number; pageSize: number; total: number; records: Placement[];
@@ -102,7 +103,7 @@ export async function readPlacements(ownerUserId: number, status: PlacementStatu
       || (row.assignedAtIso != null && (typeof row.assignedAtIso !== "string" || !/(?:Z|[+-]\d{2}:\d{2})$/.test(row.assignedAtIso) || !Number.isFinite(Date.parse(row.assignedAtIso))))
       || ![null, "AUTO", "MANUAL"].includes(row.assignmentSource)) throw invalid();
   }
-  return value;
+  return { ...value, records: value.records.map(row => ({ ...row, assignedByIdentity: parseAdminIdentity(row.assignedByIdentity) })) };
 }
 
 export async function assignPlacement(intent: PlacementIntent): Promise<PlacementIntent & {replayed: boolean}> {

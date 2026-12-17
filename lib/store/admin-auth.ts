@@ -8,6 +8,7 @@ import {
 } from "@/lib/admin/auth-lifecycle";
 import { claimPendingCommandOwner, clearPendingCommandRecords } from "@/lib/admin/pending-mutation-store";
 import type { AdminRole, EffectiveMenuNode } from "@/lib/nav/console-nav";
+import type { AdminIdentity } from "@/lib/admin/admin-identity";
 import type { SupportReadMode } from "@/lib/admin/session-role";
 import { adminShellSessionKey } from "@/lib/admin/shell-authorities";
 import { clearPageTabAccount, hidePageTabAccount, selectPageTabAccount } from "@/lib/nav/page-tab-record";
@@ -19,6 +20,8 @@ export interface AdminSession {
   adminId: number;
   username: string;
   operator: string;
+  alias?: string | null;
+  operatorIdentity?: AdminIdentity | null;
   role: AdminRole;
   roleCode?: string;
   authorities: string[];

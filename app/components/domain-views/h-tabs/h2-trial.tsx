@@ -11,14 +11,15 @@ import { APPROVAL_REPLAY_RELEASE, canReadOwnRecoveryProposal, currentRecoveryAct
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Ban, Coins, Copy, History, Lock, RefreshCw, Settings2, SlidersHorizontal, Ticket, TrendingUp, Users } from "lucide-react";
-import { KeepText, BlockState, Button, Cell, Change, Conclusion, ConfigList, ConfigRow, Decision, Drawer, Explain, Fact, Facts, Fold, IconButton, IrreversibleTag, JudgmentPoints, ListBand, Modal, Notice, PageHeader, Pager, Panel, RecordList, ReleaseModal, SectionNav, Stat, StatBand, StatusTag, Table, TableMessage, Td, Th, Tr, useSectionNav, type SectionNavItem, type StateTone } from "@/app/components/rd";
+import { AdminIdentityInline, KeepText, BlockState, Button, Cell, Change, Conclusion, ConfigList, ConfigRow, Decision, Drawer, Explain, Fact, Facts, Fold, IconButton, IrreversibleTag, JudgmentPoints, ListBand, Modal, Notice, PageHeader, Pager, Panel, RecordList, ReleaseModal, SectionNav, Stat, StatBand, StatusTag, Table, TableMessage, Td, Th, Tr, useSectionNav, type SectionNavItem, type StateTone } from "@/app/components/rd";
 import {
   createH2CommandKey,
   fetchH2TrialParamReceipt,
   fetchH2Trials,
+  type H2PendingApproval,
   isH2OutcomeUnknown,
   updateH2TrialBuyList,
   updateH2TrialParam,
@@ -73,13 +74,19 @@ type TrialSession = {
   expiresAt?: string;
   cancelledAt?: string;
   chargedAt?: string;
-  pendingApproval?: { action?: string | null; submittedBy?: string | null; submittedAt?: string | null } | null;
+  pendingApproval?: H2PendingApproval | null;
 };
 
 /** 列表格里只留「待审批」，动作、提交人和时间写在抽屉里（PG-43 每格最多两行）。动作名后面带的记录编号抽屉标题下已有，这里去掉，一行放得下。 */
-function trialApprovalMeta(approval: NonNullable<TrialSession["pendingApproval"]>, sid: string) {
+function trialApprovalMeta(approval: NonNullable<TrialSession["pendingApproval"]>, sid: string): ReactNode {
   const bare = sid.replace(/^trial-/, "");
-  return [approval.action?.split(" · ").filter((part) => !part.endsWith(bare)).join(" · "), approval.submittedBy, approval.submittedAt && formatBusinessTimeCompact(approval.submittedAt, "—")].filter(Boolean).join(" · ");
+  const action = approval.action?.split(" · ").filter((part) => !part.endsWith(bare)).join(" · ");
+  const who = approval.submittedByIdentity
+    ? <AdminIdentityInline identity={approval.submittedByIdentity} fallback={approval.submittedBy} />
+    : approval.submittedBy;
+  const at = approval.submittedAt && formatBusinessTimeCompact(approval.submittedAt, "—");
+  const parts = [action, who, at].filter((part): part is NonNullable<typeof part> => Boolean(part));
+  return parts.map((part, index) => <Fragment key={index}>{index > 0 ? " · " : null}{part}</Fragment>);
 }
 
 type TrialState = { key: string; label: string; tone: string };

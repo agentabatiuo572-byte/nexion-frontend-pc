@@ -7,7 +7,7 @@
 import { useState } from "react";
 import { ArrowRight, Cpu, History, ReceiptText, RotateCcw, Undo2, UserCog } from "lucide-react";
 import {
-  BlockState, Button, Cell, Change, Drawer, Fact, Facts, FilterBar, FilterField, Fold, Input, KeyValues, Panel, Select, StatusTag, Table, TableLoading,
+  AdminIdentityInline, adminIdentityFullText, BlockState, Button, Cell, Change, Drawer, Fact, Facts, FilterBar, FilterField, Fold, Input, KeyValues, Panel, Select, StatusTag, Table, TableLoading,
   TableMessage, Td, Th, Tr, ListTime,
 } from "@/app/components/rd";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
@@ -82,7 +82,13 @@ export function F1PromotionHistory({ ctx, rows, canPromote, onOverride }: { ctx:
                   <Td><Cell main={operatorNicknameText(record.nickname || "—")} sub={<span data-mono="">{userCode(record.userId)}</span>} title={record.nickname || undefined} /></Td>
                   <Td><span className="f1-change"><Cat kind="level" value={dash(record.fromCode)} /><ArrowRight size={13} aria-label="到" /><Cat kind="level" value={dash(record.toCode)} /></span></Td>
                   <Td><Cell main={record.isManual ? <StatusTag tone="progress" icon={UserCog}>人工</StatusTag> : <StatusTag tone="neutral" icon={Cpu}>自动</StatusTag>}
-                    sub={record.isManual ? dash(record.operator) : record.cohort ? `批次 ${record.cohort}` : undefined} /></Td>
+                    full={record.isManual && Boolean(record.operatorIdentity && !record.operatorIdentity.alias)}
+                    title={record.isManual && record.operatorIdentity ? adminIdentityFullText(record.operatorIdentity, dash(record.operator)) : undefined}
+                    sub={record.isManual
+                      ? record.operatorIdentity
+                        ? <AdminIdentityInline identity={record.operatorIdentity} fallback={dash(record.operator)} clip wrap={false} showTitle={false} />
+                        : dash(record.operator)
+                      : record.cohort ? `批次 ${record.cohort}` : undefined} /></Td>
                   <Td grow><Cell main={reasonText(record.reason)} title={TRIGGER_REASON[record.reason.trim()] ? undefined : record.reason || undefined} /></Td>
                   <Td><Cell main={<ListTime value={record.createdAt} />} num /></Td>
                 </Tr>
@@ -108,7 +114,7 @@ function PromotionDetail({ record }: { record: F1PromotionRecord }) {
       { key: "user", label: "用户", value: <>{operatorNicknameText(record.nickname || "—")} · <span data-mono="">{userCode(record.userId)}</span></> },
       { key: "change", label: "等级变化", value: `${dash(record.fromCode)} → ${dash(record.toCode)}` },
       { key: "way", label: "方式", value: record.isManual ? "人工调整" : "自动评估" },
-      { key: "operator", label: "操作者", value: dash(record.operator) },
+      { key: "operator", label: "操作者", value: <AdminIdentityInline identity={record.operatorIdentity} fallback={dash(record.operator)} /> },
       { key: "cohort", label: "用户批次", value: dash(record.cohort), explain: "这位用户最近使用的设备批次，不一定是这次晋升当时的批次。" },
       { key: "reason", label: "触发原因", value: reasonText(record.reason), explain: TRIGGER_REASON[record.reason.trim()] ? `系统记录的原因代码 ${record.reason.trim()}` : undefined },
       { key: "event", label: "触发事件", value: dash(record.triggerEventId), mono: !!record.triggerEventId },
@@ -303,7 +309,7 @@ function PayoutDetail({ record }: { record: F1RewardPayout }) {
     { key: "bill", label: "账单", value: dash(record.billId), mono: !!record.billId },
     { key: "event", label: "奖励记录", value: dash(record.commissionEventId), mono: !!record.commissionEventId, explain: "资金奖励对应的奖励记录；券、商品、自定义奖品没有。" },
     { key: "trigger", label: "触发事件", value: dash(record.triggerEventId), mono: !!record.triggerEventId },
-    { key: "operator", label: "操作者", value: dash(record.operator) },
+    { key: "operator", label: "操作者", value: <AdminIdentityInline identity={record.operatorIdentity} fallback={dash(record.operator)} /> },
     { key: "reason", label: "原因", value: dash(record.reason) },
     { key: "granted", label: `发放时间（${businessZone().label}）`, value: formatBusinessTimeCompact(record.grantedAt, "—") },
     { key: "reversed", label: `冲正时间（${businessZone().label}）`, value: formatBusinessTimeCompact(record.reversedAt, "—") },

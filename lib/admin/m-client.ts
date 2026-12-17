@@ -1,3 +1,4 @@
+import { parseAdminIdentity, type AdminIdentity } from "./admin-identity";
 import { parseCustomerPhoneFields, readMaskedCustomerPhone, type CustomerPhoneFields } from "./customer-phone";
 import { displayAdminReadError, formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
 import { explicitRejectionCode } from "@/lib/admin/explicit-rejection";
@@ -21,6 +22,11 @@ import {
   classifySupportAgentFailure,
   loadWithBoundedAbortRetry,
   parseM1SupportAgentOverview,
+  conversationProfilePeople,
+  parseSupportWriteIdentities,
+  supportRosterAccount,
+  supportTransferTarget,
+  type SupportTransferTarget,
   parseTicketAssigneeCandidates,
   type M1SupportAgentOverviewPayload,
   type MSupportAgentFailureKind,
@@ -155,6 +161,7 @@ type ContentConversationView = {
   status?: string;
   ownerAgentId?: string | null;
   ownerAgentName?: string;
+  ownerAgentIdentity?: AdminIdentity | null;
   unreadCount?: number;
   pendingReplyCount?: number | null;
   pendingReplySince?: string | null;
@@ -180,6 +187,7 @@ type ContentConversationView = {
 
 type ContentConversationMessageView = {
   senderId?: number;
+  senderIdentity?: unknown;
   authorConfidence?: "VERIFIED" | "UNKNOWN";
   senderAvatar?: { assetId: string; version: number };
   skuId?: string;
@@ -222,7 +230,8 @@ type ConversationCustomerProfile = CustomerPhoneFields & {
   joined?: string;
   lastActive?: string;
   ledger?: Array<{ label?: string; when?: string; amount?: string; up?: boolean; pending?: boolean }>;
-  notes?: Array<{ id?: string; ts?: number; author?: string; text?: string }>;
+  notes?: Array<{ id?: string; ts?: number; author?: string; authorIdentity?: unknown; text?: string }>;
+  groups?: Record<string, unknown>;
   robot?: boolean;
 };
 
@@ -268,6 +277,7 @@ type SupportKnowledgeOverview = {
   escalations?: string[];
   sources?: string[];
   faqLastModifiedBy?: Record<string, string | null> | null;
+  faqLastModifiedByIdentity?: Record<string, AdminIdentity | null | undefined> | null;
 };
 
 const SLA_CATEGORIES = ["account", "withdrawal", "deposit", "hardware", "earnings", "genesis", "technical", "other"] as const;
@@ -302,6 +312,11 @@ function assertSupportKnowledgeOverview(value: unknown): SupportKnowledgeOvervie
   if (overview.faqLastModifiedBy != null && (typeof overview.faqLastModifiedBy !== "object"
     || Array.isArray(overview.faqLastModifiedBy)
     || Object.values(overview.faqLastModifiedBy).some(name => name !== null && typeof name !== "string"))) malformed();
+  const identities = overview.faqLastModifiedByIdentity;
+  if (identities != null) {
+    if (typeof identities !== "object" || Array.isArray(identities)) malformed();
+    for (const id of Object.keys(identities)) identities[id] = parseAdminIdentity(identities[id]);
+  }
   const arrays = [
     overview.faqs,
     overview.sla,
@@ -467,6 +482,7 @@ export type MSupportAgent = {
   email: string;
   /** 登录账号（用户名）。名册接口还没返回时为空（后端待办 B309），页面只在有值时显示。 */
   agentAccount?: string;
+  nameIdentity?: AdminIdentity | null;
   adminRole: string;
   status: string;
   seatType: "MANAGER" | "DEDICATED" | "GENERAL";
@@ -509,6 +525,7 @@ export type MSupportAgentPage = AdminPage<MSupportAgent> & {
 };
 
 export type MContentData = {
+  faqLastModifiedByIdentity?: SupportKnowledgeOverview["faqLastModifiedByIdentity"];
   tickets: SupportTicket[];
   conversations: SessionConvo[];
   inbox?: InboxSnapshot;
@@ -540,7 +557,7 @@ export type MContentData = {
   scripts: AdvisorScript[];
   scriptAudience: Record<string, string>;
   replyTemplates: SessionReplyTpl[];
-  transferTargets: Array<Record<string, unknown>>;
+  transferTargets: SupportTransferTarget[];
   loadConfigAvailable: boolean;
   ticketsAvailable: boolean;
   conversationsAvailable: boolean;
@@ -603,7 +620,7 @@ async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
     const { adminConversationCommand }=await import('./admin-conversation-realtime');
     const pending=adminConversationCommand(match[2]==='read'?'read':match[2]==='replies'?'reply':'create',match[1]?decodeURIComponent(match[1]):undefined,
       typeof init.body==='string'?JSON.parse(init.body):{},headers.get('Idempotency-Key')??undefined,init.signal??undefined);
-    if(pending){const result=await pending;return parseSupportApiEnvelope<T>(result.code===0?200:result.code,JSON.stringify(result),false);}
+    if(pending){const result=await pending;return parseSupportWriteIdentities(parseSupportApiEnvelope<T>(result.code===0?200:result.code,JSON.stringify(result),false));}
   }
   const controller = new AbortController();
   const upstreamSignal = init?.signal;
@@ -634,7 +651,8 @@ async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
   }
   const method = (init?.method ?? "GET").toUpperCase();
   try {
-    return parseSupportApiEnvelope<T>(res.status, text, method === "GET");
+    const data = parseSupportApiEnvelope<T>(res.status, text, method === "GET");
+    return method !== "GET" && path.startsWith("/conversations") ? parseSupportWriteIdentities(data) : data;
   } catch (error) {
     if (error instanceof MContentReadError) {
       throw new MContentReadError(
@@ -1063,10 +1081,12 @@ function adaptCustomerProfile(
       up: typeof row.up === "boolean" ? row.up : undefined,
       pending: typeof row.pending === "boolean" ? row.pending : undefined,
     })),
+    groups: backend.groups == null ? undefined : conversationProfilePeople(backend.groups),
     notes: asArray<Record<string, unknown>>(backend.notes).map((row) => ({
       id: str(row.id),
       ts: num(row.ts, Date.now()),
       author: str(row.author),
+      authorIdentity: parseAdminIdentity(row.authorIdentity),
       text: str(row.text),
     })),
     robot: backend.robot === true || base.robot === true,
@@ -1209,6 +1229,12 @@ function assertSupportTicketDetail(value: unknown): SupportTicketDetail {
 }
 
 function assertConversationRow(value: unknown): ContentConversationView {
+  const row = assertConversationFields(value);
+  row.ownerAgentIdentity = parseAdminIdentity(row.ownerAgentIdentity);
+  return row;
+}
+
+function assertConversationFields(value: unknown): ContentConversationView {
   if (!value || typeof value !== "object") throw new Error("M3_CONVERSATION_DETAIL_INVALID");
   const row = value as ContentConversationView;
   const transferType = typeof row.transferToType === "string" ? row.transferToType.toLowerCase() : null;
@@ -1265,6 +1291,10 @@ function assertConversationDetail(value: unknown): ContentConversationDetail {
     || (["threadOwnerAgentId", "threadOwnerAgentName", "currentAssignmentAgentId", "currentAssignmentAgentName", "writableConversationNo"] as const)
       .some(key => state[key] !== null && typeof state[key] !== "string"))) {
     throw new Error("M3_CONVERSATION_DETAIL_INVALID");
+  }
+  if (state) {
+    state.threadOwnerAgentIdentity = parseAdminIdentity(state.threadOwnerAgentIdentity);
+    state.currentAssignmentAgentIdentity = parseAdminIdentity(state.currentAssignmentAgentIdentity);
   }
   if ((detail.historyTruncated !== undefined && typeof detail.historyTruncated !== "boolean")
     || !Array.isArray(detail.messages) || !detail.messages.every((message) =>
@@ -1375,6 +1405,7 @@ function adaptConversation(detail: ContentConversationDetail | ContentConversati
       text: str(m.content, ""),
       kind: parseSupportMessageKind(m),
       senderId: m.senderId,
+      senderIdentity: parseAdminIdentity(m.senderIdentity),
       authorConfidence: m.authorConfidence ?? "UNKNOWN",
       senderAvatar: m.authorConfidence === "VERIFIED" ? m.senderAvatar : undefined,
       skuId: m.skuId,
@@ -1417,6 +1448,7 @@ function adaptConversation(detail: ContentConversationDetail | ContentConversati
     lastHumanTs: base.lastHumanMessageAt ? asTs(base.lastHumanMessageAt) : undefined,
     status: conversationStatus(base.status),
     ownerAgentId: str(base.ownerAgentId),
+    ownerAgentIdentity: base.ownerAgentIdentity,
     ownerUnbound: base.ownerAgentId === null,
     customerId: Number.isSafeInteger(base.customerId ?? base.userId) && Number(base.customerId ?? base.userId) > 0 ? String(base.customerId ?? base.userId) : undefined,
     customerAvatarRef: typeof base.customerAvatarRef === "string" && /^\/api\/admin\/content\/support-workbench\/customers\/\d+\/avatar$/.test(base.customerAvatarRef) ? base.customerAvatarRef : null,
@@ -1567,7 +1599,7 @@ function adaptSupportAgent(row: Record<string, unknown>): MSupportAgent {
     assignedUserCount: parseSupportCount(row.assignedUserCount, "assignedUserCount"),
     avatarAssetId: typeof row.avatarAssetId === "string" ? row.avatarAssetId : undefined,
     avatarVersion: typeof row.avatarVersion === "number" ? row.avatarVersion : undefined,
-    agentAccount: typeof row.agentAccount === "string" && row.agentAccount.trim() ? row.agentAccount.trim() : undefined,
+    ...supportRosterAccount(name, row),
     version: num(row.version, 1),
     updatedAt: str(row.updatedAt, ""),
   };
@@ -1770,7 +1802,7 @@ export function buildM5Command(key: string, value: string, params: Record<string
     beforeValue, text, audience, profile, request: { path, method, body: JSON.stringify(withReason(body, meta.reason)) } };
 }
 
-export async function sendM5Command(command: M5Command, commandKey: string): Promise<void> {
+export async function sendM5Command(command: M5Command, commandKey: string) {
   const value = await apiRequest<unknown>(command.request.path, { method: command.request.method, body: command.request.body, headers: { "Idempotency-Key": commandKey } });
   const result = supportObject(value, "m5.receipt"), input = JSON.parse(command.request.body);
   if (command.profile) {
@@ -1781,6 +1813,7 @@ export async function sendM5Command(command: M5Command, commandKey: string): Pro
       || (Object.hasOwn(input, "imTool") && (result.imTool !== input.imTool || result.imLink !== input.imLink))) {
       throw new Error("M5_PROFILE_RECEIPT_INVALID");
     }
+    return supportRosterAccount(str(result.name), result);
   } else if (command.request.path.includes("/categories/")) {
     if (result.type !== "advisor" || result.enabled !== input.enabled) throw new Error("M5_SESSION_TEMPLATE_PROTOCOL_INVALID");
   } else if (command.request.path.includes("/advisor-policy/")) {
@@ -1796,7 +1829,7 @@ export async function sendM5Command(command: M5Command, commandKey: string): Pro
 
 export async function readSupportKnowledge(signal?: AbortSignal) {
   const knowledge = assertSupportKnowledgeOverview(await apiRequest<unknown>("/knowledge/overview", signal ? { signal, priority: "low" } : undefined));
-  return { faqs: knowledge.faqs!.map(adaptFaq), faqLastModifiedBy: knowledge.faqLastModifiedBy, sla: knowledge.sla!.map(adaptSla), knowledgeAvailable: true, knowledgeReadAt: Date.now(), knowledgeError: undefined };
+  return { faqs: knowledge.faqs!.map(adaptFaq), faqLastModifiedBy: knowledge.faqLastModifiedBy, faqLastModifiedByIdentity: knowledge.faqLastModifiedByIdentity, sla: knowledge.sla!.map(adaptSla), knowledgeAvailable: true, knowledgeReadAt: Date.now(), knowledgeError: undefined };
 }
 
 function adaptSupportRoster(overview: SupportAgentOverview) {
@@ -1906,7 +1939,7 @@ export async function fetchInbox(query: InboxQuery, signal?: AbortSignal, previo
       const owner = str(row.ownerAgentName, "Unassigned");
       const customerId = String(supportWireId(row.userId, "history.customer"));
       records.push({ id: row.conversationNo!, version: row.version!, customerId, type, roleKey: roleKey(type),
-        owner, agentName: owner, ownerAgentId: str(row.ownerAgentId), ownerUnbound: row.ownerAgentId === null,
+        owner, agentName: owner, ownerAgentIdentity: row.ownerAgentIdentity, ownerAgentId: str(row.ownerAgentId), ownerUnbound: row.ownerAgentId === null,
         ownerAdminId: row.ownerAgentId == null ? null : supportWireId(row.ownerAgentId, "history.owner"),
         customer: row.customerNickname?.trim() || "用户 U-" + customerId.padStart(5, "0"), unread: row.unreadCount!,
         robot: row.robot === true, previewId: row.robot ? undefined : row.id, lastPublicMessageId: row.lastPublicMessageId,
@@ -2097,14 +2130,15 @@ export async function fetchMContentData(onProgress?: (data: MContentData) => voi
   const m3RuntimeTask = (async () => {
     if (!canReadConversations) return;
     try {
-      const transferTargets = await apiRequest<Array<Record<string, unknown>>>("/conversations/transfer-targets", { signal });
+      const rawTargets = await apiRequest<Array<Record<string, unknown>>>("/conversations/transfer-targets", { signal });
+      const transferTargets = Array.isArray(rawTargets) ? rawTargets.map(supportTransferTarget) : [];
       if (authorities.includes("service_m5_read")) {
-        publish({ transferTargets: Array.isArray(transferTargets) ? transferTargets : [] });
+        publish({ transferTargets });
         return;
       }
       const runtime = await apiRequest<SessionTemplateOverview>("/session-templates/runtime", { signal });
       publish({
-        transferTargets: Array.isArray(transferTargets) ? transferTargets : [],
+        transferTargets,
         workbenchPolicy: { timeoutFallback: bool(runtime.workbenchPolicy?.timeoutFallback, false) ? "on" : "off" },
         scripts: asArray<SessionScriptView>(runtime.scripts).map(adaptScript),
         replyTemplates: asArray<SessionReplyTemplateView>(runtime.replyTemplates).map(adaptReplyTemplate),
@@ -2173,7 +2207,8 @@ export async function fetchM3CustomerConversations(customerId: string, signal?: 
 }
 
 export function parseM3ReplySnapshot(value: unknown): SessionConvo | undefined {
-  try { return adaptConversation(assertConversationRow(value)); }
+  // sendConversationReply has already parsed the owner on the successful receipt.
+  try { return adaptConversation(assertConversationFields(value)); }
   catch { /* Older reply receipts may only identify the conversation. */ }
 }
 
@@ -2314,6 +2349,7 @@ export function buildMLegacyParams(data: MContentData): Record<string, string> {
     "I.support.sla": JSON.stringify(data.sla),
     "I.support.faqs": JSON.stringify(data.faqs),
     "I.support.faqLastModifiedBy": data.faqLastModifiedBy == null ? "" : JSON.stringify(data.faqLastModifiedBy),
+    "I.support.faqLastModifiedByIdentity": data.faqLastModifiedByIdentity == null ? "" : JSON.stringify(data.faqLastModifiedByIdentity),
     "I.support.agents": JSON.stringify(data.supportAgents),
     "I.support.agentsAvailable": data.supportAgentsAvailable ? "1" : "0",
     "I.support.agentsError": data.supportAgentsError,
@@ -2565,7 +2601,7 @@ export const createMContentActions = (apiRequest = requestMContent) => ({
     });
   },
   addCustomerNote(conversationNo: string, text: string, reason: string, idempotencyKey?: string) {
-    return apiRequest<{ id?: string; ts?: number; author?: string; text?: string }>(`/conversations/${encodeURIComponent(conversationNo)}/customer-notes`, {
+    return apiRequest<{ id?: string; ts?: number; author?: string; authorIdentity?: AdminIdentity | null; text?: string }>(`/conversations/${encodeURIComponent(conversationNo)}/customer-notes`, {
       method: "POST",
       headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
       body: JSON.stringify(withReason({ text }, reason)),
@@ -2655,7 +2691,7 @@ export const createMContentActions = (apiRequest = requestMContent) => ({
       method: "PATCH",
       headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
       body: JSON.stringify(withReason(profile, reason)),
-    });
+    }).then(row => ({ ...row, ...supportRosterAccount(row.name, row) }));
   },
   assignSupportSeat(adminId: number, seat: {
     position: string;

@@ -4,6 +4,7 @@ import { isAccountRoutedBank } from "@/lib/admin/bank-routing";
 import { isAdminAuthFailure, resetAdminSession } from "@/lib/admin/auth-session";
 import { adminAuthActivityAllowed, adminAuthLifecycleEpoch, AdminAuthEpochChangedError, fetchAdminReadWithLocalAuth } from "@/lib/admin/auth-lifecycle";
 import { normalizeD1NullableString } from "@/lib/admin/d1-nullable-string";
+import { adminIdentityFromOptionalParts, parseAdminIdentity, type AdminIdentity } from "@/lib/admin/admin-identity";
 import { parseD1UserIdentity, type D1UserIdentity } from "@/lib/admin/d1-user-identity";
 import { parseCustomerPhoneFields, type CustomerListQuery, type CustomerPhoneFields } from "@/lib/admin/customer-phone";
 import { fileNameFromContentDisposition } from "@/lib/admin/download-filename";
@@ -320,6 +321,7 @@ export interface D6FxQuote {
     operationId: string;
     status: "pending" | "approved" | "rejected" | "withdrawn" | "expired";
     submittedBy: string;
+    submittedByIdentity?: AdminIdentity | null;
     submittedAt: string;
     decidedAt: string;
     expectedVersion: number;
@@ -336,6 +338,7 @@ export interface D6FxQuote {
     beforeLockWindowMinutes: number;
     lockWindowMinutes: number;
     operator: string;
+    operatorIdentity?: AdminIdentity | null;
     reason: string;
     createdAt: string;
   }>;
@@ -378,6 +381,7 @@ export interface D2Withdrawal extends CustomerPhoneFields {
   nickname: string;
   supportAdvisorName?: string | null;
   supportAdvisorAccount?: string | null;
+  supportAdvisorIdentity?: AdminIdentity | null;
   userStatus: string;
   riskScore: number | null;
   hitRules: string;
@@ -450,7 +454,7 @@ export interface D2LateConflict {
   /** 这条冲突之后最近一次成功重查原单的时间，没有为 null。 */
   recheckedAt: string | null;
   needsReview: boolean;
-  review: { conclusion: "NO_DUPLICATE" | "RECOVERED"; reason: string; operator: string; reviewedAt: string } | null;
+  review: { conclusion: "NO_DUPLICATE" | "RECOVERED"; reason: string; operator: string; operatorIdentity?: AdminIdentity | null; reviewedAt: string } | null;
 }
 
 export type D2ReviewAction = "APPROVE" | "DELAY" | "FREEZE" | "UNFREEZE" | "REJECT" | "REFUND";
@@ -598,6 +602,7 @@ export interface D4Bill {
   updatedAt: string;
   /** B165：当前专属客服名字。null 表示未绑定，无键表示旧后端。 */
   supportAdvisorName?: string | null;
+  supportAdvisorIdentity?: AdminIdentity | null;
 }
 
 /** 全平台账单的一页。advisorColumn 是 B165 新后端的标记：筛到 0 条也据此出「专属客服」列。 */
@@ -609,6 +614,7 @@ export interface D4UserLedger {
   nickname: string;
   /** B165：按用户查账单时放在账单页的顶层。 */
   supportAdvisorName?: string | null;
+  supportAdvisorIdentity?: AdminIdentity | null;
   rows: D4Bill[];
   total: number;
   totals: Record<string, string>;
@@ -1542,6 +1548,7 @@ function d2LateConflict(value: unknown): D2LateConflict {
       conclusion: item.conclusion,
       reason: d2String(item.reason, "withdrawal.lateConflict.review.reason"),
       operator: d2String(item.operator, "withdrawal.lateConflict.review.operator"),
+      operatorIdentity: parseAdminIdentity(item.operatorIdentity),
       reviewedAt: d2DateTime(item.reviewedAt, "withdrawal.lateConflict.review.reviewedAt"),
     };
   }
@@ -2032,6 +2039,7 @@ function normalizeD6FxQuote(raw: unknown): D6FxQuote {
       beforeLockWindowMinutes: d1Number(row.beforeLockWindowMinutes, `fxQuote.history[${index}].beforeLockWindowMinutes`),
       lockWindowMinutes: d1Number(row.lockWindowMinutes, `fxQuote.history[${index}].lockWindowMinutes`),
       operator: d1String(row.operator, `fxQuote.history[${index}].operator`),
+      operatorIdentity: parseAdminIdentity(row.operatorIdentity),
       reason: d1String(row.reason, `fxQuote.history[${index}].reason`),
       createdAt: d1String(row.createdAt, `fxQuote.history[${index}].createdAt`),
     };
@@ -2045,6 +2053,7 @@ function normalizeD6FxQuote(raw: unknown): D6FxQuote {
       operationId: d1String(row.operationId, "fxQuote.approval.operationId"),
       status: status as NonNullable<D6FxQuote["approval"]>["status"],
       submittedBy: d1OptionalText(row.submittedBy, "fxQuote.approval.submittedBy"),
+      submittedByIdentity: parseAdminIdentity(row.submittedByIdentity),
       submittedAt: d1String(row.submittedAt, "fxQuote.approval.submittedAt"),
       decidedAt: d1OptionalText(row.decidedAt, "fxQuote.approval.decidedAt"),
       expectedVersion: d1Number(row.expectedVersion, "fxQuote.approval.expectedVersion"),
@@ -2172,6 +2181,7 @@ function normalizeWithdrawal(value: unknown): D2Withdrawal {
     result.supportAdvisorName = supportAdvisorName === null ? null : d2String(supportAdvisorName, "withdrawal.supportAdvisorName", true);
     result.supportAdvisorAccount = supportAdvisorAccount === null ? null : d2String(supportAdvisorAccount, "withdrawal.supportAdvisorAccount", true);
   }
+  result.supportAdvisorIdentity = adminIdentityFromOptionalParts(result.supportAdvisorName, result.supportAdvisorAccount, row.supportAdvisorAlias);
   // B233 目标契约，待后端：有这个键才带上，没有时保持缺省，页面按旧逻辑走。值按字符串收，新码不让整页读取失败。
   if (Object.hasOwn(row, "allowedActions")) {
     if (!Array.isArray(row.allowedActions)) d2Invalid("withdrawal.allowedActions");
@@ -2603,8 +2613,9 @@ function d4Boolean(value: unknown, field: string): boolean {
 }
 
 function d4AdvisorName(row: Record<string, unknown>, field: string) {
-  if (!Object.hasOwn(row, "supportAdvisorName")) return {};
-  return { supportAdvisorName: row.supportAdvisorName === null ? null : d4String(row.supportAdvisorName, `${field}.supportAdvisorName`) };
+  const supportAdvisorIdentity = parseAdminIdentity(row.supportAdvisorIdentity);
+  if (!Object.hasOwn(row, "supportAdvisorName")) return { supportAdvisorIdentity };
+  return { supportAdvisorName: row.supportAdvisorName === null ? null : d4String(row.supportAdvisorName, `${field}.supportAdvisorName`), supportAdvisorIdentity };
 }
 
 function normalizeBill(value: unknown, includeAdvisor = false): D4Bill {
@@ -3103,6 +3114,7 @@ function parseWithdrawalAddressUser(value: unknown): WithdrawalAddressUser {
     avatarRef: nullableText("avatarRef"),
     supportAdvisorName: nullableText("supportAdvisorName"),
     supportAdvisorAccount: nullableText("supportAdvisorAccount"),
+    supportAdvisorIdentity: adminIdentityFromOptionalParts(row.supportAdvisorName, row.supportAdvisorAccount, row.supportAdvisorAlias),
     relations,
     withdrawalCount,
     paidWithdrawalCount,

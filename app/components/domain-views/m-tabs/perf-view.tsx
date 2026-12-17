@@ -6,6 +6,7 @@
  */
 import { amountDisplay } from "@/lib/format";
 import { businessStamp, businessZone } from "@/lib/admin/business-time";
+import type { AdminIdentity } from "@/lib/admin/admin-identity";
 import type { ExportMasking } from "@/lib/admin/export-masking";
 
 /** 一个业绩金额：核完了写数；没核完写已核小计和缺什么；读不到、不可用写「—」和原因。 */
@@ -68,7 +69,7 @@ export type PeriodPerf = {
   withdrawals: PerfWithdrawal[];
 };
 /** 业绩额明细里的一笔。业务金额带它自己的币种；原币不是 USDT 的写 null，类别第二行写清去导出里看。 */
-export type PerfEvent = { id: string; at: string; customer: string; customerNo: string; kind: string; detail: string; business: string | null; delta: string | null };
+export type PerfEvent = { id: string; agentIdentity?: AdminIdentity | null; at: string; customer: string; customerNo: string; kind: string; detail: string; business: string | null; delta: string | null };
 /** 业绩额明细：合计、现在名下能看的、已转走只给小计。 */
 export type PerfEvents = {
   from: string; to: string;
@@ -129,6 +130,7 @@ export type ExportDialogData = {
   /** 统计截至，写到分钟（业务时区），时区由页面写。 */
   asOf: string;
   downloader: string;
+  downloaderIdentity?: AdminIdentity | null;
   /** 这个账号能导出的几项；没有权限的不在里面（OP-124）。 */
   items: ExportItem[];
   /** 打开时默认勾的项。 */
@@ -145,7 +147,7 @@ export type ExportDialogData = {
 } & Partial<ExportPreviewMasking>;
 export type ExportQuery = { month: string; scope: string; types: ExportType[] };
 export type ExportPreviewQuery = ExportQuery & { masked?: boolean };
-export type ExportSubmitted = Pick<ExportTask, "type" | "taskId" | "state" | "rows" | "mine" | "decidedBy" | "decidedAt" | "decidedAtRaw" | "failure" | "scopeLost" | "masking" | "maskingConflict">
+export type ExportSubmitted = Pick<ExportTask, "type" | "taskId" | "state" | "rows" | "mine" | "requesterIdentity" | "reviewerIdentity" | "decidedBy" | "decidedAt" | "decidedAtRaw" | "failure" | "scopeLost" | "masking" | "maskingConflict">
   & { canDownload?: boolean; maskingFallback?: boolean };
 
 export type ExportTaskState = "PENDING_GENERATION" | "PENDING_APPROVAL" | "APPROVED" | "REJECTED" | "WITHDRAWN" | "READY" | "FAILED" | "EXPIRED";
@@ -153,7 +155,8 @@ export type ExportTaskState = "PENDING_GENERATION" | "PENDING_APPROVAL" | "APPRO
 export type ExportTask = {
   taskId: string; version: number; type: ExportType;
   /** 申请人姓名和已知角色，缺姓名时为原有回退显示。 */
-  requester: string; hasRequesterName: boolean; mine: boolean;
+  requester: string; requesterRole?: string; hasRequesterName: boolean; mine: boolean;
+  requesterIdentity?: AdminIdentity | null;
   scope: string | null; month: string | null; asOf: string | null;
   rows: number | null; columns: ExportColumns;
   coverage: string | null; requestReason: string; requestedAt: string;
@@ -161,6 +164,7 @@ export type ExportTask = {
   masking?: ExportMasking;
   maskingConflict?: boolean;
   /** 批准或驳回的人、时间、理由。 */
+  reviewerIdentity?: AdminIdentity | null;
   decidedBy?: string; decidedAt?: string; decidedAtRaw?: number; decisionReason?: string;
   /** 已生成但现在不能下载、批准后生成失败这类原因。 */
   failure?: "GENERATE_FAILED" | "SCOPE_LOST_BEFORE_GENERATE" | "SCOPE_HIDDEN";

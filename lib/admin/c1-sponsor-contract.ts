@@ -1,3 +1,4 @@
+import { adminAccountIdentity, parseAdminIdentity, type AdminIdentity } from "./admin-identity";
 import { ASSIGNMENT_SOURCE_LABELS } from "./support-advisor-contract.ts";
 
 export const SPONSOR_OP = "c1_user_sponsor_change";
@@ -13,6 +14,7 @@ export interface SponsorParty {
   vRank: string | null;
   sandbox: boolean;
   supportAdvisorName?: string | null;
+  supportAdvisorIdentity?: AdminIdentity | null;
   /** 只有本人带：本人现在的专属客服是怎么分到的。 */
   supportBindingSource?: string | null;
 }
@@ -20,13 +22,14 @@ export interface SponsorParty {
 export interface SponsorAdvisorChange {
   fromAgentAdminId: number | null;
   fromAgentName: string | null;
+  fromAgentIdentity?: AdminIdentity | null;
   count: number | null;
   bySource: Partial<Record<"MANUAL" | "ADVISOR_CODE" | "INHERITED" | "RANDOM" | "MIGRATED", number | null>>;
 }
 
 export interface SponsorAdvisorPlan {
   targetState: "AVAILABLE" | "NONE" | "UNAVAILABLE";
-  target: { agentAdminId: number; name: string; paused: boolean; boundCount: number | null; unavailableReason: "AGENT_DISABLED" | "QUALIFICATION_REVOKED" | null } | null;
+  target: { agentAdminId: number; name: string; nameIdentity?: AdminIdentity | null; paused: boolean; boundCount: number | null; unavailableReason: "AGENT_DISABLED" | "QUALIFICATION_REVOKED" | null } | null;
   rebindTotal: number | null;
   changes: SponsorAdvisorChange[];
   keptSameAdvisor: number | null;
@@ -162,7 +165,10 @@ function party(value: unknown, field: string, includeAdvisor: boolean, subject =
     status: text(row.status, `${field}.status`),
     vRank: nullableText(row.vRank, `${field}.vRank`),
     sandbox: flag(row.sandbox, `${field}.sandbox`),
-    ...(includeAdvisor ? { supportAdvisorName: nullableText(row.supportAdvisorName, `${field}.supportAdvisorName`) } : {}),
+    ...(includeAdvisor ? {
+      supportAdvisorName: nullableText(row.supportAdvisorName, `${field}.supportAdvisorName`),
+      supportAdvisorIdentity: parseAdminIdentity(row.supportAdvisorIdentity),
+    } : {}),
     ...(includeAdvisor && subject ? { supportBindingSource: row.supportBindingSource === null
       ? null : choice(row.supportBindingSource, Object.keys(ASSIGNMENT_SOURCE_LABELS), `${field}.supportBindingSource`) } : {}),
   };
@@ -178,9 +184,11 @@ function advisorPlan(value: unknown, exact: (value: unknown, field: string) => n
   const row = object(value, "advisor");
   const targetState = choice(row.targetState, ["AVAILABLE", "NONE", "UNAVAILABLE"] as const, "advisor.targetState");
   const rawTarget = row.target === null ? null : object(row.target, "advisor.target");
+  const targetName = rawTarget ? text(rawTarget.name, "target.name") : "";
   const target = rawTarget && {
     agentAdminId: agentId(rawTarget.agentAdminId, "target.agentAdminId"),
-    name: text(rawTarget.name, "target.name"),
+    name: targetName,
+    nameIdentity: adminAccountIdentity(targetName, rawTarget.username, rawTarget.alias),
     paused: flag(rawTarget.paused, "target.paused"),
     boundCount: exact(rawTarget.boundCount, "target.boundCount"),
     unavailableReason: rawTarget.unavailableReason === null ? null
@@ -198,7 +206,7 @@ function advisorPlan(value: unknown, exact: (value: unknown, field: string) => n
       choice(source, Object.keys(ASSIGNMENT_SOURCE_LABELS), "change.bySource"), exact(quantity, "change.bySource count"),
     ]));
     if (members !== null && fromAgentAdminId !== null && Object.values(bySource).reduce<number>((sum, quantity) => sum + (quantity ?? 0), 0) !== members) invalid("advisor.change source total");
-    return { fromAgentAdminId, fromAgentName, count: members, bySource };
+    return { fromAgentAdminId, fromAgentName, fromAgentIdentity: parseAdminIdentity(item.fromAgentIdentity), count: members, bySource };
   });
   const skipped = object(row.skipped, "advisor.skipped");
   return {

@@ -7,7 +7,9 @@
 import { PERM_DISPLAY_NAMES, type PermCode } from "@/lib/admin/rbac-labels";
 import { useEffect, useState, type ReactNode } from "react";
 import { ArrowRight, CircleHelp, Clock3, Copy, Hourglass, KeyRound, MonitorSmartphone, PencilLine, UserCog, UserPlus, UserRound } from "lucide-react";
-import { ListTime, Button, Decision, Drawer, Explain, Fact, Facts, Field, Fold, Input, JudgmentPoints, Modal, Notice, Segments, Select, StatusTag, Timeline, type TimelineEntry } from "@/app/components/rd";
+import { AdminIdentityInline, adminIdentityToastText, ListTime, Button, Decision, Drawer, Explain, Fact, Facts, Field, Fold, Input, JudgmentPoints, Modal, Notice, Segments, Select, StatusTag, Timeline, type TimelineEntry } from "@/app/components/rd";
+import type { AdminIdentity } from "@/lib/admin/admin-identity";
+import { isA1Alias } from "@/lib/admin/a1-read-contract";
 import { domainOfPermission, pageLabelFromCode } from "@/lib/admin/perm-domain";
 import { F4_MATERIAL_PERMISSIONS } from "@/lib/admin/f4-ambassador-display";
 import { businessZone, businessZoneText, formatBusinessTimeCompact, parseBusinessTime } from "@/lib/admin/business-time";
@@ -19,6 +21,19 @@ import { useAdminAuth } from "@/lib/store/admin-auth";
 import type { A1CreateAccountInput, A1Operator, A1PasswordResetResult, A1RoleDefinition, A1UpdateAccountInput } from "@/lib/admin/a1-client";
 import { AccountAvatarPicker } from "./account-avatar-picker";
 import { SupportAvatar } from "../m-tabs/support-avatar";
+
+/** 按 PRD 2 校验花名：去首尾空格后 1–8 个 Unicode 码点，仅限汉字（含扩展区）、英文字母和数字。 */
+export function aliasFormatError(raw: string, required = false): string | undefined {
+  const value = raw.trim();
+  if (!value) return required ? "请填写花名" : undefined;
+  if ([...value].length > 8) return "花名最多 8 个字";
+  if (!isA1Alias(value)) return "花名只能用中文、英文字母和数字";
+  return undefined;
+}
+
+export function operatorIdentity(op: A1Operator) {
+  return op.nameIdentity;
+}
 
 /* ---------- 文字 ---------- */
 
@@ -129,7 +144,7 @@ export function PermGroups({ codes, label, tone, empty = "没有权限", markRis
 
 /* ---------- 原操作提醒（结果未知、待审批） ---------- */
 
-export type A1RecoveryRow = { key: string; name: ReactNode; change: ReactNode; submittedAt?: number; tag: ReactNode; note?: string; actions: ReactNode };
+export type A1RecoveryRow = { key: string; name: ReactNode; nameIdentity?: A1Operator["nameIdentity"]; change: ReactNode; changeIdentity?: A1Operator["nameIdentity"]; submittedAt?: number; tag: ReactNode; note?: string; actions: ReactNode };
 
 /** 结果未知的说明按操作写：note 写「可能已经怎样、能不能按原操作重试」。 */
 export function unknownTag(kind: "direct" | "approval", note?: string) {
@@ -253,19 +268,22 @@ export function AccountDetailDrawer({ account, roles, roleCodes, materialPermiss
   const [allSessions, setAllSessions] = useState(false);
   useEffect(() => setAllSessions(false), [account.id]);
   const shownSessions = allSessions ? sessions : sessions.slice(0, 3);
+  const identity = operatorIdentity(account);
   const history = account.roleHistory ?? [];
   const onlyCurrent = history.length > 0 && history.every((row) => row.source === "CURRENT_ASSIGNMENT");
   const entries: TimelineEntry[] = history.filter((row) => row.source !== "CURRENT_ASSIGNMENT").map((row, index) => ({
     id: `${row.changedAt || "none"}-${index}`,
     action: <>{roleName(roles, row.fromRole)} <ArrowRight size={12} aria-label="改成" /> {roleName(roles, row.toRole)}</>,
     actor: row.operator || "系统",
+    actorIdentity: row.operatorIdentity,
     at: row.changedAt || "",
   }));
   const current = history.find((row) => row.source === "CURRENT_ASSIGNMENT");
   const enabled = account.status === "enabled";
+  const sameAccountTitle = Boolean(identity && identity.account && identity.account === identity.displayName);
   return (
-    <Drawer open wide onClose={onClose} title={operatorDisplayName(account)} icon={UserRound} tone="role-3" busy={busy} nav={nav}
-      sub={<span className="a1-drawer-sub"><span data-mono>{account.username || "登录名读不到"}</span><span>账号编号 <span data-mono>{account.id}</span></span>{isSelf && <StatusTag tone="neutral">你自己</StatusTag>}</span>}
+    <Drawer open wide onClose={onClose} title={adminIdentityToastText(identity, operatorDisplayName(account))} icon={UserRound} tone="role-3" busy={busy} nav={nav}
+      sub={<span className="a1-drawer-sub">{!sameAccountTitle && <span data-mono>{account.username || "登录名读不到"}</span>}<span>账号编号 <span data-mono>{account.id}</span></span>{isSelf && <StatusTag tone="neutral">你自己</StatusTag>}</span>}
       footer={<Decision others={<Button onClick={onClose}>关闭</Button>} primary={<Button variant="primary" icon={<PencilLine size={14} />} disabledReason={editBlockReason ?? undefined} onClick={onEdit}>编辑账号</Button>} />}>
       <div className="a1-page a1-sheet">
       <div className="a1-detail-head">
@@ -350,11 +368,16 @@ function StepTitle({ n, children }: { n: number; children: ReactNode }) {
   return <h3 className="a1-step-title"><span className="a1-step-n" aria-hidden>{n}</span>{children}</h3>;
 }
 
-export function NewAccountDrawer({ roles, codesByRole, recoveryMode, disabled, initialForm, originalCommandKey, onClose, onSubmit }: {
+export function NewAccountDrawer({ roles, codesByRole, recoveryMode, disabled, aliasSupported = false, aliasTakenError = false, onClearAliasTaken, initialForm, originalCommandKey, onClose, onSubmit }: {
   roles: A1RoleDefinition[];
   codesByRole: Record<string, string[]> | null;
   recoveryMode: boolean;
   disabled?: boolean;
+  /** 后端支持花名时展示花名选填字段；false 时抽屉与改动前一致（PRD 7.4）。 */
+  aliasSupported?: boolean;
+  /** 提交后后端返回重名（ADMIN_ALIAS_TAKEN）时标红在花名字段下，抽屉保留已填内容（PRD 3.1）。 */
+  aliasTakenError?: boolean;
+  onClearAliasTaken?: () => void;
   initialForm?: NaForm;
   originalCommandKey?: string;
   onClose: () => void;
@@ -364,6 +387,7 @@ export function NewAccountDrawer({ roles, codesByRole, recoveryMode, disabled, i
   const actorId = useAdminAuth(state => state.session?.adminId);
   const [username, setUsername] = useState(initialForm?.username ?? "");
   const [displayName, setDisplayName] = useState(initialForm?.displayName ?? "");
+  const [alias, setAlias] = useState(initialForm?.alias ?? "");
   const [email, setEmail] = useState(initialForm?.email ?? "");
   const [role, setRole] = useState(initialForm?.role ?? defaultRole);
   const [avatarGenderValue, setAvatarGenderValue] = useState<AvatarGender>(initialForm?.avatarGender ?? "UNSPECIFIED");
@@ -386,9 +410,11 @@ export function NewAccountDrawer({ roles, codesByRole, recoveryMode, disabled, i
   const emailOk = isValidEmail(email);
   const usernameOk = isValidUsername(username);
   const displayNameError = appVisibleTextError(displayName, "显示名");
+  const aliasError = aliasSupported ? aliasFormatError(alias, false) : undefined;
   const missingItems = [
     !username.trim() ? "登录名未填写" : !usernameOk ? "登录名格式不正确" : "",
     !displayName.trim() ? "显示名未填写" : displayNameError ? "显示名含中文" : "",
+    aliasSupported && aliasError ? aliasError : aliasSupported && aliasTakenError ? "花名已被使用" : "",
     email.trim() && !emailOk ? "工作邮箱格式不正确" : "",
     recoveryMode && role !== "super" ? "恢复期只能新建超级管理员" : "",
   ].filter(Boolean);
@@ -405,6 +431,7 @@ export function NewAccountDrawer({ roles, codesByRole, recoveryMode, disabled, i
           onClick={() => canSubmit && onSubmit({
             username: username.trim().toLowerCase(),
             displayName: displayName.trim(),
+            ...(aliasSupported && alias.trim() ? { alias: alias.trim() } : {}),
             email: email.trim() || undefined,
             role,
             ...(useDefaultAvatar ? { useDefaultAvatar: true, avatarGender: avatarGenderValue } : { avatarAssetId, ...(role === "support" ? { useDefaultAvatar: false, avatarGender: avatarGenderValue } : {}) }),
@@ -412,13 +439,18 @@ export function NewAccountDrawer({ roles, codesByRole, recoveryMode, disabled, i
       <fieldset className="a1-page a1-sheet a1-form" disabled={disabled}>
         {recoveryMode && <Notice tone="warn" title="恢复期只能新建超级管理员">这里只提交审批；批准后账号才建好。本页拿不到临时密码，批准后到账号列表点「重置密码」，把临时密码交给本人。</Notice>}
         <StepTitle n={1}>登录资料</StepTitle>
-        <div className="rd-form-grid" data-cols="2" data-dense="">
+        <div className="rd-form-grid a1-login-grid" data-cols="2" data-dense="" data-has-alias={aliasSupported ? "" : undefined}>
           <Field label="登录名" required hint="3–32 位" error={(touched || username.trim()) && !usernameOk ? (username.trim() ? "只能用小写字母、数字、点、下划线或短横线。" : "请填写登录名。") : undefined}>
             <Input value={username} onChange={(e) => setUsername(e.target.value.toLowerCase())} placeholder="例如 risk.shift" autoComplete="username" />
           </Field>
           <Field label="显示名" required help={APP_VISIBLE_TEXT_HINT} error={!displayName.trim() ? (touched ? "请填写显示名。" : undefined) : displayNameError}>
             <Input value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="Alex Chen" />
           </Field>
+          {aliasSupported && (
+            <Field label="花名" hint="选填" help="只在后台显示，可以用中文" error={aliasError ?? (aliasTakenError ? "花名已被使用" : undefined)}>
+              <Input value={alias} onChange={(e) => { setAlias(e.target.value); onClearAliasTaken?.(); }} placeholder="例如 阿杰" />
+            </Field>
+          )}
           <Field label="工作邮箱" hint="选填" error={email.trim() && !emailOk ? "请输入有效邮箱格式。" : undefined}>
             <Input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com" autoComplete="email" />
           </Field>
@@ -511,7 +543,7 @@ export function EditAccountDrawer({ account, disabled, initialForm, onClose, onS
 
   return (
     <Drawer open wide title="编辑账号资料" icon={PencilLine} tone="role-3" onClose={onClose} busy={disabled}
-      sub={<span className="a1-drawer-sub"><span>{operatorDisplayName(account)}</span><span data-mono>{account.username || account.id}</span></span>}
+      sub={<span className="a1-drawer-sub"><AdminIdentityInline identity={operatorIdentity(account)} fallback={<><span>{operatorDisplayName(account)}</span><span data-mono>{account.username || account.id}</span></>} /></span>}
       footer={<Decision note={usernameChanged ? "改了登录名：批准后这个账号所有设备下线" : undefined}
         others={<Button onClick={onClose}>取消</Button>}
         primary={<Button variant="primary" disabledReason={canSubmit ? undefined : `不能提交：${submitBlockers.join("、")}`} onBlockedClick={() => setTouched(true)}
@@ -565,7 +597,7 @@ export function PasswordResetDrawer({ result, created, onClose }: { result: A1Pa
       <div className="a1-page a1-sheet">
       <Notice tone="warn" title="关闭后不会再显示临时密码">请通过可靠渠道告诉账号本人，不要发在群里。</Notice>
       <Facts>
-        <Fact k="账号">{operatorDisplayName(account)}</Fact>
+        <Fact k="账号">{adminIdentityToastText(operatorIdentity(account), operatorDisplayName(account))}</Fact>
         <Fact k="登录名"><span data-mono>{account.username || "读不到"}</span></Fact>
       </Facts>
       <div className="a1-temp-password">

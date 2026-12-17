@@ -1,3 +1,4 @@
+import type { AdminIdentity } from "./admin-identity";
 import { trimStoredContent } from "@/lib/admin/content-language-rules";
 import { isDeterministicRejection, isIdempotencyOutcomeOpen, OutcomeUnknownError, outcomeStaysUnknown } from "@/lib/admin/outcome-classification";
 import { formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
@@ -507,7 +508,7 @@ export function i4DraftPermission(): string | undefined {
 
 async function i4DeletionMatches(command: I4DraftCommand) {
   const { trustSectionVersions } = await fetchI4TrustOverview();
-  return !!trustSectionVersions && !trustSectionVersions.map(parseI4SectionVersion)
+  return !!trustSectionVersions && !trustSectionVersions
     .some(row => row.sectionKey === command.sectionKey && row.version === command.version);
 }
 
@@ -1397,6 +1398,7 @@ export type CopyVersionRow = {
   version: string;
   status: string;
   chain: string;
+  operatorIdentity?: AdminIdentity | null;
   ts: string;
   createdAt?: string | null;
   updatedAt?: string | null;
@@ -1762,6 +1764,7 @@ export type TrustSectionVersionView = {
   status: string;
   revision: number;
   operator: string;
+  operatorIdentity?: AdminIdentity | null;
   updatedAt: string;
 };
 export type DisclosureJurisdictionView = {
@@ -1801,6 +1804,7 @@ export type DisclosureJurisdictionOption = {
   referencedVersionCount: number;
   hasActiveMapping: boolean;
   lastOperator: string;
+  lastOperatorIdentity?: AdminIdentity | null;
   updatedAt: string;
 };
 export type DisclosureGateActionView = {

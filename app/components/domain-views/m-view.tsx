@@ -17,6 +17,7 @@ import { canAccessResolvedPath, resolveVisibleDomains } from "@/lib/nav/console-
 import { DomainModuleLoading } from "./domain-module-state";
 import "./m-domain.css";
 import { ADMIN_ERROR_MESSAGES, displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
+import { AdminIdentityInline } from "@/app/components/rd";
 import { Icon, MessageThread, OperationConfirmModal, usePendingReplayDeadline, useToast, type PendingConfirmRecovery, type ThreadMessage } from "./design-kit";
 import { DomainHeader, type DomainViewMeta } from "./domain-header";
 import {
@@ -547,6 +548,7 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
       conversations: previous.conversations.map(row => row.id === no && row.customerId === updated.customerId
         && row.ownerAdminId === updated.ownerAdminId && row.assignmentId === original.assignmentId && row.version < updated.version
         ? { ...row, detailReady: false, version: updated.version, lastTs: updated.lastTs, lastHumanTs: updated.lastHumanTs, lastPublicMessageId: updated.lastPublicMessageId,
+          ownerAgentIdentity: updated.ownerAgentIdentity,
           lastPreview: updated.lastPreview, previewId: undefined, lastMessageKind: updated.lastMessageKind, unread: updated.unread,
           pendingReplyCount: updated.pendingReplyCount, pendingReplySince: updated.pendingReplySince, status: updated.status, robot: Boolean(updated.robot || row.robot) }
         : row),
@@ -1845,6 +1847,7 @@ function SessionDock({ ctx, hidden, onScopeInvalidated, snapshotRevision }: { sn
       role: isAgent ? (conv.type === "advisor" ? "advisor" : "support") : "user",
       agentName: m.agentName,
       senderName: isAgent ? m.agentName : customer,
+      senderIdentity: m.senderIdentity,
       body: m.kind === "AGENT_SWITCH" ? agentSwitchText(m.agentName, m.senderRole) : m.kind === "IMAGE" ? "[图片]" : m.text,
       cta: m.kind === "IMAGE" ? { kind: "link", label: "打开完整会话查看图片", onClick: () => window.location.assign(`/service/sessions?conversationNo=${encodeURIComponent(conv.id)}`) } : undefined,
       ctaHref: m.ctaHref,
@@ -1872,7 +1875,7 @@ function SessionDock({ ctx, hidden, onScopeInvalidated, snapshotRevision }: { sn
             <b style={{ fontSize: 13, fontWeight: 500 }}>{customer}</b>
             <span className="chip" style={{ height: 18, fontSize: 11 }}>{conv.type === "advisor" ? "专属客服" : "专属客服"}</span>
           </div>
-          <div className="dim2 m-dock-meta" title={`会话编号 ${conv.id}`}>接待 {ownerLabel(conv.owner)} · {dockRelWhen(conv.lastTs)}</div>
+          <div className="dim2 m-dock-meta" title={`会话编号 ${conv.id}`}>接待 <AdminIdentityInline identity={conv.owner !== "Unassigned" ? conv.ownerAgentIdentity : undefined} fallback={ownerLabel(conv.owner)} /> · {dockRelWhen(conv.lastTs)}</div>
         </div>
       </div>
       <div className="ChatBody" style={{ flex: 1, minHeight: 0 }}>

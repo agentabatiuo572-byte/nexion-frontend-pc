@@ -15,6 +15,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 import {
+  AdminIdentityInline,
   BlockState,
   Button,
   Cell,
@@ -591,7 +592,7 @@ export function H6DetailDrawer({
             <div className="h6-detail-kv-row">
               <dt>提交</dt>
               <dd>
-                <span>{maker}</span>
+                <AdminIdentityInline identity={batch.makerIdentity} fallback={<span>{maker}</span>} />
                 {batch.submittedAt && (
                   <span className="h6-detail-kv-time">
                     {" · "}
@@ -602,10 +603,10 @@ export function H6DetailDrawer({
             </div>
             <div className="h6-detail-kv-row">
               <dt>批准</dt>
-              <dd data-weak={checker ? undefined : ""}>
-                {checker ? (
+              <dd data-weak={checker || batch.checkerIdentity ? undefined : ""}>
+                {checker || batch.checkerIdentity ? (
                   <>
-                    <span>{checker}</span>
+                    <AdminIdentityInline identity={batch.checkerIdentity} fallback={<span>{checker}</span>} />
                     {batch.approvedAt && (
                       <span className="h6-detail-kv-time">
                         {" · "}
@@ -1307,7 +1308,7 @@ export function H6DetailDrawer({
               <div className="h6-detail-kv-row">
                 <dt>提交人</dt>
                 <dd>
-                  <span>{activeBatch.maker ?? `管理员 #${activeBatch.makerId}`}</span>
+                  <AdminIdentityInline identity={activeBatch.makerIdentity} fallback={<span>{activeBatch.maker ?? `管理员 #${activeBatch.makerId}`}</span>} />
                   {activeBatch.submittedAt && (
                     <span className="h6-detail-kv-time">
                       {" · "}
@@ -1319,13 +1320,14 @@ export function H6DetailDrawer({
               {(() => {
                 const autoRejected = activeBatch.state === "REJECTED" && describeRejectedReason(activeBatch).auto;
                 const checkerName = activeBatch.checker ?? (activeBatch.checkerId ? `管理员 #${activeBatch.checkerId}` : null);
+                const hasChecker = Boolean(checkerName || activeBatch.checkerIdentity);
                 return (
                   <div className="h6-detail-kv-row">
-                    <dt>{autoRejected ? "驳回" : activeBatch.state === "REJECTED" && activeBatch.checker ? "驳回人" : "批准人"}</dt>
+                    <dt>{autoRejected ? "驳回" : activeBatch.state === "REJECTED" && (activeBatch.checker || activeBatch.checkerIdentity) ? "驳回人" : "批准人"}</dt>
                     {autoRejected ? (
                       <dd>
                         <span>
-                          {checkerName ? `系统自动（${checkerName} 批准时复检未通过）` : "系统自动（批准时复检未通过）"}
+                          {hasChecker ? <>系统自动（<AdminIdentityInline identity={activeBatch.checkerIdentity} fallback={checkerName} /> 批准时复检未通过）</> : "系统自动（批准时复检未通过）"}
                         </span>
                         {activeBatch.approvedAt && (
                           <span className="h6-detail-kv-time">
@@ -1335,10 +1337,10 @@ export function H6DetailDrawer({
                         )}
                       </dd>
                     ) : (
-                      <dd data-weak={checkerName ? undefined : ""}>
-                        {checkerName ? (
+                      <dd data-weak={hasChecker ? undefined : ""}>
+                        {hasChecker ? (
                           <>
-                            <span>{checkerName}</span>
+                            <AdminIdentityInline identity={activeBatch.checkerIdentity} fallback={<span>{checkerName}</span>} />
                             {activeBatch.approvedAt && (
                               <span className="h6-detail-kv-time">
                                 {" · "}

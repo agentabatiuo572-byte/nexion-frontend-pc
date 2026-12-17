@@ -1,3 +1,4 @@
+import { parseAdminIdentity, type AdminIdentity } from "./admin-identity.ts";
 import type { H3QuestEventBinding } from "./h-client";
 import type { OperatingLanguageCode } from "./platform-experience-client";
 
@@ -5,6 +6,7 @@ export type H3PendingApproval = {
   action: string | null;
   ticketId: string | null;
   submittedBy: string | null;
+  submittedByIdentity?: AdminIdentity | null;
   submittedAt: string | null;
   configKey: string | null;
   /** The proposal's expected value. For a verified ticket, null means first setup. */
@@ -16,6 +18,7 @@ export type H3PendingMissionCreation = {
   action: string | null;
   ticketId: string | null;
   submittedBy: string | null;
+  submittedByIdentity?: AdminIdentity | null;
   submittedAt: string | null;
   missionCode: string | null;
   missionName: string | null;
@@ -169,6 +172,7 @@ export function parseH3Model(value: unknown): H3Model {
     const pending = object(value);
     if (["action", "ticketId", "submittedBy", "submittedAt", "configKey", "currentValue", "proposedValue"]
       .some(key => pending[key] !== null && typeof pending[key] !== "string")) throw new Error("H3_RESPONSE_INVALID");
+    pending.submittedByIdentity = parseAdminIdentity(pending.submittedByIdentity);
     if (pending.currentValue === "__MISSING__") pending.currentValue = null;
   };
   if (row.pendingApprovals !== undefined) Object.values(object(row.pendingApprovals)).forEach(pendingApproval);
@@ -176,6 +180,7 @@ export function parseH3Model(value: unknown): H3Model {
     if (!Array.isArray(row.pendingMissionCreations)) throw new Error("H3_RESPONSE_INVALID");
     for (const value of row.pendingMissionCreations) {
       const pending = object(value);
+      pending.submittedByIdentity = parseAdminIdentity(pending.submittedByIdentity);
       if (["action", "ticketId", "submittedBy", "submittedAt", "missionCode", "missionName", "missionType", "category", "actionRoute"]
         .some(key => pending[key] !== null && typeof pending[key] !== "string")
         || pending.rewardPoints !== null && (!Number.isInteger(pending.rewardPoints) || pending.rewardPoints < 0 || pending.rewardPoints > 2147483647)) throw new Error("H3_RESPONSE_INVALID");

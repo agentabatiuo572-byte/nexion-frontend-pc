@@ -7,7 +7,7 @@ import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowDownToLine, ArrowUpFromLine, CircleHelp, PowerOff, Coins, CreditCard, Grid2x2, Landmark, Link2, Power, RefreshCw, ShieldAlert, ShoppingCart } from "lucide-react";
 import {
-  BlockState, Button, Change, ConfigList, DiffList, ConfigRow, Explain, Fact, Facts, Fold, MoreMenu, Notice, PageHeader, PageTabs, Panel, SectionNav, StatusTag,
+  AdminIdentityCell, AdminIdentityInline, BlockState, Button, Change, ConfigList, DiffList, ConfigRow, Explain, Fact, Facts, Fold, MoreMenu, Notice, PageHeader, PageTabs, Panel, SectionNav, StatusTag,
   Table, Td, Th, useSectionNav, useTabIds, type SectionNavItem, type StateTone,
 } from "@/app/components/rd";
 import {
@@ -34,7 +34,8 @@ import { purchaseMoney, purchasePaymentDecimal, validPurchaseChannel, type Purch
 import { FundRecoveryPanel, type FundRecoveryRow } from "../fund-command-check";
 import { PendingNotices, usdt, withD1Recovery, writeParams, type D1ConcludedRow, type D1PendingItem } from "./d1-shared";
 import { CregisDepositPolicy, type CregisDepositControls } from "./cregis-deposit-policy";
-import { availabilityText, parseExceptions, type CregisExceptions, type CregisGateSources, type ExceptionRow } from "@/lib/admin/cregis-exceptions";
+import type { AdminIdentity } from "@/lib/admin/admin-identity";
+import { availabilityText, exceptionMakerRecord, parseExceptions, type CregisExceptions, type CregisGateSources, type ExceptionRow } from "@/lib/admin/cregis-exceptions";
 import { autoForwardStatus } from "@/lib/admin/cregis-auto-forward";
 import { cregisTrc20ReplayBlock, purchasePaymentChangesTrc20, trc20ReplayReason, TRC20_CLOSED } from "@/lib/admin/trc20-closed";
 import { readFinanceChannelOverview, type ChannelField, type FinanceChannelCell } from "@/lib/admin/finance-channel-overview";
@@ -64,8 +65,8 @@ function sameFee(field: FeeField, left: string | null, right: string | null) {
 /** 开关显示值：紧急停用、风控暂停时和开关原值分开读（方案 2.1、412）。 */
 type Shown = Sw | "killed" | "onPaused" | "riskOff" | "na" | "failed" | "loading";
 
-interface PendingReview { id: string; obj: string; from: string; to: string; by: string; mine: boolean; at: string; reason: string; stale: boolean; trc20Enable: boolean }
-interface LogRow { id: string; at: string; what: string; why: string; who: string; tone: StateTone; status: string }
+interface PendingReview { id: string; obj: string; from: string; to: string; by: string; byIdentity?: AdminIdentity | null; mine: boolean; at: string; reason: string; stale: boolean; trc20Enable: boolean }
+interface LogRow { id: string; at: string; what: string; why: string; who: string; whoIdentity?: AdminIdentity | null; tone: StateTone; status: string }
 
 const switchValue = (value: boolean | number | undefined): Sw | "na" =>
   value === true || value === 1 ? "on" : value === false || value === 0 ? "off" : "na";
@@ -87,7 +88,7 @@ function switchCase(row: ExceptionRow, report: CregisExceptions, owner?: number)
   return { id: String(row.id), obj: network ? network.network + " 充值" : "全局链上出款总闸",
     from: from === "on" ? "开" : from === "off" ? "关" : !network && !stale && report.provisionGate.payoutEnabled !== undefined
       ? (report.provisionGate.payoutEnabled ? "开" : "关") : "—", to: to === "on" ? "开" : "关",
-    by: row.makerName ?? String(row.makerId), mine: String(row.makerId) === String(owner),
+    by: row.makerName ?? String(row.makerId), byIdentity: row.makerIdentity, mine: String(row.makerId) === String(owner),
     at: formatBusinessTimeCompact(typeof row.createdAt === "string" ? row.createdAt : undefined, "—"),
     reason: typeof row.reason === "string" ? row.reason : "—", stale, trc20Enable: network?.network === "TRC20" && to === "on" };
 }
@@ -312,7 +313,7 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
           : row.action === "A2_OPERATION_WITHDRAWN" ? "已撤回"
             : row.action === "A2_OPERATION_APPROVED" || row.action === "CREGIS_SWITCH_APPROVE" ? "已批准" : "已生效";
       const entry: LogRow = { id: row.id, at: row.ts, what: row.approvalAction || row.actionLabel || AUDIT_ACTION_NAMES[row.action] || row.obj,
-        why: row.reason, who: row.actor, tone: failure ? "danger" : approval ? "progress" : "neutral", status };
+        why: row.reason, who: row.actor, whoIdentity: row.actorIdentity, tone: failure ? "danger" : approval ? "progress" : "neutral", status };
       if (group === "fees") { logs.bank.push(entry); logs.usdt.push(entry); }
       else logs[group].push(entry);
     }
@@ -514,7 +515,7 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
         const message = isRejectedVersion(error, ["D7_CHANNEL_OPERATOR_VERSION_CONFLICT", "PURCHASE_BANK_CHANNEL_OPERATOR_VERSION_CONFLICT"])
           ? displayAdminError("CONFIG_VERSION_CONFLICT") : displayAdminError(error);
         if (decisionId && isRejectedVersion(error, ["CREGIS_SWITCH_CASE_CHANGED", "CREGIS_SWITCH_VERSION_CHANGED"])) {
-          const cases = await financeAdminRequest<ExceptionRow[]>("/cregis/switch-cases").catch(() => undefined);
+          const cases = await financeAdminRequest<unknown[]>("/cregis/switch-cases").then(rows => rows.map(exceptionMakerRecord)).catch(() => undefined);
           const status = Array.isArray(cases) ? cases.find(row => row && String(row.id) === decisionId)?.status : undefined;
           if (status === "RESOLVED" || status === "REJECTED") {
             throw new ConfirmReadConflict(undefined, status === "RESOLVED" ? "已批准" : "已驳回", true);
@@ -909,7 +910,7 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
       statedBrief: { impact: "", check: "核对操作对象和凭证，理由写清依据或工单号。" },
       content: approve && item.obj === "全局链上出款总闸" && item.to === "开" ? trc20GateNotice : undefined,
       facts: <Facts><Fact k="申请"><b className="d8-strong">#{item.id}</b></Fact><Fact k={item.obj}><Change from={"现在" + item.from} to={item.to} /></Fact>
-        <Fact k="发起人">{item.by}</Fact><Fact k="发起理由">{item.reason}</Fact></Facts>,
+        <Fact k="发起人"><AdminIdentityInline identity={item.byIdentity} fallback={item.by} /></Fact><Fact k="发起理由">{item.reason}</Fact></Facts>,
     }, "已提交", item.id);
   };
   const killImpact = "将停用 USDT 收款与出款。银行卡各项开关维持当前设置。已取得、尚未提交的银行卡提现报价可能需要重报。";
@@ -1158,7 +1159,7 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
                   <ConfigList label="生效时间与来源">
                     <ConfigRow name="基准价" what="越南盾基准汇率" when="跟随「汇率设置」" value={num(d7Data.baseRateVndPerUsdt) + " ₫/USDT"} action={manageAny ? fxLink("去修改 →") : undefined} />
                     <ConfigRow name="买入点差" what="买入价比基准价高多少" when="跟随「汇率设置」" value={pct(d7Data.buySpreadPct)} action={manageAny ? fxLink("去修改 →") : undefined} />
-                    <ConfigRow name="最近操作者" value={d7Data.lastUpdatedBy || "—"} />
+                    <ConfigRow name="最近操作者" value={<AdminIdentityInline identity={d7Data.lastUpdatedByIdentity} fallback={d7Data.lastUpdatedBy || "—"} />} />
                   </ConfigList>
                   {reach("/finance/withdrawals", "finance_d2_read") && <Link className="rd-link" href="/finance/withdrawals" prefetch={false}
                     onClick={d7Controls?.guardLink("/finance/withdrawals")}>去提现审核 →</Link>}
@@ -1229,7 +1230,7 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
               <div key={item.id} className="d8-pending">
                 <div className="d8-pending-main">
                   <span><b>{item.id}</b>{" · 改成 " + item.obj + " " + item.from + " → " + item.to}</span>
-                  <span className="d8-pending-why">{"发起人 " + item.by + (item.mine ? "（你）" : "") + " · " + item.at + "（北京时间） · 发起理由：" + item.reason}</span>
+                  <span className="d8-pending-why">发起人 <AdminIdentityInline identity={item.byIdentity} fallback={item.by} />{item.mine ? "（你）" : ""}{" · " + item.at + "（北京时间） · 发起理由：" + item.reason}</span>
                 </div>
                 <div className="d8-pending-acts">
                   {item.mine ? <span className="d8-weak">等另一位管理员复核</span> : manageCregis && <><RowAction label="复核通过" variant="primary" disabledReason={item.trc20Enable ? "TRC20 客户端未开放"
@@ -1349,7 +1350,7 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
             <colgroup><col style={{ width: "16%" }} /><col style={{ width: "52%" }} /><col style={{ width: "16%" }} /><col style={{ width: "16%" }} /></colgroup>
             <thead><tr><Th>时间（北京时间）</Th><Th>内容</Th><Th>操作者</Th><Th>状态</Th></tr></thead>
             <tbody>{tabLogs.map((row) => (
-              <tr key={row.id}><Td>{row.at}</Td><Td><span className="d8-log-what">{row.what}</span><span className="d8-cell-sub">{"理由：" + row.why}</span></Td><Td>{row.who}</Td><Td><StatusTag tone={row.tone}>{row.status}</StatusTag></Td></tr>
+              <tr key={row.id}><Td>{row.at}</Td><Td><span className="d8-log-what">{row.what}</span><span className="d8-cell-sub">{"理由：" + row.why}</span></Td><Td><AdminIdentityCell identity={row.whoIdentity} fallback={row.who} /></Td><Td><StatusTag tone={row.tone}>{row.status}</StatusTag></Td></tr>
             ))}</tbody>
           </Table>
         )}

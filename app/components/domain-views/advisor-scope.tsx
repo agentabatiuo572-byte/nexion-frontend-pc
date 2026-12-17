@@ -4,7 +4,7 @@
  * 客服只看自己客户的单（B215）和时间、专属客服两个筛选（B216），D1、D2、E4 共用的界面件。
  */
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
-import { Explain, FilterField, InlineRetry, Input, Select, type SelectOption } from "@/app/components/rd";
+import { adminIdentityFullText, Explain, FilterField, InlineRetry, Input, Select, type SelectOption } from "@/app/components/rd";
 import { advisorScopeCapabilities } from "@/lib/admin/advisor-scope-access";
 import type { AdvisorOrderFilters, SupportAdminIdFilter } from "@/lib/admin/advisor-order-filters";
 import { businessOffsetMinutes, businessZone } from "@/lib/admin/business-time";
@@ -204,7 +204,7 @@ export function scopeDateProblem(filter: ScopeFilter, dateLabel: string) {
 }
 
 function advisorLabel(item: SupportAdvisorOption) {
-  return `${item.name} · ${item.account}${item.active ? "" : "（已停用）"}`;
+  return `${adminIdentityFullText(item.nameIdentity, `${item.name} · ${item.account}`)}${item.active ? "" : "（已停用）"}`;
 }
 
 /** 已应用条件的条件条：日期写完整日期并标越南时间（TX-26），客服写名字和账号；名单没读到时不露编号。 */

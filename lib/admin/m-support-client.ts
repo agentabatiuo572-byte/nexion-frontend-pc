@@ -1,7 +1,8 @@
 import { checkTeamSort, parseTeamContext, parseTeamRow, teamGrowthParams, type TeamContext, type TeamDirection, type TeamRow, type TeamSort, type TeamWindow } from "./team-statistics";
 import { parseCustomerPhoneFields, type CustomerPhoneFields } from "./customer-phone";
 import { PERFORMANCE_VERSION, legacyPerformanceSelectorError, profilePerformance, type ProfilePerformance } from "./support-performance-contract";
-import { MContentReadError, parseMContentApiEnvelope } from "./m-support-read-contract.ts";
+import { adminAccountIdentity, parseAdminIdentity, type AdminIdentity } from "./admin-identity";
+import { MContentReadError, parseMContentApiEnvelope, customerAgentIdentity, parseProfilePeople, parseSupportWriteIdentities, supportRosterAccount, type ProfilePeople, type SupportWriteData } from "./m-support-read-contract.ts";
 import { parseBusinessTime } from "./business-time.ts";
 import { guardedFetch } from "./error-messages.ts";
 import { isAdminAuthFailure, resetAdminSession } from "./auth-session.ts";
@@ -41,7 +42,7 @@ export type SupportOverview = {
   performance: { executionCount: number; successfulCycleCount: number; successfulCustomerCount: number; from: string; to: string; timeZone: string; scopeVersion: string | null; trend: Array<{ day: string; executionCount: number; successfulCycleCount: number }> };
 };
 export type PerformanceMetric = "EXECUTION" | "SUCCESSFUL_CYCLE";
-export type PerformanceFact = { id: string; customerId: string; agentId: string; assignmentId: string; cycleId: string; sourceId: string | null; eventAt: string };
+export type PerformanceFact = { id: string; customerId: string; agentId: string; agentIdentity?: AdminIdentity | null; assignmentId: string; cycleId: string; sourceId: string | null; eventAt: string };
 export type PerformanceDetails = SupportPage<PerformanceFact> & { visibleCount: number; restrictedCount: number; windowFrom: string; windowTo: string; timeZone: string; queryVersion: string };
 export type SupportWorkbenchSnapshot = { team?: TeamContext; overview: SupportOverview; customers: SupportPage<SupportCustomer> & { evaluatedAt: string; available: boolean; filter: SupportCustomerFilter }; completeness: { unknownCount: number; unknownWindowCount: number; coverageStartAt: string; observedThroughAt: string; observationLagMillis: number; activitySource: "INTERACTIVE_LOGIN" } };
 export type SupportCustomer = TeamRow & {
@@ -57,6 +58,7 @@ export type SupportCustomer = TeamRow & {
   /** B153 本人客户表的资金块；旧后端和不带 includeFunds 的调用方没有这一项。 */
   funds?: SupportListFunds;
   agentName?: string;
+  agentIdentity?: AdminIdentity | null;
   /** B200：专属客服的登录账号；旧后端没有这一项。 */
   agentAccount?: string;
   advisorAvatar?: {assetId:string;version:number};
@@ -80,8 +82,8 @@ export type SupportCustomer = TeamRow & {
   evaluatedAt: string;
   robot: boolean;
 };
-export type SupportCustomerDetail = SupportCustomer & { effectiveLanguage: string; agentAdminId: number; maintenanceEnabled: boolean; maintenanceVersion: number; profile?: Record<string, unknown> };
-export type SupportMaintenanceRecord = { id: string; agentAdminId: string | null; kind: string; occurredAt: string; state?: string };
+export type SupportCustomerDetail = SupportCustomer & { effectiveLanguage: string; agentAdminId: number; maintenanceEnabled: boolean; maintenanceVersion: number; profile?: ProfilePeople };
+export type SupportMaintenanceRecord = { id: string; agentAdminId: string | null; agentIdentity?: AdminIdentity | null; kind: string; occurredAt: string; state?: string };
 export type SupportMaintenanceHistory = { customerId: string; cycles: SupportMaintenanceRecord[]; executions: SupportMaintenanceRecord[]; totalCycles: number; totalExecutions: number; pageNum: number; pageSize: number };
 export type SupportBindingPoolItem = CustomerPhoneFields & {
   customerId: string;
@@ -109,6 +111,8 @@ export type SupportBindingPoolItem = CustomerPhoneFields & {
 export type SupportAgentCandidate = {
   adminId: number;
   name: string;
+  agentAccount?: string;
+  nameIdentity?: AdminIdentity | null;
   seatType: "MANAGER" | "DEDICATED" | "GENERAL";
   serviceTypes: Array<"support" | "advisor">;
   enabled: boolean;
@@ -151,17 +155,21 @@ export type SupportAttachment = {
 };
 export type SupportAttachmentPolicy = { available: boolean; allowedMimeTypes: Array<"image/png" | "image/jpeg">; maxBytes: number | null; maxPixels: number | null; ttlSeconds: number | null; unavailableReason: string | null };
 type StrongReminderDowngrade = "downgraded" | "notSet";
-export type SupportMessageResult = { conversationNo: string; conversation?: unknown; strongReminderDowngrade?: StrongReminderDowngrade };
+export type SupportMessageResult = { conversationNo: string; ownerAgentIdentity?: AdminIdentity | null; conversation?: unknown; strongReminderDowngrade?: StrongReminderDowngrade };
 /** B15: who currently holds the customer session. Absent fields mean the backend has not shipped B15. */
 export type SupportSessionRole = "ADVISOR" | "SUPERVISOR" | "ADMIN";
-export type SupportSessionHolder = { adminId: number; name: string; role: SupportSessionRole };
+export type SupportSessionHolder = { adminId: number; name: string; nameIdentity?: AdminIdentity | null; role: SupportSessionRole };
 export type SupportSessionHold = { state: "FREE" | "MINE" | "OTHER"; holder: SupportSessionHolder | null; sessionRef: string | null; lastSentAt: string | null; autoEndAt: string | null; endMinutes: number | null };
 export const SUPPORT_SESSION_ROLE_LABEL: Record<SupportSessionRole, string> = { ADVISOR: "专属客服", SUPERVISOR: "客服主管", ADMIN: "超级管理员" };
 /** Operator wording of an AGENT_SWITCH row; App/H5 show the name only. */
 export function agentSwitchText(name: string | undefined, role: SupportSessionRole | undefined): string {
   return name ? `客服已切换为 ${name}${role ? `（${SUPPORT_SESSION_ROLE_LABEL[role]}）` : ""}` : "客服已切换";
 }
-export type SupportCommandResult = { status: "PROCESSING" | "UNKNOWN" | "PENDING" | "SUCCEEDED" | "FAILED"; result?: unknown; messageOperation?: "M3_CONVERSATION_INITIATE" | "M3_CONVERSATION_REPLY"; businessCode?: number | null; failureCode?: string; reason?: string; businessReason?: "M3_TIMEOUT_POLICY_STALE" | "M3_TIMEOUT_POLICY_UNCHANGED" | null } | {
+type CommandStatus = "PROCESSING" | "UNKNOWN" | "PENDING" | "SUCCEEDED" | "FAILED";
+export type SupportCommandResult = (
+  | { status: CommandStatus; result?: SupportWriteData }
+  | { status: Exclude<CommandStatus, "SUCCEEDED">; result?: unknown }
+) & { messageOperation?: "M3_CONVERSATION_INITIATE" | "M3_CONVERSATION_REPLY"; businessCode?: number | null; failureCode?: string; reason?: string; businessReason?: "M3_TIMEOUT_POLICY_STALE" | "M3_TIMEOUT_POLICY_UNCHANGED" | null } | {
   status: "REJECTED";
   sent: false;
   customerId: string;
@@ -204,6 +212,7 @@ export class SupportClientError extends Error {
   readonly apiCode: number | undefined;
   readonly backendMessage: string | undefined;
   readonly data: unknown;
+  readonly busyHolder?: SupportSessionHolder | null;
   constructor(status: number, apiCode: number | undefined, backendMessage: string | undefined, data?: unknown) {
     super(`SUPPORT_API_${status}`);
     this.name = "SupportClientError";
@@ -211,6 +220,9 @@ export class SupportClientError extends Error {
     this.apiCode = apiCode;
     this.backendMessage = backendMessage;
     this.data = data;
+    if (status === 409 && backendMessage === "SUPPORT_SESSION_BUSY" && isRecord(data) && data.holder != null) {
+      this.busyHolder = parseSupportSessionHolder(data.holder, "sessionBusy.holder");
+    }
   }
 }
 
@@ -493,6 +505,7 @@ function customer(value: unknown, evaluatedAt: string, team?: TeamContext): Supp
     ...(row.inviter === undefined ? {} : { inviter: parseInvitationInviter(object(row.inviter, "customer.inviter")) }),
     ...(row.funds === undefined ? {} : { funds: parseSupportListFunds(row.funds) }),
     agentName: row.agentName==null?undefined:nonempty(row.agentName,"customer.agentName"),
+    agentIdentity: customerAgentIdentity(row),
     agentAccount: row.agentAccount==null?undefined:nonempty(row.agentAccount,"customer.agentAccount"),
     customerAvatarRef: row.customerAvatarRef==null?null:row.customerAvatarRef===`/api/admin/content/support-workbench/customers/${id(row.customerId, "customer.customerId")}/avatar`?row.customerAvatarRef:malformed("customer.customerAvatarRef"),
     advisorAvatar: row.advisorAvatar==null?undefined:(()=>{const avatar=object(row.advisorAvatar,"customer.avatar");return {assetId:nonempty(avatar.assetId,"avatar.assetId"),version:count(avatar.version,"avatar.version")};})(),
@@ -520,7 +533,7 @@ export function parseSupportEffectiveLanguage(value: unknown): string {
   return typeof value === "string" && EFFECTIVE_SUPPORT_LANGUAGES.has(value) ? value : "en-US";
 }
 
-function legacyCustomerProfile(value: unknown): Record<string, unknown> {
+function legacyCustomerProfile(value: unknown): ProfilePeople {
   const profile = object(value, "detail.profile");
   // The response is freshly parsed JSON. Drop B80 keys before returning the legacy profile.
   const statistics = isRecord(profile.statistics) ? profile.statistics.data : undefined;
@@ -531,7 +544,7 @@ function legacyCustomerProfile(value: unknown): Record<string, unknown> {
   }
   const finance = isRecord(profile.finance) ? profile.finance.data : undefined;
   if (isRecord(finance)) delete finance.performance;
-  return profile;
+  return parseProfilePeople(profile);
 }
 
 function detail(value: unknown): SupportCustomerDetail {
@@ -687,7 +700,8 @@ export function setSupportPoolRoute(customerId: string, input: SupportRouteInput
 export function parseSupportSessionHolder(value: unknown, field: string): SupportSessionHolder | null {
   if (value === null) return null;
   const row = object(value, field);
-  return { adminId: positive(row.adminId, `${field}.adminId`), name: nonempty(row.name, `${field}.name`), role: enumValue(row.role, ["ADVISOR", "SUPERVISOR", "ADMIN"] as const, `${field}.role`) };
+  const name = nonempty(row.name, `${field}.name`);
+  return { adminId: positive(row.adminId, `${field}.adminId`), name, nameIdentity: adminAccountIdentity(name, row.username, row.alias), role: enumValue(row.role, ["ADVISOR", "SUPERVISOR", "ADMIN"] as const, `${field}.role`) };
 }
 function sessionHold(value: unknown): SupportSessionHold {
   const row = object(value, "sessionHold");
@@ -701,7 +715,7 @@ export function supportSessionBusy(error: unknown): SupportSessionHold | null {
   if (!(error instanceof SupportClientError) || error.status !== 409 || error.backendMessage !== "SUPPORT_SESSION_BUSY") return null;
   try {
     const row = object(error.data, "sessionBusy");
-    const holder = parseSupportSessionHolder(row.holder, "sessionBusy.holder");
+    const holder = error.busyHolder;
     return holder ? { state: "OTHER", holder, sessionRef: row.sessionRef == null ? null : nonempty(row.sessionRef, "sessionBusy.sessionRef"), lastSentAt: nullableTimestamp(row.lastSentAt, "sessionBusy.lastSentAt") ?? null, autoEndAt: nullableTimestamp(row.autoEndAt, "sessionBusy.autoEndAt") ?? null, endMinutes: row.endMinutes == null ? null : positive(row.endMinutes, "sessionBusy.endMinutes") } : null;
   } catch { return null; }
 }
@@ -774,7 +788,7 @@ export const supportClient = {
       const result = page(r, entry => {
         const fact = object(entry, "performance.fact");
         const sourceId = metric === "EXECUTION" ? fact.messageId : fact.successEventId;
-        return { id: id(fact.id, "fact.id"), customerId: id(fact.customerId, "fact.customerId"), agentId: id(fact.agentAdminId, "fact.agentAdminId"), assignmentId: id(fact.assignmentId, "fact.assignmentId"), cycleId: id(fact.cycleId, "fact.cycleId"), sourceId: sourceId == null ? null : id(sourceId, "fact.sourceId"), eventAt: timestamp(metric === "EXECUTION" ? fact.executedAt : fact.closedAt, "fact.eventAt") };
+        return { id: id(fact.id, "fact.id"), customerId: id(fact.customerId, "fact.customerId"), agentId: id(fact.agentAdminId, "fact.agentAdminId"), agentIdentity: parseAdminIdentity(fact.agentIdentity), assignmentId: id(fact.assignmentId, "fact.assignmentId"), cycleId: id(fact.cycleId, "fact.cycleId"), sourceId: sourceId == null ? null : id(sourceId, "fact.sourceId"), eventAt: timestamp(metric === "EXECUTION" ? fact.executedAt : fact.closedAt, "fact.eventAt") };
       });
       const visibleCount = count(r.visibleCount, "performance.visibleCount"), restrictedCount = count(r.restrictedCount, "performance.restrictedCount");
       const queryVersion = nonempty(r.queryVersion, "performance.queryVersion");
@@ -814,8 +828,8 @@ export const supportClient = {
       return {
         customerId: id(row.customerId, "maintenance.customerId"), pageNum: positive(row.pageNum, "maintenance.pageNum"), pageSize: positive(row.pageSize, "maintenance.pageSize"),
         totalCycles: count(row.totalCycles, "maintenance.totalCycles"), totalExecutions: count(row.totalExecutions, "maintenance.totalExecutions"),
-        cycles: row.cycles.map((entry) => { const cycle = object(entry, "maintenance.cycle"); return { id: id(cycle.id, "maintenance.cycle.id"), agentAdminId: cycle.agentAdminId == null ? null : id(cycle.agentAdminId, "maintenance.cycle.agentAdminId"), kind: "CYCLE", occurredAt: timestamp(cycle.openedAt, "maintenance.cycle.openedAt"), state: nonempty(cycle.status, "maintenance.cycle.status") }; }),
-        executions: row.executions.map((entry) => { const execution = object(entry, "maintenance.execution"); return { id: id(execution.id, "maintenance.execution.id"), agentAdminId: execution.agentAdminId == null ? null : id(execution.agentAdminId, "maintenance.execution.agentAdminId"), kind: "EXECUTION", occurredAt: timestamp(execution.executedAt, "maintenance.execution.executedAt") }; }),
+        cycles: row.cycles.map((entry) => { const cycle = object(entry, "maintenance.cycle"); return { id: id(cycle.id, "maintenance.cycle.id"), agentAdminId: cycle.agentAdminId == null ? null : id(cycle.agentAdminId, "maintenance.cycle.agentAdminId"), agentIdentity: parseAdminIdentity(cycle.agentIdentity), kind: "CYCLE", occurredAt: timestamp(cycle.openedAt, "maintenance.cycle.openedAt"), state: nonempty(cycle.status, "maintenance.cycle.status") }; }),
+        executions: row.executions.map((entry) => { const execution = object(entry, "maintenance.execution"); return { id: id(execution.id, "maintenance.execution.id"), agentAdminId: execution.agentAdminId == null ? null : id(execution.agentAdminId, "maintenance.execution.agentAdminId"), agentIdentity: parseAdminIdentity(execution.agentIdentity), kind: "EXECUTION", occurredAt: timestamp(execution.executedAt, "maintenance.execution.executedAt") }; }),
       };
     }, { signal: options.signal }),
   setMaintenance: (customerId: string, input: { enabled: boolean; reason: string; expectedVersion: number; expectedAssignmentId: string }, idempotencyKey: string, signal?: AbortSignal) =>
@@ -833,7 +847,8 @@ export const supportClient = {
       const assignmentEligible = bool(row.assignmentEligible, "agent.assignmentEligible");
       const enabled = bool(row.enabled, "agent.enabled");
       if (assignmentEligible && (status !== "enabled" || !enabled)) malformed("agent.assignmentEligible");
-      return { status, assignmentEligible, adminId: positive(row.adminId, "agent.adminId"), name: nonempty(row.name, "agent.name"), seatType: enumValue(row.seatType, ["MANAGER", "DEDICATED", "GENERAL"] as const, "agent.seatType"), serviceTypes: row.serviceTypes.map((type) => enumValue(type, ["support", "advisor"] as const, "agent.serviceTypes")), enabled, busy: bool(row.busy, "agent.busy"), assignedUserCount: count(row.assignedUserCount, "agent.assignedUserCount"), maxConcurrent: row.maxConcurrent === null ? null : count(row.maxConcurrent, "agent.maxConcurrent"), currentActiveSessions: row.currentActiveSessions === undefined ? undefined : count(row.currentActiveSessions, "agent.currentActiveSessions"), avatarAssetId: row.avatarAssetId==null?undefined:nonempty(row.avatarAssetId,"agent.avatar"), avatarVersion: row.avatarVersion==null?undefined:count(row.avatarVersion,"agent.avatarVersion"), version: count(row.version, "agent.version") };
+      const name = nonempty(row.name, "agent.name");
+      return { status, assignmentEligible, adminId: positive(row.adminId, "agent.adminId"), name, ...supportRosterAccount(name, row), seatType: enumValue(row.seatType, ["MANAGER", "DEDICATED", "GENERAL"] as const, "agent.seatType"), serviceTypes: row.serviceTypes.map((type) => enumValue(type, ["support", "advisor"] as const, "agent.serviceTypes")), enabled, busy: bool(row.busy, "agent.busy"), assignedUserCount: count(row.assignedUserCount, "agent.assignedUserCount"), maxConcurrent: row.maxConcurrent === null ? null : count(row.maxConcurrent, "agent.maxConcurrent"), currentActiveSessions: row.currentActiveSessions === undefined ? undefined : count(row.currentActiveSessions, "agent.currentActiveSessions"), avatarAssetId: row.avatarAssetId==null?undefined:nonempty(row.avatarAssetId,"agent.avatar"), avatarVersion: row.avatarVersion==null?undefined:count(row.avatarVersion,"agent.avatarVersion"), version: count(row.version, "agent.version") };
     }), { signal: options.signal }),
   transfer: (input: { targetAgentAdminId: number; customers: Array<{ id: string; expectedAssignmentId: string | null; expectedVersion: number }>; reason: string }, idempotencyKey: string, signal?: AbortSignal) =>
     request("/support-agents/assignments/transfer", (value): SupportTransferResult => {
@@ -869,8 +884,11 @@ export const supportClient = {
     if (typeof row.operationId === "string" && typeof row.previewId === "string" && Array.isArray(row.customers) && ["RUNNING", "COMPLETED"].includes(String(row.status))) return { status: row.status === "COMPLETED" ? "SUCCEEDED" : "PENDING", result: row };
     const status = enumValue(row.status, ["PROCESSING", "UNKNOWN", "PENDING", "SUCCEEDED", "FAILED"] as const, "command.status");
     if (result && result.code === 0) {
-      if (row.resultType === "M3_CONVERSATION_REPLY" || row.resultType === "M3_CONVERSATION_INITIATE") return { status, result: result.data, messageOperation: row.resultType };
-      return { status, result: result.data };
+      const receipt = status === "SUCCEEDED"
+        ? { status, result: parseSupportWriteIdentities(result.data) }
+        : { status, result: result.data };
+      if (row.resultType === "M3_CONVERSATION_REPLY" || row.resultType === "M3_CONVERSATION_INITIATE") return { ...receipt, messageOperation: row.resultType };
+      return receipt;
     }
     if (result && typeof result.batchId === "string" && result.counts) return { status, result };
     if (typeof row.operationId === "string" && Array.isArray(row.customers)) return { status, result: row };
@@ -982,7 +1000,7 @@ export function readFirstAssignmentCommand(key: string, customerId: string, targ
 
 export type SupportWelcomeLanguage = "zh" | "en" | "vi";
 export type SupportWelcomeTexts = Record<SupportWelcomeLanguage, string>;
-export type SupportWelcomeMessage = { version: number; texts: SupportWelcomeTexts; updatedAt: string | null; updatedBy: string | null; reason: string | null };
+export type SupportWelcomeMessage = { version: number; texts: SupportWelcomeTexts; updatedAt: string | null; updatedBy: string | null; updatedByIdentity?: AdminIdentity | null; reason: string | null };
 type SupportWelcomeUpdate = { expectedVersion: number; texts: SupportWelcomeTexts; reason: string };
 const welcomeMessage = (value: unknown): SupportWelcomeMessage => {
   const row = object(value, "welcome");
@@ -994,6 +1012,7 @@ const welcomeMessage = (value: unknown): SupportWelcomeMessage => {
     texts: { zh: nonempty(texts.zh, "welcome.texts.zh"), en: nonempty(texts.en, "welcome.texts.en"), vi: nonempty(texts.vi, "welcome.texts.vi") },
     updatedAt: nullableTimestamp(row.updatedAt, "welcome.updatedAt") ?? null,
     updatedBy: row.updatedBy === null ? null : nonempty(row.updatedBy, "welcome.updatedBy"),
+    updatedByIdentity: parseAdminIdentity(row.updatedByIdentity),
     reason: row.reason === null ? null : nonempty(row.reason, "welcome.reason"),
   };
 };
@@ -1081,7 +1100,9 @@ export function readStrongReminderDowngrade(value: unknown, clientMessageId: str
 function messageResult(value: unknown, input?: Pick<SupportMessageInput, "clientMessageId" | "strongReminder">): SupportMessageResult {
   const row = object(value, "messageResult");
   const strongReminderDowngrade = input?.strongReminder === true ? readStrongReminderDowngrade(row, input.clientMessageId) : undefined;
-  return { conversationNo: nonempty(row.conversationNo, "messageResult.conversationNo"), ...(strongReminderDowngrade && { strongReminderDowngrade }) };
+  const ownerAgentIdentity = parseAdminIdentity(row.ownerAgentIdentity);
+  if (ownerAgentIdentity !== undefined) row.ownerAgentIdentity = ownerAgentIdentity;
+  return { conversationNo: nonempty(row.conversationNo, "messageResult.conversationNo"), ownerAgentIdentity, ...(strongReminderDowngrade && { strongReminderDowngrade }) };
 }
 
 export { request as supportRequest, object as supportObject, id as parseSupportId, count as parseSupportCount, page as parseSupportPage, json as supportJson, query as supportQuery, timestamp as parseSupportTime };

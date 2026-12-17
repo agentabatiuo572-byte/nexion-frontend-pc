@@ -1,3 +1,4 @@
+import { parseAdminIdentity, type AdminIdentity } from "./admin-identity";
 import { isAdminAuthFailure, resetAdminSession } from "@/lib/admin/auth-session";
 import { formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
 import { assertG4OverviewContract } from "@/lib/admin/g-overview-contract";
@@ -771,6 +772,7 @@ export interface G4AdminSimulation {
   notional: number | string;
   reason: string;
   operator: string;
+  operatorIdentity?: AdminIdentity | null;
   recordType: "SIMULATED";
   status: string;
   createdAt: string;
@@ -784,8 +786,9 @@ export interface G4AdminOperationsOverview {
   includedInMarketStats: false;
 }
 
-export function fetchG4AdminOperations() {
-  return g4Request<G4AdminOperationsOverview>("/nex/genesis/operations");
+export async function fetchG4AdminOperations(): Promise<G4AdminOperationsOverview> {
+  const data = await g4Request<G4AdminOperationsOverview>("/nex/genesis/operations");
+  return { ...data, simulations: data.simulations.map(row => ({ ...row, operatorIdentity: parseAdminIdentity(row.operatorIdentity) })) };
 }
 
 export function updateG4AdminOperationConfig(

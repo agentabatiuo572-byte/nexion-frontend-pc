@@ -10,7 +10,7 @@ import { useCallback, useContext, useEffect, useEffectEvent, useRef, useState } 
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { ArrowLeft, CircleCheck, Copy, Server, TriangleAlert, UsersRound, Wallet } from "lucide-react";
-import { BlockState, Button, IconButton, Notice, PageHeader, PageTabs, Panel, RdPage, Stat, StatBand, StatusTag, useTabIds } from "@/app/components/rd";
+import { AdminIdentityInline, BlockState, Button, IconButton, Notice, PageHeader, PageTabs, Panel, RdPage, Stat, StatBand, StatusTag, useTabIds } from "@/app/components/rd";
 import { PageTabDetailRead } from "@/app/components/shell/use-page-tabs";
 import { requestPageDeparture, requestPageRefresh } from "@/lib/nav/leave-navigation";
 import { tabPath } from "@/lib/nav/page-tab-record";
@@ -306,7 +306,7 @@ export function C7DetailShell({ userNo }: { userNo: string }) {
           { label: "固定验证码", value: <CopyValue label="固定验证码" value={detail.fixedOtp} /> },
           { label: "邀请码", value: <CopyValue label="邀请码" value={detail.inviteCode} /> },
           { label: "上级", value: detail.sponsor ? <>{detail.sponsor.nickname} <span data-mono="">{detail.sponsor.userNo}</span></> : <span className="rd-weak">无</span> },
-          { label: "专属客服", value: detail.supportAgent.name },
+          { label: "专属客服", value: <AdminIdentityInline identity={detail.supportAgent.nameIdentity} fallback={detail.supportAgent.name} /> },
           { label: "注册时间", value: formatBusinessTimeCompact(detail.registeredAt) },
         ]} />
       <C7PendingBar items={pending.items} canWrite={canWrite} onAction={(item, action) => action === "open-logs" ? selectTab("logs") : pending.onAction(item, action)} />

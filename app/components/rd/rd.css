@@ -916,6 +916,13 @@ a.rd-todo-row:focus-visible { outline: 2px solid var(--rd-focus); outline-offset
 .rd-split[data-preview] > * + * { flex-basis: 300px; }
 .rd-split .rd-table[data-tight] .rd-cell { max-width: 200px; }
 @media (max-width: 1279px) { .rd-table[data-tight] .rd-cell { max-width: 200px; } }  /* 1024 也要放下 6 列：长单号这类第一列收窄，宽屏不收 */
+/* 后台账号身份格：没有花名时登录名完整显示（ST-04、PRD《A1 后台账号花名》4.1），紧凑表也不收窄；有花名的照上面收窄，由身份组件按顺序省略。 */
+.rd-split .rd-table[data-tight] .rd-aid-cell[data-no-alias] > .rd-cell,
+.rd-split .rd-table[data-tight] .rd-cell[data-full]:has(.rd-aid-line:not([data-has-alias])) { max-width: none; }
+@media (max-width: 1279px) {
+  .rd-table[data-tight] .rd-aid-cell[data-no-alias] > .rd-cell,
+  .rd-table[data-tight] .rd-cell[data-full]:has(.rd-aid-line:not([data-has-alias])) { max-width: none; }
+}
 .rd-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .rd-toolbar-note { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }
 .rd-toolbar-note[data-tone] { color: var(--tone); }  /* 操作行左边写现在为什么不能提交时，按这件事的状态上色（OP-126） */
@@ -1793,3 +1800,40 @@ button.rd-dist-item[aria-pressed="true"] { background: var(--rd-selected); color
 :is(.rd-cat-hold, .rd-cat-flow).rd-cat-zero { color: var(--rd-ink-zero); }
 .rd-cat-level { color: var(--rd-role-3); }  /* 等级是档位不是数量，保留等级色（VS-17） */
 .rd-cat-level.rd-cat-zero { color: color-mix(in oklab, var(--rd-role-3) 55%, var(--rd-text-3)); }
+
+/* ── 后台账号身份（admin-identity.tsx，PRD 4.1 / ST-04）── */
+.rd-aid-cell { display: block; min-width: 0; max-width: 100%; }
+.rd-aid-cell[data-no-alias] .rd-cell-sub { overflow: visible; text-overflow: clip; }
+.rd-aid-cell[data-no-alias] .rd-aid-line { max-width: 280px; }
+/* 全文展开：显示名、花名、登录名各自成段，放不下时整段换行；每段前留 12px，「·」放在这块里，
+   整体左移 12px 再裁掉左边 12px，换到行首的段（连同「·」）落在裁掉的地方，行首行尾都不留孤立的点（VS-105）。 */
+.rd-aid-inline { display: inline-flex; flex-wrap: wrap; align-items: baseline; max-width: calc(100% + 12px); margin-left: -12px; clip-path: inset(-4px -4px -4px 12px); }
+.rd-aid-inline > span { margin-left: 12px; min-width: 0; overflow-wrap: anywhere; }
+.rd-aid-inline > .rd-aid-dot::before { content: "·"; display: inline-block; width: 12px; margin-left: -12px; text-align: center; color: var(--rd-text-3); }
+.rd-aid-account { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: var(--rd-weight-regular); color: var(--rd-text-3); white-space: nowrap; }
+.rd-aid-inline > .rd-aid-account { white-space: normal; }
+.rd-aid-inline [data-mono], .rd-aid-line [data-mono], .rd-aid-wrap [data-mono] { font-family: var(--rd-font-mono); }
+.rd-aid-sub-account { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rd-aid-sub-account.rd-aid-keep { overflow: visible; text-overflow: clip; }
+.rd-aid-after { flex: none; display: inline-flex; align-items: center; }
+.rd-aid-keep { flex: none; white-space: nowrap; }
+
+/* 单行裁切：有花名时先收显示名前段（到 2em），再收行内登录名，再收显示名末词，最后收花名末尾；花名绝不先于显示名被切。 */
+.rd-aid-line { display: flex; align-items: baseline; min-width: 0; max-width: 100%; }
+/* 表格里按全文要宽度：同表有占满的列时不会被压成「王…」，只有表格放不下或格子有上限时才按顺序省略（PRD《A1 后台账号花名》4.1「放不下时」）。 */
+.rd-table td .rd-aid-line { width: max-content; }
+.rd-aid-line .rd-aid-head { flex: 1 0 2em; min-width: 2em; max-width: max-content; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; white-space: normal; word-break: break-all; overflow: hidden; }
+.rd-aid-line .rd-aid-head-short { flex: none; white-space: pre; }
+.rd-aid-line .rd-aid-tail { flex: 0 1000 auto; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; white-space: normal; word-break: break-all; overflow: hidden; }
+.rd-aid-line .rd-aid-alias { flex: 0 1 auto; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; white-space: normal; word-break: break-all; overflow: hidden; }
+.rd-aid-line .rd-aid-account { flex: 0 1000000 auto; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; white-space: normal; word-break: break-all; overflow: hidden; }
+.rd-aid-line .rd-aid-account.rd-aid-keep { flex: none; display: inline; -webkit-line-clamp: unset; white-space: nowrap; word-break: normal; overflow: visible; }
+
+/* 无花名且允许换行：登录名完整显示不截断，放不下时整段换到第二行，行首不留孤立的「·」。 */
+.rd-aid-wrap { display: inline-flex; flex-wrap: wrap; align-items: baseline; max-width: calc(100% + 12px); margin-left: -12px; clip-path: inset(-4px -4px -4px 12px); }
+.rd-aid-wrap-main { display: inline-flex; align-items: baseline; min-width: 0; max-width: 100%; margin-left: 12px; }
+.rd-aid-wrap-main .rd-aid-head { flex: 1 1 2em; min-width: 2em; max-width: max-content; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; white-space: normal; word-break: break-all; overflow: hidden; }
+.rd-aid-wrap-main .rd-aid-head-short { flex: none; white-space: pre; }
+.rd-aid-wrap-main .rd-aid-tail { flex: 0 1 auto; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; white-space: normal; word-break: break-all; overflow: hidden; }
+.rd-aid-wrap-account { flex: none; margin-left: 12px; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: var(--rd-weight-regular); color: var(--rd-text-3); white-space: nowrap; }
+.rd-aid-wrap-account::before { content: "·"; display: inline-block; width: 12px; margin-left: -12px; text-align: center; color: var(--rd-text-3); }

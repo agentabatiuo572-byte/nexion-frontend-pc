@@ -578,6 +578,10 @@
 .j2-page .j2-country-table th:nth-child(3) { width: 128px; }
 .j2-page .j2-country-table th:nth-child(4) { width: 172px; }  /* 列头「按账户国家 · 余额（USDT）」不折行放得下 */
 .j2-page .j2-country-table th:nth-child(5) { width: 160px; }
+.j2-page .j2-country-table:has(.rd-aid-line, .rd-aid-inline) { table-layout: auto; }
+.j2-page .j2-country-table:has(.rd-aid-line, .rd-aid-inline) th:nth-child(1) { width: auto; min-width: 140px; }
+.j2-page .j2-country-table:has(.rd-aid-line, .rd-aid-inline) th:nth-child(5) { width: auto; min-width: 160px; }
+.j2-page .j2-country-table:has(.rd-aid-line, .rd-aid-inline) th:nth-child(6) { min-width: 140px; }
 
 /* 拦截记录 */
 .j2-page .j2-hits { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px 32px; }
@@ -590,6 +594,11 @@
 .j2-page .j2-change-table th:nth-child(2) { width: 13%; }
 .j2-page .j2-change-table th:nth-child(3) { width: 16%; }
 .j2-page .j2-change-table th:nth-child(4) { width: 34%; }
+.j2-page .j2-change-table:has(.rd-aid-cell) { table-layout: auto; }
+.j2-page .j2-change-table:has(.rd-aid-cell) th:nth-child(1) { width: 132px; }
+.j2-page .j2-change-table:has(.rd-aid-cell) th:nth-child(2) { width: auto; min-width: 160px; }
+.j2-page .j2-change-table:has(.rd-aid-cell) th:nth-child(3) { width: auto; min-width: 120px; }
+.j2-page .j2-change-table:has(.rd-aid-cell) th:nth-child(4) { width: auto; min-width: 180px; }
 
 /* 结果未知的原操作，和 G 域的逐条提醒一个样子 */
 .j2-page .j2-rec { display: grid; gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; }
@@ -760,6 +769,15 @@
 .j4-page .j4-exec-table th:nth-child(5) { width: 136px; }
 .j4-page .j4-exec-table th:nth-child(6) { width: 124px; }
 .j4-page .j4-exec-table th:last-child { width: 196px; }
+.j4-page .j4-exec-table:has(.rd-aid-cell, .rd-aid-line) { table-layout: auto; }
+.j4-page .j4-exec-table:has(.rd-aid-cell, .rd-aid-line) th:nth-child(1) { width: 124px; }
+.j4-page .j4-exec-table:has(.rd-aid-cell, .rd-aid-line) th:nth-child(2) { min-width: 180px; }
+.j4-page .j4-exec-table:has(.rd-aid-cell, .rd-aid-line) td:nth-child(2) .rd-cell { max-width: 180px; }
+.j4-page .j4-exec-table:has(.rd-aid-cell, .rd-aid-line) th:nth-child(3) { width: 104px; }
+.j4-page .j4-exec-table:has(.rd-aid-cell, .rd-aid-line) th:nth-child(4) { width: 136px; min-width: 124px; }
+.j4-page .j4-exec-table:has(.rd-aid-cell, .rd-aid-line) th:nth-child(5) { width: auto; min-width: 148px; }
+.j4-page .j4-exec-table:has(.rd-aid-cell, .rd-aid-line) th:nth-child(6) { width: 120px; }
+.j4-page .j4-exec-table:has(.rd-aid-cell, .rd-aid-line) th:last-child { width: auto; min-width: 80px; }
 @container jdom (max-width: 1100px) {
   .j4-page .j4-exec-table th:nth-child(1) { width: 148px; }
   .j4-page .j4-exec-table th:nth-child(3) { width: 100px; }
@@ -768,6 +786,11 @@
   .j4-page .j4-exec-table :is(th, td):nth-child(5) { display: none; }
   .j4-page .j4-exec-table th:nth-child(6) { width: 108px; }
   .j4-page .j4-exec-table th:last-child { width: 120px; }
+  .j4-page .j4-exec-table:has(.rd-aid-cell, .rd-aid-line) th:nth-child(1) { width: 120px; }
+  .j4-page .j4-exec-table:has(.rd-aid-cell, .rd-aid-line) th:nth-child(3) { width: 100px; }
+  .j4-page .j4-exec-table:has(.rd-aid-cell, .rd-aid-line) th:nth-child(4) { width: 124px; min-width: 124px; }
+  .j4-page .j4-exec-table:has(.rd-aid-cell, .rd-aid-line) th:nth-child(6) { width: 108px; }
+  .j4-page .j4-exec-table:has(.rd-aid-cell, .rd-aid-line) th:last-child { width: auto; min-width: 80px; }
 }
 .j4-page .j4-row-acts { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 8px; }
 .j4-page .j4-dots { display: grid; gap: 4px; min-width: 0; }

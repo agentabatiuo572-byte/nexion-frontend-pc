@@ -25,6 +25,7 @@ import {
   type JsonRecord,
   type UserPaymentMethod,
   type UserPaymentMethodPage,
+  type User360AuditRow,
   type User360Profile,
   type User360Section,
   type User360Summary,
@@ -553,15 +554,15 @@ function auditExplanation(row: JsonRecord) {
   return { event, details: facts.join("\n") || "暂无可读明细", result };
 }
 
-function toAuditEntries(rowsValue: unknown): TimelineEntry[] {
-  return asArray(rowsValue).map((row, index) => {
+function toAuditEntries(rowsValue: User360AuditRow[] | null | undefined): TimelineEntry[] {
+  return asArray<User360AuditRow>(rowsValue).map((row, index) => {
     const role = auditRole(row);
     const failed = asText(row.result, "").toUpperCase() === "FAILED";
     const note = auditDetail(row);
     const explanation = auditExplanation(row);
     return {
       id: asText(row.id, `${index}`),
-      // 后端只给登录名；系统写的记录写「系统」（TX-32）。
+      actorIdentity: row.actorIdentity,
       actor: /^system$/i.test(asText(row.actorUsername, "")) ? "系统" : asText(row.actorUsername, "系统"),
       role: role ? roleLabel(role) : undefined,
       action: <Explain label="操作说明" content={<><p className="rd-pre">{explanation.event}</p><p className="rd-pre">{explanation.details}</p><p>结果：{explanation.result}</p></>}>{auditEvent(row)}{failed ? " · 失败" : ""}</Explain>,

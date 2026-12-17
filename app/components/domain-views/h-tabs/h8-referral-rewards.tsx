@@ -26,7 +26,7 @@ import { Fragment, useCallback, useEffect, useReducer, useRef, useState, type Re
 import Link from "next/link";
 import { ArrowLeftRight, Check, CircleAlert, Clock3, Gift, Hourglass, ListChecks, Lock, LockOpen, PauseCircle, Power, Route, ShieldAlert, SlidersHorizontal, UserPlus, Users, RefreshCw } from "lucide-react";
 import {
-  BlockState, Button, Change, Conclusion, ConfigList, ConfigRow, DiffField, Explain, Fact, Facts, Field, Input,
+  AdminIdentityCell, BlockState, Button, Change, Conclusion, ConfigList, ConfigRow, DiffField, Explain, Fact, Facts, Field, Input,
   IrreversibleTag, KeepText, ListBand, Notice, NumberInput, PageHeader, Panel, ReleaseModal, Segments, Select, Stat, StatBand, StatusTag, Table, TableMessage, Td, Th, Tr,
   ListTime,
   type StateTone,
@@ -1415,9 +1415,12 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
                       <span>{row.frozenCount == null ? "冻结份数未记录" : row.frozenCount === 0 ? "没有冻结" : `冻结 ${countText(row.frozenCount)} 份`}</span>
                     </span>}</Td>
                 {/* 批准人、发起人各一列：姓名一行，登录账号紧跟在下一行，弱灰小字，不截断、不悬停；没给账号只写名字（B219、copy-rules、ST-04）。 */}
-                {[[row.approverName, row.approverAccount], [row.proposerName, row.proposerAccount]].map(([name, account], i) => (
-                  <Td key={i}>{row.trigger === "AUTO" || row.proposerName == null && row.approverName == null ? "—"
-                    : <span className="h8-who"><span>{name ?? "未记录"}</span>{account && <small className="h8-acct">{account}</small>}</span>}</Td>))}
+                {([[row.approverName, row.approverAccount, row.approverIdentity], [row.proposerName, row.proposerAccount, row.proposerIdentity]] as const).map(([name, account, identity], i) => (
+                  <Td key={i}>{row.trigger === "AUTO" || (row.proposerName == null && row.approverName == null && row.proposerIdentity == null && row.approverIdentity == null) ? "—"
+                    : <AdminIdentityCell
+                        identity={identity}
+                        fallback={<span className="h8-who"><span>{name ?? "未记录"}</span>{account && <small className="h8-acct">{account}</small>}</span>}
+                      />}</Td>))}
                 <Td><span className="h8-batch">{row.status === "SETTLED" ? <StatusTag tone="done" icon={Check}>已结算</StatusTag> : <StatusTag tone="warn" icon={CircleAlert}>未知</StatusTag>}<small>{row.trigger === "AUTO" ? "自动" : "手动"}</small></span></Td>
               </Tr>
             ))}

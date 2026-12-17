@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertCircle, ExternalLink, FileCheck2 } from "lucide-react";
-import { BlockState, Button, Check, CheckGroup, Decision, Drawer, Fact, Facts, Field, Fold, KeyValues, Notice, NumberInput, Segments, StatusTag, Steps, ListTime } from "@/app/components/rd";
+import { AdminIdentityInline, BlockState, Button, Check, CheckGroup, Decision, Drawer, Fact, Facts, Field, Fold, KeyValues, Notice, NumberInput, Segments, StatusTag, Steps, ListTime } from "@/app/components/rd";
 import { OperationConfirmModal } from "../design-kit";
 import { SETTLED_REJECTED } from "../recovery-panel";
 import { createA2CommandKey } from "@/lib/admin/a2-client";
@@ -54,7 +54,7 @@ function ReviewRecord({ review, title }: { review: F4AmbassadorReview; title: st
     <div><b>{title}</b><span className={`bdg ${review.status === "PASSED" ? "ok" : review.status === "NEEDS_MORE" ? "warn" : "dim"}`}>
       {review.status === "PASSED" ? "通过" : review.status === "NEEDS_MORE" ? "需补材料" : "待核验"}
     </span></div>
-    {review.reviewerLabel && <p>核验人：{review.reviewerLabel} · {review.reviewedAt ? `${formatBusinessTimeCompact(review.reviewedAt, "时间待核实")}（${businessZone().label}）` : "时间待核实"}</p>}
+    {(review.reviewerLabel || review.reviewerIdentity) && <p>核验人：<AdminIdentityInline identity={review.reviewerIdentity} fallback={review.reviewerLabel} /> · {review.reviewedAt ? `${formatBusinessTimeCompact(review.reviewedAt, "时间待核实")}（${businessZone().label}）` : "时间待核实"}</p>}
     {review.reason && <p>理由：{review.reason}</p>}
     {review.verifiedAttendees != null && <p>有效去重人数：{review.verifiedAttendees} 人</p>}
     {review.recognizedBudgetUsdt != null && <p>认可金额：<span className="mono">{money(review.recognizedBudgetUsdt)}</span></p>}
@@ -101,7 +101,7 @@ function ReviewCard({ review, title, stage, venue }: { review: F4AmbassadorRevie
   return <div className="f4-review-card" data-status={review.status}>
     <span className="f4-review-head"><b>{title}</b><StatusTag tone={tag.tone} icon={review.status === "NEEDS_MORE" ? AlertCircle : undefined}>{tag.text}</StatusTag></span>
     <KeyValues rows={[
-      { key: "who", label: "核验人", value: review.reviewerLabel ? maskAuditActor(review.reviewerLabel) : "—", sub: review.reviewedAt ? <ListTime value={review.reviewedAt} /> : undefined },
+      { key: "who", label: "核验人", value: <AdminIdentityInline identity={review.reviewerIdentity} fallback={review.reviewerLabel ? maskAuditActor(review.reviewerLabel) : "—"} />, sub: review.reviewedAt ? <ListTime value={review.reviewedAt} /> : undefined },
       ...(stage === "FINANCE" ? [{ key: "amount", label: "认可金额", value: review.recognizedBudgetUsdt == null ? "—" : `${moneyText(review.recognizedBudgetUsdt)} USDT` }]
         : venue ? [{ key: "people", label: "有效去重人数", value: review.verifiedAttendees == null ? "—" : `${count(review.verifiedAttendees)} 人` }] : []),
       { key: "reason", label: "理由", value: review.reason || "—" },
@@ -272,7 +272,7 @@ function MaterialDrawer({ application, ctx, onClose, actorId }: {
               <ul className="f4-history">{packet.reviewHistory.map((review, index) => {
                 const tag = REVIEW_TAG[review.status] ?? REVIEW_TAG.PENDING;
                 return <li key={index}>
-                  <span className="f4-history-head"><b>{review.stage === "BUSINESS" ? "业务核验" : "财务核验"}</b><StatusTag tone={tag.tone}>{tag.text}</StatusTag><span className="f4-muted">第 {review.materialRevision ?? "—"} 版 · {review.reviewerLabel ? maskAuditActor(review.reviewerLabel) : "—"} · {review.reviewedAt ? <ListTime value={review.reviewedAt} /> : "—"}</span></span>
+                  <span className="f4-history-head"><b>{review.stage === "BUSINESS" ? "业务核验" : "财务核验"}</b><StatusTag tone={tag.tone}>{tag.text}</StatusTag><span className="f4-muted">第 {review.materialRevision ?? "—"} 版 · <AdminIdentityInline identity={review.reviewerIdentity} fallback={review.reviewerLabel ? maskAuditActor(review.reviewerLabel) : "—"} /> · {review.reviewedAt ? <ListTime value={review.reviewedAt} /> : "—"}</span></span>
                   {review.reason && <span className="f4-history-reason">{review.reason}</span>}
                   {review.verifiedAttendees != null && <span className="f4-muted">有效去重人数 {count(review.verifiedAttendees)} 人</span>}
                   {review.recognizedBudgetUsdt != null && <span className="f4-muted">认可金额 {moneyText(review.recognizedBudgetUsdt)} USDT</span>}

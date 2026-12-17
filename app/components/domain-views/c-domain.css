@@ -215,10 +215,15 @@
  * 余下的宽度由 useEvenGaps 平分到列间隙。
  */
 .rd-table.c1-list > * > tr > :is(th, td):not(.tbl-gap):not(.c1-col-user):not(.c1-col-advisor):not(.c1-col-inviter) { white-space: nowrap; }
-.rd-table.c1-list td:is(.c1-col-user, .c1-col-advisor) > .rd-cell { max-width: 280px; }
+.rd-table.c1-list td.c1-col-user > .rd-cell,
+.rd-table.c1-list td.c1-col-advisor > .rd-cell:not([data-full]) { max-width: 280px; }
 .rd-table.c1-list td.c1-col-inviter { max-width: 156px; }
 /* 专属客服名的前段在共用件里一直可收窄（support-advisor-view.css），这里只管用户列。放不下时专属客服（次要）先让出宽度，用户昵称（主）尽量完整（ST-76）。 */
-.rd-table.c1-list[data-tight] td.c1-col-advisor > .rd-cell { max-width: 160px; }
+.rd-table.c1-list[data-tight] td.c1-col-advisor > .rd-cell:not([data-full]) { max-width: 160px; }
+/* 同页无花名行撑宽列时，有花名行填满列内空位，不留在 160px 提前省略（PRD 4.1 / ST-75）；旧后端无 .rd-aid-line 不受影响。 */
+.rd-table.c1-list[data-tight] td.c1-col-advisor > .rd-cell:not([data-full]):has(.rd-aid-line) { width: 160px; min-width: 100%; max-width: none; }
+/* 无花名账号登录名在 1024 宽下也不能截断（PRD 4.1 / ST-04）：盖过上面 C1 专属客服列的 160px；通用的身份格规则在 rd.css。 */
+.rd-table.c1-list[data-tight] td.c1-col-advisor > .rd-cell[data-full] { max-width: none; }
 .rd-table.c1-list[data-tight] td.c1-col-inviter { max-width: 118px; }
 .rd-table.c1-list[data-tight] td.c1-col-user .rd-cell-main { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; white-space: normal; word-break: break-all; overflow: hidden; }
 /* 用户（主档）比专属客服先拿宽度：放不下时用户格按昵称全文占宽（最多 96，更长的省略、悬停和聚焦看全文），专属客服再分剩下的，「UVEL 0001」这类区分用的尾号不丢（评分表 17、31）；96 是 1440 下长昵称和全部列同时出现仍不横向滚动的上限。 */
@@ -390,6 +395,7 @@
 .c1sp-table td, .c1sp-table th { white-space: nowrap; }
 /* 「谁」「怎么分到的」这类次要格：表格默认的正文色会盖掉 .c1sp-weak，这里按表格的写法再写一次（层级表第 4 节）。 */
 .rd-table.c1sp-table td.c1sp-weak { color: var(--rd-text-3); }
+.c1sp-table td.c1sp-how { white-space: normal; overflow-wrap: anywhere; min-width: 200px; }
 .c1sp-list li::marker { color: var(--rd-text-3); }
 /* 几条待确认合成一个面板时的一行：对象 · 状态标签 · 一句结论 · 按钮（位置固定在右）。 */
 .c1-pend-list { display: flex; flex-direction: column; gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; }

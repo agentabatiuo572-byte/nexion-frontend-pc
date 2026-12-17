@@ -174,6 +174,21 @@
   white-space: nowrap;
 }
 
+.h6-batch-table .h6-col-batch .rd-cell-sub:has(> .h6-actors-wrap) {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+.h6-actors-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 319px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .h6-fold-only {
   display: none;
 }
@@ -937,6 +952,15 @@
   .h6-batch-table .h6-col-actions {
     width: 14.2%;
   }
+
+  /* 提交、批准分两行时（有身份数据），批次列让宽，行高不超过约 105px（look-re2 R2-2，1024 实测）。 */
+  .h6-batch-table:has(.h6-actors-wrap) .h6-col-batch { width: 33%; }
+  .h6-batch-table:has(.h6-actors-wrap) .h6-col-reward { width: 17%; }
+  .h6-batch-table:has(.h6-actors-wrap) .h6-col-qty { width: 8%; }
+  .h6-batch-table:has(.h6-actors-wrap) .h6-col-claimed { width: 6.5%; }
+  .h6-batch-table:has(.h6-actors-wrap) .h6-col-unclaimed { width: 9.5%; }
+  .h6-batch-table:has(.h6-actors-wrap) .h6-col-status { width: 15.5%; }
+  .h6-batch-table:has(.h6-actors-wrap) .h6-col-actions { width: 10.5%; }
 
   /* 领取记录表 5 列：其余 4 列合计 78.6%，整组内容列自适应余量约 21.4%（≥160px），总宽严格贴合 100%，零溢出 */
   .h6-claims-table .h6-claim-col-time {

@@ -8,7 +8,7 @@
 import type { ReactNode, SyntheticEvent } from "react";
 import Link from "next/link";
 import { Ban, CheckCircle2, CircleHelp, Lock, OctagonX, Snowflake, TriangleAlert } from "lucide-react";
-import { Cell, Explain, IconCell, IconTip, ListTime, StatusTag, type StateTone } from "@/app/components/rd";
+import { AdminIdentityCell, Cell, Explain, IconCell, IconTip, ListTime, StatusTag, type StateTone } from "@/app/components/rd";
 import type { InviterView } from "@/app/components/invitation/invitation-view";
 import { amountDisplay, fmtNum } from "@/lib/format";
 import type { UserPresenceLine } from "@/lib/admin/user-presence-contract";
@@ -139,8 +139,14 @@ export function InviterIconCell({ view, href, blockedNote, unknownNote }: { view
  */
 export function AdvisorShortCell({ advisor }: { advisor: SupportAdvisor }) {
   if (advisor.state === "UNBOUND") return <AdvisorNone />;
-  return <Cell title={advisorFullText(advisor.agentName, advisor.agentAccount)} main={<AdvisorName clip name={advisor.agentName} account={advisor.agentAccount} />}
-    sub={advisor.source ? ASSIGNMENT_SOURCE_LABELS[advisor.source] : undefined} />;
+  const source = advisor.source ? ASSIGNMENT_SOURCE_LABELS[advisor.source] : undefined;
+  return (
+    <AdminIdentityCell
+      identity={advisor.agentIdentity}
+      sub={source}
+      fallback={<Cell title={advisorFullText(advisor.agentName, advisor.agentAccount)} main={<AdvisorName clip name={advisor.agentName} account={advisor.agentAccount} />} sub={source} />}
+    />
+  );
 }
 
 /** 资金块一个叶子：值、「—」加原因、或「无权限」。 */

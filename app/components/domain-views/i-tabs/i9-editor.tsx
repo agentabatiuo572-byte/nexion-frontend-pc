@@ -7,6 +7,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent } from "react";
 import { AlertTriangle, Award, ChevronRight, Gift, Info, Lock, Wallet, type LucideIcon } from "lucide-react";
 import {
+  AdminIdentityInline,
   Button,
   Drawer,
   Explain,
@@ -130,20 +131,21 @@ export function formatI9ShortDateTime(iso: string | null | undefined): string {
   return mm && dd && hh && mi ? `${mm}-${dd} ${hh}:${mi}` : "";
 }
 
-export function formatI9Modifier(template: Pick<NoticeTemplate, "updatedBy" | "updatedByName" | "updatedByUsername">): {
+export function formatI9Modifier(template: Pick<NoticeTemplate, "updatedBy" | "updatedByName" | "updatedByUsername" | "updatedByIdentity">): {
   primary: string;
+  updatedByIdentity?: NoticeTemplate["updatedByIdentity"];
   account: string | null;
 } | null {
   const name = template.updatedByName?.trim() || "";
   const username = template.updatedByUsername?.trim() || "";
   if (name) {
-    return { primary: name, account: username && username !== name ? username : null };
+    return { primary: name, account: username && username !== name ? username : null, updatedByIdentity: template.updatedByIdentity };
   }
   if (username) {
-    return { primary: username, account: null };
+    return { primary: username, account: null, updatedByIdentity: template.updatedByIdentity };
   }
   if (template.updatedBy !== null) {
-    return { primary: "账号已删除", account: null };
+    return { primary: "账号已删除", account: null, updatedByIdentity: template.updatedByIdentity };
   }
   return null;
 }
@@ -693,8 +695,15 @@ export function I9Editor({
             最近修改{" "}
             {modifier ? (
               <>
-                {modifier.primary}
-                {modifier.account && <span className="i9-acct" title={modifier.account}>{modifier.account}</span>}
+                <AdminIdentityInline
+                  identity={modifier.updatedByIdentity}
+                  fallback={
+                    <>
+                      {modifier.primary}
+                      {modifier.account && <span className="i9-acct" title={modifier.account}>{modifier.account}</span>}
+                    </>
+                  }
+                />
                 {modTime ? ` ${modTime}（${zoneLabel}）` : ""}
               </>
             ) : (

@@ -12,7 +12,7 @@ import Link from "next/link";
 import { toast, useUI } from "@/lib/store/ui";
 import { usePathname, useRouter } from "next/navigation";
 import { ShieldOff } from "lucide-react";
-import { currentAdminSession, recordAdminActivity, AdminActivityIdentityChangedError, type LoginResult } from "@/lib/admin/auth-client";
+import { ADMIN_SESSION_REFRESH_EVENT, currentAdminSession, recordAdminActivity, AdminActivityIdentityChangedError, type LoginResult } from "@/lib/admin/auth-client";
 import { createAdminActivityTracker } from "@/lib/admin/admin-activity";
 import { fetchA3RuntimeFlags } from "@/lib/admin/a3-client";
 import { AdminAuthEpochChangedError, adminAuthLifecycleEpoch, installAdminAuthFetchLifecycle } from "@/lib/admin/auth-lifecycle";
@@ -361,11 +361,13 @@ function ConsoleShellFrame({ children }: { children: React.ReactNode }) {
       void refreshSession();
     };
     window.addEventListener("focus", revalidateSession);
+    window.addEventListener(ADMIN_SESSION_REFRESH_EVENT, revalidateSession);
     window.addEventListener(PERMISSION_DENIED_EVENT, onDenied);
     const timer = window.setInterval(revalidateSession, SESSION_REFRESH_MS);
     return () => {
       disposed = true;
       window.removeEventListener("focus", revalidateSession);
+      window.removeEventListener(ADMIN_SESSION_REFRESH_EVENT, revalidateSession);
       window.removeEventListener(PERMISSION_DENIED_EVENT, onDenied);
       window.clearInterval(timer);
     };
@@ -548,6 +550,7 @@ function SessionShell({ sessionKey, hidden, narrow, zoneKey, tabs, children, sup
         <TopBar
           role={role}
           operator={operator}
+          identity={session?.operatorIdentity}
           domains={domains}
           authorities={authorities}
           servicePending={servicePending}

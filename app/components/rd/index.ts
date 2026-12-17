@@ -1,3 +1,4 @@
+export { AdminIdentityCell, AdminIdentityInline, adminIdentityFullText, adminIdentityToastText, type AdminIdentityCellProps, type AdminIdentityInlineProps } from "./admin-identity";
 export { Bars, type BarSeries } from "./bars";
 export { BlockState, InlineRetry, Notice, type NoticeVariant } from "./block-state";
 export { Button, IconButton, IconTip, WithReason, type ButtonVariant } from "./button";

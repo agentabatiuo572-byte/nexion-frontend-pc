@@ -1,6 +1,7 @@
 import { isIdempotencyOutcomeOpen, outcomeStaysUnknown } from "@/lib/admin/outcome-classification";
 import { formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
 import { accountAvatarFields, avatarBase, avatarGender, avatarId, avatarKey, parsePreparedAvatar, parseSelfAvatarSnapshot, selfAvatarSaveInput, type AvatarGender, type AvatarScope, type SelfAvatarSave } from "@/lib/admin/account-avatar-contract";
+import type { AdminIdentity } from "./admin-identity";
 import { readSupportImPair } from "./support-im-pair";
 import { parseA1Created, parseA1Operator, parseA1Overview, parseA1PasswordReset, parseA1Permission } from "./a1-read-contract";
 import { EXPECTED_ADMIN_ID_HEADER, verifySupportSelfReadOwner } from "./support-self-contract";
@@ -35,7 +36,9 @@ export interface A1RoleDefinition {
 export interface A1Operator {
   id: string;
   name: string;
+  nameIdentity?: AdminIdentity | null;
   username: string;
+  alias?: string | null;
   email: string;
   role: string;
   tfa: boolean;
@@ -66,6 +69,7 @@ export interface A1RoleHistory {
   toRole: string;
   changedAt: string | null;
   operator: string;
+  operatorIdentity?: AdminIdentity | null;
   source: "AUDIT" | "CURRENT_ASSIGNMENT";
 }
 
@@ -88,12 +92,14 @@ export interface A1Overview {
   stats: A1Stats;
   roles: A1RoleDefinition[];
   operators: A1Operator[];
+  aliasSupported: boolean;
   rbacMatrix: A1RbacAction[];
   securityBaselines: A1SecurityBaseline[];
 }
 
 export interface A1CreateAccountInput {
   username: string;
+  alias?: string;
   displayName: string;
   role: string;
   email?: string;
@@ -187,7 +193,8 @@ async function a1Request<T>(path: string, init?: RequestInit & { idempotencyPref
       throw new A1OutcomeUncertainError("A1_MUTATION_RESPONSE_UNREADABLE", commandKey);
     }
     // 5xx 不是确定失败:后端可能已经落库,弃号重试 = 第二条命令(统一口径见 outcome-classification.ts)。
-    if (init?.idempotencyPrefix && outcomeStaysUnknown(response.status, result?.code)) {
+    if (init?.idempotencyPrefix && (outcomeStaysUnknown(response.status, result?.code)
+      || init.idempotencyPrefix === "a1-account-alias" && (response.status === 408 || result?.code === 408))) {
       throw new A1OutcomeUncertainError(`A1_MUTATION_OUTCOME_UNCERTAIN_${response.status}`, commandKey);
     }
     if (init?.idempotencyPrefix && isIdempotencyOutcomeOpen(result?.message)) {
@@ -215,7 +222,7 @@ export function fetchA1Overview() {
 export function createA1Account(input: A1CreateAccountInput, reason: string, operator: string, stableKey?: string) {
   return a1Request<A1Operator>("/accounts", {
     method: "POST",
-    body: JSON.stringify({ ...input, ...accountAvatarFields(input, true), reason, operator }),
+    body: JSON.stringify({ ...input, alias: input.alias?.trim() || undefined, ...accountAvatarFields(input, true), reason, operator }),
     idempotencyPrefix: "a1-account-create",
     headers: stableKey ? { "Idempotency-Key": stableKey } : undefined,
     retryTransport: stableKey ? false : undefined,
@@ -267,6 +274,20 @@ export async function saveSelfAvatar(input: SelfAvatarSave, key: string, expecte
   } catch (cause) { throw new A1OutcomeUncertainError("A1_MUTATION_RESPONSE_UNREADABLE", key, { cause }); }
 }
 
+export function changeA1AccountAlias(accountId: string, alias: string, expectedAlias: string | null, stableKey: string) {
+  return a1Request<A1Operator>(`/accounts/${encodeURIComponent(accountId)}/alias`, {
+    method: "PATCH",
+    body: JSON.stringify({ alias: alias.trim(), expectedAlias }),
+    idempotencyPrefix: "a1-account-alias",
+    headers: { "Idempotency-Key": stableKey },
+    retryTransport: false,
+  }, value => {
+    const receipt = parseA1Operator(value);
+    if (receipt.id !== accountId || receipt.alias !== alias.trim()) throw new Error("A1_RESPONSE_INVALID");
+    return receipt;
+  });
+}
+
 export function changeA1AccountRole(
   accountId: string,
   role: string,
@@ -278,7 +299,7 @@ export function changeA1AccountRole(
     method: "PATCH",
     body: JSON.stringify({ role, reason, operator, expectedVersion }),
     idempotencyPrefix: "a1-account-role",
-  });
+  }, parseA1Operator);
 }
 
 export function updateA1AccountProfile(
@@ -292,7 +313,7 @@ export function updateA1AccountProfile(
     method: "PATCH",
     body: JSON.stringify({ ...input, ...accountAvatarFields(input, false), reason, operator, expectedVersion }),
     idempotencyPrefix: "a1-account-profile",
-  });
+  }, parseA1Operator);
 }
 
 export function updateA1AccountStatus(
@@ -306,7 +327,7 @@ export function updateA1AccountStatus(
     method: "PATCH",
     body: JSON.stringify({ status, reason, operator, expectedVersion }),
     idempotencyPrefix: "a1-account-status",
-  });
+  }, parseA1Operator);
 }
 
 export function resetA1Account2fa(accountId: string, reason: string, operator: string, expectedVersion: string) {
@@ -314,7 +335,7 @@ export function resetA1Account2fa(accountId: string, reason: string, operator: s
     method: "POST",
     body: JSON.stringify({ reason, operator, expectedVersion }),
     idempotencyPrefix: "a1-reset-2fa",
-  });
+  }, parseA1Operator);
 }
 
 export function resetA1AccountPassword(accountId: string, reason: string, operator: string, expectedVersion: string, stableKey?: string) {
@@ -332,7 +353,7 @@ export function revokeA1AccountSessions(accountId: string, reason: string, opera
     method: "POST",
     body: JSON.stringify({ reason, operator, expectedVersion }),
     idempotencyPrefix: "a1-session-revoke",
-  });
+  }, parseA1Operator);
 }
 
 export function revokeA1AccountSession(

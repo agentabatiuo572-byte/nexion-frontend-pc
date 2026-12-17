@@ -103,6 +103,8 @@
 .d4-bills .d4-col-user .rd-cell-main { width: 0; min-width: 100%; font-weight: 500; }  /* 昵称是主信息（ST-76，14px 最多 500） */
 .d4-bills .d4-col-user .rd-cell-sub { overflow: visible; text-overflow: clip; }
 .d4-bills .d4-col-advisor .rd-cell { max-width: 160px; }
+.d4-bills .d4-col-advisor .rd-aid-cell:not([data-no-alias]) .rd-cell { max-width: 292px; }
+.d4-bills .d4-col-advisor .rd-aid-cell[data-no-alias] .rd-cell { max-width: none; }
 .d4-bills .d4-col-type .rd-cell { max-width: 120px; }
 .d4-bills .d4-col-remark .rd-cell { max-width: none; }
 .d4-bills .d4-col-remark .rd-cell-main { width: 0; min-width: 100%; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }  /* 备注是次要信息（ST-76），放不下才省略 */
@@ -312,6 +314,11 @@ a.d2-rule-pill:focus-visible { outline: 2px solid var(--rd-focus); outline-offse
 .d1-none { font-weight: 400; color: var(--rd-text-3); }  /* 没有昵称的「—」：弱化但看得见 */
 /* 专属客服列（ST-75、look-d1c）：名字一行、账号下面一行（照列表样板），放不下只在末尾省略，悬停看全文。 */
 .d1-col-advisor .rd-cell { min-width: 96px; max-width: 140px; }
+.d1-col-advisor .rd-aid-cell:not([data-no-alias]) .rd-cell { max-width: 286px; }
+.d1-col-advisor .rd-aid-cell[data-no-alias] .rd-cell { max-width: none; }
+.rd-table td.d2-advisor-cell > .rd-aid-cell:not([data-no-alias]) > .rd-cell { max-width: 292px; }
+.d1-sub-maker { display: inline-flex; align-items: baseline; max-width: 100%; min-width: 0; }
+.d1-sub-maker > .rd-aid-line { min-width: 0; flex: 0 1 auto; }
 /* 抽屉用户块：标题行和「判断要点」同一档（13 / 18 弱文字），「查看用户详情」贴标题行右侧，次文字色（VS-06）。 */
 .d1-user-block { display: grid; gap: 8px; }
 .d1-user-block-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
@@ -324,7 +331,8 @@ a.d2-rule-pill:focus-visible { outline: 2px solid var(--rd-focus); outline-offse
 /* 专属客服一行（ST-76）：「专属客服」标签弱，名字正文字号正文色（普通档），账号弱（共用件 .sa-account）；名字折行时留在标签右边。 */
 .d1-user-block-advisor { display: flex; align-items: baseline; gap: 8px; margin-top: 4px; }
 .d1-user-block-label { flex: none; }
-.d1-user-block-advisor > .sa-name { min-width: 0; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); color: var(--rd-text); overflow-wrap: normal; }
+.d1-user-block-advisor > .sa-name,
+.d1-user-block-advisor > .rd-aid-inline { min-width: 0; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); color: var(--rd-text); overflow-wrap: normal; }
 .d1-user-block [data-mono] { font-family: var(--rd-font-mono); }
 /* 入金复核「加载更早工单」：失败原因留在按钮旁，再点就是重试（ST-10）；原因是给人读的句子，用正文字号（VS-51），橙黄表示要注意（VS-107）。 */
 .d1-load-more { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -354,11 +362,18 @@ a.d2-rule-pill:focus-visible { outline: 2px solid var(--rd-focus); outline-offse
 .d-mid-head { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .d-mid-tail { flex: none; white-space: nowrap; }
 .d4-bills .d4-col-bill .rd-cell { max-width: 168px; }
+@container ddom (min-width: 961px) {
+  .ddom .rd-table-scroll[aria-label="付款记录"] > .rd-table:has(.rd-aid-cell, .rd-aid-line) .d1-col-id .rd-cell[data-full],
+  .ddom .rd-table-scroll[aria-label="付款记录"] > .rd-table:has(.rd-aid-cell, .rd-aid-line) .d1-col-id .rd-cell { max-width: 180px; }
+  .ddom .rd-table-scroll[aria-label="付款记录"] > .rd-table .d1-col-advisor .rd-aid-cell:not([data-no-alias]) .rd-cell { max-width: 220px; }
+}
 @container ddom (max-width: 960px) {
   .d4-bills .d4-col-bill .rd-cell { max-width: 112px; }
   .ddom .d1-col-id .rd-cell[data-full],
   .ddom .d1-col-id .rd-cell { max-width: 114px; }
   .ddom .d1-col-advisor .rd-cell { min-width: 80px; max-width: 84px; }
+  .ddom .d1-col-advisor .rd-aid-cell:not([data-no-alias]) .rd-cell { min-width: 80px; max-width: 200px; }
+  .ddom .d1-col-advisor .rd-aid-cell[data-no-alias] .rd-cell { max-width: none; }
 }
 
 /* ── D4 用户视图时段区（这段时间净变动 + 区间期初与期末）：照余额统计带横向铺开，无内框描边、无右侧空白（DESIGN-CORE 红线 2、look F1） ── */

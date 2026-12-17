@@ -13,7 +13,7 @@ import { eCommandClosureOffer } from "@/lib/admin/e-command-investigation";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import Link from "next/link";
 import { BookOpen, Clock3, FlaskConical, History, ListChecks, Megaphone, MinusCircle, Pencil, Plus, RefreshCw, RotateCcw, ScanSearch, ShieldCheck, Siren, Square, TriangleAlert, Undo2, Workflow } from "lucide-react";
-import { BlockState, Button, Cell, Change, Conclusion, Explain, Fact, Facts, Fold, KeyValues, ListBand, Notice, PageHeader, Panel, Segments, StatusTag, Table, TableMessage, Td, Th, Tr } from "@/app/components/rd";
+import { AdminIdentityCell, AdminIdentityInline, BlockState, Button, Cell, Change, Conclusion, Explain, Fact, Facts, Fold, KeyValues, ListBand, Notice, PageHeader, Panel, Segments, StatusTag, Table, TableMessage, Td, Th, Tr } from "@/app/components/rd";
 import { AutoGloss } from "@/app/components/kit/gloss";
 import { businessClock, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { displayAdminError, formatAdminApiError } from "@/lib/admin/error-messages";
@@ -411,7 +411,7 @@ export function J4Sop({ ctx }: { ctx: JCtx }) {
   const proposalRows = new Map([...queue, ...Object.values(verifiedProposals).filter((row) => row.status === "pending")].map((row) => [row.id, row]));
   const pendingProposals = [...proposalRows.values()].map((row) => {
     const record = proposals.find((record) => verifiedProposals[record.commandKey]?.id === row.id);
-    return { key: row.id, name: record ? contextName(record.sopProposal.context) : row.obj, meta: <>{row.operator} · <J4ListTime value={row.rawTs} /> · {row.id}</>,
+    return { key: row.id, name: record ? contextName(record.sopProposal.context) : row.obj, meta: <><AdminIdentityInline identity={row.operatorIdentity} fallback={row.operator} /> · <J4ListTime value={row.rawTs} /> · {row.id}</>,
       onQuery: record ? () => void queryProposal(record) : undefined };
   });
   const reload = () => void actions.reloadJEmergency().catch(() => undefined);
@@ -1002,7 +1002,7 @@ export function J4Sop({ ctx }: { ctx: JCtx }) {
                 <span className="j4-live-name">{e.name || e.code}</span>
                 <StatusTag tone={e.mode === "emergency" ? "danger" : "neutral"} icon={e.mode === "emergency" ? Siren : Workflow}>{executionModeLabel(e.mode)}</StatusTag>
                 {e.notificationDispatch.cancelRequested === true && <StatusTag tone="warn" icon={Square}>已登记取消</StatusTag>}
-                <span className="j4-muted"><J4ListTime value={e.ts} /> 开始 · {e.operator || "—"} · <span data-mono="">{e.executionId || "执行编号缺失"}</span></span>
+                <span className="j4-muted"><J4ListTime value={e.ts} /> 开始 · <AdminIdentityInline identity={e.operatorIdentity} fallback={e.operator || "—"} /> · <span data-mono="">{e.executionId || "执行编号缺失"}</span></span>
                 {executionActions(e, true)}
               </div>
               <ol className="j4-live-steps" aria-label="逐步进度">
@@ -1177,7 +1177,7 @@ export function J4Sop({ ctx }: { ctx: JCtx }) {
                     ? <StatusTag tone="neutral" icon={FlaskConical} explain="演练只检查，没动真实业务。">演练</StatusTag>
                     : <StatusTag tone={e.mode === "emergency" ? "danger" : "neutral"} icon={e.mode === "emergency" ? Siren : Workflow}>{executionModeLabel(e.mode) === "未知模式" ? "未知" : executionModeLabel(e.mode)}</StatusTag>}</Td>
                   <Td><StepDots steps={e.steps} drill={e.mode === "drill"} />{e.notificationDispatch.cancelRequested === true && <span className="j4-muted"> · 已登记取消</span>}</Td>
-                  <Td><Cell main={e.operator || "—"} sub={roleText(e.roleGate)} /></Td>
+                  <Td><AdminIdentityCell identity={e.operatorIdentity} sub={roleText(e.roleGate)} fallback={<Cell main={e.operator || "—"} sub={roleText(e.roleGate)} />} /></Td>
                   <Td>{e.rollbackStatus === "NOT_REQUIRED"
                     ? <StatusTag tone="neutral" icon={MinusCircle} explain="演练仅校验，未执行生产动作，无需回滚">无需恢复</StatusTag>
                     : e.rollbackStatus === "ROLLED_BACK"

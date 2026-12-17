@@ -3,7 +3,7 @@
  * 只有超级管理员和范围内的客服主管拿到这个字段；回包没有这个字段时调用方整项不显示，和「无」分开。
  * C1、D2（之后 D1）共用「名字 · 账号」的写法（B180、B181）。
  */
-import { Cell } from "@/app/components/rd";
+import { AdminIdentityCell, AdminIdentityInline, Cell } from "@/app/components/rd";
 import "./support-advisor-view.css";
 import { advisorAccountShown, ASSIGNMENT_SOURCE_LABELS, type SupportAdvisor } from "@/lib/admin/support-advisor-contract";
 
@@ -56,11 +56,23 @@ export function AdvisorNone({ labeled }: { labeled?: boolean }) {
 /** 表格一格两行：客服在上，绑定来源在下。 */
 export function SupportAdvisorCell({ advisor }: { advisor: SupportAdvisor }) {
   if (advisor.state === "UNBOUND") return <Cell main={<span className="rd-weak">无</span>} />;
-  return <Cell title={advisor.agentName} main={advisor.agentName} sub={advisor.source ? ASSIGNMENT_SOURCE_LABELS[advisor.source] : undefined} />;
+  const source = advisor.source ? ASSIGNMENT_SOURCE_LABELS[advisor.source] : undefined;
+  return (
+    <AdminIdentityCell
+      identity={advisor.agentIdentity}
+      sub={source}
+      fallback={<Cell title={advisor.agentName} main={advisor.agentName} sub={source} />}
+    />
+  );
 }
 
 /** 页头事实一行：「名字 · 账号（绑定来源）」。来源放括号里，和账号的「·」分开，一眼看出账号是这位客服的。 */
 export function SupportAdvisorValue({ advisor }: { advisor: SupportAdvisor }) {
   if (advisor.state === "UNBOUND") return <span className="rd-weak">无</span>;
-  return <><AdvisorName name={advisor.agentName} account={advisor.agentAccount} />{advisor.source && <span className="rd-weak sa-source">（{ASSIGNMENT_SOURCE_LABELS[advisor.source]}）</span>}</>;
+  return (
+    <>
+      <AdminIdentityInline identity={advisor.agentIdentity} fallback={<AdvisorName name={advisor.agentName} account={advisor.agentAccount} />} />
+      {advisor.source && <span className="rd-weak sa-source">（{ASSIGNMENT_SOURCE_LABELS[advisor.source]}）</span>}
+    </>
+  );
 }

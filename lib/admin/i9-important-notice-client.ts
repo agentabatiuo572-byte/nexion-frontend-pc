@@ -1,5 +1,6 @@
 import { canAccessResolvedPath, resolveVisibleDomains } from "@/lib/nav/console-nav";
 import { useAdminAuth } from "@/lib/store/admin-auth";
+import { adminIdentityFromParts } from "./admin-identity";
 import { visibleReasonLength } from "./a2-client";
 import { containsHan } from "./content-language-rules";
 import { fetchDirectCommandReceiptDetails } from "./direct-command-receipt";
@@ -55,11 +56,16 @@ function isDraft(value: unknown): value is NoticeDraft {
 
 function isTemplate(value: unknown): value is NoticeTemplate {
   if (!object(value) || !NOTICE_EVENT_KEYS.some(key => key === value.eventKey)) return false;
+  if (!nullableText(value.updatedByName) || !nullableText(value.updatedByUsername)) return false;
+  try {
+    const identity = adminIdentityFromParts(value.updatedByName ?? "", value.updatedByUsername ?? "", value.updatedByAlias);
+    value.updatedByIdentity = value.updatedBy === null ? undefined
+      : identity && !value.updatedByName && !value.updatedByUsername ? null : identity;
+  } catch { return false; }
   const funds = value.eventKey === "WITHDRAWAL_FROZEN" || value.eventKey === "PURCHASE_REVIEW";
   return value.category === (funds ? "FUNDS" : "CONGRATS") && (!funds || value.targetType === "SUPPORT_CHAT")
     && typeof value.enabled === "boolean" && count(value.version) && timestamp(value.enabledAt) && (!value.enabled || value.enabledAt !== null)
     && timestamp(value.updatedAt) && (value.updatedBy === null || count(value.updatedBy) && value.updatedBy > 0)
-    && nullableText(value.updatedByName) && nullableText(value.updatedByUsername)
     && count(value.generatedUsers) && count(value.shownUsers) && count(value.actedUsers)
     && value.shownUsers <= value.generatedUsers && value.actedUsers <= value.generatedUsers && isDraft(value);
 }

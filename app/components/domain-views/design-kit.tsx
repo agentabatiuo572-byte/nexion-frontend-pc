@@ -6,6 +6,7 @@
  * 适配:Modal/Drawer 补 ESC+聚焦+点遮罩关闭(a11y 铁律);OperationConfirmModal 负责高敏操作确认 + 理由留痕;
  * 跨域跳转用 next/navigation。导航/外壳仍沿用本项目 shell。
  */
+import type { AdminIdentity } from "@/lib/admin/admin-identity";
 import { businessZone } from "@/lib/admin/business-time";
 import { Fragment, isValidElement, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type CSSProperties, type Dispatch, type FocusEvent, type KeyboardEvent as ReactKeyboardEvent, type SetStateAction } from "react";
 import { useRouter } from "next/navigation";
@@ -29,6 +30,7 @@ import { isOutcomeUnknownError } from "@/lib/admin/outcome-classification";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { isOptionalTrustLinkField, validateTrustSectionTrilingualFields } from "@/lib/admin/trust-section-validation";
 import { isL5KpiExport, l5KpiRange, L5_KPI_WINDOWS, l5BusinessToday } from "./l-tabs/l5-kpi-range";
+import { AdminIdentityInline } from "@/app/components/rd/admin-identity";
 import { Check as RdCheck, CheckGroup as RdCheckGroup, Field as RdField, FieldWarning as RdFieldWarning, RadioGroup as RdRadioGroup } from "@/app/components/rd/field";
 import { Fold as RdFold } from "@/app/components/rd/fold";
 import { Button as RdButton, type ButtonVariant } from "@/app/components/rd/button";
@@ -527,6 +529,7 @@ export interface ThreadMessage {
   system?: boolean; // 系统消息(居中 pill)
   role?: "support" | "advisor" | "user"; // 角色标签 + 配色
   senderName?: string; // 显示名(覆盖 agentName / "User")
+  senderIdentity?: AdminIdentity | null;
   vlevel?: string; // 用户 VIP chip
   scriptTag?: string; // 话术标记
   cta?: ThreadCta; // 富 CTA(产品卡 / 链接)
@@ -545,7 +548,7 @@ export function photoUrl(name?: string): string {
 // accentVar/role/senderName/vlevel/scriptTag 仍在 props 类型中(兼容旧调用),Telegram 样式不再每条显头像/名字/角色,故不读。
 // resetKey(会话 id)变 → 本次渲染不 pop(切会话时历史消息不飞入);同 key 下新增的消息(index ≥ 上次长度)才 msg-pop 飞入。
 // agentName 传入 → 顶部右侧显「接待{handlerRole} · {agentName}」(Telegram 式不每条显名字时,坐席身份在此一处呈现;handlerRole 区分顾问/客服,缺省客服)。
-export function MessageThread({ messages, relWhen, resetKey, agentName, agentAvatar, handlerRole = "客服", typing = false, typingLabel = "对方正在输入…" }: { messages: ThreadMessage[]; relWhen: (ts: number) => string; accentVar?: string; resetKey?: string; agentName?: string; agentAvatar?: ReactNode; handlerRole?: string; typing?: boolean; typingLabel?: string }) {
+export function MessageThread({ messages, relWhen, resetKey, agentName, agentIdentity, agentAvatar, handlerRole = "客服", typing = false, typingLabel = "对方正在输入…" }: { messages: ThreadMessage[]; relWhen: (ts: number) => string; accentVar?: string; resetKey?: string; agentName?: string; agentIdentity?: AdminIdentity | null; agentAvatar?: ReactNode; handlerRole?: string; typing?: boolean; typingLabel?: string }) {
   const prevLenRef = useRef(messages.length);
   const prevKeyRef = useRef(resetKey);
   let freshFrom = prevLenRef.current;
@@ -559,7 +562,7 @@ export function MessageThread({ messages, relWhen, resetKey, agentName, agentAva
       {agentName && (
         <div className="msg-handler">
           {agentAvatar ?? <Icon name="users" size={12} />}
-          接待{handlerRole} · {agentName}
+          接待{handlerRole} · <AdminIdentityInline identity={agentIdentity} fallback={agentName} />
         </div>
       )}
       {messages.map((m, i) => {
@@ -572,13 +575,17 @@ export function MessageThread({ messages, relWhen, resetKey, agentName, agentAva
         }
         const isAgent = m.fromAgent;
         const prev = messages[i - 1];
-        const grouped = !!prev && !prev.system && prev.fromAgent === isAgent;
+        const sameSender = !isAgent || (!prev?.senderIdentity && !m.senderIdentity) || (prev?.senderIdentity?.account === m.senderIdentity?.account && prev?.senderIdentity?.alias === m.senderIdentity?.alias && prev?.senderName === m.senderName);
+        const grouped = !!prev && !prev.system && prev.fromAgent === isAgent && sameSender;
         return (
           <div
             key={`${m.ts}-${i}`}
             className={`msg-in msg-tg ${isAgent ? "from-right" : "from-left"}${grouped ? " grouped" : ""}${i >= freshFrom ? " msg-pop" : ""}`}
           >
             <div className="msg-col">
+              {isAgent && !grouped && m.senderIdentity && (
+                <span className="msg-sender"><AdminIdentityInline identity={m.senderIdentity} fallback={m.senderName ?? m.agentName ?? ""} /></span>
+              )}
               <div className={`msg-bubble ${isAgent ? "agent" : "user"}`}>
                 <span className="msg-text">{m.body}</span>
                 <span className="msg-time" suppressHydrationWarning>{relWhen(m.ts)}</span>
@@ -718,7 +725,7 @@ type EditReviewState =
   | { kind: "ready"; result: EditReviewResult }
   | { kind: "error"; message: string; attempt: EditReviewAttempt; rejected: boolean }
   | { kind: "conflict" };
-export type EditSpec = { kind?: "number" | "text" | "select" | "toggle"; label?: string; current?: string; /** current 不是现在读到的值时（比如恢复原操作时带的是提交那一刻的值）写它是什么，只改显示的名字。 */ currentLabel?: string; /** Display-only current value; comparisons and requests use current. */ displayCurrent?: string; initialValue?: string; unit?: string; options?: string[]; optionLabels?: Record<string, ReactNode>; disabledOptions?: string[]; min?: number; max?: number; maxDecimals?: number; ignoreTrailingDecimalZeros?: boolean; step?: number; /** Keyboard increment when it differs from the accepted numeric precision. */ inputStep?: number; disallowCurrent?: boolean; /** 清空也是合法的新值时写这个选项的名字，比如「不设上限」。要人点它才算清空，框里什么都没填或填坏了都不算。 */ emptyOption?: string; /** 怎么填，只在 RdPage 里显示（CP-87）。 */ hint?: ReactNode; /** 改了会怎样，随输入变化，只在 RdPage 里显示。 */ preview?: (value: string) => ReactNode; /** 改了才出现的方向标签（VS-103）：放宽、收紧，传 StatusTag；只在 RdPage 里显示，不传不显示。 */ direction?: (value: string) => ReactNode; /** 进入核对后才读取权威前后值。 */ review?: EditReview; /** 范围之外的校验，比如和别的参数的关系：返回原因就不能提交，写在字段下。 */ validate?: (value: string) => string | undefined; amplifiesWhen?: "increase" | "decrease" | { from: string; to: string } | ((value: string) => boolean); submitEditValue?: boolean };
+export type EditSpec = { kind?: "number" | "text" | "select" | "toggle"; label?: string; placeholder?: string; emptyMessage?: string; sameMessage?: string; liveValidate?: boolean; current?: string; /** current 不是现在读到的值时（比如恢复原操作时带的是提交那一刻的值）写它是什么，只改显示的名字。 */ currentLabel?: string; /** Display-only current value; comparisons and requests use current. */ displayCurrent?: string; initialValue?: string; unit?: string; options?: string[]; optionLabels?: Record<string, ReactNode>; disabledOptions?: string[]; min?: number; max?: number; maxDecimals?: number; ignoreTrailingDecimalZeros?: boolean; step?: number; /** Keyboard increment when it differs from the accepted numeric precision. */ inputStep?: number; disallowCurrent?: boolean; /** 清空也是合法的新值时写这个选项的名字，比如「不设上限」。要人点它才算清空，框里什么都没填或填坏了都不算。 */ emptyOption?: string; /** 怎么填，只在 RdPage 里显示（CP-87）。 */ hint?: ReactNode; /** 改了会怎样，随输入变化，只在 RdPage 里显示。 */ preview?: (value: string) => ReactNode; /** 改了才出现的方向标签（VS-103）：放宽、收紧，传 StatusTag；只在 RdPage 里显示，不传不显示。 */ direction?: (value: string) => ReactNode; /** 进入核对后才读取权威前后值。 */ review?: EditReview; /** 范围之外的校验，比如和别的参数的关系：返回原因就不能提交，写在字段下。 */ validate?: (value: string) => string | undefined; amplifiesWhen?: "increase" | "decrease" | { from: string; to: string } | ((value: string) => boolean); submitEditValue?: boolean };
 export type BusinessFormValue = Record<string, string>;
 type RoleOption = { key: string; label: string; scope?: string };
 type PermissionRole = { key: string; label: string; current: string };
@@ -4321,10 +4328,10 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
   // 改值这一项字段下现在亮着的错误（OP-15、VS-103：填错时错误顶替范围那一行）。
   const editFieldError = !spec || retryApproval ? undefined
     : editReview?.kind === "error" && editReview.rejected ? editReview.message
-    : showEditError && sameAsCurrent ? "新值和当前值一样，改了才能保存。"
-    : showEditError && editIssue ? editIssue
+    : (showEditError || (spec.liveValidate && !!newVal.trim())) && sameAsCurrent ? (spec.sameMessage ?? "新值和当前值一样，改了才能保存。")
+    : (showEditError || (spec.liveValidate && !!newVal.trim())) && editIssue ? editIssue
     : showEditError && !editValueOk && kind === "number" && (newVal || numberBad) ? `${editNumberError(spec)}。`
-    : attempted && !editValueOk && !newVal.trim() && !numberBad ? `填写${spec.label ?? "新值"}。`
+    : (attempted || (spec.liveValidate && editLeft)) && !editValueOk && !newVal.trim() && !numberBad ? (spec.emptyMessage ?? `填写${spec.label ?? "新值"}。`)
     : undefined;
   // 框里已经亮着的条件，按钮提示不再写一遍，同一个原因只说一处（DT-12）：改值和理由的字段错误、业务表单的字段错误、点过提交后理由下面「请检查以下内容」那一行。
   // 字段还没报错时（刚打开、没离开过）原因只在按钮提示里（OP-126、VS-103）；略去了亮着的，提示就写「先改好标出的项」，按钮灰着总说得出为什么。
@@ -4349,7 +4356,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
     !editRejectedShown && reviewBlock && (editReview?.kind === "error" && editReview.rejected ? reviewBlock : inNotice),
     uploadBlocked && (uploadFailedShown ? "先改好标出的项" : inNotice),
     markedShown && "先改好标出的项",
-    !editValueOk && !(editShown && !editRejectedShown) && (editIssue ? editIssue : sameAsCurrent ? "和当前值一样，没有改动" : kind === "number" && (newVal.trim() || numberBad) ? editNumberError(spec!) : `填写${spec?.label ?? "新值"}`),
+    !editValueOk && !(editShown && !editRejectedShown) && (editIssue ? editIssue : sameAsCurrent ? (spec?.sameMessage ?? "和当前值一样，没有改动") : kind === "number" && (newVal.trim() || numberBad) ? editNumberError(spec!) : (spec?.emptyMessage ?? `填写${spec?.label ?? "新值"}`)),
     ...businessMissing.filter((message) => !businessShown.includes(message)).map((message) => message.replace(/。+$/, "")),
     !reasonOk && !reasonShown && (visibleLength < reasonMin ? `操作理由${reasonShort}` : reasonShort.replace(/。$/, "")),
   ].filter((item, index, list) => item && list.indexOf(item) === index);
@@ -4717,7 +4724,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
             after={reviewedAmounts ? <>{reviewedAmounts[1][1]}<span className="rd-change-unit">{reviewedAmounts[1][2]}</span></> : readyReview.comparison.after}
             size={kind === "number" || reviewedAmounts ? "key" : "body"} stack={!reviewedAmounts && kind !== "number" && Math.max(readyReview.comparison.before.length, readyReview.comparison.after.length) > 14} />}
           <DiffField
-            before={hideComparison || readyReview ? undefined : reviewBaseline ? reopened?.before : spec.current ? editCurrent(spec, kind).text : undefined}
+            before={hideComparison || readyReview ? undefined : reviewBaseline ? reopened?.before : (spec.current || spec.displayCurrent !== undefined) ? editCurrent(spec, kind).text : undefined}
             beforeLabel={staleOpenValues ? `${reopened ? "上次读到" : "打开时"}（已被改过）` : spec.currentLabel}
             unit={editCurrent(spec, kind).unit}
             label={editFieldLabel}
@@ -4735,7 +4742,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
               {kind === "number" ? (
                 <RdNumberInput {...control} key={emptyChosen ? "empty" : "value"} aria-label="目标新值" unit={spec.unit} min={spec.min} max={spec.max} step={spec.inputStep ?? spec.step} value={newVal} disabled={formLocked || emptyChosen} aria-invalid={showEditError && !editValueOk && (!!newVal || numberBad) ? true : undefined} onChange={(e) => setNewVal(e.target.value)} onInput={(e) => setNumberBad(e.currentTarget.validity.badInput)} onBlur={() => setEditLeft(true)} />
               ) : (
-                <input {...control} className="rd-input" aria-label="目标新值" type="text" disabled={formLocked} value={newVal} onChange={(e) => changeReviewedValue(e.target.value)} onBlur={() => setEditLeft(true)} placeholder="输入新值" />
+                <input {...control} className="rd-input" aria-label={spec.label ?? "目标新值"} type="text" disabled={formLocked} value={newVal} onChange={(e) => changeReviewedValue(e.target.value)} onBlur={() => setEditLeft(true)} placeholder={spec.placeholder ?? "输入新值"} />
               )}
               {spec.emptyOption && <Chip tab sel={emptyChosen} disabled={formLocked} onClick={() => { setEmptyChosen(!emptyChosen); setNewVal(""); setNumberBad(false); }}>{spec.emptyOption}</Chip>}
             </>}

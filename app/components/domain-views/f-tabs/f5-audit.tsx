@@ -496,7 +496,7 @@ export function F5Audit({ ctx, exportCount }: { ctx: FViewCtx; exportCount?: { r
     });
   };
 
-  const resume = (item: { userId: string; kind: string }, recovery?: F5Recovery) => {
+  const resume = ({ operatorIdentity: _identity, ...item }: { userId: string; kind: string; operatorIdentity?: unknown }, recovery?: F5Recovery) => {
     const friend = item.kind === "direct_purchase" || item.kind === "direct_device_earning";
     setConfirm({
       recovery, snapshot: recovery?.original.f5Snapshot ?? { action: "resume", suspension: item },

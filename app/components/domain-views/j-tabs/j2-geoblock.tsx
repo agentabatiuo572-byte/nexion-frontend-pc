@@ -13,7 +13,7 @@ import { eCommandClosureOffer, eCommandClosureRequests } from "@/lib/admin/e-com
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import Link from "next/link";
 import { Ban, Globe2, Replace, Unplug, History, ListOrdered, Plus, Radar, RefreshCw, ShieldMinus, Siren, Waypoints } from "lucide-react";
-import { BarList, BlockState, Button, Cell, Change, Conclusion, Explain, Fact, Facts, FilterBar, FilterField, Fold, Input, KeepText, KeyValues, ListBand, ListTime, Notice, PageHeader, Pager, Panel, SearchSelect, Segments, Select, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr } from "@/app/components/rd";
+import { AdminIdentityCell, AdminIdentityInline, adminIdentityFullText, BarList, BlockState, Button, Cell, Change, Conclusion, Explain, Fact, Facts, FilterBar, FilterField, Fold, Input, KeepText, KeyValues, ListBand, ListTime, Notice, PageHeader, Pager, Panel, SearchSelect, Segments, Select, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr } from "@/app/components/rd";
 import { businessClock, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { fetchJ2GeoHitDetails, fetchJ2GeoHitSummary, getJ2PendingCommand, isEmergencyOutcomeUncertain, listJ2PendingCommands, listJ2LegacyCommands, queryJ2Command, jEmergencyRecovery, jEmergencyRetryBlocked, retryJ2Command, type GeoBlockOverview, type GeoCountry, type GeoEndpoint, type GeoHitDetailPage, type GeoHitSummary, type GeoRecentChange, type J2PendingCommand, type J2CommandBody } from "@/lib/admin/j-client";
 import { fundCommandSettled, fundInvestigationAccess, type FundCommandRecord, type FundInvestigationOutcome } from "@/lib/admin/fund-command-investigation";
@@ -1047,13 +1047,13 @@ export function J2GeoBlock({ ctx }: { ctx: JCtx }) {
               <Input type="search" className="j2-filter-search" aria-label="在名单里找国家代码或名称" placeholder="找国家代码或名称" value={countryQuery} onChange={(event) => setCountryQuery(event.target.value)} />
             </div>
             <Table label="名单国家明细" className="j2-country-table">
-              <thead><tr><Th>国家或地区</Th><Th>状态</Th><Th align="right">近 24 小时拦截</Th><Th align="right">按账户国家 · 余额（USDT）</Th><Th>最近改动</Th><Th>理由</Th></tr></thead>
+              <thead><tr><Th sticky="start">国家或地区</Th><Th>状态</Th><Th align="right">近 24 小时拦截</Th><Th align="right">按账户国家 · 余额（USDT）</Th><Th>最近改动</Th><Th>理由</Th></tr></thead>
               <tbody>
                 {policyRows.length === 0
                   ? <TableMessage columns={6}>没有找到「{countryQuery.trim()}」</TableMessage>
                   : policyRows.map((row) => (
                     <Tr key={row.cc}>
-                      <Td><CountryLabel cc={row.cc} names={countryNames} /></Td>
+                      <Td sticky="start"><CountryLabel cc={row.cc} names={countryNames} /></Td>
                       <Td>{row.status === "blocked" ? <StatusTag tone="neutral" icon={Ban}>封锁</StatusTag> : <StatusTag tone="neutral" icon={ShieldMinus}>受限</StatusTag>}</Td>
                       <Td align="right"><span className="j2-num" data-zero={hitText(row.cc) === "0" || hitText(row.cc) === "—" ? "" : undefined}>{hitText(row.cc)}</span></Td>
                       <Td align="right"><Cell num main={`${count(row.activeUsers)} 位`} sub={(() => {
@@ -1061,7 +1061,7 @@ export function J2GeoBlock({ ctx }: { ctx: JCtx }) {
                         const held = usdtSum([row.walletUsdt]);
                         return /^-?[\d,]+(\.\d+)?$/.test(held) ? <span className={`rd-cat-hold${/^-?0(\.0+)?$/.test(held) ? " rd-cat-zero" : ""}`}>{held}</span> : held;
                       })()} /></Td>
-                      <Td><Cell num main={<ListTime value={row.updatedAt} />} sub={row.operator || undefined} /></Td>
+                      <Td><Cell num full={Boolean(row.operatorIdentity && !row.operatorIdentity.alias)} main={<ListTime value={row.updatedAt} />} sub={<AdminIdentityInline identity={row.operatorIdentity} fallback={row.operator || undefined} clip wrap={false} showTitle={false} />} title={row.operatorIdentity ? adminIdentityFullText(row.operatorIdentity, row.operator) : undefined} /></Td>
                       <Td grow><Cell main={row.reason || "—"} title={row.reason || undefined} /></Td>
                     </Tr>
                   ))}
@@ -1166,21 +1166,21 @@ export function J2GeoBlock({ ctx }: { ctx: JCtx }) {
   const latest = data.recentChanges[0];
   const changesFold = (
     <Fold title="最近修改" icon={History} tone="role-other"
-      summary={latest ? <>最近 {count(data.recentChanges.length)} 条 · 最新 <ListTime value={latest.createdAt} />{latest.operator ? ` ${latest.operator}` : ""}</> : "还没有修改记录"}
+      summary={latest ? <>最近 {count(data.recentChanges.length)} 条 · 最新 <ListTime value={latest.createdAt} />{(latest.operatorIdentity || latest.operator) && <> <AdminIdentityInline identity={latest.operatorIdentity} fallback={latest.operator} /></>}</> : "还没有修改记录"}
       explain="只列最近 8 条成功的修改，被拒的不列；每条记下操作者、理由和修改前后的内容，不能改。完整记录在「操作记录与审批」。"
       actions={reach("/platform/audit", "platform_a2_read") ? <Link className="rd-link" href="/platform/audit?domain=J" prefetch={false}>查看操作记录与审批</Link> : undefined}>
       {data.recentChanges.length === 0
         ? <BlockState state="empty" compact title="还没有修改记录" detail="名单、入口规则、识别源改过之后在这里列出。" />
         : <>
           <Table label="最近修改" className="j2-change-table">
-            <thead><tr><Th>时间</Th><Th>操作者</Th><Th>改了什么</Th><Th>改动</Th><Th>理由</Th></tr></thead>
+            <thead><tr><Th sticky="start">时间</Th><Th>操作者</Th><Th>改了什么</Th><Th>改动</Th><Th>理由</Th></tr></thead>
             <tbody>
               {data.recentChanges.map((change, index) => {
                 const diff = auditChange(change, countryNames, edgeSourceLabels);
                 return (
                   <Tr key={`${change.createdAt}-${change.resourceId}-${index}`}>
-                    <Td><Cell num main={<ListTime value={change.createdAt} />} /></Td>
-                    <Td>{change.operator || "—"}</Td>
+                    <Td sticky="start"><Cell num main={<ListTime value={change.createdAt} />} /></Td>
+                    <Td><AdminIdentityCell identity={change.operatorIdentity} fallback={change.operator || "—"} /></Td>
                     <Td>{auditObject(change, geoEndpoints, countryNames)}</Td>
                     <Td><Cell main={diff.main} title={diff.full} /></Td>
                     <Td><Cell main={change.reason || "—"} title={change.reason || undefined} /></Td>

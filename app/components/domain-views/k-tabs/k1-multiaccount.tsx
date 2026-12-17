@@ -12,7 +12,7 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AlertTriangle, Clock3, Coins, Gift, ListChecks, Lock, LockOpen, Network, RefreshCw, ShieldAlert, ShieldCheck, SlidersHorizontal, Snowflake, Users, type LucideIcon } from "lucide-react";
-import { ListTime, KeepText,
+import { AdminIdentityCell, AdminIdentityInline, adminIdentityFullText, ListTime, KeepText,
   BlockState, Button, Cell, Change, ChartLegend, Conclusion, ConfigList, ConfigRow, Decision, DiffField, Explain, Fact, Facts, Field, Figure, FilterBar, FilterField, Fold, InlineMeter, Input, IrreversibleTag, JudgmentPoints, KeyValues,
   ConflictBar, ListBand, Modal, Notice, NumberInput, PageHeader, PageTabs, Pager, Panel, RecordList, SectionNav, Segments, Select, StatusTag, Table, TableLoading, TableMessage, Td, Textarea, Th, Tr, useSectionNav,
   type ExplainRow, type JudgmentRow, type SectionNavItem, useTabIds
@@ -179,7 +179,7 @@ const PROPOSAL_STATUS: Record<string, string> = { pending: "待审批", approved
 /** 待审批的原动作、提交人和时间只写在选中组里，列表只留标签（DT-16）。 */
 function PendingClusterApproval({ approval }: { approval: NonNullable<K1Cluster["pendingApproval"]> }) {
   return approval.action && approval.submittedBy && approval.submittedAt ? <span className="rd-approval-meta">
-    {approval.action} · {approval.submittedBy} · <span className="rd-keep"><ListTime value={approval.submittedAt} />（{businessZone().label}）</span>
+    {approval.action} · <AdminIdentityInline identity={approval.submittedByIdentity} fallback={approval.submittedBy} /> · <span className="rd-keep"><ListTime value={approval.submittedAt} />（{businessZone().label}）</span>
   </span> : null;
 }
 /** 谁批、批准前怎样每次都一样，收进生效标签的提示图标，不占事实行（VS-105）。 */
@@ -603,7 +603,12 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
   const [readAt, setReadAt] = useState("");
   const [earningsReadAt, setEarningsReadAt] = useState("");
   const [loadedKey, setLoadedKey] = useState("");
-  const [pending, setPending] = useState<K1PendingCommand[]>([]);
+  const [savedPending, setPending] = useState<K1PendingCommand[]>([]);
+  const operatorIdentity = useAdminAuth(state => state.session?.operatorIdentity);
+  const pending = useMemo(() => savedPending.map(record => ({
+    ...record,
+    operatorIdentity: ownerId !== undefined && record.commandOwnerId === ownerId ? operatorIdentity : undefined,
+  })), [savedPending, ownerId, operatorIdentity]);
   const [retrying, setRetrying] = useState("");
   const [checking, setChecking] = useState("");
   const [pendingNotes, setPendingNotes] = useState<Record<string, string>>({});
@@ -921,7 +926,7 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
       || !session.authorities.some(code => code === "platform_a2_proposal_create" || code === "platform_a2_write")) throw new Error("K1_MAKER_FORBIDDEN");
     return session;
   };
-  const retainApproval = (record: K1PendingCommand) => {
+  const retainApproval = ({ operatorIdentity: _displayOnly, ...record }: K1PendingCommand & { operatorIdentity?: typeof operatorIdentity }) => {
     pendingCommands.remember(record.fingerprint, record.commandKey, record);
     syncPending();
     if (!pendingCommands.isDurablyStored(record.fingerprint, record.commandKey)) throw new Error("浏览器存不下完整原请求，本次没有发送。请保留原记录并查询原操作。");
@@ -1303,7 +1308,7 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
       : <StatusTag tone="warn" explain="这次提交的结果还没确认，先到页面上方查询原操作。">结果未知</StatusTag>;
     return <>
       <StatusTag tone="warn" icon={Clock3} explain={kind === "entry" ? PENDING_ENTRY_TIP : PENDING_PARAM_TIP}>待审批</StatusTag>{change && ` ${change}`}
-      <span className="rd-approval-meta">{record.operator} · <ListTime value={record.createdAt} /> 提交</span>
+      <span className="rd-approval-meta"><AdminIdentityInline identity={record.operatorIdentity} fallback={record.operator} /> · <ListTime value={record.createdAt} /> 提交</span>
     </>;
   };
   const retainedEvidence = commandEvidence.list();
@@ -1934,13 +1939,13 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
                     && <>（<Link className="rd-link" href={`/platform/audit?domain=K&object=${encodeURIComponent(record.target)}`}>看审批单</Link>）</>}</>;
                 })()}{observed && <>，来源 {sourceName(observed.sourceType)}</>}。批准后这笔放行，能否提现还看账户组和其他提现条件。</>
                 : <>申请把「{record.name ?? record.target}」改为 {record.value} 个账户{current ? `，现在是 ${current.value} 个账户` : ""}，批准后才生效。</>}</p>
-              <p>提交人 {record.operator}；理由：{record.reason}</p>
+              <p>提交人 <AdminIdentityInline identity={record.operatorIdentity} fallback={record.operator} />；理由：{record.reason}</p>
               {note && !status?.line.includes(note) && !(expired && note.includes("重试")) && <p><KeepText text={note} /></p>}
             </> : <>
               <p><KeepText text={expired ? EXPIRED_TEXT : `${RECOVERY_HINT[record.kind]}${rejected ? "" : blocked ?? ""}`} /></p>
               {note && !status?.line.includes(note) && <p><KeepText text={note} /></p>}
             </>,
-            tech: approval ? approval.pendingTicketId ? `审批单 ${approval.pendingTicketId}` : undefined : `操作者 ${record.operator} ｜ 理由 ${record.reason}` };
+            tech: approval ? approval.pendingTicketId ? `审批单 ${approval.pendingTicketId}` : undefined : `操作者 ${adminIdentityFullText(record.operatorIdentity, record.operator)} ｜ 理由 ${record.reason}` };
         })} />
 
       <PageTabs ids={tabIds} label="多账户风险排查内容" value={tab} onChange={setTab} items={[
@@ -2194,16 +2199,16 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
 
               <Panel id={nav.anchor("whitelist")} title="IP 允许名单" explain="名单内的网段不再按 IP 检测，设备和支付工具照常；已有的组不会自动解除。新增、重新启用或延长有效期时检查兑付覆盖率，低于红线或读不到时不能保存；移除不查。" flush
                 actions={canWrite && <Button size="sm" onClick={addWl}>+ 添加允许名单</Button>}>
-                <Table label="IP 允许名单">
-                  <thead><tr><Th>IP / 网段</Th><Th>备注</Th><Th>添加人</Th><Th>失效时间</Th><Th align="right">操作</Th></tr></thead>
+                <Table label="IP 允许名单" className="k1-whitelist">
+                  <thead><tr><Th sticky="start">IP / 网段</Th><Th>备注</Th><Th>添加人</Th><Th>失效时间</Th><Th sticky="end" align="right">操作</Th></tr></thead>
                   <tbody>
                     {whitelist.map((w) => (
                       <Tr key={w.cidr}>
-                        <Td><Cell mono main={w.cidr} /></Td>
+                        <Td sticky="start"><Cell mono main={w.cidr} /></Td>
                         <Td><Cell main={w.note} title={w.note} /></Td>
-                        <Td><Cell main={w.operator} /></Td>
+                        <Td><AdminIdentityCell identity={w.operatorIdentity} fallback={<Cell main={w.operator} />} /></Td>
                         <Td><Cell num main={w.expireText} /></Td>
-                        <Td align="right">{canWrite && <Button size="sm" disabledReason={blockedBy("cidr", w.cidr)} onClick={() => rmWl(w.cidr)}>移除</Button>}</Td>
+                        <Td sticky="end" align="right">{canWrite && <Button size="sm" disabledReason={blockedBy("cidr", w.cidr)} onClick={() => rmWl(w.cidr)}>移除</Button>}</Td>
                       </Tr>
                     ))}
                     {!whitelist.length && <TableMessage columns={5} role="status">暂无允许名单</TableMessage>}

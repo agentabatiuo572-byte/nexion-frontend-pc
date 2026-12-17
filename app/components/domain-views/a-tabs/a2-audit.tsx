@@ -58,11 +58,13 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type React
 import { Archive, ArrowLeft, ClipboardList, CloudOff, Coins, Copy, Download, FileText, Flame, History, Inbox, ListChecks, Lock, RefreshCw, SearchX, Siren, SlidersHorizontal, Users } from "lucide-react";
 import { AutoGloss } from "@/app/components/kit/gloss";
 import {
+  AdminIdentityCell, AdminIdentityInline, adminIdentityFullText,
   ListBand, ListTime,
   BlockState, Button, Cell, Change, ConfigList, ConfigRow, Decision, DiffList, Drawer, Explain, Fact, Facts, FilterBar, FilterField, Fold, IconButton, Input, InlineRetry,
   IrreversibleTag, JudgmentPoints, KeepText, MoreMenu, Notice, PageHeader, PageTabs, Pager, Panel, ReleaseModal, Segments, Select, StatusTag, Table, TableLoading,
   TableMessage, Td, Th, Tr, useTabIds, type DiffRow, type JudgmentRow, type SegmentItem, type StateTone,
 } from "@/app/components/rd";
+import type { AdminIdentity } from "@/lib/admin/admin-identity";
 import {
   a2H6Status,
   approveA2H6Operation,
@@ -1024,6 +1026,15 @@ function historyActorText(chain: string) {
   return actors ? `${actors.role} ${actors.actor}` : chain.split(" · ")[0];
 }
 
+function historyHandlerNode(h: A2OperationHistory, actors: ReturnType<typeof historyActors>, extraIdentity?: AdminIdentity | null): ReactNode {
+  const identity = h.handlerIdentity ?? extraIdentity;
+  const fallback = actors ? `${actors.role} ${actors.actor}` : historyActorText(h.chain);
+  if (!identity) return fallback;
+  return actors
+    ? <>{actors.role} <AdminIdentityInline identity={identity} fallback={actors.actor} /></>
+    : <AdminIdentityInline identity={identity} fallback={fallback} />;
+}
+
 const count = (value: number) => value.toLocaleString("en-US");
 const filterEmpty = (filter: A2AuditFilter) => Object.keys(normalizeA2AuditFilter(filter)).length === 0;
 const sameFilter = (a: A2AuditFilter, b: A2AuditFilter) => FILTER_PARAMS.every((key) => (a[key] ?? "") === (b[key] ?? ""));
@@ -1240,7 +1251,7 @@ const PARAM_ORDER = ["reason_required", "ttl", "retention", "schema", "confirm_l
 
 function ticketStatus(overview: A2Overview | null, id: string) {
   const history = overview?.operationHistory.find((item) => item.id === id);
-  if (history) return { status: history.st, actor: historyActors(history.chain)?.actor };
+  if (history) return { status: history.st, actor: historyActors(history.chain)?.actor, actorIdentity: history.handlerIdentity };
   const ticket = overview?.operationQueue.find((item) => item.id === id);
   return ticket ? { status: ticket.status, actor: undefined } : null;
 }
@@ -1633,7 +1644,7 @@ function A2H6ApproveFacts({ ticket, batch, roleLabelText }: {
       <div style={{ marginTop: "var(--rd-space-3)", paddingTop: "var(--rd-space-3)", borderTop: "1px solid var(--rd-line)" }}>
         <Facts>
           <Fact k="批次"><span data-mono className="a2-code">{batch?.batchId ?? (ticket.obj || "—")}</span></Fact>
-          <Fact k="发起理由">{keepCodes(ticket.reason)}<span className="a2-fact-by">{`${ticket.operator}（${roleLabelText}）发起`}</span></Fact>
+          <Fact k="发起理由">{keepCodes(ticket.reason)}<span className="a2-fact-by"><AdminIdentityInline identity={ticket.operatorIdentity} fallback={ticket.operator} />{`（${roleLabelText}）发起`}</span></Fact>
           <Fact k="审批单"><span data-mono>{ticket.id}</span></Fact>
         </Facts>
       </div>
@@ -2813,6 +2824,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
 
   /** 对象一格：认得出的写运营的话，编号等宽跟在后面。配置键这类原文只在审批单详情底部的「技术信息」折叠里，这里和确认框都不放气泡（DT-22）。 */
   const objectNode = (w: A2OperationRow): ReactNode => {
+    if (w.objIdentity) return <AdminIdentityInline identity={w.objIdentity} fallback={objectText(w)} />;
     const fund = fundTicket(w);
     if (fund?.kind === "f5Status" && fund.eventId || fund?.kind === "f5Reverse" && fund.eventId) return <>奖励记录 <span data-mono className="a2-code">{fund.eventId}</span></>;
     if (fund?.kind === "f4Settle") return <>本周团队激励池<span className="rd-note">（按批准那一刻所在的周）</span></>;
@@ -2872,10 +2884,13 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
         {lead}
         <Fact k="审批单"><span data-mono>{w.id}</span></Fact>
         {!objectLead && <Fact k="对象">{objectNode(w)}</Fact>}
+        {w.operationCode === "a1_account_create" && w.proposedAlias !== undefined && (
+          <Fact k="拟用花名">{w.proposedAlias ?? "—"}</Fact>
+        )}
         {/* 批准框和详情的判断要点同一个样子：理由一行，谁发起的写在下面一行弱字（OP-69、DT-22）；这一行不用「 · 」，值里不像拼起来的几条记录（VS-109）。 */}
         {kind === "approve"
-          ? <Fact k="发起理由">{keepCodes(w.reason)}<span className="a2-fact-by">{`${w.operator}（${roleText(w.operatorRole)}）发起`}</span></Fact>
-          : <Fact k="发起人">{`${w.operator} · ${roleText(w.operatorRole)}`}</Fact>}
+          ? <Fact k="发起理由">{keepCodes(w.reason)}<span className="a2-fact-by"><AdminIdentityInline identity={w.operatorIdentity} fallback={w.operator} />{`（${roleText(w.operatorRole)}）发起`}</span></Fact>
+          : <Fact k="发起人"><AdminIdentityInline identity={w.operatorIdentity} fallback={w.operator} />{` · ${roleText(w.operatorRole)}`}</Fact>}
         {kind === "approve" && ticketPermissionText(w) && <>
           <Fact k="谁来批">{approvalExecutorLabel(w)}</Fact>
           <Fact k="需有权限">{ticketPermissionText(w)}{w.ambassadorMaterialProposal?.applicationDecision === "APPROVE" && "。不能核验过这一版材料。"}</Fact>
@@ -3135,7 +3150,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
         : sponsorSnapshot
         ? <Facts>
           <SponsorApprovalRows snapshot={sponsorSnapshot} object={objectNode(w)} />
-          <Fact k="发起理由">{keepCodes(w.reason)}<span className="a2-fact-by">{`${w.operator}（${roleText(w.operatorRole)}）发起`}</span></Fact>
+          <Fact k="发起理由">{keepCodes(w.reason)}<span className="a2-fact-by"><AdminIdentityInline identity={w.operatorIdentity} fallback={w.operator} />{`（${roleText(w.operatorRole)}）发起`}</span></Fact>
           <Fact k="审批单"><span data-mono>{w.id}</span></Fact>
         </Facts>
         : fund?.lead ?? ticketFacts(w, "approve", fund?.facts),
@@ -3235,13 +3250,23 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
             openActionConfirm(approveRequest(w));
             throw new Error(F4_PAYOUT_REVIEW_REQUIRED);
           }
+          const approvalUnconfirmed = "结果未知。批准已发出，这张单的最新状态没加载出来。先别重复批准，刷新后再核对。";
+          // 建号复核撞花名：后端按复核驳回结案（B320），共用路径已读回审批单，不能拿批准的 409 当作结案依据。登录名重名现在不结案，照旧走下面的通用路径。
+          if (w.operationCode === "a1_account_create") {
+            const latest = mainRef.current;
+            const failure = latest?.operationQueue.find(row => row.id === w.id)?.approvalFailureReason || code;
+            if (failure === "ADMIN_ALIAS_TAKEN") {
+              blockAfterWrite(ticketStatus(latest, w.id)?.status === "rejected" ? displayAdminError(failure) : approvalUnconfirmed);
+              return false;
+            }
+          }
           // 放宽单课奖励范围批准时复核驳回：按本票 ID 读到 rejected 才结束批准、确认不可用；读回失败写结果未知（§3d N1）。
           if (w.operationCode === REWARD_RANGE_OP && ["LEARNING_COURSE_REVISION_CONFLICT", "LEARNING_REWARD_RANGE_COURSES_OUTSIDE"].includes(code)) {
             // 共用路径已按同单读过一次：已读到终态就用它，第二次读失败不把有证据的驳回降成「结果未知」（F20、OP-71）。
             let found = ticketStatus(mainRef.current, w.id);
             if (found?.status !== "rejected") { await loadMain().catch(() => undefined); found = ticketStatus(mainRef.current, w.id) ?? found; }
             const bare = (text: string) => text.replace(/\s*–\s*/, "–").replace(/\s*UVT$/, "");
-            blockAfterWrite(found?.status !== "rejected" ? "结果未知。批准已发出，这张单的最新状态没加载出来。先别重复批准，刷新后再核对。"
+            blockAfterWrite(found?.status !== "rejected" ? approvalUnconfirmed
               : code === "LEARNING_REWARD_RANGE_COURSES_OUTSIDE"
                 ? `复核未通过，未执行。批准时有课的奖励不在 ${bare(w.after)} UVT 里，这张单已驳回，范围还是 ${bare(w.before)} UVT。需发起人调好课程后重新提交。`
                 : "复核未通过，未执行。批准前范围已变化，这张单已驳回。需发起人按最新范围重新提交。");
@@ -3800,15 +3825,20 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
                   const { action: name, object } = approvalTitleParts(w);
                   // 和首页、消息中心同一个判断（approvalChangeSummary）；objectText 认不出时原样返回系统键（current、配置键），这种不写。
                   const showObject = approvalShownObject(w);
+                  const objSub = w.objIdentity
+                    ? <AdminIdentityInline identity={w.objIdentity} fallback={object} clip wrap={false} showTitle={false} />
+                    : showObject ? object : undefined;
+                  const objTitle = w.objIdentity ? adminIdentityFullText(w.objIdentity, object || "—") : (object || "—");
                   const quotaConflict = canDecide(w, "approve") ? quotaApprovalConflicts.get(w.id) : undefined;
                   const h6Unreadable = isH6BatchTicket(w) && w.giftCodeBatch?.checkResult === H6_COVERAGE_UNAVAILABLE_CODE;
                   const h6Incomplete = isH6BatchTicket(w) && w.h6ReviewIncomplete;
+                  const operatorSub = `${roleText(w.operatorRole)}${isMine(w) ? " · 你发起的" : ""}`;
                   return (
                     <Tr key={w.id} selected={w.id === ticketId} onOpen={() => { if (!submitting) setTicketId(w.id); }}>
-                      <Td sticky="start"><Cell main={name} sub={showObject ? object : undefined} title={`${name}\n对象：${object || "—"}\n${w.id} · ${bizTime(w.rawTs, w.ts)}（${zone}）${isH7VoucherApproval(w.operationCode) ? `\n谁能批准：${approvalExecutorLabel(w)}` : ""}`} /></Td>
+                      <Td sticky="start"><Cell full={Boolean(w.objIdentity && !w.objIdentity.alias && w.objIdentity.account)} main={name} sub={objSub} title={`${name}\n对象：${objTitle}\n${w.id} · ${bizTime(w.rawTs, w.ts)}（${zone}）${isH7VoucherApproval(w.operationCode) ? `\n谁能批准：${approvalExecutorLabel(w)}` : ""}`} /></Td>
                       <Td><Cell main={k1Net ? <><span className={/[1-9]/.test(k1Net.net) ? "rd-cat-flow" : "rd-cat-flow rd-cat-zero"}>{k1Amount(k1Net.net)}</span> <span className="rd-weak">{nexGridBrandText(k1Net.asset)}</span></> : change.main}
                         sub={change.sub} title={change.title ?? `${change.main}${change.sub ? `\n${change.sub}` : ""}`} /></Td>
-                      <Td><Cell main={w.operator} sub={`${roleText(w.operatorRole)}${isMine(w) ? " · 你发起的" : ""}`} /></Td>
+                      <Td><AdminIdentityCell identity={w.operatorIdentity} fallback={<Cell main={w.operator} sub={operatorSub} />} sub={operatorSub} /></Td>
                       {/* 上次被挡下的原因常显；时间在悬停提示里，完整时间在详情（ST-04、TX-25）。 */}
                       <Td fit={!showActions}><Cell main={markers(w)} sub={quotaConflict ? QUOTA_CONFLICT_ROW_NOTE : h6Incomplete ? "批次快照不完整，请重新查询；一直这样请联系值班人员"
                         : h6Unreadable ? `上次复检：${H6_COVERAGE_UNAVAILABLE_TEXT}`
@@ -3906,7 +3936,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
                   return (
                     <Tr key={l.id} selected={l.id === logId} onOpen={() => setLogId(l.id)}>
                       <Td sticky="start"><Cell num main={businessListTime(l.createdAt).iso ? <ListTime value={l.createdAt} primary /> : logTime(l)} /></Td>
-                      <Td><Cell main={middle(l.actor, 16)} sub={logRoleText(l.role) || undefined} title={l.actor} /></Td>
+                      <Td><AdminIdentityCell identity={l.actorIdentity} fallback={<Cell main={middle(l.actor, 16)} sub={logRoleText(l.role) || undefined} title={l.actor} />} sub={logRoleText(l.role) || undefined} /></Td>
                       <Td><Cell main={act.text} title={act.raw ? `${act.text}（原始动作码在详情的技术信息里）` : act.text} /></Td>
                       <Td>{fBatchLogItems(l) || F_BATCH_DIGEST.test(l.obj) ? <Cell main="整批调整的团队参数" title={l.obj} />
                         : obj.id ? <Cell main={obj.id.length > 16 ? `${obj.id.slice(0, 8)}…${obj.id.slice(-6)}` : obj.id} sub={obj.kind} title={[obj.kind, obj.id].filter(Boolean).join(" · ")} />
@@ -3928,7 +3958,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
           <Table label="审批结果" data-tight="">
             <thead><tr>
               <Th sticky="start">审批单</Th>
-              <Th>操作</Th>
+              <Th style={{ minWidth: 140 }}>操作</Th>
               <Th>结果</Th>
               <Th icon={Users} tone="users">处理人</Th>
               <Th>处理时间（{zone}）</Th>
@@ -3950,7 +3980,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
                     <Td sticky="start"><Cell mono full main={h.id} /></Td>
                     <Td grow><Cell main={historyActionName(h)} sub={h6Sub} title={h6Sub ? `${historyActionName(h)}\n${h6Sub}` : historyActionName(h)} /></Td>
                     <Td>{resultText ? <Cell main={status} sub={h6Out ? resultText : historyResultCell(h.id)} title={h6Out?.detail ?? resultText} /> : status}</Td>
-                    <Td><Cell main={historyActorText(h.chain)} /></Td>
+                    <Td><AdminIdentityCell identity={h.handlerIdentity} fallback={<Cell main={historyActorText(h.chain)} />} sub={historyActors(h.chain)?.role} /></Td>
                     <Td><Cell num main={businessListTime(h.t).iso ? <ListTime value={h.t} /> : h.t} /></Td>
                   </Tr>;
                 })}
@@ -4064,7 +4094,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     { label: "每张内容", value: h6ContentSummary(shownH6Batch) },
     { label: "有效期", value: h6ValidDaysText(shownH6Batch), reason: shownH6Batch?.validDays !== undefined ? "整批生成完时起算，批准前不生成码" : undefined },
     { label: "每位用户最多领", value: h6PerUserText(shownH6Batch) },
-    { label: "发起理由", value: keepCodes(shownH6.reason), reason: `${shownH6.operator} · ${roleText(shownH6.operatorRole)}${isMine(shownH6) ? "（你发起的）" : ""} · ${bizTime(shownH6.rawTs, shownH6.ts)} 发起` },
+    { label: "发起理由", value: keepCodes(shownH6.reason), reason: <><AdminIdentityInline identity={shownH6.operatorIdentity} fallback={shownH6.operator} />{` · ${roleText(shownH6.operatorRole)}${isMine(shownH6) ? "（你发起的）" : ""} · ${bizTime(shownH6.rawTs, shownH6.ts)} 发起`}</> },
     ...(shownH6Batch?.checkResult === H6_COVERAGE_UNAVAILABLE_CODE
       ? [{ label: "最近一次复检", state: "warn" as const, value: "读不出，仍待审", reason: "批准时兑付覆盖率暂时读不出，审批单留在待审批，读到后可再次批准" }] : []),
   ] : [
@@ -4075,6 +4105,9 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     // 动作名里已带对象（A1「停用账号 · 账号名」）时这里只写动作，对象在下一行写一次（VS-105）。
     { label: "要做什么", value: shownTitle && shownTitle.objectInAction && shownTitle.action.endsWith(` · ${shownTitle.object}`) ? shownTitle.action.slice(0, -` · ${shownTitle.object}`.length) : approvalActionName(shown) },
     { label: "对象", value: objectNode(shown) },
+    ...(shown.operationCode === "a1_account_create" && shown.proposedAlias !== undefined
+      ? [{ label: "拟用花名", value: shown.proposedAlias ?? "—" }]
+      : []),
     ...(isSponsorTicket(shown) ? sponsorJudgmentRows(shown) : shownChange ? [shownChange] : []),
     ...(shown.operationCode === REWARD_RANGE_OP ? [{ label: "批准后", value: `课程奖励可填 ${rewardRangeAfter(shown)}，已发出的奖励不受影响` }] : []),
     ...(shownK1?.kind === "param" ? [{ label: "改动", value: <Change from={`${shownK1.from} 个账户`} to={`${shownK1.to} 个账户`} /> }]
@@ -4084,7 +4117,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     // A1 启停：批准后对这个账号的影响，和批准框、发起时确认框同一句（OP-69）。
     ...(shownA1Impact ? [{ label: "批准后", value: shownA1Impact.row, reason: shownA1Impact.note }] : []),
     // 发起人和理由合一行（OP-149 A2-A02）：理由是要读的句子，用正文；谁在什么时候发起写在第二行。
-    { label: "发起理由", value: keepCodes(shown.reason), reason: `${shown.operator} · ${roleText(shown.operatorRole)}${isMine(shown) ? "（你发起的）" : ""} · ${bizTime(shown.rawTs, shown.ts)} 发起` },
+    { label: "发起理由", value: keepCodes(shown.reason), reason: <><AdminIdentityInline identity={shown.operatorIdentity} fallback={shown.operator} />{` · ${roleText(shown.operatorRole)}${isMine(shown) ? "（你发起的）" : ""} · ${bizTime(shown.rawTs, shown.ts)} 发起`}</> },
     ...(shown.lastApprovalAttemptResult ? [{ label: "最近一次批准", value: `没有执行：${f4ResultReason(shown.lastApprovalAttemptResult)}`,
       reason: bizTime(shown.lastApprovalAttemptResult.attemptedAt, "—") }]
       : shown.f4ResultUnreadable ? [{ label: "最近一次批准", value: F4_RESULT_UNREADABLE }] : []),
@@ -4338,7 +4371,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
         {shownLog && <>
           <JudgmentPoints title="记录内容" rows={[
             { label: "动作", value: logActionShown(shownLog).text },
-            { label: shownLog.action === "A1_SUPER_ADMIN_BREAK_GLASS_RECOVERED" ? "执行人 / 角色" : "操作者 / 角色", icon: Users, tone: "users", value: logRoleText(shownLog.role) ? `${shownLog.actor} · ${logRoleText(shownLog.role)}` : shownLog.actor },
+            { label: shownLog.action === "A1_SUPER_ADMIN_BREAK_GLASS_RECOVERED" ? "执行人 / 角色" : "操作者 / 角色", icon: Users, tone: "users", value: logRoleText(shownLog.role) ? <><AdminIdentityInline identity={shownLog.actorIdentity} fallback={shownLog.actor} />{` · ${logRoleText(shownLog.role)}`}</> : <AdminIdentityInline identity={shownLog.actorIdentity} fallback={shownLog.actor} /> },
             // 对象是「类型 · 编号」，编号可能是整串 UUID：不用不换行的 a2-code，在「·」后面折行，不把抽屉撑出横向滚动。
             { label: "对象", value: F_BATCH_DIGEST.test(shownLog.obj) || fBatchLogItems(shownLog) ? "整批调整的团队参数" : [shownLogObject?.kind, shownLogObject?.id].filter(Boolean).join(" · ") },
             ...(shownLogApproved?.ticket ? [{ label: "审批单", value: shownLogApproved.ticket }] : []),
@@ -4366,8 +4399,8 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
           <JudgmentPoints title={`判断要点 · 时间为${zone}`} rows={historyH6 ? [
             { label: "操作", value: historyActionName(historyH6) },
             { label: "批次号", value: <><span data-mono className="a2-code">{historyH6Batch?.batchId ?? (historyH6Ticket?.obj || "—")}</span>{h6BatchLink(historyH6Batch?.batchId ?? (historyH6Ticket?.obj || undefined)) && <>{" · "}{h6BatchLink(historyH6Batch?.batchId ?? (historyH6Ticket?.obj || undefined))}</>}</> },
-            { label: "发起人", icon: Users, tone: "users", value: shownActors?.proposer ?? historyH6Batch?.maker ?? "—" },
-            { label: "处理人", value: shownActors ? `${shownActors.role} ${shownActors.actor}` : historyActorText(historyH6.chain) },
+            { label: "发起人", icon: Users, tone: "users", value: <AdminIdentityInline identity={historyH6.initiatorIdentity ?? historyH6Batch?.makerIdentity} fallback={shownActors?.proposer ?? historyH6Batch?.maker ?? "—"} /> },
+            { label: "处理人", value: historyHandlerNode(historyH6, shownActors, historyH6Batch?.checkerIdentity) },
             { label: "处理时间", value: bizTime(historyH6.t, historyH6.t) },
             {
               label: "业务结果",
@@ -4378,8 +4411,8 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
             { label: historyNote.label, value: historyNote.text },
           ] : [
             { label: "操作", value: historyActionName(shownHistory) },
-            { label: "发起人", icon: Users, tone: "users", value: shownActors?.proposer ?? "—" },
-            { label: "处理人", value: shownActors ? `${shownActors.role} ${shownActors.actor}` : historyActorText(shownHistory.chain) },
+            { label: "发起人", icon: Users, tone: "users", value: <AdminIdentityInline identity={shownHistory.initiatorIdentity} fallback={shownActors?.proposer ?? "—"} /> },
+            { label: "处理人", value: historyHandlerNode(shownHistory, shownActors) },
             { label: "处理时间", value: bizTime(shownHistory.t, shownHistory.t) },
             ...(historyResultText ? [{ label: "实际结果", value: historyResultText }] : []),
             { label: historyV8Ticket ? "处理理由" : historyNote.label, value: historyNote.text },

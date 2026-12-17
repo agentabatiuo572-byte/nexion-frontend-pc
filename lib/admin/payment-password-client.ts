@@ -1,4 +1,5 @@
 import { formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
+import { parseAdminIdentity } from "./admin-identity";
 import { currentAdminOperator } from "@/lib/admin/current-operator";
 import { isAdminAuthFailure, resetAdminSession } from "@/lib/admin/auth-session";
 import { outcomeStaysUnknown } from "@/lib/admin/outcome-classification";
@@ -31,6 +32,11 @@ async function request(path: string, body?: unknown, key?: string, originalBody?
     const code = isPaymentRecord(raw) && typeof raw.code === "number" ? raw.code : undefined;
     if (body !== undefined && (response.headers.get("X-Nexion-Upstream-Outcome") === "unknown" || outcomeStaysUnknown(response.status, code))) throw new PaymentPasswordOutcomeUnknownError(response.status, backendMessage);
     throw new PaymentPasswordApiError(response.status === 403 ? "当前没有读取或处理这项支付安全信息的权限。" : response.status === 404 || response.status === 501 ? "支付密码服务尚未提供这项信息，请稍后重试。" : body === undefined ? "支付密码信息加载失败，请重试。" : "本次操作结果需要核对，请查询原操作。", response.status, false, backendMessage);
+  }
+  // 写入后仍按原命令查询权威回执，提交响应中的新字段也不能静默接受坏值。
+  if (body !== undefined && isPaymentRecord(raw.data)) {
+    try { parseAdminIdentity(raw.data.changedByIdentity); }
+    catch { throw new PaymentPasswordOutcomeUnknownError(response.status); }
   }
   return raw.data;
 }

@@ -1,3 +1,4 @@
+import { adminIdentityFromParts } from "@/lib/admin/admin-identity";
 import { formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
 import type { AdminRole } from "@/lib/nav/console-nav";
 import type { AdminSession } from "@/lib/store/admin-auth";
@@ -19,6 +20,7 @@ interface LoginPayload {
     adminId: number;
     username: string;
     operator: string;
+    alias?: unknown;
     role: string;
     roleCode?: string;
     authorities?: string[];
@@ -125,6 +127,9 @@ export async function verifyAdminMfa(challengeId: string, code: string): Promise
   return normalizeLoginPayload(result.data);
 }
 
+/** 本人资料变更后，由外壳沿用会话复核流程更新当前账号。 */
+export const ADMIN_SESSION_REFRESH_EVENT = "nexion-admin-session-refresh";
+
 // merge 2026-08-06:结构取 main(signal + lifecycle epoch 防过期响应),网络出口取错误文案
 // 专项的 guardedFetch 咽喉(英文网络异常在此转中文,全 client 单一出口)。
 export async function currentAdminSession(options: { signal?: AbortSignal } = {}): Promise<LoginResult | null> {
@@ -178,12 +183,14 @@ export async function changeAdminPassword(currentPassword: string, newPassword: 
 function normalizeLoginPayload(payload: LoginPayload): LoginResult {
   if (!payload.session) throw new Error("ADMIN_SESSION_INVALID");
   const { role, roleCode, effectiveMenus, effectiveMenuNodes, menuCodes } = payload.session;
+  const operatorIdentity = adminIdentityFromParts(payload.session.operator, payload.session.username, payload.session.alias);
   const result: LoginResult = {
     tokenType: payload.tokenType || "Bearer",
     session: {
       adminId: payload.session.adminId,
       username: payload.session.username,
       operator: payload.session.operator || payload.session.username,
+      ...(operatorIdentity && { alias: operatorIdentity.alias, operatorIdentity }),
       role: normalizeAdminRole(payload.session.roleCode || payload.session.role),
       roleCode: payload.session.roleCode,
       authorities: payload.session.authorities ?? [],

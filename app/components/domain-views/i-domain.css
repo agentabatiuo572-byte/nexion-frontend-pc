@@ -107,20 +107,28 @@
 .i1-page .i1-exp-facts dd[data-empty] { color: var(--rd-text-3); }
 .i1-page .i1-exp-actions { display: flex; gap: var(--rd-space-2); margin-left: auto; }
 
-/* 内容历史：中文内容拿剩下的宽度，其余列按内容定比例，1024 也留得下一句话。 */
+/* 内容历史：中文内容拿剩下的宽度，其余列按内容定比例，1024 也留得下一句话；有身份数据时操作人列按内容展开（无花名时登录名完整不截断），窄屏横向滚动。 */
 .i1-page .i1-history { table-layout: fixed; }
 .i1-page .i1-history th:nth-child(1) { width: 19%; }
 .i1-page .i1-history th:nth-child(2) { width: 92px; }
 .i1-page .i1-history th:nth-child(4) { width: 15%; }
 .i1-page .i1-history th:nth-child(5) { width: 21%; }
 .i1-page .i1-history th:nth-child(6) { width: 64px; }
+.i1-page .i1-history:has(.rd-aid-cell, .rd-aid-line) { table-layout: auto; }
+.i1-page .i1-history:has(.rd-aid-cell, .rd-aid-line) th:nth-child(1) { width: auto; min-width: 168px; }
+.i1-page .i1-history:has(.rd-aid-cell, .rd-aid-line) th:nth-child(3) { min-width: 180px; }
+.i1-page .i1-history:has(.rd-aid-cell, .rd-aid-line) th:nth-child(4) { width: auto; min-width: 120px; }
+.i1-page .i1-history:has(.rd-aid-cell, .rd-aid-line) th:nth-child(5) { width: auto; min-width: 196px; }
+/* I5 草稿和待审批：有身份数据时第一列占满余宽、放不下再按规则省略，1440 全文展开、1024 不压窄右侧列。 */
+.i5-queue-table:has(.rd-aid-line, .rd-aid-inline) td:first-child { width: 100%; max-width: 0; }
+.i5-queue-table:has(.rd-aid-line, .rd-aid-inline) :is(th, td):not(:first-child) { white-space: nowrap; }
 
 /* 文案详情里的版本列表。 */
 .rd-drawer .i1-vlist { display: grid; margin: 0; padding: 0; list-style: none; }
 .rd-drawer .i1-vlist li { display: flex; align-items: center; gap: var(--rd-space-3); min-height: var(--rd-control-h); padding: var(--rd-space-1) 0; border-bottom: 1px solid var(--rd-line); }
 .rd-drawer .i1-vlist li:last-child { border-bottom: 0; }
 .rd-drawer .i1-vlist-main { display: flex; flex: none; align-items: center; gap: var(--rd-space-2); min-width: 128px; }
-.rd-drawer .i1-vlist li > .i1-weak { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--rd-text-aux); color: var(--rd-text-3); }
+.rd-drawer .i1-vlist li > .i1-weak { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: var(--rd-text-aux); color: var(--rd-text-3); }
 
 /* 创建实验：一组一行，版本、分流、移除对齐在一条线上，这组看到的中文写在下面。 */
 .rd-drawer .i1-variant-edit { display: grid; gap: var(--rd-space-3); }

@@ -34,9 +34,13 @@
 .a1-page .a1-muted { margin: 0; color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
 .a1-page .a1-help { margin: 0; color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
 
-/* 账号列表：分布条和筛选提示在表格上方一行 */
+/* 账号列表：分布条、搜索框和筛选提示在表格上方一行 */
 .a1-page .a1-list-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--rd-space-3) var(--rd-space-6); padding: var(--rd-space-3) var(--rd-panel-pad-x) var(--rd-space-4); }
 .a1-page .a1-list-tools > :first-child { flex: 1 1 360px; min-width: 0; }
+.a1-page .a1-search { position: relative; flex: 0 1 280px; min-width: 220px; display: flex; align-items: center; }
+.a1-page .a1-search-icon { position: absolute; left: var(--rd-space-3); color: var(--rd-text-3); pointer-events: none; }
+.a1-page .a1-search-input { padding-left: var(--rd-space-7); }
+.a1-page .a1-empty-filter { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--rd-space-2); }
 .a1-page .a1-filter-note { display: inline-flex; align-items: center; gap: var(--rd-space-2); color: var(--rd-text-2); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
 .a1-page .a1-inset { padding: 0 var(--rd-panel-pad-x) var(--rd-space-4); }
 .a1-page .a1-who { display: flex; align-items: center; gap: var(--rd-space-3); min-width: 0; }
@@ -128,6 +132,8 @@
 .a1-role-effect > p { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
 
 /* 新建、编辑抽屉 */
+.a1-page .a1-login-grid[data-has-alias] > :nth-child(3) { grid-column: 2; grid-row: 2; }
+.a1-page .a1-login-grid[data-has-alias] > :nth-child(4) { grid-column: 1; grid-row: 2; }
 .a1-page .a1-step-title { display: flex; align-items: center; gap: var(--rd-space-2); margin: var(--rd-space-2) 0 0; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); font-weight: var(--rd-weight-semibold); color: var(--rd-text); }
 .a1-page .a1-step-n { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: var(--rd-radius-tag); background: var(--rd-role-other-bg); color: var(--rd-text-2); font-size: var(--rd-text-aux); font-weight: var(--rd-weight-semibold); }
 .a1-page .a1-role-pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--rd-space-2); }
