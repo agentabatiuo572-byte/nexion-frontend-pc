@@ -243,7 +243,6 @@ export function M6Leaderboard() {
     if (!rereading) { setResult(undefined); closeDetail(); }
     if (!retrying) setFailure(undefined);
     const commitPage = (page: LeaderboardPage, key: string) => {
-      if (rereading && data?.viewVersion !== page.viewVersion) closeDetail();
       // 旧链接的本月探测只负责换算时间段；直到目标财务榜（含指定页）读成才放开导出。
       if (page.leaderboardContract && page.board !== "customers") selectedMonth.current = undefined;
       setResult({ key, data: page });
@@ -431,10 +430,10 @@ export function M6Leaderboard() {
   const openDetail = (agentId: string) => {
     if (!data || !enabled) return;
     const sourceRow = [...data.rows, ...(data.podium?.rows ?? []), ...(data.self.row ? [data.self.row] : [])].find(row => row.id === agentId);
-    if (!sourceRow) return;
+    if (!sourceRow) { closeDetail(); return; }
     detailAbort.current?.abort(); const controller = new AbortController(); detailAbort.current = controller;
     const sequence = ++detailSequence.current, version = data.viewVersion;
-    setDetail({ version, agentId });
+    setDetail({ version, agentId, data: detail?.agentId === agentId ? detail.data : undefined });
     const bound = bindLeaderboardQuery(data, query);
     void supportLeaderboardClient.detail(agentId, bound, controller.signal).then(next => {
       if (next.sourceVersion !== data.sourceVersion || next.definitionVersion !== data.definitionVersion || next.asOf !== data.asOf || next.referenceMonth !== data.referenceMonth || next.state !== data.state || next.candidateCoverage !== data.candidateCoverage
@@ -459,7 +458,7 @@ export function M6Leaderboard() {
   };
   const customers = (row: SupportBoardRow) => { if (enabled && privateRead && row.canViewCustomers) router.push(`/service/overview?agentId=${encodeURIComponent(row.id)}`); };
   const withPhoto = (row: SupportBoardRow): SupportBoardRow => ({ ...row, avatarUrl: photos && photos.key === displayKey ? photos.urls[row.id] : undefined, canViewCustomers: row.canViewCustomers && privateRead });
-  const visibleDetail = data && detail?.version === data.viewVersion ? detail : undefined;
+  const visibleDetail = data ? detail : undefined;
   // 上一版只提供选项目录；清除月份后，等待或失败都以业务本月为准。
   const today = businessDay(0, timeZone);
   const currentQuery: SupportBoardQuery = { board: query.board, currency: data?.currency ?? query.currency,
@@ -487,7 +486,8 @@ export function M6Leaderboard() {
   };
   const reload = () => refreshBoard(false);
   useEffect(() => {
-    if (currentResult && detail && !detail.data && !detail.error && detailAbort.current?.signal.aborted) openDetail(detail.agentId);
+    // 切回后抽屉留着：榜单换了一版，或离开时打断了读取，就按这一版重读这位客服；不在这一页了才关。
+    if (currentResult && detail && (detail.version !== currentResult.data.viewVersion || !detail.error && detailAbort.current?.signal.aborted)) openDetail(detail.agentId);
   }, [currentResult]);
   const readFailed = !data && !denied && !!error;
   const rows = data?.rows.map(withPhoto) ?? [];

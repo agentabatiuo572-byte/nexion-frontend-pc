@@ -39,7 +39,7 @@ import { teamTabType } from "@/lib/nav/team-analysis";
 import { supportHomeReturnHref } from "@/lib/nav/support-home";
 import { useCanSeeHome } from "@/app/components/shell/console-menu";
 import { returnFromProfile } from "./team/analysis-visit";
-import { useDetailTeam } from "./use-detail-team";
+import { detailSection, useDetailTeam } from "./use-detail-team";
 import { useDetailLedger } from "./use-detail-ledger";
 import { DetailTeamSection } from "./detail-team-section";
 import { withdrawalRecordLabel } from "@/lib/admin/withdrawal-status";
@@ -49,7 +49,7 @@ import { formatUniformAmount } from "@/app/components/domain-views/c-tabs/c1-use
 import { nextTabValue } from "@/app/components/kit/tab-group-keyboard";
 import { ListTime, KeepText,
   BlockState, Button, Cell, Change, Check, Conclusion, Decision, Drawer, Explain, Fact, Facts, Fold, IconTile, InlineRetry, IrreversibleTag, Notice, PageHeader, Pager,
-  RdPage, ReleaseModal, Segments, StatusTag, Table, Td, Th, Timeline, Tr, type StateTone, type TimelineEntry,
+  RdPage, ReleaseModal, Segments, StatusTag, Table, Td, Th, Timeline, Tr, useTabIds, type StateTone, type TimelineEntry,
 } from "@/app/components/rd";
 import { useReach } from "@/lib/nav/use-reach";
 import { formatD4Subtype } from "@/lib/admin/d4-ledger-display";
@@ -69,7 +69,7 @@ import { useAdminAuth } from "@/lib/store/admin-auth";
 import { ADMIN_ERROR_MESSAGES, displayAdminError, displayAdminReadError, supportContractReadError } from "@/lib/admin/error-messages";
 import { SupportClientError, supportCustomerNotFound } from "@/lib/admin/m-support-client";
 import { supportEnhancements } from "@/lib/admin/m-support-enhancements";
-import { canReadC1Funds, canReadC1LoginIp, fetchC1FundSummary, isC1CustomerOutOfScope, isUsersRouteAbsent, usersErrorStatus } from "@/lib/admin/user360-client";
+import { canReadC1Funds, canReadC1LoginIp, fetchC1FundSummary, isUsersRouteAbsent, usersErrorStatus } from "@/lib/admin/user360-client";
 import { fundReasonText, type SupportFundCurrencySummary, type SupportFundSummary } from "@/lib/admin/support-funds";
 import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
 import { announcePermissionDenied, isPermissionDenied } from "@/lib/admin/operation-confirm-error";
@@ -111,7 +111,7 @@ const STALE_PROFILE_WRITE_BLOCK = "资料没有刷新成功，刷新成功后再
 /** 同一次重读在途时，各写入口的原因都用这一句；读失败后才换成上面那句（R30）。 */
 const PROFILE_REREAD_BLOCK = "正在刷新，读完再操作";
 /** 整页读取重试读到后，焦点落在页头下面第一块内容（结论句，或第一块面板的标题），不落到整页外框（BUG-710）。 */
-const PROFILE_FIRST_BLOCK = { get current() { return document.querySelector<HTMLElement>(".rd-page .rd-conclusion, .rd-page .rd-panel-title"); } };
+const PROFILE_FIRST_BLOCK = { get current() { return detailSection(".rd-conclusion, .rd-panel-title"); } };
 /** 和整页同一次读取的区块没有单独的读取，失败卡的按钮写实「刷新整页」（ST-35、OP-09、BUG-710 N05）。 */
 const WHOLE_PAGE_RETRY = { onRetry: () => window.location.reload(), label: "刷新整页" };
 /** 结果未知面板在资料没刷新成功时的常显原因：只点名这时真被挡住的按钮，说清什么时候能点、查询不受影响（OP-126）。 */
@@ -474,7 +474,7 @@ function sectionFailed(section: User360Section | null | undefined) {
 }
 
 function referralHeading() {
-  return document.getElementById("hub-referral");
+  return detailSection("#hub-referral");
 }
 
 const ACCOUNT_STATUS_AUDIT_EVENTS = new Set(["C2_USER_STATUS_CHANGED", "C2_USER_STATUS_CHANGED_BY_K1", "C2_USER_STATUS_RESTORED_BY_K1"]);
@@ -693,6 +693,13 @@ const withdrawalReason = (row: JsonRecord) => {
 
 /** 单条记录抽屉：表格放不下或要查证的字段都在这里（PG-50）。对象写在副标题，这里不再写一遍；决定要用的金额和状态排最前（DP-16）。 */
 type RecordKind = "session" | "payment" | "deposit" | "topup" | "withdrawal" | "device" | "earning" | "member" | "engagement" | "exchange" | "notification" | "order";
+/** 刷新后按原记录找位置，不把同一行号的新记录放进旧抽屉。流水必须同时匹配 id 和业务号（B301）。 */
+function sameRecord(kind: RecordKind, prior: JsonRecord, row: JsonRecord) {
+  if (prior === row) return true;
+  if (kind === "earning" || kind === "exchange") return prior.id != null && row.id === prior.id && row.bizNo === prior.bizNo;
+  const key = ["id", "sessionId", "depositNo", "withdrawalNo", "instanceNo", "memberNo", "notificationId", "orderNo"].find(field => prior[field] != null);
+  return key ? row[key] === prior[key] : JSON.stringify(row) === JSON.stringify(prior);
+}
 const mono = (value: unknown) => <span data-mono>{asText(value)}</span>;
 /** 充值记录和不在列表里的那笔最近充值（待确认、失败的）共用一个抽屉。 */
 const DEPOSIT_RECORD = { title: "充值记录", sub: (row: JsonRecord) => mono(row.depositNo), facts: (row: JsonRecord) => [
@@ -797,7 +804,7 @@ function RecordTable({ label, rows, columns, empty = "暂无记录", selected, o
       ))}</tr></thead>
       <tbody>
         {rows.map((row, index) => (
-          <Tr key={`${asText(row.id ?? row.bizNo ?? row.orderNo ?? row.depositNo ?? row.withdrawalNo ?? row.instanceNo, "row")}-${index}`} selected={selected === index} onOpen={() => onOpen(index)}>
+          <Tr key={row.id != null && row.bizNo != null ? `${row.id}:${row.bizNo}` : `${asText(row.id ?? row.bizNo ?? row.orderNo ?? row.depositNo ?? row.withdrawalNo ?? row.instanceNo, "row")}-${index}`} selected={selected === index} onOpen={() => onOpen(index)}>
             {columns.map((column, index) => <Td key={column.label} align={column.align} sticky={column.end ? "end" : undefined} fit={index === last}>{column.cell(row)}</Td>)}
           </Tr>
         ))}
@@ -984,6 +991,8 @@ export default function UserDetailPage() {
   const readKey = `${adminShellSessionKey(session, authEpoch)}|${supportScope}|${userKey}`;
   const currentReadKey = useRef(readKey), requestGeneration = useRef(0), loadedKey = useRef("");
   currentReadKey.current = readKey;
+  const displayRequest = useRef<AbortController | null>(null);
+  const visitGeneration = useRef(0);
   const [detailKey, setDetailKey] = useState("");
   const [detail, setDetail] = useState<TeamProfile | null>(null);
   const scoped = supportScope || (session?.supportScopedReader ?? session?.role === "support");
@@ -999,10 +1008,14 @@ export default function UserDetailPage() {
   const [error, setError] = useState<string | null>(null);
   const [writeResult, setWriteResult] = useState<{ key: string; text: string; tone: StateTone } | null>(null);
   const writeResultRef = useRef<HTMLDivElement>(null);
+  const shownWriteResult = useRef<typeof writeResult>(null);
   useEffect(() => {
-    if (writeResult?.key !== readKey) return;
-    // 等确认框把焦点还给入口后，再把结果带进视口。
-    const timer = window.setTimeout(() => writeResultRef.current?.scrollIntoView({ block: "center" }), 0);
+    if (writeResult?.key !== readKey || shownWriteResult.current === writeResult) return;
+    // 等确认框把焦点还给入口后，再把结果带进视口。切回时不再定位上次的结果。
+    const timer = window.setTimeout(() => {
+      shownWriteResult.current = writeResult;
+      writeResultRef.current?.scrollIntoView({ block: "center" });
+    }, 0);
     return () => window.clearTimeout(timer);
   }, [writeResult, readKey]);
   const [denied, setDenied] = useState(false);
@@ -1040,11 +1053,12 @@ export default function UserDetailPage() {
   const paymentReadSeq = useRef(0);
   // 表里现在画的是哪个条件读到的行：换了条件、新的还在读时，表格先占位，不显示旧条件的行（03 ST-32）。
   const [paymentShownKey, setPaymentShownKey] = useState("");
-  const [paymentSecurity, setPaymentSecurity] = useState<{ state: PaymentSecurityState; pending: boolean }>({ state: "loading", pending: false });
+  const [paymentSecurity, setPaymentSecurity] = useState<{ state: PaymentSecurityState; pending: boolean; reading: boolean }>({ state: "loading", pending: false, reading: true });
   const tabListRef = useRef<HTMLDivElement>(null);
+  const tabIds = useTabIds();
   /** 后台操作记录展开全部时记下是哪个用户、哪个账号的，换人后回到前 5 条。 */
   const [auditAllKey, setAuditAllKey] = useState("");
-  const [record, setRecord] = useState<{ kind: RecordKind; index: number; latest?: boolean } | null>(null);
+  const [selection, setRecord] = useState<{ kind: RecordKind; row: JsonRecord; latest?: boolean } | null>(null);
   const [pendingCommands, setPendingCommands] = useState<C1Command[]>([]);
   const [pendingNotes, setPendingNotes] = useState<Record<string, string>>({});
   /** 最近一次查询原操作查到的结论，收起时就写在这一行（RecoveryItem.result）。 */
@@ -1056,6 +1070,7 @@ export default function UserDetailPage() {
   const [corrections, setCorrections] = useState<PendingCorrection[]>([]);
   const [releasing, setReleasing] = useState<C1Command | null>(null);
   const [actionConfirm, setActionConfirm] = useState<null | {
+    kind: C1CommandKind;
     briefKind: OperatorBriefKind;
     action: string;
     /** 框上的短标题，对象写在 facts 里；action 照旧记进操作记录（VS-101）。 */
@@ -1071,7 +1086,7 @@ export default function UserDetailPage() {
     run: (reason: string) => Promise<void>;
   }>(null);
 
-  const onPaymentSecurity = useCallback((state: PaymentSecurityState, pending: boolean) => setPaymentSecurity({ state, pending }), []);
+  const onPaymentSecurity = useCallback((state: PaymentSecurityState, pending: boolean, _summary: string, reading: boolean) => setPaymentSecurity({ state, pending, reading }), []);
 
   const stopReferralRetry = useCallback(() => {
     referralRequest.current?.abort();
@@ -1085,6 +1100,9 @@ export default function UserDetailPage() {
   }, []);
   const denyRead = useCallback((message: string) => {
     requestGeneration.current++;
+    visitGeneration.current++;
+    paymentReadSeq.current++;
+    displayRequest.current?.abort();
     visit.clear();
     loadedKey.current = "";
     stopReferralRetry();
@@ -1093,6 +1111,8 @@ export default function UserDetailPage() {
     setDetailKey(readKey);
     setDetail(null);
     setReadAt(null);
+    setFundRead(null);
+    setPendingCommands([]); setCorrections([]);
     setPaymentMethods(null); setPaymentError(null); setRevokeScan(null); setRevokeScanFailed(false);
     setActionConfirm(null); setNotificationEvidence(null); setRecord(null);
     setClosingCommand(null); setReleasing(null); setWriteResult(null);
@@ -1157,8 +1177,8 @@ export default function UserDetailPage() {
       denyRead("客户不在你的范围");
       return true;
     }
-    if (failure.kind === "user-missing") {
-      denyRead(ADMIN_ERROR_MESSAGES.USER_NOT_FOUND);
+    if (failure.kind === "user-missing" || !supportScope && (failure.status === 200 ? failure.apiCode : failure.status) === 404) {
+      denyRead(failure.kind === "user-missing" ? ADMIN_ERROR_MESSAGES.USER_NOT_FOUND : displayAdminReadError(error));
       setDenied(false);
       return true;
     }
@@ -1170,8 +1190,12 @@ export default function UserDetailPage() {
     return true;
   }, [supportScope, denyRead]);
 
-  const load = useCallback(async (signal?: AbortSignal) => {
+  const load = useCallback(async (source: "entry" | "refresh" | "verify" = "refresh") => {
     if (currentReadKey.current !== readKey) return;
+    displayRequest.current?.abort();
+    // 写后核对独立发出，不绑定显示周期。切回时各区块的 effect 本身会重连，不再用 reloadTick 读第二次。
+    displayRequest.current = source === "verify" ? null : new AbortController();
+    const signal = displayRequest.current?.signal;
     const generation = ++requestGeneration.current;
     const active = () => generation === requestGeneration.current && currentReadKey.current === readKey && !signal?.aborted;
     stopReferralRetry();
@@ -1180,16 +1204,19 @@ export default function UserDetailPage() {
     setError(null);
     setDenied(false);
     readDenied.current = false;
-    setActionConfirm(null); setNotificationEvidence(null); setRecord(null);
-    // 换用户、换账号时先清旧资料（C1-H02）。同一个用户刷新时旧资料留在屏幕上，写入口禁用，读失败再清。
-    // 已标为旧的资料在重读期间继续禁写，直到替换或清空这份资料（ST-36）。
+    setActionConfirm(null); setClosingCommand(null); setReleasing(null);
+    if (source !== "entry" || loadedKey.current !== readKey || supportScope) {
+      setNotificationEvidence(null); setRecord(null);
+    }
+    // 换用户、换账号先清旧资料（C1-H02）。同一份档案重显不重置各区块的页码和筛选。
     if (loadedKey.current !== readKey) {
+      setPaymentPage(1); setSessionPage(1); setEarningsPage(1);
       setReferralError(null);
       setDetail(null);
       paymentReadSeq.current++;
       setPaymentMethods(null); setPaymentLoading(false); setPaymentError(null);
       setRevokeScan(null); setRevokeScanFailed(false);
-      setPaymentSecurity({ state: "loading", pending: false });
+      setPaymentSecurity({ state: "loading", pending: false, reading: true });
     }
     setDetailKey(readKey);
     if (!userKey) {
@@ -1199,7 +1226,7 @@ export default function UserDetailPage() {
       return false;
     }
     // 首开与信号并行；主动重读才重试失败的信号，成功的结果沿用到权限变化。
-    if (!signal && growthEligible && !visit.revoked && currentGrowthCapability(growthScope) === "failed") {
+    if (source !== "entry" && growthEligible && !visit.revoked && currentGrowthCapability(growthScope) === "failed") {
       void readGrowthCapability(growthScope, true);
     }
     try {
@@ -1209,13 +1236,13 @@ export default function UserDetailPage() {
         setDetail(next);
         setReferralError(null);
         setReadAt(Date.now());
-        setReloadTick((tick) => tick + 1);
+        if (source !== "entry") setReloadTick((tick) => tick + 1);
         return true;
       }
     } catch (err) {
       if (active()) {
         if (handleProfileDenial(err)) return false;
-        if (visit.changing && loadedKey.current === readKey) {
+        if (supportScope && visit.changing && loadedKey.current === readKey) {
           setDetail(current => current && withDetailTeam(current, { mode: "ERROR" }));
           setReferralError(displayAdminReadError(err));
         } else {
@@ -1230,7 +1257,7 @@ export default function UserDetailPage() {
       if (active()) setLoading(false);
     }
     return false;
-  }, [userKey, readKey, readProfile, handleProfileDenial, visit, stopReferralRetry, stopLoginSecurityRetry, growthEligible, growthScope]);
+  }, [userKey, readKey, readProfile, handleProfileDenial, visit, stopReferralRetry, stopLoginSecurityRetry, growthEligible, growthScope, supportScope]);
 
   const retryLoginSecurity = async () => {
     if (loading || referralRequest.current || loginSecurityRequest.current || loadedKey.current !== readKey) return;
@@ -1303,11 +1330,22 @@ export default function UserDetailPage() {
     if (detail?.detailTeam.mode === "READY" && detail.detailTeam.publication.growthCapability !== "supported") supplementTeam();
   }, [growthCapability, detailKey, readKey, detail, loading, writeBusy, referralRetrying, loginSecurityRetrying]);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    void load(controller.signal);
-    return () => { controller.abort(); referralRequest.current?.abort(); loginSecurityRequest.current?.abort(); requestGeneration.current++; };
-  }, [load]);
+  useLayoutEffect(() => {
+    // Activity 重显：先锁住写入口。原命令留存，但上次的「查无」和结案依据不能跨次使用。
+    setPendingFound({}); setPendingOutcomes({}); setPendingNotes({});
+    void load("entry");
+    return () => {
+      // 再显示的第一轮 effect 就要等待档案的团队版本，不能先按旧版本发一次名单请求。
+      setLoading(true);
+      visitGeneration.current++;
+      displayRequest.current?.abort();
+      referralRequest.current?.abort();
+      loginSecurityRequest.current?.abort();
+      paymentReadSeq.current++;
+      // 统计每分钟换一版。再打开按新一次查看读最新版，带旧版本号会先被拒、再读第二遍。
+      visit.version = undefined;
+    };
+  }, [load, visit]);
 
   useEffect(() => {
     if (!supportScope) return;
@@ -1341,9 +1379,8 @@ export default function UserDetailPage() {
       nickname: profile.nickname?.trim() ? displayNickname : undefined });
   }, [pathname, detailKey, readKey, loading, denied, error, c3UserId, userNo, profile, displayNickname, reportTabRead]);
   const hasDetail = detail !== null;
-  const staleWriteReason = detailKey === readKey && detail?.detailTeam.mode === "LEGACY" && referralError ? STALE_PROFILE_WRITE_BLOCK : undefined;
-  // 挡不挡写和原来一样（资料旧了或推荐团队在重读）；只有原因的说法按在途与否换（R30）。
-  const profileWriteBlockedReason = staleWriteReason || referralRetrying ? loading || referralRetrying ? PROFILE_REREAD_BLOCK : staleWriteReason : undefined;
+  const staleWriteReason = error || sectionFailed(profile) || (detail?.detailTeam.mode === "LEGACY" && referralError) ? STALE_PROFILE_WRITE_BLOCK : undefined;
+  const profileWriteBlockedReason = loading || referralRetrying ? PROFILE_REREAD_BLOCK : staleWriteReason;
   const paymentSecurityPort = useMemo(() => {
     if (detailKey !== readKey || !hasDetail || !c3UserId || isRobot) return null;
     return supportScope ? paymentSecurityPorts.support(c3UserId) : paymentSecurityPorts.global(c3UserId);
@@ -1355,16 +1392,18 @@ export default function UserDetailPage() {
     : userNo !== "—" && canReadC1Funds(session?.role ?? "", session?.authorities ?? []));
   const fundKey = `${readKey}|${c3UserId}|${userNo}`;
   const [fundReload, setFundReload] = useState(0);
-  useEffect(() => {
+  const [fundLoading, setFundLoading] = useState(false);
+  useLayoutEffect(() => {
     if (!canReadFunds) return;
     const controller = new AbortController();
-    setFundRead(null);
+    setFundLoading(true);
     (supportScope ? supportEnhancements.fundSummary(c3UserId, controller.signal) : fetchC1FundSummary(userNo, controller.signal))
       .then(summary => { if (!controller.signal.aborted) setFundRead(summary ? { key: fundKey, summary } : { key: fundKey, absent: true }); })
       .catch(error => {
         if (controller.signal.aborted) return;
         if (!supportScope && isUsersRouteAbsent(error)) { setFundRead({ key: fundKey, absent: true }); return; }
-        if (supportScope ? supportCustomerNotFound(error) : isC1CustomerOutOfScope(error)) {
+        const { kind } = teamReadFailure(error);
+        if (supportScope ? supportCustomerNotFound(error) : kind === "out-of-scope" || kind === "user-missing") {
           setFundRead(null);
           denyRead(supportScope ? CUSTOMER_READ_DENIED : USER_READ_DENIED);
           return;
@@ -1373,7 +1412,7 @@ export default function UserDetailPage() {
           : error instanceof SupportClientError ? error.status === 200 ? error.apiCode : error.status : undefined;
         if (status === 403) { setFundRead({ key: fundKey, denied: true }); return; }
         setFundRead({ key: fundKey, error: supportContractReadError(error) ?? displayAdminReadError(error) });
-      });
+      }).finally(() => { if (!controller.signal.aborted) setFundLoading(false); });
     return () => controller.abort();
   }, [canReadFunds, supportScope, c3UserId, fundKey, reloadTick, fundReload, denyRead, userNo]);
   // 只用这位客户、这次授权读到的概要，换客户、换账号时不先露出上一位的数。
@@ -1409,29 +1448,39 @@ export default function UserDetailPage() {
     return () => timers.forEach(timer => window.clearTimeout(timer));
   }, [pendingCommands, pendingFound]);
 
-  const loadPaymentMethods = useCallback(async () => {
+  const loadPaymentMethods = useCallback(async (verify = false) => {
     if (!paymentMethodsApplicable || detailKey !== readKey || !userId) return;
     // 连着切筛选会并发读：只认最后一次，旧回包不覆盖当前条件、不提前结束加载（03 ST-27、ST-32）。
     const seq = ++paymentReadSeq.current;
     setPaymentLoading(true);
+    // 任一读取明确说用户不存在或已移出范围，不等另一条读取结束。
+    const readPage = (unbound: boolean, page: number, size: number) => fetchUserPaymentMethods(userId, unbound, page, size).catch(error => {
+      const { kind } = teamReadFailure(error);
+      if (seq === paymentReadSeq.current && (kind === "out-of-scope" || kind === "user-missing")) handleProfileDenial(error);
+      throw error;
+    });
     const scan = async () => {
       const all: UserPaymentMethod[] = [];
       for (let page = 1; ; page += 1) {
-        const next = await fetchUserPaymentMethods(userId, true, page, 50);
+        const next = await readPage(true, page, 50);
+        if (!verify && seq !== paymentReadSeq.current) return [];
         all.push(...next.items);
         if (next.items.length === 0 || all.length >= next.total) return all;
       }
     };
-    const [listed, scanned] = await Promise.allSettled([fetchUserPaymentMethods(userId, includeUnbound, paymentPage, paymentPageSize), scan()]);
+    const [listed, scanned] = await Promise.allSettled([readPage(includeUnbound, paymentPage, paymentPageSize), scan()]);
     if (seq !== paymentReadSeq.current) return;
-    if (listed.status === "fulfilled") { setPaymentMethods(listed.value); setPaymentShownKey(`${userId}|${includeUnbound}|${paymentPage}|${paymentPageSize}`); setPaymentError(null); } else setPaymentError(displayAdminReadError(listed.reason));
+    if (listed.status === "fulfilled") {
+      setPaymentMethods(listed.value); setPaymentShownKey(`${userId}|${includeUnbound}|${paymentPage}|${paymentPageSize}`); setPaymentError(null);
+    } else {
+      setPaymentMethods(null); setPaymentError(displayAdminReadError(listed.reason));
+    }
     setRevokeScan(scanned.status === "fulfilled" ? scanned.value : null);
     setRevokeScanFailed(scanned.status === "rejected");
     setPaymentLoading(false);
-  }, [includeUnbound, paymentPage, paymentPageSize, userId, paymentMethodsApplicable, detailKey, readKey]);
+  }, [includeUnbound, paymentPage, paymentPageSize, userId, paymentMethodsApplicable, detailKey, readKey, handleProfileDenial]);
 
-  useEffect(() => { void loadPaymentMethods(); }, [loadPaymentMethods, reloadTick]);
-  useEffect(() => { setPaymentPage(1); }, [userId]);
+  useLayoutEffect(() => { void loadPaymentMethods(); }, [loadPaymentMethods, reloadTick]);
 
   const canReadSessions = detailKey === readKey && Array.isArray(detail?.sessions);
   const sessions = useMemo(() => asArray(detail?.sessions), [detail?.sessions]);
@@ -1455,9 +1504,7 @@ export default function UserDetailPage() {
     () => filteredSessions.slice((currentSessionPage - 1) * sessionPageSize, currentSessionPage * sessionPageSize),
     [filteredSessions, currentSessionPage, sessionPageSize],
   );
-  useEffect(() => { setSessionPage(1); }, [sessionStatusFilter, userKey]);
   const earningsRecords = useMemo(() => asArray(detail?.earnings?.records), [detail?.earnings?.records]);
-  useEffect(() => { setEarningsPage(1); }, [userKey]);
   const auditEntries = useMemo(() => toAuditEntries(detail?.audit), [detail?.audit]);
   // 超过 5 条只先列最近 5 条，其余收在「查看全部」后面（VS-109）；和时间线同样按时间排，再取前 5 条。
   const auditRecent = useMemo(() => [...auditEntries].sort((a, b) => parseBusinessTime(b.at) - parseBusinessTime(a.at)).slice(0, 5), [auditEntries]);
@@ -1496,10 +1543,19 @@ export default function UserDetailPage() {
   };
   /** 查询原操作、核查结案的结论提示用的对象：设备操作写「动作 · 设备名 · 尾号」，旧记录也不露完整编号；其余照存的标签。 */
   const resultLabel = (command: C1CommandInput) => command.kind === "replace" || command.kind === "recycle" ? `${deviceLabel(command).action} · ${deviceResult(command)}` : command.label;
+  const busyReason = loading || referralRetrying ? PROFILE_REREAD_BLOCK : actionPending ? `正在执行：${actionPending}` : undefined;
+  const paymentRereading = paymentLoading || !paymentError && paymentConditionStale;
+  const paymentReadBlock = paymentRereading ? "正在加载支付方式，读完再操作"
+    : paymentError || revokeScanFailed || !paymentMethods || !revokeScan ? STALE_PROFILE_WRITE_BLOCK : undefined;
+  const commandBlock = (kind: C1CommandKind) => busyReason ?? staleWriteReason ?? (
+    kind === "unbind" || kind === "rebind" ? paymentReadBlock
+      : (kind === "replace" || kind === "recycle") && (!detail?.devices || sectionFailed(detail.devices)) ? STALE_PROFILE_WRITE_BLOCK : undefined
+  );
   const execute = async (command: C1CommandInput) => {
     if (isRobot) return;
     if (String(useAdminAuth.getState().session?.adminId) !== command.adminKey) throw new Error("COMMAND_INVESTIGATION_FORBIDDEN");
-    if (staleWriteReason) throw new Error(staleWriteReason);
+    const blocked = commandBlock(command.kind);
+    if (blocked) throw new Error(blocked);
     if (command.kind === "replace" || command.kind === "recycle") {
       const block = deviceSourceBlock(command.deviceId, command.sourceChannel);
       if (block) throw new Error(block);
@@ -1547,16 +1603,15 @@ export default function UserDetailPage() {
         : `${deviceLabel(command).action}已执行：${deviceResult(command)}`;
       setWriteResult({ key: readKey, text, tone: "ok" });
       if (command.kind === "unbind") {
-        if (!includeUnbound) { setIncludeUnbound(true); setPaymentPage(1); } else await loadPaymentMethods();
-      } else if (command.kind === "rebind") await loadPaymentMethods();
+        if (!includeUnbound) { setIncludeUnbound(true); setPaymentPage(1); } else await loadPaymentMethods(true);
+      } else if (command.kind === "rebind") await loadPaymentMethods(true);
       // 无权限页没有「重试」，被拒时只说现在看不了（复审 I01-403）。
-      else if (!await load() && currentReadKey.current === readKey) setWriteResult({ key: readKey, text: readDenied.current ? `${text}。这个账号现在没有查看${supportScope ? "这位客户" : "这个用户"}的权限，资料没有刷新。` : `${text}。资料刷新失败，点「重试」后核对。`, tone: "warn" });
+      else if (!await load("verify") && currentReadKey.current === readKey) setWriteResult({ key: readKey, text: readDenied.current ? `${text}。这个账号现在没有查看${supportScope ? "这位客户" : "这个用户"}的权限，资料没有刷新。` : `${text}。资料刷新失败，点「重试」后核对。`, tone: "warn" });
     } finally {
       setActionPending(null);
     }
   };
 
-  const busyReason = loading || referralRetrying ? PROFILE_REREAD_BLOCK : actionPending ? `正在执行：${actionPending}` : undefined;
   // 先查原结果，明确查不到才开放「按原操作重试」（OP-93 第 7 条），设备和账户操作一样。
   const pendingRetryBlock = (command: C1Command) => {
     if (isDeviceCommand(command) && deviceSourceBlock(command.deviceId, command.sourceChannel)) return GIFT_CODE_TRIAL_REASON;
@@ -1572,9 +1627,8 @@ export default function UserDetailPage() {
 
   /** 按原操作重试：同命令号、同内容、同理由，不接受新输入（OP-94）。只有成功才解除待确认。过期和查不到都不解除（OP-96、OP-153）。 */
   const retryPending = async (command: C1Command) => {
-    if (isRobot || command.expiresAt <= Date.now() || staleWriteReason) return;
-    const device = isDeviceCommand(command);
-    if (pendingRetryBlock(command) || device && (!canWriteC2 || command.legacy || busyReason)) return;
+    if (isRobot || command.legacy || command.expiresAt <= Date.now() || commandBlock(command.kind) || pendingRetryBlock(command)) return;
+    if (isDeviceCommand(command) ? !canWriteC2 : !canWriteC1) return;
     if (!c1UserCommands.isDurablyStored(command.fingerprint, command.commandKey)) {
       setPendingNotes((current) => ({ ...current, [command.fingerprint]: "本机存储里查不到原操作，这次没有发送。到操作记录与审批核对，原记录继续保留。" }));
       return;
@@ -1593,6 +1647,7 @@ export default function UserDetailPage() {
 
   /** 重试被拒后，人核实过原操作的结果才解除。只放开这个对象的本地锁，不发请求，后端仍按现在的状态校验。 */
   const releasePending = (command: C1Command) => {
+    if (profileWriteBlockedReason) return;
     c1UserCommands.forget(command.fingerprint, command.commandKey);
     syncPending();
     setReleasing(null);
@@ -1602,8 +1657,10 @@ export default function UserDetailPage() {
   /** 先按原请求查原结果，查到确定结论才解除并告诉运营结果；查不出结论再读回现在的值，变了也可能是别人改的，待确认保留（OP-93、OP-95）。 */
   const verifyPending = async (command: C1Command) => {
     if (busyReason || pendingFound[command.commandKey] === "checking") return;
+    const generation = visitGeneration.current;
     setPendingFound(current => ({ ...current, [command.commandKey]: "checking" }));
     const result = await queryUserDetailCommand(command).catch(() => null);
+    if (generation !== visitGeneration.current) return;
     if (String(useAdminAuth.getState().session?.adminId) !== (command.adminKey || adminKey)) {
       clearPendingFound(command.commandKey);
       return;
@@ -1615,24 +1672,27 @@ export default function UserDetailPage() {
       const status = result.receipt?.originalStatus;
       toast.success(resultLabel(command), status === "CONFIRMED_NOT_EXECUTED" ? "核查确认没有执行，记录已解除，可以重新发起。"
         : status === "CONFIRMED_SUCCEEDED" ? "核查确认已执行，记录已解除，不要再做一次。" : status === "CONFIRMED_REJECTED" ? SETTLED_REJECTED : "原操作已执行，记录已解除，不要再做一次。");
-      await load(); await loadPaymentMethods();
+      await load("verify"); await loadPaymentMethods(true);
       return;
     }
-    await load();
+    const refreshed = await load();
+    if (generation !== visitGeneration.current) return;
     const status = result?.receipt?.originalStatus;
     const found = !result ? "error" : !result.receipt ? "none" : status === "PROCESSING" || status === "FAILED" || status === "UNKNOWN" ? status
       : receiptRejected(result.receipt) ? "REJECTED" : "PROCESSED";
     setPendingFound((current) => ({ ...current, [command.commandKey]: found }));
     if (result) setPendingOutcomes((current) => ({ ...current, [command.commandKey]: { receipt: result.receipt } }));
-    setPendingNotes((current) => ({ ...current, [command.fingerprint]: "已重读现在的值，记录继续保留。" }));
+    if (refreshed) setPendingNotes((current) => ({ ...current, [command.fingerprint]: "已重读现在的值，记录继续保留。" }));
   };
 
   /** 核查结案：按原请求号交后端核对证据（同 A3、A4、D7）；结了案才解除，没结案的按新查到的结论显示。 */
   const closePending = async (command: C1Command, evidence: FundCommandEvidence) => {
     if (isRobot) return;
-    if (staleWriteReason) throw new Error(staleWriteReason);
+    if (profileWriteBlockedReason) throw new Error(profileWriteBlockedReason);
+    const generation = visitGeneration.current;
     const result = await queryUserDetailCommand(command, evidence);
     if (String(useAdminAuth.getState().session?.adminId) !== (command.adminKey || adminKey)) return;
+    if (generation !== visitGeneration.current && !result.settled) return;
     setPendingOutcomes((current) => ({ ...current, [command.commandKey]: { receipt: result.receipt } }));
     setClosingCommand(null);
     if (result.settled) {
@@ -1641,7 +1701,7 @@ export default function UserDetailPage() {
       const status = result.receipt?.originalStatus;
       toast.success(resultLabel(command), status === "CONFIRMED_NOT_EXECUTED" ? "核查确认没有执行，记录已解除，可以重新发起。"
         : status === "CONFIRMED_REJECTED" ? SETTLED_REJECTED : "核查确认已执行，记录已解除，不要再做一次。");
-      await load(); await loadPaymentMethods();
+      await load("verify"); await loadPaymentMethods(true);
       return;
     }
     const status = result.receipt?.originalStatus;
@@ -1652,12 +1712,12 @@ export default function UserDetailPage() {
   const nicknameBlock = pendingCommands.some((command) => command.kind === "nickname") ? "重置昵称的结果未知，先到页面上方核对" : busyReason ?? staleWriteReason;
   const methodBlock = (method: UserPaymentMethod) => pendingCommands.some((command) => command.methodId === method.id)
     ? "这张卡有结果未知的操作，先到页面上方核对"
-    : paymentLoading ? "正在加载支付方式，读完再操作" : busyReason;
-  const deviceBlock = (deviceId: number) => deviceSourceBlock(deviceId) ?? (pendingCommands.some((command) => command.deviceId === deviceId) ? "这台设备有结果未知的操作，先到页面上方核对" : busyReason ?? staleWriteReason);
+    : commandBlock("unbind");
+  const deviceBlock = (deviceId: number) => deviceSourceBlock(deviceId) ?? (pendingCommands.some((command) => command.deviceId === deviceId) ? "这台设备有结果未知的操作，先到页面上方核对" : commandBlock("recycle"));
 
   const openNicknameReset = () => {
-    if (isRobot) return;
-    setActionConfirm({ briefKind: "record",
+    if (isRobot || nicknameBlock) return;
+    setActionConfirm({ kind: "nickname", briefKind: "record",
     action: `重置昵称 · ${displayNickname}`,
     title: "重置昵称",
     detail: "系统会生成一个不含手机号等个人信息的新昵称，替换当前昵称。",
@@ -1669,8 +1729,8 @@ export default function UserDetailPage() {
   });
   };
   const openUnbind = (method: UserPaymentMethod) => {
-    if (isRobot) return;
-    setActionConfirm({ briefKind: "record",
+    if (isRobot || methodBlock(method) || method.trialGuard) return;
+    setActionConfirm({ kind: "unbind", briefKind: "record",
     action: `解绑支付方式 · 尾号 ${method.last4}`,
     title: "解绑支付方式",
     detail: "解绑后立即停止作为默认支付方式；若它是默认卡，系统会改用其他已绑定方式作默认。",
@@ -1686,10 +1746,11 @@ export default function UserDetailPage() {
   const openDeviceAction = (device: JsonRecord, operation: "replace" | "recycle") => {
     if (isRobot || isGiftCodeTrial(device.sourceChannel)) return;
     const deviceId = asNumber(device.id);
+    if (deviceBlock(deviceId)) return;
     const instance = asText(device.instanceNo);
     // 结果提示和「正在执行」写「动作 · 设备名 · 尾号」，不露 PG- 这类前缀（TX-05、BUG-643）；待确认条对象格只写其中的设备名和尾号，动作写进同一行的结论（见 recoveryItems）。完整编号在悬停里。只改新写入的记录，旧记录照原样显示。
     const deviceText = [asText(device.name, ""), instance && instance !== "—" ? `尾号 ${instance.slice(-6)}` : ""].filter((text) => text && text !== "—").join(" · ") || "—";
-    setActionConfirm({ briefKind: "record",
+    setActionConfirm({ kind: operation, briefKind: "record",
       action: operation === "replace" ? `回收并记录置换 · ${asText(device.instanceNo)}` : `设备回收 · ${asText(device.instanceNo)}`,
       title: operation === "replace" ? "回收并记录置换" : "设备回收",
       detail: operation === "replace"
@@ -1721,8 +1782,10 @@ export default function UserDetailPage() {
   }, []);
   const locate = useCallback((group: DetailTabId, anchor?: string) => {
     selectTab(group);
-    window.requestAnimationFrame(() => document.getElementById(anchor ?? "ud-sec-panel")?.scrollIntoView({ behavior: "smooth", block: "start" }));
-  }, [selectTab]);
+    window.requestAnimationFrame(() => {
+      if (window.location.pathname === pathname) detailSection(`#${anchor ?? "ud-sec-panel"}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  }, [selectTab, pathname]);
 
   const withdrawalExceptions = withdrawals.filter((row) => withdrawalTone(row) === "danger").length;
   const withdrawalsWaiting = withdrawals.filter((row) => withdrawalTone(row) === "warn").length;
@@ -1742,18 +1805,10 @@ export default function UserDetailPage() {
   const ledgerUnread = !!detail?.financial && !ledger && (rawLedger?.view === "SUMMARY" || !Array.isArray(rawLedger?.rows));
   const earningsTotal = ledger?.earningsTotal ?? earningsRecords.length;
   const earningsPage = ledger ? Math.min(requestedEarningsPage, Math.max(1, Math.ceil(earningsTotal / earningsPageSize))) : requestedEarningsPage;
-  const replaceLedgerRows = useCallback((kind: "earning" | "exchange", before: JsonRecord[], after: JsonRecord[]) => {
-    setRecord(selected => {
-      if (selected?.kind !== kind) return selected;
-      const prior = before[selected.index];
-      const index = prior?.id == null ? -1 : after.findIndex(row => row.id === prior.id && row.bizNo === prior.bizNo);
-      return index < 0 ? null : { kind, index };
-    });
-  }, []);
   const earningsRead = useDetailLedger(ledger, "EARNINGS", activeTab === "devices" && !!detail?.earnings && !sectionFailed(detail.earnings),
-    handleProfileDenial, readKey, replaceLedgerRows, earningsPage, earningsPageSize);
+    handleProfileDenial, readKey, earningsPage, earningsPageSize);
   const exchangeRead = useDetailLedger(ledger, "EXCHANGE", activeTab === "funds" && !sectionFailed(detail?.financial),
-    handleProfileDenial, readKey, replaceLedgerRows);
+    handleProfileDenial, readKey);
   const earningsUnread = ledgerUnread || earningsRead.failed;
   const exchangeUnread = ledgerUnread || exchangeRead.failed;
   const visibleEarnings = ledger ? earningsRead.rows : earningsRecords.slice((earningsPage - 1) * earningsPageSize, earningsPage * earningsPageSize);
@@ -1764,6 +1819,10 @@ export default function UserDetailPage() {
     earning: earningsRead.previous ?? visibleEarnings, exchange: exchangeRead.previous ?? exchanges,
     member: members, engagement, notification: notifications, order: orders,
   };
+  const selectedRows = selection?.latest ? (latestWithdrawal ? [latestWithdrawal] : []) : selection ? recordRows[selection.kind] : [];
+  const index = selection ? selectedRows.findIndex(row => sameRecord(selection.kind, selection.row, row)) : -1;
+  const record = selection && index >= 0 ? { ...selection, index } : null;
+  if (selection && !record) setRecord(null);
   // 有明确的页签或分区时用网址参数。工单锚点只在首次进入时使用，等支付方式读完再定位（C1-L07）。
   const layoutReady = detailKey === readKey && !!detail && (!paymentMethodsApplicable || !!paymentMethods || !!paymentError);
   useEffect(() => {
@@ -1772,7 +1831,7 @@ export default function UserDetailPage() {
     if (params.has("tab") || params.has("section")) return;
     const anchor = hash.slice(1);
     const group = DETAIL_ANCHOR_TABS.get(anchor);
-    if (group && document.getElementById(anchor)) locate(group, anchor);
+    if (group && detailSection(`#${anchor}`)) locate(group, anchor);
   }, [layoutReady, readKey, searchParams, locate]);
   const failedSection = (...sections: (User360Section | null | undefined)[]) => sections.some(sectionFailed);
   // 能看登录安全的角色 sessions 总在，这时 security 是空就是这一项读失败了，后端把它写成 false，不能当没问题（DP-65）。
@@ -1783,8 +1842,6 @@ export default function UserDetailPage() {
   // 支付方式重读在途时不算失败（03 ST-30）：读完仍失败才回到失败。
   const paymentFailed = !!paymentError && !paymentLoading;
   const revokeFailed = revokeScanFailed && !paymentLoading;
-  // 失败后的重读在途：旧失败退场，页面按「正在核对」写，不拿旧列表下「正常」的结论。
-  const paymentRereading = paymentLoading || !paymentError && paymentConditionStale;
   const onlineCountStatus = canReadSessions ? summary.onlineSessionCountStatus : undefined;
   const onlineCount = canReadSessions ? summary.onlineSessionCount : undefined;
   const onlineSummary = resolveOnlineSessionSummary({
@@ -1809,8 +1866,10 @@ export default function UserDetailPage() {
       if (failure.kind === "changed") {
         void retryReferral(true);
       } else if (failure.kind === "out-of-scope") {
-        visit.clear();
-        setDetail(current => current && withDetailTeam(current, { mode: "OUT_OF_SCOPE" }));
+        if (supportScope) {
+          visit.clear();
+          setDetail(current => current && withDetailTeam(current, { mode: "OUT_OF_SCOPE" }));
+        } else denyRead("客户不在你的范围");
       } else if (failure.kind === "user-missing") {
         denyRead(ADMIN_ERROR_MESSAGES.USER_NOT_FOUND);
         setDenied(false);
@@ -1968,14 +2027,14 @@ export default function UserDetailPage() {
     note={detail.latestDepositStatus === "ERROR" ? "暂时读不到" : detail.latestDepositStatus !== "READY" ? "—" : latestDeposit ? undefined : "无"}
     rawAmount={latestDeposit?.amount} asset={latestDeposit?.asset} time={<ListTime value={latestDeposit?.createdAt} />}
     status={asText(latestDeposit?.statusLabel)} tone={latestDepositTone}
-    onOpen={() => setRecord({ kind: "topup", index: 0 })} />;
+    onOpen={() => latestDeposit && setRecord({ kind: "topup", row: latestDeposit })} />;
   const withdrawalRow = latestWithdrawal;
   const withdrawalRecent = <RecentRow label="最近一笔" openLabel="查看最近一笔提现" scopeTitle={withdrawalLatestScope}
     hideAmount={latestWithdrawalInTable}
     note={detail.latestWithdrawalStatus === "ERROR" ? "暂时读不到" : detail.latestWithdrawalStatus !== "READY" ? "—" : withdrawalRow ? undefined : "无"}
     rawAmount={withdrawalRow?.amount} asset={withdrawalRow?.asset} time={<ListTime value={withdrawalRow?.createdAt} />}
     status={withdrawalRow && withdrawalLabel(withdrawalRow)} tone={withdrawalRow ? withdrawalTone(withdrawalRow) : undefined}
-    onOpen={() => setRecord({ kind: "withdrawal", index: 0, latest: true })} />;
+    onOpen={() => withdrawalRow && setRecord({ kind: "withdrawal", row: withdrawalRow, latest: true })} />;
   const walletUsdtRaw = newFunds && !fundRead?.absent ? fundRaw(fundUsdt?.available, "available") : (summary.walletUsdt ?? profile.walletUsdt);
   const walletUsdtPlaceholder = newFunds && !fundRead?.absent ? fundPlaceholder(fundUsdt?.available, "available") : (amountValue(summary.walletUsdt ?? profile.walletUsdt) === "—" ? "—" : undefined);
   const uvtAvailableForbidden = newFunds && !fundRead?.absent && (fundRead?.denied || fundUvt?.fieldStatuses.available === "FORBIDDEN");
@@ -2061,9 +2120,22 @@ export default function UserDetailPage() {
   if (canReadSessions) setLoginDevicesPagination(selfQuery, loginDevicesPage, loginDevicesPageSize);
   const selfHref = `${pathname ?? ""}?${selfQuery}`;
   // 去 C2 的入口对机器人不可用（PRD §6.5）。
-  const c2Link = canReadC2 && !supportScope && !isRobot
-    ? <Link className="rd-btn" data-variant="secondary" data-size="sm" href={{ pathname: "/users/actions", query: { userCode: userNo, source: "C1", returnTo: selfHref } }} prefetch={false}><span className="rd-btn-face">去账户操作 →</span></Link>
-    : undefined;
+  // 处理入口虽然跳到别页，操作对象和资料仍取自本页；先等相应的读取完成。
+  const entryBlock = isRobot ? ROBOT_WRITE_BLOCKED : profileWriteBlockedReason;
+  const accountBlock = entryBlock ?? (sectionFailed(detail.account) || status === "UNKNOWN" ? STALE_PROFILE_WRITE_BLOCK : undefined);
+  const balanceBlock = entryBlock ?? (canReadFunds && (fundLoading || !fundRead) ? PROFILE_REREAD_BLOCK
+    : fundReadFailed || fundRead?.summary?.currencies.some(row => row.fieldStatuses.available === "ERROR")
+      || (!newFunds && sectionFailed(detail.financial)) ? STALE_PROFILE_WRITE_BLOCK : undefined);
+  const loginLoading = loginSecurityRetrying || loginDevices.refreshing || loginDevices.loadingPage || loginDevices.state.status === "loading";
+  const loginBlock = entryBlock ?? (loginLoading ? PROFILE_REREAD_BLOCK
+    : securityUnread || sessionsFailed || onlineCountFailed || loginDevices.state.status === "error" ? STALE_PROFILE_WRITE_BLOCK : undefined);
+  // 原因写在标题旁常显，不另起一行，切回重读时版面不动（OP-126、PG-64）。
+  const entryNote = [canReadC3 && balanceBlock, canReadC5 && loginBlock, canWriteC1 && nicknameBlock, canReadC2 && accountBlock].find(Boolean);
+  const refreshing = loading || referralRetrying || loginLoading || canReadFunds && fundLoading || paymentMethodsApplicable && paymentLoading
+    || !!paymentSecurityPort && paymentSecurity.reading || earningsRead.loading || exchangeRead.loading || activeTab === "team" && team.canList && team.members.isLoading;
+  const c2Link = !canReadC2 || supportScope || isRobot ? undefined
+    : accountBlock ? <Button size="sm" disabledReason={accountBlock}>去账户操作 →</Button>
+    : <Link className="rd-btn" data-variant="secondary" data-size="sm" href={{ pathname: "/users/actions", query: { userCode: userNo, source: "C1", returnTo: selfHref } }} prefetch={false}><span className="rd-btn-face">去账户操作 →</span></Link>;
   const k4Link = canReadK4 && !supportScope
     ? <Link className="rd-btn" data-variant="secondary" data-size="sm" href={{ pathname: "/risk/scoring", query: { userCode: userNo, returnTo: selfHref } }} prefetch={false}><span className="rd-btn-face">去风险评分规则 →</span></Link>
     : undefined;
@@ -2164,8 +2236,8 @@ export default function UserDetailPage() {
         actions: <>
           <Button size="sm" disabled={!!busyReason || checkingResult} onClick={() => void verifyPending(command)}>查询原操作</Button>
           {closable && <Button size="sm" variant="danger-outline" disabled={!!busyReason} disabledReason={busyReason ? undefined : staleWriteReason} onClick={() => setClosingCommand(command)}>核查结案</Button>}
-          {writable && !command.legacy && <Button size="sm" disabledReason={expired ? EXPIRED_TEXT : busyReason ?? retryBlock ?? staleWriteReason} onClick={() => void retryPending(command)}>按原操作重试</Button>}
-          {refused && <Button size="sm" disabled={!!busyReason} onClick={() => setReleasing(command)}>核实后解除</Button>}
+          {writable && !command.legacy && <Button size="sm" disabledReason={expired ? EXPIRED_TEXT : busyReason ?? retryBlock ?? commandBlock(command.kind)} onClick={() => void retryPending(command)}>按原操作重试</Button>}
+          {refused && <Button size="sm" disabledReason={busyReason ?? staleWriteReason} onClick={() => setReleasing(command)}>核实后解除</Button>}
           {supportScope && hasWrite && <Link className="rd-link" href={`/users/search/${encodeURIComponent(userNo)}`} prefetch={false}>到用户详情</Link>}
         </>,
         // 收起那一行已经写了「可能已经生效，先查询原操作」的（没查过、没过期、不是旧记录、没被拒），展开不再写这两句（DT-12）。
@@ -2201,13 +2273,13 @@ export default function UserDetailPage() {
   const openCount = pendingCommands.filter((command) => !isExplicitRejection(command.rejection) && ["FAILED", "REJECTED", "PROCESSED"].includes(pendingFound[command.commandKey] ?? "")).length;
   // 资料没刷新成功时，各行按钮上的原因只在悬停和聚焦时看得到：面板标题下常显一句，一处只说一次；同一次重读在途时和各写入口同一个说法（R30）。
   const staleBlocked = ["按原操作重试", "核查结案"].filter((name) => staleButtons.has(name));
-  const recoveryNote = staleBlocked.length && (staleWriteReason || referralRetrying) ? loading || referralRetrying ? PROFILE_REREAD_BLOCK : recoveryStaleNote(staleBlocked) : undefined;
+  const recoveryNote = staleBlocked.length && profileWriteBlockedReason ? loading || referralRetrying ? PROFILE_REREAD_BLOCK : recoveryStaleNote(staleBlocked) : undefined;
   const recoveryPanel = <RecoveryPanel title={recoveryTitle(recoveryItems.length - openCount, 0, 0, openCount)} explainLabel="结果未知怎么处理" note={recoveryNote}
     explain="这些操作发出后没收到明确结果，可能已经生效。先查询原操作；按原操作重试不会重复执行。有结果前，相关对象不能再操作。"
     foot={canReadA2 ? <Link className="rd-link" href={{ pathname: "/platform/audit", query: { userCode: userNo, returnTo: selfHref } }} prefetch={false}>到操作记录与审批核对</Link> : undefined}
     items={recoveryItems} />;
 
-  const current = record && (record.kind === "withdrawal" && record.latest ? latestWithdrawal : recordRows[record.kind][record.index]);
+  const current = record && selectedRows[record.index];
   const currentDevice = record?.kind === "device" && current ? current : null;
   const currentDeviceWritable = !!currentDevice && canWriteC2 && asNumber(currentDevice.id) > 0 && !FINAL_DEVICE_STATUS.includes(asText(currentDevice.status, "").toUpperCase());
   const currentNotificationId = record?.kind === "notification" && current ? Number(current.notificationId) : 0;
@@ -2226,10 +2298,11 @@ export default function UserDetailPage() {
     : undefined;
   const goLink = goTarget && <Link className="rd-btn" data-variant="secondary" data-size="md" href={{ pathname: goTarget.pathname, query: goTarget.query }} prefetch={false}><span className="rd-btn-face">{goTarget.label}</span></Link>;
   const robotAdminFooterLink = isRobot && robotAdminHref && <Link className="rd-btn" data-variant="secondary" data-size="md" href={robotAdminHref} prefetch={false}><span className="rd-btn-face">{ROBOT_ADMIN_LINK}</span></Link>;
+  const restoreReason = (row: JsonRecord) => isRobot ? ROBOT_WRITE_BLOCKED : isGiftCodeTrial(row.sourceChannel) ? GIFT_CODE_TRIAL_REASON : commandBlock("recycle");
   const restoreBlock = currentDevice && restorableDevice(currentDevice) && canProposeRestore && reach("/devices/ops", "device_e5_read")
-    ? isRobot ? ROBOT_WRITE_BLOCKED : isGiftCodeTrial(currentDevice.sourceChannel) ? GIFT_CODE_TRIAL_REASON : undefined
+    ? restoreReason(currentDevice)
     : undefined;
-  const recordProps = (kind: RecordKind) => ({ selected: record?.kind === kind && !record.latest ? record.index : undefined, onOpen: (index: number) => setRecord({ kind, index }) });
+  const recordProps = (kind: RecordKind) => ({ selected: record?.kind === kind && !record.latest ? record.index : undefined, onOpen: (index: number) => setRecord({ kind, row: recordRows[kind][index] }) });
   const deviceColumns: Column[] = [
     // 第一行设备名和规格，第二行编号尾号，完整编号在悬停和抽屉里（TX-05，不露 PG-、NEX-ORD-、TRIAL-DEV- 这类前缀）。
     // 试用转正的设备叫法和设备运行管理同一个（来源 TRIAL）。操作列是「回收并记录置换」加「设备回收」，五列在 1024 放不下（DT-16）。
@@ -2243,7 +2316,7 @@ export default function UserDetailPage() {
     { label: "设定日收益", align: "right", cell: (row) => <Cell num main={catAmount("hold", row.dailyUsdt, "USDT")} sub={catAmount("hold", row.dailyNex, "UVT")} /> },
     ...(canWriteC2 ? [{ label: "操作", align: "right" as const, end: true, cell: (row: JsonRecord) => {
       const deviceId = asNumber(row.id);
-      if (deviceId && restorableDevice(row) && canProposeRestore && reach("/devices/ops", "device_e5_read")) return isRobot || isGiftCodeTrial(row.sourceChannel) ? <Cell full main={<Button size="sm" disabledReason={isRobot ? ROBOT_WRITE_BLOCKED : GIFT_CODE_TRIAL_REASON}>撤销回收</Button>} sub={!isRobot && isGiftCodeTrial(row.sourceChannel) ? GIFT_CODE_TRIAL_REASON : undefined} /> : <Link className="rd-btn" data-variant="secondary" data-size="sm" href={{ pathname: "/devices/ops", query: { keyword: asText(row.instanceNo, ""), returnTo: selfHref } }} prefetch={false}><span className="rd-btn-face">撤销回收 →</span></Link>;
+      if (deviceId && restorableDevice(row) && canProposeRestore && reach("/devices/ops", "device_e5_read")) return restoreReason(row) ? <Cell full main={<Button size="sm" disabledReason={restoreReason(row)}>撤销回收</Button>} sub={!isRobot && isGiftCodeTrial(row.sourceChannel) ? GIFT_CODE_TRIAL_REASON : undefined} /> : <Link className="rd-btn" data-variant="secondary" data-size="sm" href={{ pathname: "/devices/ops", query: { keyword: asText(row.instanceNo, ""), returnTo: selfHref } }} prefetch={false}><span className="rd-btn-face">撤销回收 →</span></Link>;
       if (!deviceId || FINAL_DEVICE_STATUS.includes(asText(row.status, "").toUpperCase())) return "—";
       return <Cell full main={<span className="rd-row-actions">
         <Button size="sm" disabledReason={isRobot ? ROBOT_WRITE_BLOCKED : deviceBlock(deviceId)} onClick={() => openDeviceAction(row, "replace")}>回收并记录置换</Button>
@@ -2272,9 +2345,8 @@ export default function UserDetailPage() {
     ...(canWriteC1 ? [{ label: "操作", align: "right" as const, end: true, cell: (row: JsonRecord) => {
       const method = row as UserPaymentMethod;
       if (method.status !== "BOUND") return "—";
-      const blocked = methodBlock(method);
+      const visibleBlock = methodBlock(method);
       const trialBlock = method.trialGuard ? "这张卡有历史试用关联记录，暂时不能解绑。" : undefined;
-      const visibleBlock = blocked ?? (trialBlock ? undefined : staleWriteReason);
       return <Cell full sub={visibleBlock} main={<Button size="sm" disabledReason={isRobot ? ROBOT_WRITE_BLOCKED : visibleBlock ?? trialBlock} onClick={() => openUnbind(method)}>解绑</Button>} />;
     } }] : []),
   ];
@@ -2425,7 +2497,7 @@ export default function UserDetailPage() {
     if (view !== "sessions" && record?.kind === "session") setRecord(null);
   };
   const sessionFilterControl = (
-    <Segments<SessionStatusFilter> label="登录状态筛选" value={sessionStatusFilter} onChange={setSessionStatusFilter} items={C1_SESSION_STATUS_FILTERS.map(([value, label]) => ({ value, label }))} />
+    <Segments<SessionStatusFilter> label="登录状态筛选" value={sessionStatusFilter} onChange={value => { setSessionStatusFilter(value); setSessionPage(1); }} items={C1_SESSION_STATUS_FILTERS.map(([value, label]) => ({ value, label }))} />
   );
   // 登录记录没读到（后端 sessionsStatus=FAILED，B271）：写读取失败，不画「暂无登录记录」（ST-34）。
   const sessionRecordsBody = sessionsFailed ? (
@@ -2471,8 +2543,8 @@ export default function UserDetailPage() {
         status={<><StatusTag tone={statusTone(status)} icon={STATUS_ICON[status]} filled>{statusLabel(status)}</StatusTag>{isRobot && <RobotBadge />}</>}
         level={<span className="ud-lvl">用户分层 <b>{asText(profile.userLevel)}</b><i aria-hidden />团队等级 <b>{asText(profile.vRank)}</b></span>}
         meta={<span className="rd-toolbar">
-          {readAt !== null && <span title="打开和点「刷新」时加载，不自动刷新。">{`${businessClock(readAt)} 加载（${businessZone().label}）`}</span>}
-          <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} loadingText="正在加载…" onClick={() => void load()}>刷新</Button>
+          {readAt !== null && <span title="打开、切回这页和点「刷新」时加载，不自动刷新。">{`${businessClock(readAt)} 加载（${businessZone().label}）`}</span>}
+          <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={refreshing} loadingText="正在加载…" onClick={() => void load()}>刷新</Button>
         </span>}
         readOnly={!supportScope && !canWriteC1 && !canWriteC2 && !canReleasePayment ? `你只能查看；修改需要「${permName("user_c1hub_write")}」等权限` : undefined}
         guideExtra={hiddenNote ? <p>这个账号看不到的区块不显示：{hiddenNote}。</p> : undefined} />
@@ -2728,21 +2800,20 @@ export default function UserDetailPage() {
                 <header className="ud-c-hd">
                   <IconTile tone="system" icon={UserCog} size={22} />
                   <h2>处理入口</h2>
-                  <span className="ud-c-sub">{isRobot ? "机器人在这页只能查看，修改请到机器人管理" : "到对应页面办，办完回来点「刷新」"}</span>
+                  <span className="ud-c-sub">{isRobot ? "机器人在这页只能查看，修改请到机器人管理" : entryNote || "到对应页面办，回到这页会自动重读"}</span>
                 </header>
                 <div className="ud-act-row">
-                  {canReadC3 && /^[1-9]\d*$/.test(c3UserId) && (isRobot ? <Button size="sm" disabledReason={ROBOT_WRITE_BLOCKED}>调整余额</Button> : <Link className="rd-btn" data-variant="secondary" data-size="sm" href={{ pathname: "/users/assets", query: { userCode: userNo, userId: c3UserId, returnTo: selfHref } }} prefetch={false}><span className="rd-btn-face">调整余额</span></Link>)}
-                  {canReadC5 && (isRobot ? <Button size="sm" disabledReason={ROBOT_WRITE_BLOCKED}>安全与登录设备</Button> : <Link className="rd-btn" data-variant="secondary" data-size="sm" href={{ pathname: "/users/security", query: { userCode: userNo, returnTo: selfHref } }} prefetch={false}><span className="rd-btn-face">安全与登录设备</span></Link>)}
+                  {canReadC3 && /^[1-9]\d*$/.test(c3UserId) && (balanceBlock ? <Button size="sm" disabledReason={balanceBlock}>调整余额</Button> : <Link className="rd-btn" data-variant="secondary" data-size="sm" href={{ pathname: "/users/assets", query: { userCode: userNo, userId: c3UserId, returnTo: selfHref } }} prefetch={false}><span className="rd-btn-face">调整余额</span></Link>)}
+                  {canReadC5 && (loginBlock ? <Button size="sm" disabledReason={loginBlock}>安全与登录设备</Button> : <Link className="rd-btn" data-variant="secondary" data-size="sm" href={{ pathname: "/users/security", query: { userCode: userNo, returnTo: selfHref } }} prefetch={false}><span className="rd-btn-face">安全与登录设备</span></Link>)}
                   {canWriteC1 && <Button size="sm" disabledReason={isRobot ? ROBOT_WRITE_BLOCKED : !c3UserId ? "读不到用户号，刷新后再试" : nicknameBlock} onClick={openNicknameReset}>重置昵称</Button>}
                   {hasLeftEntryButtons && canReadC2 && <span className="ud-act-gap" aria-hidden />}
                   {/* 照详情样板（archetype-detail.html:5,487）与 rollout F05：去 C2 的跳转入口放右侧单独隔开，用次按钮样式，真正冻结在 C2 执行。 */}
-                  {canReadC2 && (isRobot
-                    ? <Button size="sm" icon={status === "ACTIVE" && session?.authorities.includes("user_c2_account_freeze") ? <Snowflake size={13} aria-hidden /> : undefined} disabledReason={ROBOT_WRITE_BLOCKED}>{status === "ACTIVE" && session?.authorities.includes("user_c2_account_freeze") ? "冻结账户" : "账户操作"}</Button>
+                  {canReadC2 && (accountBlock
+                    ? <Button size="sm" icon={status === "ACTIVE" && session?.authorities.includes("user_c2_account_freeze") ? <Snowflake size={13} aria-hidden /> : undefined} disabledReason={accountBlock}>{status === "ACTIVE" && session?.authorities.includes("user_c2_account_freeze") ? "冻结账户" : "账户操作"}</Button>
                     : <Link className="rd-btn" data-variant="secondary" data-size="sm" href={{ pathname: "/users/actions", query: { userCode: userNo, source: "C1", returnTo: selfHref } }} prefetch={false}>
                         <span className="rd-btn-face">{c2EntryLabel === "冻结账户" && <Snowflake size={13} aria-hidden />}{c2EntryLabel} →</span>
                       </Link>)}
                 </div>
-                {canWriteC1 && nicknameBlock && <p className="rd-toolbar-note">{nicknameBlock}</p>}
                 {!isRobot && (
                   <dl className="ud-inpage">
                     <div><dt>这页能直接改</dt><dd>{inPageWrites || "这个账号在这页不能改任何内容"}</dd></div>
@@ -2772,7 +2843,7 @@ export default function UserDetailPage() {
                 const showTabRetry = !selected && tab.retryOnline;
                 return (
                   <div key={tab.id} className="ud-tab-slot">
-                    <button type="button" role="tab" id={`ud-tab-${tab.id}`} aria-controls={`ud-tp-${tab.id}`}
+                    <button type="button" role="tab" id={tabIds.tab(tab.id)} aria-controls={tabIds.panelId(tab.id)}
                       aria-selected={selected} tabIndex={selected ? 0 : -1} data-alert={tab.failed ? "danger" : tab.alert ? "warn" : undefined}
                       title={!selected ? tab.sumTitle : undefined}
                       onClick={() => selectTab(tab.id)}>
@@ -2794,13 +2865,13 @@ export default function UserDetailPage() {
           ) : (
             <header className="ud-c-hd ud-sec-single-hd">
               <IconTile tone={detailTabs[0].tone} icon={detailTabs[0].icon} size={22} />
-              <h2 id={`ud-tab-${detailTabs[0].id}`}>{detailTabs[0].label}</h2>
+              <h2 id={tabIds.tab(detailTabs[0].id)}>{detailTabs[0].label}</h2>
               <span className="ud-c-sub">{detailTabs[0].desc}</span>
             </header>
           )}
 
           {securityPresent && (
-            <div className="ud-tp" role="tabpanel" id="ud-tp-security" aria-labelledby="ud-tab-security" hidden={activeTab !== "security"}>
+            <div className="ud-tp" {...tabIds.panel("security")} hidden={activeTab !== "security"}>
               <div className="ud-tp-grid">
                 {detail.sessions && (
                   <>
@@ -2874,7 +2945,7 @@ export default function UserDetailPage() {
           )}
 
           {fundsPresent && (
-            <div className="ud-tp" role="tabpanel" id="ud-tp-funds" aria-labelledby="ud-tab-funds" hidden={activeTab !== "funds"}>
+            <div className="ud-tp" {...tabIds.panel("funds")} hidden={activeTab !== "funds"}>
               <div className="ud-tp-grid">
                 <Block id="hub-deposit" title="充值与直付入金" section={detail.deposits}
                   sub={`充值流水最多 30 条 · 共 ${numberLabel(detail.deposits?.total)} 笔`}
@@ -2911,7 +2982,7 @@ export default function UserDetailPage() {
           )}
 
           {devicesPresent && (
-            <div className="ud-tp" role="tabpanel" id="ud-tp-devices" aria-labelledby="ud-tab-devices" hidden={activeTab !== "devices"}>
+            <div className="ud-tp" {...tabIds.panel("devices")} hidden={activeTab !== "devices"}>
               <div className="ud-tp-grid ud-g-dev">
                 <Block span2 id="hub-devices" title="设备明细" section={detail.devices} sub="最多 200 台"
                   issue={deviceExceptions > 0 ? `${deviceExceptions} 台设备异常` : undefined} issueTone="danger"
@@ -2940,7 +3011,7 @@ export default function UserDetailPage() {
             const deleted = status === "DELETED" || profile.isDeleted === true || profile.isDeleted === 1;
             const teamAnalysisHref = isRobot || deleted ? null : team.analysisHref;
             return (
-            <div className="ud-tp" role="tabpanel" id="ud-tp-team" aria-labelledby="ud-tab-team" hidden={activeTab !== "team"}>
+            <div className="ud-tp" {...tabIds.panel("team")} hidden={activeTab !== "team"}>
               <div className="ud-tp-grid">
                 {legacyTeam ? (
                   <Block span2 id="hub-referral" title="推荐团队" section={detail.referral}
@@ -2999,7 +3070,7 @@ export default function UserDetailPage() {
           })()}
 
           {recordsPresent && (
-            <div className="ud-tp" role="tabpanel" id="ud-tp-records" aria-labelledby="ud-tab-records" hidden={activeTab !== "records"}>
+            <div className="ud-tp" {...tabIds.panel("records")} hidden={activeTab !== "records"}>
               <div className="ud-tp-grid">
                 <Block span2 title="参与与通知" section={detail.notifications} sub="最多 20 条" issue={failedPushCount > 0 ? `${failedPushCount} 条推送失败` : undefined} issueTone="danger"
                   note="未读、待发送和失败是另外算的总数，不是这些行相加。点通知编号看时间证据。">
@@ -3044,8 +3115,8 @@ export default function UserDetailPage() {
         nav={record ? {
           hasPrev: record.index > 0,
           hasNext: record.index < recordRows[record.kind].length - 1,
-          onPrev: () => setRecord({ ...record, index: record.index - 1 }),
-          onNext: () => setRecord({ ...record, index: record.index + 1 }),
+          onPrev: () => setRecord({ kind: record.kind, row: recordRows[record.kind][record.index - 1] }),
+          onNext: () => setRecord({ kind: record.kind, row: recordRows[record.kind][record.index + 1] }),
         } : undefined}
         footer={currentDevice && currentDeviceWritable
           ? <Decision note={isRobot ? ROBOT_WRITE_BLOCKED : deviceBlock(asNumber(currentDevice.id))}
@@ -3072,16 +3143,18 @@ export default function UserDetailPage() {
           confirmLabel={actionConfirm.confirmLabel}
           confirmTone={actionConfirm.confirmTone}
           statedBrief={actionConfirm.statedBrief}
-          blockedReason={staleWriteReason}
+          blockedReason={commandBlock(actionConfirm.kind)}
           reasonMax={200}
           onClose={() => setActionConfirm(null)}
           onConfirm={async (reason) => {
+            const blocked = commandBlock(actionConfirm.kind);
+            if (blocked) throw new Error(blocked);
             await actionConfirm.run(reason);
             setActionConfirm(null);
           }}
         />
       )}
-      {closingCommand && <FundClosureModal label={resultLabel(closingCommand)} createdAt={closingCommand.createdAt} known={closureKnown(pendingOutcomes[closingCommand.commandKey])} blockedReason={staleWriteReason}
+      {closingCommand && <FundClosureModal label={resultLabel(closingCommand)} createdAt={closingCommand.createdAt} known={closureKnown(pendingOutcomes[closingCommand.commandKey])} blockedReason={profileWriteBlockedReason}
         facts={<Fact k="系统记录">{receiptFact(((outcome) => outcome && "receipt" in outcome ? outcome.receipt : null)(pendingOutcomes[closingCommand.commandKey]), "记录保留")}</Fact>}
         onClose={() => setClosingCommand(null)} onSubmit={(evidence) => closePending(closingCommand, evidence)} />}
       {releasing && <ReleaseModal label={resultLabel(releasing)} onCancel={() => setReleasing(null)} onConfirm={() => releasePending(releasing)}
@@ -3093,7 +3166,7 @@ export default function UserDetailPage() {
           canCorrect={canCorrectNotificationTime && !isRobot} writeBlockedReason={profileWriteBlockedReason} onWriteBusy={setNotificationWriteBusy} onPendingChange={syncPending} onCorrected={() => {
             const text = `通知 ${notificationEvidence.id} 已按投递事实校正时间，已读状态保持不变。`;
             setWriteResult({ key: readKey, text, tone: "ok" });
-            void load().then(refreshed => {
+            void load("verify").then(refreshed => {
               if (!refreshed && currentReadKey.current === readKey) setWriteResult({ key: readKey, text: readDenied.current ? `${text}这个账号现在没有查看这个用户的权限，资料没有刷新。` : `${text}资料刷新失败，点「重试」后核对。`, tone: "warn" });
             });
           }} onClose={() => { setNotificationEvidence(null); syncPending(); }} />

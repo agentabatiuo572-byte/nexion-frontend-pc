@@ -78,7 +78,7 @@ export function useSupportHomeContext(session: AdminSession | null, state: Suppo
   // The entry publishes the authorized B308 union before view/group filtering, not just the visible rows.
   const [inbox, publishInbox] = useState<InboxRead>();
   useSupportInboxAlerts(canRead ? inbox?.records ?? null : null, canRead && session ? session.adminId : 0,
-    supervisor, unboundPolicy.data?.alertMinutes ?? null, inbox?.readAt);
+    supervisor, unboundPolicy.data?.alertMinutes ?? null, inbox?.readAt, inbox ?? null);
 
   if (!session) return null;
   return { session, state, replace, refresh, refreshKey, connection, publishInbox, unboundPolicy };

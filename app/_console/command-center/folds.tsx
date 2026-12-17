@@ -1235,12 +1235,13 @@ function useFunnelRead(enabled: boolean, refreshKey: number, load: typeof loadHo
   const request = useRef<AbortController | null>(null);
 
   useEffect(() => {
+    // 手动读取会记查看记录。切页不取消、不自动补发；换轮次才丢弃旧结果。
     if (!enabled) setRead(undefined);
-    return () => {
+    if (!enabled || read?.refreshKey !== refreshKey) {
       request.current?.abort();
       request.current = null;
-    };
-  }, [enabled, refreshKey]);
+    }
+  }, [enabled, refreshKey, read?.refreshKey]);
 
   // 同一授权代次的会话回包和页头刷新都不能解除拒读。
   const current = enabled && read && (read.denied

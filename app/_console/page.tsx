@@ -10,7 +10,7 @@ import "./overview/b-domain.css";
 import "./command-center/support/shared.css";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Download, RefreshCw } from "lucide-react";
 import { Button, Fact, Facts, InlineRetry, Notice, PageHeader, RdPage, StatusTag } from "@/app/components/rd";
 import { BDomainWarnings } from "@/app/components/dashboard/b-domain-state";
@@ -66,18 +66,15 @@ const B0_EXPORT_EXPIRED = "已超过 24 小时，不能再重试。如需重新�
 
 const REVIEW_PENDING = "REVIEW_PENDING";
 const TX_ORPHANED = "TX_ORPHANED";
-const countReviewPending = async () => (await fetchD2Withdrawals({ status: REVIEW_PENDING, pageNum: 1, pageSize: 1 })).total;
-const countOrphaned = async () => (await fetchD2Withdrawals({ status: TX_ORPHANED, pageNum: 1, pageSize: 1 })).total;
+const countReviewPending = async (signal?: AbortSignal) => (await fetchD2Withdrawals({ status: REVIEW_PENDING, pageNum: 1, pageSize: 1 }, signal)).total;
+const countOrphaned = async (signal?: AbortSignal) => (await fetchD2Withdrawals({ status: TX_ORPHANED, pageNum: 1, pageSize: 1 }, signal)).total;
 /** 提现审核页「系统处理中」分组的状态（d2-withdrawals.tsx STATUS_GROUPS），那页也是一个状态一个请求，数一致。 */
 const SYSTEM_PROCESSING = ["SUBMITTED", "EXTENDED_HOLD", "REVIEW_PASSED", "PROCESSING", "SENT"];
-const countSystemProcessing = async () => (await Promise.all(SYSTEM_PROCESSING.map((status) => fetchD2Withdrawals({ status, pageNum: 1, pageSize: 1 })))).reduce((sum, page) => sum + page.total, 0);
-
-const loadYesterday = () => fetchHomeYesterday(readShellCalendar());
-const refreshYesterday = () => fetchHomeYesterday(readShellCalendar(true));
+const countSystemProcessing = async (signal?: AbortSignal) => (await Promise.all(SYSTEM_PROCESSING.map((status) => fetchD2Withdrawals({ status, pageNum: 1, pageSize: 1 }, signal)))).reduce((sum, page) => sum + page.total, 0);
 
 // Join shell reads immediately on mount (including failures); only pace independent requests.
 registerOverviewBlocks([
-  fetchB2Reserve, fetchB2LiquidityHistory, fetchB0Business, refreshYesterday, fetchB0Devices,
+  fetchB2Reserve, fetchB2LiquidityHistory, fetchB0Business, fetchB0Devices,
   fetchB0ExchangeQueue, fetchB0ReferralPending, fetchB0PromotionUnfulfilled, fetchD1TopupOverview,
   fetchB0Redemption, fetchB0Kpis, countReviewPending, countSystemProcessing, countOrphaned,
 ]);
@@ -115,6 +112,7 @@ function AdminOverview({ home }: { home: SupportHomeContext }) {
 function OperationsOverview({ home, extension }: { home: SupportHomeContext; extension?: AdminHomeExtension }) {
   const { session, state, refreshKey } = home;
   const [exportConfirm, setExportConfirm] = useState<{ adminId: number; snapshotJson: string } | null>(null);
+  const [exporting, setExporting] = useState(false);
   const canExport = session.role === "superadmin" && session.authorities.includes("overview_b0_export");
   const pendingExport = session ? pendingB0Export(session.adminId) : undefined;
   usePendingReplayDeadline(pendingExport?.expiresAt);
@@ -139,7 +137,14 @@ function OperationsOverview({ home, extension }: { home: SupportHomeContext; ext
   const flows = useBlock(fetchB2LiquidityHistory, blocks.netFlow, refreshKey);
   const showBusiness = blocks.moneyFlows || blocks.sales || blocks.newUsers || blocks.activeUsers;
   const business = useBlock(fetchB0Business, showBusiness, refreshKey);
-  const yesterday = useBlock(refreshKey ? refreshYesterday : loadYesterday, canReadDailyReport, refreshKey, true);
+  // 手动刷新只强制这一次；重显时与外壳共用日历、待审批，不重复发起强制读取。
+  const lastCalendarRefresh = useRef(0);
+  const loadYesterday = useCallback(() => {
+    const force = lastCalendarRefresh.current !== refreshKey;
+    lastCalendarRefresh.current = refreshKey;
+    return fetchHomeYesterday(readShellCalendar(force));
+  }, [refreshKey]);
+  const yesterday = useBlock(loadYesterday, canReadDailyReport, refreshKey, true);
   const devices = useBlock(fetchB0Devices, blocks.devices, refreshKey);
   const exchangeQueue = useBlock(fetchB0ExchangeQueue, blocks.exchangeQueue, refreshKey);
   const referralRewards = useBlock(fetchB0ReferralPending, blocks.referralRewards, refreshKey);
@@ -147,7 +152,7 @@ function OperationsOverview({ home, extension }: { home: SupportHomeContext; ext
   const topup = useBlock(fetchD1TopupOverview, blocks.topup, refreshKey);
   const redemption = useBlock(fetchB0Redemption, blocks.redemption, refreshKey, true);
   const kpis = useBlock(fetchB0Kpis, blocks.kpi, refreshKey, true);
-  const approvals = useShellApprovals(canReadApprovals, { refreshKey });
+  const approvals = useShellApprovals(canReadApprovals, { refreshKey: 0 });
   // 待审核按提现读权读：提现审核页可达时写在待处理，不可达时写在提现卡上，都要有这个数。
   const reviewPending = useBlock(countReviewPending, blocks.withdrawals, refreshKey);
   const systemProcessing = useBlock(countSystemProcessing, blocks.withdrawals, refreshKey);
@@ -174,6 +179,14 @@ function OperationsOverview({ home, extension }: { home: SupportHomeContext; ext
   const { ledger, liquidity, rhythm, riskRadar, warnings, alerts } = bDomain;
   // 刷新失败时不用旧的资金数据下结论（T05 第 4 条）。
   const fundReady = bDomain.hasData && !bDomain.error;
+  // Activity 重显先画旧快照；在资金读取 effect 接管 loading 前也不能提交或恢复旧确认框。
+  const [entering, setEntering] = useState(true);
+  useLayoutEffect(() => {
+    setEntering(true);
+    setExportConfirm(null);
+  }, []);
+  useEffect(() => { setEntering(false); }, []);
+  const exportBlocked = entering || bDomain.loading || !fundReady ? B0_EXPORT_READ_REQUIRED : undefined;
   const coverage = fundReady ? { ratio: ledger.coverageRatio, redline: ledger.redlinePct, healthy: ledger.healthyPct, breached: ledger.redlineBreached } : null;
   const water = reserve.data?.waterLevel ?? null;
   const waterMismatch = fundReady && water?.dueUsdt7d !== undefined && liquidity.dueUsdt7d !== undefined
@@ -280,19 +293,30 @@ function OperationsOverview({ home, extension }: { home: SupportHomeContext; ext
 
   const businessBlocks = [business, devices, exchangeQueue, referralRewards, promotionRewards];
   const extensionReads = extension ? [...extension.reads, ...extension.cardReads] : [];
-  const pageLoading = extensionReads.some(read => read.loading) || bDomain.loading || reserve.loading || flows.loading || systemProcessing.loading
-    || topup.loading || businessBlocks.some((block) => block.loading) || pendingLoading
+  const pageLoading = entering || j1Refreshing || pendingReads.some(read => read !== supportTodo && read.loading) || extension?.cardReads.some(read => read.loading) || bDomain.loading || reserve.loading || flows.loading || systemProcessing.loading
+    || reviewPending.loading || topup.loading || businessBlocks.some((block) => block.loading) || pendingLoading
     || yesterday.loading || kpis.loading || redemption.loading;
   const statusLoading = (bDomain.loading && !bDomain.hasData) || pendingLoading
     || [reserve, flows, topup, systemProcessing, ...businessBlocks].some(firstLoad);
   const [readAt, setReadAt] = useState<number | null>(null);
   // 页头时间只在至少一块读到数据时写；全部没读到时只留「刷新」（ST-31）。
   const anyRead = bDomain.hasData || [reserve, flows, topup, systemProcessing, ...businessBlocks, approvals, reviewPending, orphaned, supportTodo, pendingRisk, yesterday, kpis, redemption, ...extensionReads].some((block) => block.data !== null);
-  useEffect(() => { if (!pageLoading) setReadAt(anyRead ? Date.now() : null); }, [pageLoading, anyRead]);
+  // 打开、切回或点「刷新」的这一轮读完才换加载时间；待办每 30 秒的自动重读不算（ST-43）。
+  const round = useRef<"asked" | "reading">(undefined);
+  useLayoutEffect(() => { round.current = "asked"; }, [refreshKey]);
+  useEffect(() => {
+    if (pageLoading) {
+      if (round.current === "asked") round.current = "reading";
+    } else if (round.current === "reading" || readAt === null) {
+      round.current = undefined;
+      setReadAt(anyRead ? Date.now() : null);
+    }
+  }, [pageLoading, anyRead, refreshKey]);
   const clock = readAt === null ? null : businessClock(readAt);
   const fundClock = bDomain.readAt === null ? null : businessClock(Date.parse(bDomain.readAt));
   const refresh = () => {
     home.refresh();
+    if (canReadApprovals) approvals.reload();
     if (blocks.fund) void bDomain.reload();
     if (canReadRiskFeed) void pendingRisk.reload();
     if (canReadJ1) {
@@ -406,7 +430,7 @@ function OperationsOverview({ home, extension }: { home: SupportHomeContext; ext
   const showCurrent = blocks.devices || blocks.withdrawals || blocks.exchangeQueue || reward;
 
   const exportSnapshot = () => {
-    if (!canExport || !session || (!pendingExport && !fundReady)) return;
+    if (!canExport || !session || exporting || exportBlocked) return;
     const snap = {
       generatedAt: new Date().toISOString(),
       coverageRatio: Math.round(ledger.coverageRatio * 100) / 100,
@@ -449,8 +473,8 @@ function OperationsOverview({ home, extension }: { home: SupportHomeContext; ext
         actions={canExport && (
           <>
             {/* 不能导出的原因写在按钮旁，不只放悬停（OP-126）。 */}
-            {!pendingExport && !fundReady && <span className="rd-toolbar-note">{B0_EXPORT_READ_REQUIRED}</span>}
-            <Button icon={<Download size={15} aria-hidden />} disabledReason={!pendingExport && !fundReady ? B0_EXPORT_READ_REQUIRED : undefined} onClick={exportSnapshot}>导出资金数据</Button>
+            {exportBlocked && <span className="rd-toolbar-note">{exportBlocked}</span>}
+            <Button icon={<Download size={15} aria-hidden />} disabled={exporting} disabledReason={exportBlocked} onClick={exportSnapshot}>导出资金数据</Button>
           </>
         )}
         meta={(
@@ -473,7 +497,7 @@ function OperationsOverview({ home, extension }: { home: SupportHomeContext; ext
       {showBanner && <HomeStatusBanner sentence={sentence} action={briefAction} reserveFailure={reserveFailure} />}
       {/* 导出结果未知：原快照、理由和请求号在浏览器里，刷新后也要看得见，并能回到原确认框（入口同页头按钮）。放在今天的状况下面，不抢首屏结论。 */}
       {canExport && pendingExport && (
-        <Notice tone="warn" title="上次导出资金数据结果未知" action={<Button size="sm" onClick={exportSnapshot}>查看原导出</Button>}>
+        <Notice tone="warn" title="上次导出资金数据结果未知" action={<Button size="sm" disabled={exporting} disabledReason={exportBlocked} onClick={exportSnapshot}>查看原导出</Button>}>
           {formatBusinessTimeCompact(new Date(pendingExport.createdAt).toISOString())}（{businessZone().label}）发起。原数据和理由已保留。{isRetryExpired(pendingExport) ? B0_EXPORT_EXPIRED : "打开后可以按原操作重试。"}
         </Notice>
       )}
@@ -601,6 +625,7 @@ function OperationsOverview({ home, extension }: { home: SupportHomeContext; ext
           detail="文件里有覆盖率、红线、健康线、可用储备、应付款、差额和各账户金额。"
           completionCopy="理由登记成功后，浏览器下载这份资金数据。"
           confirmLabel="登记并下载"
+          blockedReason={exportBlocked}
           reasonMax={200}
           getPendingReason={() => pendingB0Export(exportConfirm.adminId)?.reason}
           getPendingRecovery={() => {
@@ -612,9 +637,15 @@ function OperationsOverview({ home, extension }: { home: SupportHomeContext; ext
           }}
           onClose={() => setExportConfirm(null)}
           onConfirm={async (reason) => {
-            const receipt = await downloadB0Snapshot(exportConfirm.adminId, exportConfirm.snapshotJson, reason);
-            toast.success("资金数据已导出", `导出号：${receipt.exportNo}`);
-            setExportConfirm(null);
+            if (exportBlocked) throw new Error(exportBlocked);
+            setExporting(true);
+            try {
+              const receipt = await downloadB0Snapshot(exportConfirm.adminId, exportConfirm.snapshotJson, reason);
+              toast.success("资金数据已导出", `导出号：${receipt.exportNo}`);
+              setExportConfirm(null);
+            } finally {
+              setExporting(false);
+            }
           }}
         />
       )}

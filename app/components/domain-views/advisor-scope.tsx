@@ -4,6 +4,7 @@
  * 客服只看自己客户的单（B215）和时间、专属客服两个筛选（B216），D1、D2、E4 共用的界面件。
  */
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useSearchParams } from "next/navigation";
 import { adminIdentityFullText, Explain, FilterField, InlineRetry, Input, Select, type SelectOption } from "@/app/components/rd";
 import { advisorScopeCapabilities } from "@/lib/admin/advisor-scope-access";
 import type { AdvisorOrderFilters, SupportAdminIdFilter } from "@/lib/admin/advisor-order-filters";
@@ -86,11 +87,6 @@ const reversed = (from: string, to: string) => from !== "" && to !== "" && from 
 const advisorId = (value: string): SupportAdminIdFilter | undefined => value === ADVISOR_NONE ? value : value ? Number(value) : undefined;
 const advisorValid = (value: string) => value === ADVISOR_NONE || (/^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value)));
 
-function urlParam(name: string) {
-  if (typeof window === "undefined") return "";
-  return new URLSearchParams(window.location.search).get(name);
-}
-
 /** 替换写入，不加浏览器历史（ST-23）；默认值不写，别的参数原样留着。 */
 function writeUrl(values: Record<string, string>) {
   const url = new URL(window.location.href);
@@ -110,8 +106,11 @@ export function useScopeFilter(
   names: { from?: string; to?: string; advisor: string },
   advisors: AdvisorOptionsState,
   active = true,
-  { readParam, writeParams } = { readParam: urlParam, writeParams: writeUrl },
+  url?: { readParam: (name: string) => string | null; writeParams: (values: Record<string, string>) => void },
 ) {
+  // 从目标路由读：这一页和导航同一次渲染时，window.location 还是上一页的。
+  const searchParams = useSearchParams();
+  const { readParam, writeParams } = url ?? { readParam: (name: string) => searchParams.get(name), writeParams: writeUrl };
   const [saved, setApplied] = useState<ScopeFilterValue>(() => {
     const read = (name?: string) => name ? readParam(name)?.trim() ?? "" : "";
     const rawFrom = read(names.from);

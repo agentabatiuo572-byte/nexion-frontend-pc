@@ -33,6 +33,7 @@ import { inviterView } from "@/app/components/invitation/wiring";
 import { teamFreshness } from "@/lib/admin/team-display";
 import { TEAM_GROWTH_COLUMNS, teamGrowthColumns, useTeamTableColumns } from "@/app/components/invitation/team-columns";
 import { readTeamWindow } from "@/lib/admin/team-filter-url";
+import { userDetail } from "../page-modules";
 import { listKeyword, rememberTeamReturn, readTeamReturn, clearTeamReturn, teamResume, teamTriggerElement, type TeamDrawerEntry, type TeamResume, type TeamReturn } from "./c1-team-return";
 import { useCapabilities } from "@/lib/admin/support-home-capabilities";
 import { DEFAULT_TEAM_WINDOW, teamSorts, teamInvitationCounts, type TeamContext, type TeamDirection, type TeamSort, type TeamWindow } from "@/lib/admin/team-statistics";
@@ -133,6 +134,11 @@ function writeCachedShape(scope: string, next: ListShape) {
   } catch {
     // 会话存储不可用时只在本次内存生效。
   }
+}
+// 「近期增长」支不支持由后端版本决定，和账号无关。记住上次的结果，首次打开不用等能力结果回来再把列表读一遍；结果不一样时照旧按新结果重读。
+const GROWTH_STORAGE_KEY = "nexion-admin-c1-growth-v1";
+function growthSupportedBefore() {
+  try { return window.localStorage.getItem(GROWTH_STORAGE_KEY) === "supported"; } catch { return false; }
 }
 function teamProblemNotice(kind: ReturnType<typeof teamReadFailure>["kind"]): TeamProblemNotice {
   if (kind === "user-forbidden") {
@@ -558,7 +564,13 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const listError = listFailure ? displayAdminReadError(listFailure) : "";
   const [listLoading, setListLoading] = useState(true);
   const [listReload, setListReload] = useState(0);
-  const { growth: growthCapability } = useCapabilities("c1", canRead && canReadTeam && !!teamQualified, listReload);
+  const readsGrowth = canRead && canReadTeam && !!teamQualified;
+  const { growth: growthRead } = useCapabilities("c1", readsGrowth, listReload);
+  const [growthBefore] = useState(growthSupportedBefore);
+  const growthCapability = growthRead ?? (readsGrowth && growthBefore ? "supported" : undefined);
+  useEffect(() => {
+    if (growthRead) try { window.localStorage.setItem(GROWTH_STORAGE_KEY, growthRead); } catch { /* 存不了就下次照旧读两遍。 */ }
+  }, [growthRead]);
   const growthEnabled = growthCapability === "supported";
   // 未决或读取失败只影响本次请求和排序标记，不改已应用条件和返回地址。
   const recentSort = !teamSorts(false).includes(applied.teamSort);
@@ -1107,6 +1119,9 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const profileHref = (userNo: string, returnTo: string) =>
     `/users/search/${encodeURIComponent(userNo)}?returnTo=${encodeURIComponent(returnTo)}`;
   const shown = !lostAppliedPhone && !requiresQuery && !presenceWaiting && list?.key === listKey ? list.data : null;
+  // 列表出来后再下载用户详情的代码，点开时不用等。
+  const listShown = !!shown && canOpenDetail;
+  useEffect(() => { if (listShown) void userDetail.preload().catch(() => {}); }, [listShown]);
   const listReturnTo = safeReturnTo(new URLSearchParams(searchParams.toString()));
   const drawerRoot = inviteesView && shown?.records.find(row => row.userNo === inviteesView.subject.userNo);
   const blockedRoot = drawerRoot && (drawerRoot.robot || drawerRoot.status?.toUpperCase() === "DELETED"

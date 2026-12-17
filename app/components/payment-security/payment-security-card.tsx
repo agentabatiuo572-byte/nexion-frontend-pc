@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useRef, useState, type ButtonHTMLAttributes } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes } from "react";
 import { createPortal } from "react-dom";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
@@ -112,15 +112,23 @@ export function PaymentSecurityDetail({ port, recordId, userLabel, objectNoun = 
     setDetail(null); setAttemptDetail(null); setReviewing(false); setConfirmed(false); setReason(""); setReasonLeft(false); setLocalRelease(false); setReceipt(null);
     announcePermissionDenied();
   }, []);
-  const load = useCallback(async () => {
-    const id = ++generation.current; setLoading(true); setError(""); setDetail(null); setAttemptFailure(""); setAttemptDetail(null);
+  const load = useCallback(async (reveal = false) => {
+    const id = ++generation.current; setLoading(true); setError(""); setAttemptFailure(""); setAttemptDetail(null);
+    setDetail(current => reveal && current?.record.id === recordId && current.record.userId === port.userId ? current : null);
     try {
       const next = await port.detail(recordId);
       if (live.current && id === generation.current) { setDetail(next); if (!started.current) { setReviewing(initialAction && next.record.capabilities.releaseAllowed && !pendingPaymentRelease(owner, port.userId)); started.current = true; } }
-    } catch (failure) { if (live.current && id === generation.current) { if (failure instanceof PaymentPasswordApiError && [401, 403, 404].includes(failure.status)) clearInaccessibleDetail(); setError(pendingPaymentRelease(owner, port.userId) && failure instanceof PaymentPasswordApiError && (failure.status === 403 || failure.status === 404 && failure.backendMessage === "SUPPORT_CUSTOMER_NOT_FOUND") ? "当前无权查看这个账户，原操作已保留，恢复权限后可查询。" : message(failure)); } }
+    } catch (failure) { if (live.current && id === generation.current) { setDetail(null); if (failure instanceof PaymentPasswordApiError && [401, 403, 404].includes(failure.status)) clearInaccessibleDetail(); setError(pendingPaymentRelease(owner, port.userId) && failure instanceof PaymentPasswordApiError && (failure.status === 403 || failure.status === 404 && failure.backendMessage === "SUPPORT_CUSTOMER_NOT_FOUND") ? "当前无权查看这个账户，原操作已保留，恢复权限后可查询。" : message(failure)); } }
     finally { if (live.current && id === generation.current) setLoading(false); }
   }, [port, recordId, initialAction, owner, epoch, clearInaccessibleDetail]);
-  useEffect(() => { live.current = true; void load(); return () => { live.current = false; generation.current++; }; }, [load]);
+  // 保留的详情抽屉重显时只恢复查看，不沿用上次勾选、理由和查无回执的结论。
+  useLayoutEffect(() => {
+    if (!started.current) return;
+    setReviewing(false); setConfirmed(false); setReason(""); setReasonLeft(false);
+    setLocalRelease(false); setMissingReleaseKey(""); setBusy(mutation.current);
+    setPending(pendingPaymentRelease(owner, port.userId));
+  }, [owner, port.userId]);
+  useLayoutEffect(() => { live.current = true; void load(true); return () => { live.current = false; generation.current++; }; }, [load]);
   useEffect(() => {
     if (!busy && document.activeElement === document.body) contentRef.current?.closest<HTMLElement>('[role="dialog"]')?.focus();
   }, [busy, reviewing, pending]);
@@ -149,7 +157,7 @@ export function PaymentSecurityDetail({ port, recordId, userLabel, objectNoun = 
     && pending.expiresAt > Date.now() && mayRelease(session);
   const reasonValid = reasonRule.ok(reason) && reason.trim().length >= 8 && reason.trim().length <= 200;
   async function execute(queryOnly: boolean, replay = false) {
-    if (mutation.current || (!queryOnly && (port.isRobot || writeBlockedReason)) || replay && !mayRelease(session) || !queryOnly && !replay && (!record || !canRelease || !reasonValid || !confirmed)) return;
+    if (mutation.current || (!queryOnly && (loading || port.isRobot || writeBlockedReason)) || replay && !mayRelease(session) || !queryOnly && !replay && (!record || !canRelease || !reasonValid || !confirmed)) return;
     if (!queryOnly && !replay) setViewedCommandKey(undefined);
     mutation.current = true;
     if (!queryOnly) onWriteBusy?.(true);
@@ -191,7 +199,7 @@ export function PaymentSecurityDetail({ port, recordId, userLabel, objectNoun = 
     const pendingText = !original ? "" : original.rejection ? "" : notFound ? retryOpen ? "没有查到结果，原操作已保留，可以按原操作重试（同一对象、同一理由，24 小时内）。" : "没有查到结果，原操作已保留。"
       : waiting ? "还没有查到结果，原操作已保留，稍后再查询。" : original.expiresAt <= Date.now() ? "已过 24 小时，只能查询原操作。" : "不要重复提交，先查询原操作。";
     const notices = <>
-      {loading && <BlockState state="loading" title="正在加载异常详情" />}
+      {loading && !detail && <BlockState state="loading" title="正在加载异常详情" />}
       {/* 详情没读到又有待确认时，读取失败和待确认并成一条：标题说待确认，正文先说为什么读不到，重新加载贴在正文下面；同一句「原操作已保留」不说两遍。 */}
       {/* 待确认条已经在说这件事时，不再另起一条（DT-12）；别的错误写进待确认条里。 */}
       {error && !pending && <Notice tone="danger" action={<Button size="sm" disabled={busy} onClick={() => void load()}>重新加载详情</Button>}>{error}</Notice>}

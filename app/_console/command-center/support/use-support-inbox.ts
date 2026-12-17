@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import type { SessionConvo } from "@/app/components/domain-views/m-tabs/data";
 import { businessClock } from "@/lib/admin/business-time";
 import { replyTimeout } from "@/lib/admin/customer-conversations";
@@ -130,9 +130,11 @@ export function useSupportInbox(scope: SupportHomeScope, options: InboxOptions =
   const thresholds = useSupportRead(key, refreshKey, fetchMConversationTimeoutPolicy);
   const { onRetry, readAt, data, errorDetail } = index;
   const { publishInbox, memberIds, focus, alertMinutes } = options;
+  // 重显时同一份旧索引不能充当新一轮提醒的基线。
+  const snapshot = useMemo(() => data && readAt ? { records: data.records, readAt } : null, [data, readAt]);
   useEffect(() => {
-    if (data && readAt && !errorDetail) publishInbox?.({ records: data.records, readAt });
-  }, [data, readAt, publishInbox, errorDetail]);
+    if (snapshot && !errorDetail) publishInbox?.(snapshot);
+  }, [snapshot, publishInbox, errorDetail]);
 
   const policy = thresholds.data;
   const personal = state.mode === "PERSONAL", managed = state.mode === "MANAGED";
@@ -175,7 +177,7 @@ export function useSupportInbox(scope: SupportHomeScope, options: InboxOptions =
     severeEntry: severeTodoEntry(state, scope.reach, capability),
     asOf: readAt ? `读取于 ${businessClock(readAt)}` : undefined,
     staleMessage: readAt && errorDetail ? `自动刷新失败，下面是 ${businessClock(readAt)} 的数据` : undefined,
-    previewKind: selected?.lastMessageKind, preview: selected?.lastPreview || preview.data || undefined,
+    previewLoading: preview.retrying, previewKind: selected?.lastMessageKind, preview: selected?.lastPreview || preview.data || undefined,
     replyTone: (minutes: number) => timeout(minutes, policy),
     replyHref: (row: SupportCustomer) => row.waitingReply && row.pendingConversationNo && !row.robot
       ? supportHomeSessionHref(state, scope.reach, { conversationNo: row.pendingConversationNo }) : null };

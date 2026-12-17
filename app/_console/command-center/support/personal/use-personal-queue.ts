@@ -54,7 +54,7 @@ function useRecent(scope: SupportHomeScope, inbox: Inbox, boundCustomers?: numbe
     : !scope.m1 || !scope.write
       ? "暂无最近会话"
       : undefined;
-  return { status: index.data ? "ready" : index.status, errorDetail: index.errorDetail, retrying: index.retrying, onRetry: index.onRetry,
+  return { status: index.data ? "ready" : index.status, errorDetail: index.errorDetail, retrying: index.retrying || texts.retrying, onRetry: index.onRetry,
     staleMessage: inbox?.staleMessage, emptyText,
     readAt: index.readAt ? businessClock(index.readAt) : undefined, viewAllLink: href ? { href, label: "查看会话" } : undefined,
     items: rows.map(row => {
@@ -134,5 +134,5 @@ export function usePersonalQueue(scope: SupportHomeScope, home: SupportHomeEntry
     errorDetail: homeFailureDetail("名单和人数都没有加载到，不代表没有客户在等", todo.errorDetail),
     onRetry: todo.onRetry, retrying: todo.retrying,
   };
-  return { panel, recent, banner: inbox?.banner, loading: todo.retrying || inbox?.index.retrying || policy?.retrying };
+  return { panel, recent, banner: inbox?.banner, loading: todo.retrying || inbox?.index.retrying || policy?.retrying || inbox?.previewLoading || recent?.retrying };
 }

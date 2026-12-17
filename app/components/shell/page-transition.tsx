@@ -3,17 +3,18 @@
 import { Activity, memo, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { motion, useReducedMotion } from "framer-motion";
-import dynamic from "next/dynamic";
 import { usePathname, useSearchParams } from "next/navigation";
 // 隐藏页的导航 hooks 要读自己的地址；升级 Next 时核对模块路径、三个 Context 以及开发模式优先读取的导航 Promise。
 import { NavigationPromisesContext, PathnameContext, PathParamsContext, SearchParamsContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { registerPageReveal } from "@/lib/nav/leave-navigation";
 import { findByPath, type NavDomain, type NavL2 } from "@/lib/nav/console-nav";
-import { DomainModuleBoundary, DomainModuleLoading } from "../domain-views/domain-module-state";
+import { DomainModuleBoundary } from "../domain-views/domain-module-state";
+import { RetainedDomain } from "../domain-views/page-modules";
 import { ConsoleMenuContext } from "./console-menu";
 
-// 只登记能由 RetainedDomain 按路径直接挂载的域入口。显式路由参数为空，通用路由传 [domain]/[module]。
+// 只登记能由 RetainedDomain 按路径直接挂载的页面入口。显式路由参数为空，通用路由传 [domain]/[module]。
 const RETAINED_ROUTES = new Map<string, Record<string, string>>([
+  ["/", {}],
   ["/users/search", {}],
   ["/platform/audit", { domain: "platform", module: "audit" }],
   ["/finance/withdrawals", {}],
@@ -22,8 +23,11 @@ const RETAINED_ROUTES = new Map<string, Record<string, string>>([
   ["/service/leaderboard", {}],
   ["/devices/orders", { domain: "devices", module: "orders" }],
 ]);
+// 360 只接收用户编码或系统编号。团队分析是另一个页面，不能复用详情槽。
+const USER_DETAIL = /^\/users\/search\/U?\d+$/i;
 const PAGE_LIMIT = 5; // 含当前页；淘汰内容不关闭标签。
-const RetainedDomain = dynamic(() => import("../domain-views/registry").then(m => m.RetainedDomain), { loading: DomainModuleLoading });
+// 会话核对期间就开始下载，首次打开少等一次往返。
+if (typeof window !== "undefined") void RetainedDomain.preload().catch(() => {});
 type Jump = { from: string; url: URL; replace?: boolean };
 
 // React has changed Activity visibility by the layout phase. Update the address
@@ -56,7 +60,7 @@ export function PageTransition({ children, domains, denied, restoreScroll }: {
   }, [jump]);
   const active = jump?.url.pathname ?? pathname;
   const query = (jump?.url.searchParams ?? search).toString();
-  const retained = !denied && RETAINED_ROUTES.has(active);
+  const retained = !denied && (RETAINED_ROUTES.has(active) || USER_DETAIL.test(active));
   const [recent, setRecent] = useState<string[]>([]);
   const open = recent.filter(path => path === active || rememberedHrefs?.has(path));
   if (retained && open.at(-1) !== active) {
@@ -74,7 +78,7 @@ export function PageTransition({ children, domains, denied, restoreScroll }: {
 
   return <>
     {jump && <CommitAddress jump={jump} />}
-    {[...RETAINED_ROUTES].map(([path, segments]) => open.includes(path) && <PageSlot key={path} path={path} segments={segments} canSeeHome={canSeeHome} restoreScroll={restoreScroll}
+    {[...open].sort().map(path => <PageSlot key={path} path={path} canSeeHome={canSeeHome} restoreScroll={restoreScroll}
       menu={findByPath(path, domains)?.l2} query={active === path ? query : null} />)}
     {!retained && <PageTransitionInner key={pathname}>{children}</PageTransitionInner>}
   </>;
@@ -82,9 +86,10 @@ export function PageTransition({ children, domains, denied, restoreScroll }: {
 
 // Don't retain Next's children: the layout router follows the latest RSC tree.
 // Each slot instead owns the same domain entry point and its navigation hooks.
-const PageSlot = memo(function PageSlot({ path, segments, query, menu, canSeeHome, restoreScroll }: {
-  path: string; segments: Record<string, string>; query: string | null; menu?: NavL2; canSeeHome: boolean; restoreScroll: RestoreScroll;
+const PageSlot = memo(function PageSlot({ path, query, menu, canSeeHome, restoreScroll }: {
+  path: string; query: string | null; menu?: NavL2; canSeeHome: boolean; restoreScroll: RestoreScroll;
 }) {
+  const segments = useMemo(() => RETAINED_ROUTES.get(path) ?? { id: path.slice("/users/search/".length) }, [path]);
   const visible = query !== null;
   const traversal = useRef(false);
   useLayoutEffect(() => {

@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { displayAdminReadError } from "@/lib/admin/error-messages";
-import { fetchUserLoginDevices, isC1CustomerOutOfScope, type UserPage } from "@/lib/admin/user360-client";
+import { fetchUserLoginDevices, type UserPage } from "@/lib/admin/user360-client";
+import { teamReadFailure } from "@/lib/admin/team-members-client";
 import type { UserLoginDevice } from "@/lib/admin/user-presence-contract";
 
 export type LoginDevicesLoadState =
@@ -58,8 +59,10 @@ export function useLoginDevices({ scope, userKey, pageNum, pageSize, reloadTick,
   const currentRequest = useRef(requestKey);
   currentRequest.current = requestKey;
 
-  useEffect(() => {
+  const [reading, setReading] = useState(false);
+  useLayoutEffect(() => {
     if (scope === null) return;
+    setReading(true);
     const controller = new AbortController();
     const active = () => currentRequest.current === requestKey && !controller.signal.aborted;
     const finish = (state: LoginDevicesLoadState) => setResult({ scope, pageNum, pageSize, attempt, reloadTick, state });
@@ -74,15 +77,16 @@ export function useLoginDevices({ scope, userKey, pageNum, pageSize, reloadTick,
       else finish({ status: "ready", page: read.page });
     }).catch((error: unknown) => {
       if (!active()) return;
-      if (isC1CustomerOutOfScope(error)) onOutOfScope();
+      const { kind } = teamReadFailure(error);
+      if (kind === "out-of-scope" || kind === "user-missing") onOutOfScope();
       else finish({ status: "error", detail: displayAdminReadError(error) });
-    });
+    }).finally(() => { if (active()) setReading(false); });
     return () => controller.abort();
   }, [scope, userKey, pageNum, pageSize, attempt, reloadTick, requestKey, onOutOfScope]);
 
   const previous = result?.scope === scope ? result : null;
   const samePage = previous?.pageNum === pageNum && previous.pageSize === pageSize;
-  const refreshing = samePage && (previous.attempt !== attempt || previous.reloadTick !== reloadTick);
+  const refreshing = samePage && (reading || previous.attempt !== attempt || previous.reloadTick !== reloadTick);
   const retrying = refreshing && previous.state.status === "error";
   const priorPage = previous?.state.status === "ready" ? previous.state.page : null;
   const loadingPage = !samePage && priorPage !== null && priorPage.total > 0;

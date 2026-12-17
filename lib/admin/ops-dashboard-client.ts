@@ -1,6 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { resetAdminSession } from "@/lib/admin/auth-session";
 import { adminAuthLifecycleEpoch, adminReadCurrent } from "@/lib/admin/auth-lifecycle";
 import { displayAdminReadError, formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
 import { GIFT_CODE_GATE, hasCompleteGateKeys, UNAVAILABLE_GATES } from "./j1-gates";
@@ -198,9 +199,8 @@ function normalizeAlert(value: unknown, index: number): OpsDashboardAlert {
   };
 }
 
-async function readKillSwitchAlerts() {
+async function readKillSwitchAlerts(response: Response) {
   // 所有已登录运营账号读取最小化告警快照；不暴露 J1 配置与控制权限。
-  const response = await guardedFetch("/api/admin/emergency/kill-switches/alerts", { cache: "no-store" });
   const payload = (await response.json().catch(() => null)) as ApiResult<Record<string, unknown>> | null;
   if (!response.ok || !payload || (payload.code !== undefined && payload.code !== 0) || !payload.data) {
     throw Object.assign(new Error(payload?.message || `J1_ALERTS_${response.status}`), { status: response.status });
@@ -260,12 +260,14 @@ async function readKillSwitchAlerts() {
 
 /** 提现总开关现在开着吗。没设置也算关（后端失败关闭）。 */
 export async function fetchWithdrawalGateOpen() {
-  const { gates } = await readKillSwitchAlerts();
+  // Manual and post-write checks must never join an earlier poll.
+  const response = await guardedFetch("/api/admin/emergency/kill-switches/alerts", { cache: "no-store" });
+  const { gates } = await readKillSwitchAlerts(response);
   return gates.find((gate) => gate.key === "withdraw")?.enabled === true;
 }
 
-export async function fetchOpsDashboardAlerts(): Promise<OpsDashboardAlert[]> {
-  const { gates, pending } = await readKillSwitchAlerts();
+async function parseDutyAlerts(response: Response): Promise<OpsDashboardAlert[]> {
+  const { gates, pending } = await readKillSwitchAlerts(response);
   const alerts: OpsDashboardAlert[] = [];
   const disabled = gates.filter((gate) => !gate.enabled && !UNAVAILABLE_GATES[gate.key]);
   if (disabled.length > 0) {
@@ -301,8 +303,7 @@ export async function fetchOpsDashboardAlerts(): Promise<OpsDashboardAlert[]> {
   return alerts;
 }
 
-export async function fetchJ2GeoAlerts(): Promise<OpsDashboardAlert[]> {
-  const response = await guardedFetch("/api/admin/emergency/geo-block/alerts", { cache: "no-store" });
+async function parseGeoAlerts(response: Response): Promise<OpsDashboardAlert[]> {
   const payload = (await response.json().catch(() => null)) as ApiResult<Record<string, unknown>> | null;
   if (!response.ok || !payload || (payload.code !== undefined && payload.code !== 0) || !payload.data) {
     throw Object.assign(new Error(payload?.message || `J2_ALERTS_${response.status}`), { status: response.status });
@@ -313,8 +314,7 @@ export async function fetchJ2GeoAlerts(): Promise<OpsDashboardAlert[]> {
   return payload.data.alerts.map((value, index) => normalizeAlert(value, index));
 }
 
-export async function fetchJ3TamperConfigAlerts(): Promise<OpsDashboardAlert[]> {
-  const response = await guardedFetch("/api/admin/emergency/tamper/config-alerts", { cache: "no-store" });
+async function parseTamperAlerts(response: Response): Promise<OpsDashboardAlert[]> {
   const payload = (await response.json().catch(() => null)) as ApiResult<Record<string, unknown>> | null;
   if (!response.ok || !payload || (payload.code !== undefined && payload.code !== 0) || !payload.data) {
     throw Object.assign(new Error(formatAdminApiError(payload?.message, `J3_ALERTS_${response.status}`, "read")), { status: response.status });
@@ -325,8 +325,7 @@ export async function fetchJ3TamperConfigAlerts(): Promise<OpsDashboardAlert[]> 
   return payload.data.alerts.map((value, index) => normalizeAlert(value, index));
 }
 
-export async function fetchC2HighRiskAlerts(): Promise<OpsDashboardAlert[]> {
-  const response = await guardedFetch("/api/admin/users/account-actions/alerts", { cache: "no-store" });
+async function parseHighRiskAlerts(response: Response): Promise<OpsDashboardAlert[]> {
   const payload = (await response.json().catch(() => null)) as ApiResult<Record<string, unknown>> | null;
   if (!response.ok || !payload || (payload.code !== undefined && payload.code !== 0) || !payload.data) {
     throw Object.assign(new Error(formatAdminApiError(payload?.message, `C2_ALERTS_${response.status}`, "read")), { status: response.status });
@@ -348,59 +347,110 @@ const EMPTY_ALERTS: AlertSnapshot = { alerts: [], error: null };
 const emptySnapshot = () => EMPTY_ALERTS;
 const noSubscription = () => () => {};
 
-function createAlertPoll(load: () => Promise<OpsDashboardAlert[]>) {
+const parsers = { j1: parseDutyAlerts, j2: parseGeoAlerts, j3: parseTamperAlerts, c2: parseHighRiskAlerts };
+type Source = keyof typeof parsers;
+const active = new Set<Source>();
+let timer: number | undefined;
+let wakeFrame: number | undefined;
+
+async function refresh(keys: Source[]) {
+  if (document.hidden || !keys.length) return;
+  const epoch = adminAuthLifecycleEpoch();
+  const pending = new Map(keys.map(key => [key, stores[key].beginRead(epoch)]));
+  try {
+    const response = await guardedFetch(`/api/admin/ops-dashboard/alerts?sources=${keys.join(",")}`, { cache: "no-store" });
+    if (!response.ok || !response.body) throw new Error(`OPS_ALERTS_${response.status}`);
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = "";
+    while (pending.size && adminReadCurrent(epoch)) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      const lines = (buffer + value).split("\n");
+      buffer = lines.pop()!;
+      for (const line of lines) {
+        const { key, status, body } = JSON.parse(line);
+        const publish = pending.get(key);
+        if (!publish || !Number.isInteger(status) || status < 200 || status > 599 || typeof body !== "string") continue;
+        if (status === 401) {
+          if (adminReadCurrent(epoch)) resetAdminSession();
+          return;
+        }
+        await publish(new Response(body || null, { status }));
+        pending.delete(key);
+      }
+    }
+    if (pending.size) throw new Error("NETWORK_FAILURE");
+  } catch (error) {
+    // A truncated stream must not undo results already delivered.
+    pending.forEach(publish => void publish(null, error));
+  }
+}
+
+function poll() {
+  return refresh([...active]);
+}
+
+// Focus and visibilitychange can arrive together, in either order.
+function wake() {
+  if (document.hidden || wakeFrame !== undefined) return;
+  wakeFrame = window.requestAnimationFrame(() => {
+    wakeFrame = undefined;
+    void poll();
+  });
+}
+
+function schedule() {
+  window.clearInterval(timer);
+  if (document.hidden) return;
+  wake();
+  timer = window.setInterval(poll, 30_000);
+}
+
+function createAlertStore(key: Source) {
   const subscribers = new Set<() => void>();
   let snapshot = EMPTY_ALERTS;
   let snapshotEpoch = -1;
-  let timer: number | undefined;
   let sequence = 0;
-  let waking = false;
   const getSnapshot = () => adminReadCurrent(snapshotEpoch) ? snapshot : EMPTY_ALERTS;
 
-  async function refresh() {
-    if (document.hidden || !subscribers.size) return;
+  function beginRead(epoch: number) {
     const request = ++sequence;
-    const epoch = adminAuthLifecycleEpoch();
-    let next: AlertSnapshot;
-    try {
-      next = { alerts: await load(), error: null, settled: true };
-    } catch (error) {
-      next = { alerts: [], error: displayAdminReadError(error), settled: true };
-    }
-    if (request !== sequence || !adminReadCurrent(epoch)) return;
-    snapshotEpoch = epoch;
-    snapshot = next;
-    subscribers.forEach(notify => notify());
+    return async (response: Response | null, networkError?: unknown) => {
+      let next: AlertSnapshot;
+      try {
+        if (!response) throw networkError;
+        next = { alerts: await parsers[key](response), error: null, settled: true };
+      } catch (error) {
+        next = { alerts: [], error: displayAdminReadError(error), settled: true };
+      }
+      if (request !== sequence || !adminReadCurrent(epoch)) return;
+      snapshotEpoch = epoch;
+      snapshot = next;
+      subscribers.forEach(notify => notify());
+    };
   }
 
-  // Focus and visibilitychange can arrive together, in either order.
-  function wake() {
-    if (document.hidden || waking) return;
-    waking = true;
-    void refresh().finally(() => { waking = false; });
-  }
-  function schedule() {
-    window.clearInterval(timer);
-    if (document.hidden) {
-      waking = false;
-      return;
-    }
-    wake();
-    timer = window.setInterval(refresh, 30_000);
-  }
   function subscribe(notify: () => void) {
     subscribers.add(notify);
     if (subscribers.size === 1) {
-      document.addEventListener("visibilitychange", schedule);
-      window.addEventListener("focus", wake);
-      schedule();
+      active.add(key);
+      if (active.size === 1) {
+        document.addEventListener("visibilitychange", schedule);
+        window.addEventListener("focus", wake);
+        schedule(); // The first frame collects all sources mounted together.
+      } else if (wakeFrame === undefined) {
+        void refresh([key]);
+      }
     }
     return () => {
       subscribers.delete(notify);
       if (subscribers.size) return;
       sequence++;
-      waking = false;
       snapshot = EMPTY_ALERTS;
+      active.delete(key);
+      if (active.size) return;
+      if (wakeFrame !== undefined) window.cancelAnimationFrame(wakeFrame);
+      wakeFrame = undefined;
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", schedule);
       window.removeEventListener("focus", wake);
@@ -409,15 +459,18 @@ function createAlertPoll(load: () => Promise<OpsDashboardAlert[]>) {
   function useAlerts(enabled: boolean) {
     return useSyncExternalStore(enabled ? subscribe : noSubscription, enabled ? getSnapshot : emptySnapshot, emptySnapshot);
   }
-  return { refresh, useAlerts };
+  return { beginRead, useAlerts };
 }
 
-const dutyAlerts = createAlertPoll(fetchOpsDashboardAlerts);
-export const refreshJ1DutyAlerts = dutyAlerts.refresh;
-export const useJ1DutyAlerts = dutyAlerts.useAlerts;
-export const useJ2GeoAlerts = createAlertPoll(fetchJ2GeoAlerts).useAlerts;
-export const useJ3TamperConfigAlerts = createAlertPoll(fetchJ3TamperConfigAlerts).useAlerts;
-export const useC2HighRiskAlerts = createAlertPoll(fetchC2HighRiskAlerts).useAlerts;
+const stores = {
+  j1: createAlertStore("j1"), j2: createAlertStore("j2"),
+  j3: createAlertStore("j3"), c2: createAlertStore("c2"),
+};
+export const refreshJ1DutyAlerts = () => refresh(active.has("j1") ? ["j1"] : []);
+export const useJ1DutyAlerts = stores.j1.useAlerts;
+export const useJ2GeoAlerts = stores.j2.useAlerts;
+export const useJ3TamperConfigAlerts = stores.j3.useAlerts;
+export const useC2HighRiskAlerts = stores.c2.useAlerts;
 
 export function opsAlertHref(alert: Pick<OpsDashboardAlert, "id" | "domain" | "userCode">) {
   if (alert.domain === "C2" || alert.id.startsWith("C2-")) {
