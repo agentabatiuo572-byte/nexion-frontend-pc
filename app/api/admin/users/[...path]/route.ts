@@ -334,7 +334,7 @@ async function proxy(request: Request, context: RouteContext) {
         )) {
           responseHeaders.append("Vary", "Accept-Encoding");
           const encodings = request.headers.get("Accept-Encoding") ?? "";
-          const useBr = detail360 && /(?:^|,)\s*br\s*(?:;\s*q=1(?:\.0{0,3})?\s*)?(?:,|$)/i.test(encodings);
+          const useBr = /(?:^|,)\s*br\s*(?:;\s*q=1(?:\.0{0,3})?\s*)?(?:,|$)/i.test(encodings);
           if (useBr || /(?:^|,)\s*gzip\s*(?:;\s*q=1(?:\.0{0,3})?\s*)?(?:,|$)/i.test(encodings)) {
             const json = JSON.stringify(sanitized);
             const compressed = useBr
