@@ -403,7 +403,9 @@ export async function readE1Preview(assetId: string, signal?: AbortSignal) {
   else runningPreviews++;
   try {
     signal?.throwIfAborted();
-    return await refreshAdminMediaPreviewUrl(assetId, signal);
+    // A stuck request must give its slot back to the other cards.
+    const timeout = AbortSignal.timeout(20_000);
+    return await refreshAdminMediaPreviewUrl(assetId, signal ? AbortSignal.any([signal, timeout]) : timeout);
   } finally {
     const next = waitingPreviews.shift();
     if (next) next();

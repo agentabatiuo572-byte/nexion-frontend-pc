@@ -824,12 +824,12 @@ async function withRoleGrantsNames(rows: A2OperationRow[], signal?: AbortSignal)
     menus.status === "fulfilled" ? menus.value : undefined) } : row);
 }
 
-/** The bell only shows catalogue names for permission-only additions. */
+/** The bell shows the added permissions' names unless the ticket also changes menus. */
 export function readBellGrantNames(rows: A2OperationRow[], signal: AbortSignal) {
   const additions = rows.filter(row => {
     const diff = row.roleGrantsDiff;
     return row.operationCode === "a6_role_grants_update" && diff && diff.permissionCodesAdded.length > 0
-      && !diff.permissionCodesRemoved.length && !diff.menuIdsAdded.length && !diff.menuIdsRemoved.length;
+      && !diff.menuIdsAdded.length && !diff.menuIdsRemoved.length;
   });
   if (!additions.length) return;
   return withRoleGrantsNames(additions, signal).then(named => {
