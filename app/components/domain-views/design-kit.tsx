@@ -4346,7 +4346,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
   const inNotice = "见框里的提示";
   const coverageShown = !approval || rdApproval ? showProposalPreview : !approval.heading || coverageUnknown;
   // 按钮灰着时缺什么写在按钮的提示里（OP-126）。
-  const missing: ReactNode[] = canConfirm || submitting ? [] : blockedReason ? [buttonDisabledReason ?? (readConflict?.review ? blockedReason : inNotice)] : readConflict ? [readConflict.review || submitError ? inNotice : displayAdminReadError(readConflict)] : pendingRecovery?.blockedReason ? [pendingRecovery.blockedReason]
+  const missing: ReactNode[] = canConfirm || submitting ? [] : blockedReason ? [readConflict?.review ? blockedReason : inNotice] : readConflict ? [readConflict.review || submitError ? inNotice : displayAdminReadError(readConflict)] : pendingRecovery?.blockedReason ? [pendingRecovery.blockedReason]
     : buttonDisabledReason ? [buttonDisabledReason] : [
     !reasonPolicyReady && (reasonPolicyError && retryApproval ? reasonPolicyError : inNotice),
     covBlocked && (coverageShown ? inNotice : coverageBlockText),

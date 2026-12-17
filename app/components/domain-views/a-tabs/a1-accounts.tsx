@@ -1416,7 +1416,6 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
           const showStaleConflict = () => {
             openActionConfirm(buildAliasConfirmReq(latestOp, {
               inputsFrozen: true,
-              buttonDisabledReason: "请先加载最新",
               blockedReason: (
                 <ConflictBar
                   message="花名已被其他人修改"
