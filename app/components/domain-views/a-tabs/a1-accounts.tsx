@@ -20,6 +20,7 @@ import { findHighOp } from "@/lib/admin/high-ops-registry";
 import {
   fetchA1Overview,
   isA1OutcomeUncertainError,
+  prepareDefaultAccountAvatar,
   type A1CreateAccountInput,
   type A1Operator,
   type A1Overview,
@@ -29,14 +30,15 @@ import {
 } from "@/lib/admin/a1-client";
 import { fetchA6RoleDetail, fetchA6RolesOverview } from "@/lib/admin/a6-client";
 import { fetchA8PermissionDetail } from "@/lib/admin/a8-client";
-import { groupPendingCommands, isQualificationPending, qualificationRecovery } from "@/lib/admin/support-group-client";
+import { groupPendingCommands, isQualificationPending, qualificationRecovery, supportGroupClient, type QualificationPending } from "@/lib/admin/support-group-client";
+import { SupportClientError } from "@/lib/admin/m-support-client";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { isPermissionDenied } from "@/lib/admin/operation-confirm-error";
 import type { A4ActionConfirmReq, ACtx } from "./types";
 import { usePendingReplayDeadline, type BusinessFormValue } from "../design-kit";
 import { pendingReplayReason, recoveryTitle } from "../recovery-panel";
 import { RETRY_EXPIRED_TEXT, type PendingRecoveryConclusion } from "@/lib/admin/pending-mutation-store";
-import { a1AvatarCancellation, a1AvatarCancellationRecovery, a1AvatarPreparationRecovery, avatarDrafts, avatarDraftFingerprint, findNewAccountAvatar, linkNewAccountAvatar, queryAvatarCancellation, replayAvatarCancellation } from "@/lib/admin/account-avatar-pending";
+import { a1AvatarCancellation, a1AvatarCancellationRecovery, a1AvatarPreparationRecovery, avatarDrafts, avatarDraftFingerprint, canWriteA1Avatar, findNewAccountAvatar, linkNewAccountAvatar, queryAvatarCancellation, rememberAvatarDraft, replayAvatarCancellation } from "@/lib/admin/account-avatar-pending";
 import { AVATAR_GENDER_OPTIONS } from "@/lib/admin/account-avatar-contract";
 import { A_APPROVAL_PERMISSION_NAMES } from "@/lib/admin/a-approval-names";
 import { SupportAvatar } from "../m-tabs/support-avatar";
@@ -90,6 +92,11 @@ function errorMessage(error: unknown) {
   return displayAdminError(error);
 }
 
+/** 卡片上的重试被后台明确拒绝：原因写在卡片上，不只在提示条里闪一下（OP-82）。 */
+function replayRejectedText(code: string, expired: boolean) {
+  return `后台已拒绝重试（${errorMessage(new Error(code)).replace(/[。.]$/, "")}），请先核实原操作。${expired ? RETRY_EXPIRED_TEXT : ""}`;
+}
+
 function roleKeyFromCode(roleCode: string) {
   const normalized = roleCode.trim().toUpperCase().replaceAll("-", "_");
   const builtins: Record<string, string> = {
@@ -129,6 +136,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
   const isSuperAdmin = useAdminAuth((s) => s.session?.role === "super" || s.session?.role === "superadmin");
   const authorities = useAdminAuth((s) => s.session?.authorities ?? []);
   const canPropose = authorities.includes("platform_a2_write");
+  const canReadRoles = authorities.includes("platform_a6_read");
   const canCreateAccount = isSuperAdmin && authorities.includes("platform_a1_write");
   const canChangeAlias = isSuperAdmin && authorities.includes("platform_a1_write");
   const canEditAccount = authorities.includes("platform_a1_write") && canPropose;
@@ -164,12 +172,12 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
   recoveryDeadlines.push(...qualificationPending.map(record => qualificationRecovery.state(record).expiresAt));
   usePendingReplayDeadline(recoveryDeadlines.reduce<number | undefined>((first, deadline) =>
     deadline <= Date.now() ? first : Math.min(first ?? deadline, deadline), undefined));
-  const restoring = useRef<A1Pending | null>(null);
   const submitting = useRef<{ intent: A1Intent; snapshot: A1Snapshot; reason: string; businessValue?: BusinessFormValue } | null>(null);
   const freshOverview = useRef<A1Overview | null>(null);
   const [overviewReady, setOverviewReady] = useState(false);
   const [detailAccount, setDetailAccount] = useState<A1Operator | null>(null);
   const canManageQualifications = useAdminAuth(s => canManageSupportQualifications(s.session));
+  const canReadQualifications = isSuperAdmin && authorities.includes("platform_a1_read");
   const [avatarRecovery, setAvatarRecovery] = useState<string | null>(null);
   const [qualificationTarget, setQualificationTarget] = useState<{ id: string; kind: "SERVICE" | "SUPERVISOR" } | null>(null);
   const [editAccountTarget, setEditAccountTarget] = useState<A1Operator | null>(null);
@@ -234,6 +242,10 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
       freshOverview.current = data;
       setOverviewReady(true);
       setDetailAccount(current => current ? data.operators.find(op => op.id === current.id) ?? null : null);
+      if (!canReadRoles) {
+        setPermissionCodesByRole({});
+        return data;
+      }
       try {
         const a6 = await fetchA6RolesOverview();
         const details = await Promise.all(a6.roles.filter((role) => role.status === 1).map((role) => fetchA6RoleDetail(role.id)));
@@ -259,7 +271,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
         setLoading(false);
       }
     }
-  }, [reloadPending]);
+  }, [canReadRoles, reloadPending]);
 
   useEffect(() => {
     void refreshOverview();
@@ -277,11 +289,14 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
     return id ? operators.find((op) => op.id === id) ?? null : null;
   }, [currentAdminId, operators]);
   const currentForceLogoutRole = forceLogoutRole(currentOperator?.role ?? currentSessionRole);
+  const canRevokeSession = isSuperAdmin && currentForceLogoutRole === "super" && authorities.includes("platform_a1_account_sessions_revoke");
+  const canWriteAvatar = canWriteA1Avatar(currentAdminId ?? undefined);
   const securityBaselines = overview?.securityBaselines ?? [];
   const stats = overview?.stats;
   const effectiveSupers = stats?.effectiveSupers ?? 0;
   const governanceFrozen = effectiveSupers < 2;
-  const profileEditBlockReason = !overviewReady ? errorMessage(new Error("A1_FRESH_OVERVIEW_REQUIRED")) : !canEditAccount ? "你没有编辑账号资料的权限"
+  const canOpenCreate = canCreateAccount && (!overview || !governanceFrozen || canPropose);
+  const profileEditBlockReason = !overviewReady ? errorMessage(new Error("A1_FRESH_OVERVIEW_REQUIRED"))
     : governanceFrozen ? "有效的超级管理员不足 2 人，暂时不能编辑账号资料"
     : mutatingAction ? "正在提交，请稍候" : null;
   const backendSessionBaseline = securityBaselines.find((b) => b.key === "session")?.value;
@@ -342,13 +357,9 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
   const pageEnd = Math.min(pageStart + perPage, listed.length);
   const pageRows = listed.slice(pageStart, pageEnd);
   const forceLogoutBlockReason = (op: A1Operator) => {
-    if (!authorities.includes("platform_a1_account_sessions_revoke")) return errorMessage(new Error("A1_OPERATION_FORBIDDEN"));
     const targetId = operatorAccountId(op.id);
     if (currentAdminId !== null && targetId !== null && targetId === currentAdminId) {
       return "不能撤销自己的登录";
-    }
-    if (currentForceLogoutRole !== "super") {
-      return "只有超级管理员可以撤销运营账号的登录";
     }
     if (op.role === "super") {
       return "超级管理员账号的登录不能被撤销";
@@ -361,33 +372,31 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
   const protectsEffectiveSuperFloor = (op: A1Operator) =>
     op.role === "super" && op.status === "enabled" && op.tfa && effectiveSupers <= 2;
   const changeRoleBlockReason = (op: A1Operator) => {
-    if (!canChangeRole) return "你没有变更账号角色的权限";
-    if (!permissionDiffReady) return permissionDiffError ? "角色权限没有读到，暂时不能改角色" : "角色权限没有读到，暂时不能改角色";
+    if (!permissionDiffReady) return "角色权限没有读到，暂时不能改角色";
     if (governanceFrozen && op.role === "super") return "恢复期间只能把其他账号提升为超级管理员";
     if (protectsEffectiveSuperFloor(op)) return "改后有效的超级管理员会少于 2 人";
     return null;
   };
   const reset2faBlockReason = (op: A1Operator) => {
-    if (!canReset2fa) return "你没有重置两步验证的权限";
     if (!op.tfa) return "该账号尚未绑定两步验证，无需重置";
     if (governanceFrozen) return "有效的超级管理员不足 2 人，账号操作已暂停";
     if (protectsEffectiveSuperFloor(op)) return "重置后有效的超级管理员会少于 2 人";
     return null;
   };
   const disableAccountBlockReason = (op: A1Operator) => {
-    if (!canChangeStatus) return "你没有启停账号的权限";
     if (governanceFrozen) return "有效的超级管理员不足 2 人，账号操作已暂停";
     if (protectsEffectiveSuperFloor(op)) return "停用后有效的超级管理员会少于 2 人";
     return null;
   };
 
   const pendingFor = (intent: A1Intent) => a1PendingCommands.list().find(r => r.actorId === currentAdminId && !r.verifiedNotExecuted && !r.permissionVerificationPending && a1IntentSlot(r.intent) === a1IntentSlot(intent));
-  const otherAccountPending = (id: string) => qualificationPending.some(row => row.intent.targetId === id)
-    || pendingAvatars.some(row => row.fingerprint === avatarDraftFingerprint(row.actorId, "admin", id));
+  // 调用时现读存储：确认框里的 run 可能是旧渲染的闭包，同框重试头像成功后不能还拿旧的未决记录拦提交。
+  const otherAccountPending = (id: string) => groupPendingCommands.list().some(row => isQualificationPending(row) && row.actorId === currentAdminId && row.intent.targetId === id)
+    || avatarDrafts.list().some(row => row.actorId === currentAdminId && row.scope === "admin" && (!row.asset || row.cancelKey) && row.fingerprint === avatarDraftFingerprint(row.actorId, "admin", id));
   const accountLockReason = (account: A1Operator, forAlias = false) => {
     const pending = pendingFor({ kind: "alias", account });
     if (pending?.ticket?.status === "pending") return forAlias ? ALIAS_APPROVAL_LOCK : "已提交，等待审批后执行";
-    if (pending?.request.kind === "alias" || (forAlias && otherAccountPending(account.id))) return ACCOUNT_OUTCOME_UNKNOWN;
+    if (pending?.request.kind === "alias" || otherAccountPending(account.id)) return ACCOUNT_OUTCOME_UNKNOWN;
     return pending ? errorMessage(new Error("A1_ORIGINAL_OPERATION_PENDING")) : null;
   };
   const recoveryStarted = () => {
@@ -403,6 +412,13 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
       || ["create", "alias", "password", "session", "logout"].includes(intent.kind) && !["super", "superadmin"].includes(session.role))) throw new Error("A1_OPERATION_FORBIDDEN");
     return session;
   };
+  const canWriteOriginal = (record: A1Pending, asDraft = false) => {
+    if (record.actorId !== currentAdminId) return false;
+    if ((record.intent.kind === "logout" || record.intent.kind === "session") && !canRevokeSession) return false;
+    const approval = asDraft && record.intent.kind === "create" ? !!overview && governanceFrozen : record.request.kind === "proposal";
+    try { requireActor(record.intent, true, approval); return true; }
+    catch { return false; }
+  };
   const requireWritableIntent = (intent: A1Intent, retry = false) => {
     const data = freshOverview.current;
     if (!data || needsRecheck.current || accountWriteInFlight.current) throw new Error("A1_FRESH_OVERVIEW_REQUIRED");
@@ -415,9 +431,9 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
     }
     if (intent.kind === "permission") { if (recovery) throw new Error("ADMIN_GOVERNANCE_FROZEN"); return; }
     const current = data.operators.find(op => op.id === intent.account.id);
+    if (!retry && otherAccountPending(intent.account.id)) throw new Error(ACCOUNT_OUTCOME_UNKNOWN);
     if (intent.kind === "alias") {
       if (!current || !data.aliasSupported || intent.account.alias === undefined) throw new Error("A1_FRESH_OVERVIEW_REQUIRED");
-      if (!retry && otherAccountPending(current.id)) throw new Error(ACCOUNT_OUTCOME_UNKNOWN);
       return;
     }
     if (!current || !retry && current.version !== intent.account.version) throw new Error("ACCOUNT_VERSION_STALE");
@@ -537,7 +553,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
   };
 
   const retryReason = (record: A1Pending, state = a1Recovery.state(record)) => {
-    if (state.replayBlock) return pendingReplayReason(state, errorMessage(new Error("A1_OPERATION_FORBIDDEN")));
+    if (state.replayBlock) return pendingReplayReason(state, errorMessage(new Error("A1_COMMAND_STORAGE_UNAVAILABLE")));
     try { requireWritableIntent(record.intent, true); }
     catch (error) { return errorMessage(error); }
   };
@@ -652,19 +668,18 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
   };
   // 改角色的新角色在确认框里选：intent 传函数时按提交时选的值生成，存下的原操作和以前一样（BUG-918）。
   const openOperation = (intentFor: A1Intent | ((value?: string) => A1Intent), spec: A4ActionConfirmReq) => {
-    const original = restoring.current;
-    const snapshot = original?.snapshot ?? { roles, codes: permissionCodesByRole, permissionReady: permissionDiffReady, effectiveSupers };
-    let saved = original;
+    const snapshot = { roles, codes: permissionCodesByRole, permissionReady: permissionDiffReady, effectiveSupers };
+    let saved: A1Pending | null = null;
     openActionConfirm({ ...spec,
-      initialReason: original?.confirmationReason,
       getPendingReason: () => saved && a1PendingCommands.list().some(r => r.commandKey === saved!.commandKey) ? saved.confirmationReason : undefined,
       getPendingBusinessValue: () => saved?.businessValue,
       getPendingRecovery: () => {
         const record = saved;
         if (!record) return;
         const state = a1Recovery.state(record);
+        const queryOnly = !canWriteOriginal(record);
         return {
-          state, expiresAt: state.expiresAt, blockedReason: retryReason(record, state),
+          state, expiresAt: state.expiresAt, queryOnly, blockedReason: queryOnly ? undefined : retryReason(record, state),
           subscribe: subscribeRecovery, getRevision: recoveryRevision,
           query: async () => { await queryOriginal(record, true, true); },
         };
@@ -698,7 +713,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
     if (url.href !== window.location.href) window.history.replaceState(window.history.state, "", url);
   }, [aliasSupported, filter, overviewReady, page, perPage, safePage, searchQuery]);
 
-  const codesOf = (role: string) => role === "unassigned" || !role ? [] : (restoring.current?.snapshot.codes ?? permissionCodesByRole)[role] ?? [];
+  const codesOf = (role: string) => role === "unassigned" || !role ? [] : permissionCodesByRole[role] ?? [];
   const gainLoss = (from: string, to: string) => {
     const before = new Set(codesOf(from)), after = new Set(codesOf(to));
     return { gained: [...after].filter((code) => !before.has(code)).length, lost: [...before].filter((code) => !after.has(code)).length };
@@ -715,13 +730,12 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
   };
 
   const confirmRoleChange = (op: A1Operator, initialPicked: string) => {
-    const viewRoles = restoring.current?.snapshot.roles ?? roles;
     const displayName = operatorDisplayName(op);
     const displayLabel = operatorDisplayLabel(op);
     const identity = operatorIdentity(op);
-    const currentName = roleName(viewRoles, op.role);
+    const currentName = roleName(roles, op.role);
     const allowedRoles = governanceFrozen ? roleOptions.filter((role) => role.key === op.role || role.key === "super") : roleOptions;
-    // 打开时把每个能选的角色的增减算好：恢复原操作时 codesOf 按提交那一刻的权限快照算，渲染时那份快照已经不在 restoring 里。
+    // 打开时把每个能选的角色的增减算好。
     const changes = Object.fromEntries(allowedRoles.map((role) => {
       const diff = gainLoss(op.role, role.key);
       const beforeCodes = new Set(codesOf(op.role)), afterCodes = new Set(codesOf(role.key));
@@ -763,7 +777,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
           <>
             <Facts>
               <Fact k="账号"><AdminIdentityInline identity={identity} fallback={displayLabel} /></Fact>
-              <Fact k="角色">{picked ? <Change from={currentName} to={roleName(viewRoles, picked)} /> : currentName}</Fact>
+              <Fact k="角色">{picked ? <Change from={currentName} to={roleName(roles, picked)} /> : currentName}</Fact>
               {approverFacts(A_APPROVAL_PERMISSION_NAMES.platform_a1_account_role_change)}
               <Fact k="权限变化" tone={change && change.diff.gained > 0 ? "warn" : undefined}>
                 {change ? <>多出 {change.diff.gained} 项{change.riskyGained > 0 ? `（${change.riskyGained} 项高风险）· ` : " · "}少掉 {change.diff.lost} 项</>
@@ -808,10 +822,10 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
         }
         const def = findHighOp("a1_account_change_role")!;
         await propose(toast, {
-          action: `变更角色 · ${displayName} → ${roleName(viewRoles, roleStr)}`,
+          action: `变更角色 · ${displayName} → ${roleName(roles, roleStr)}`,
           obj: String(op.id),
-          before: roleName(viewRoles, op.role),
-          after: roleName(viewRoles, roleStr),
+          before: roleName(roles, op.role),
+          after: roleName(roles, roleStr),
           type: "acct",
           amplifies: false,
           gate: { roles: [] },
@@ -978,13 +992,12 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
   };
 
   const disableAcct = (op: A1Operator) => {
-    if (!restoring.current && op.role === "super" && op.status === "enabled" && op.tfa && effectiveSupers - 1 < 2) {
+    if (protectsEffectiveSuperFloor(op)) {
       toast("不能执行：有效的超级管理员会少于 2 人");
       return;
     }
     const displayName = operatorDisplayName(op);
     const countsAsEffective = op.role === "super" && op.status === "enabled" && op.tfa;
-    const savedEffectiveSupers = restoring.current?.snapshot.effectiveSupers ?? effectiveSupers;
     // 决定表「A1-自停」：允许停用自己，确认框必须写明后果。
     const isSelf = currentAdminId !== null && operatorAccountId(op.id) === currentAdminId;
     openOperation({ kind: "disable", account: op }, { briefKind: "security",
@@ -998,10 +1011,10 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
       facts: (
         <Facts>
           <Fact k="账号" tone={isSelf ? "danger" : undefined}><AdminIdentityInline identity={operatorIdentity(op)} fallback={operatorDisplayLabel(op)} />{isSelf ? "（你自己）" : ""}</Fact>
-          <Fact k="角色">{roleName(restoring.current?.snapshot.roles ?? roles, op.role)}，停用后保留</Fact>
+          <Fact k="角色">{roleName(roles, op.role)}，停用后保留</Fact>
           <Fact k="状态"><Change from="已启用" to="已停用" /></Fact>
           <Fact k="在线设备">{op.sessions} 台，批准后全部下线</Fact>
-          {countsAsEffective && <Fact k="有效的超级管理员"><Change from={`${savedEffectiveSupers} 人`} to={`${savedEffectiveSupers - 1} 人`} /></Fact>}
+          {countsAsEffective && <Fact k="有效的超级管理员"><Change from={`${effectiveSupers} 人`} to={`${effectiveSupers - 1} 人`} /></Fact>}
           {approverFacts(A_APPROVAL_PERMISSION_NAMES.platform_a1_account_disable)}
         </Facts>
       ),
@@ -1031,14 +1044,13 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
   };
 
   const enableAccountBlockReason = (op: A1Operator) => {
-    if (!canChangeStatus) return "你没有启停账号的权限";
     if (governanceFrozen && (op.role !== "super" || !op.tfa)) return "恢复期间只能启用已绑定两步验证的超级管理员";
     return null;
   };
 
   const enableAcct = (op: A1Operator) => {
     const blocked = enableAccountBlockReason(op);
-    if (!restoring.current && blocked) { toast(blocked); return; }
+    if (blocked) { toast(blocked); return; }
     openOperation({ kind: "enable", account: op }, { briefKind: "security",
     action: `启用账号 · ${operatorDisplayName(op)}`,
     title: "启用账号",
@@ -1050,7 +1062,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
       <Facts>
         <Fact k="账号"><AdminIdentityInline identity={operatorIdentity(op)} fallback={operatorDisplayLabel(op)} /></Fact>
         <Fact k="状态"><Change from="已停用" to="已启用" /></Fact>
-        <Fact k="角色">{roleName(restoring.current?.snapshot.roles ?? roles, op.role)}，不变</Fact>
+        <Fact k="角色">{roleName(roles, op.role)}，不变</Fact>
         <Fact k="两步验证">{op.tfa ? "已绑定，不变" : "未绑定，登录时先绑定"}</Fact>
         {approverFacts(A_APPROVAL_PERMISSION_NAMES.platform_a1_account_disable)}
       </Facts>
@@ -1082,7 +1094,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
   const kickAllSessions = (op: A1Operator) => {
     const displayName = operatorDisplayName(op);
     const blocked = forceLogoutBlockReason(op);
-    if (!restoring.current && blocked) {
+    if (blocked) {
       toast(`${displayName}: ${blocked}`);
       return;
     }
@@ -1208,14 +1220,14 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
       {aliasSupported && <Fact k="花名">{form.alias?.trim() || "—"}</Fact>}
       <Fact k="登录名"><span data-mono>{form.username}</span></Fact>
       <Fact k="工作邮箱">{form.email || "未填写"}</Fact>
-      <Fact k="角色">{roleName(restoring.current?.snapshot.roles ?? roles, form.role)} · {permSummary(form.role ? (restoring.current?.snapshot.permissionReady ?? permissionDiffReady) ? codesOf(form.role) : null : [])}</Fact>
+      <Fact k="角色">{roleName(roles, form.role)} · {permSummary(form.role ? permissionDiffReady ? codesOf(form.role) : null : [])}</Fact>
       {includeAvatar && <Fact k="头像">{form.useDefaultAvatar ? "随机默认头像" : form.avatarAssetId ? "已上传的新头像" : "暂不设置"}</Fact>}
     </Facts>
   );
 
   const createAccount = (form: A1CreateAccountInput) => {
     const formAlias = aliasSupported ? form.alias?.trim() : undefined;
-    if (restoring.current ? restoring.current.intent.kind === "create" && restoring.current.intent.approval : governanceFrozen) {
+    if (governanceFrozen) {
       const definition = findHighOp("a1_account_create")!;
       openOperation({ kind: "create", form, approval: true }, { briefKind: "security",
         action: `提交新建账号审批 · ${form.displayName}`,
@@ -1232,7 +1244,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
         run: async (reason) => {
           await propose(toast, {
             action: definition.action, obj: form.username, before: "账号尚未创建",
-            after: `${form.displayName} · ${roleName(restoring.current?.snapshot.roles ?? roles, form.role)}`, type: definition.type,
+            after: `${form.displayName} · ${roleName(roles, form.role)}`, type: definition.type,
             amplifies: false, gate: { roles: [] }, gateLabel: definition.gateLabel,
             reason, sourceDomain: "A1",
             command: definition.buildCommand({ ...form, alias: formAlias }), target: definition.buildTarget({ ...form }),
@@ -1277,7 +1289,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
 
   const submitPermissionRegistration = (originalDraft?: typeof permissionDraft) => {
     const draft = originalDraft ?? permissionDraft;
-    if (!restoring.current && (governanceFrozen || !canRegisterPermission || !draft.code.trim() || !draft.name.trim() || !draft.path.trim())) return;
+    if (governanceFrozen || !canRegisterPermission || !draft.code.trim() || !draft.name.trim() || !draft.path.trim()) return;
     openOperation({ kind: "permission", draft }, { briefKind: "config",
       action: `登记动作权限 · ${draft.code.trim()}`,
       title: "登记新权限",
@@ -1353,19 +1365,17 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
    * 改花名／设置花名确认框（EX-21、OP-12、OP-18、OP-19、OP-64、OP-93、OP-97）：
    * 直接在确认框里填，不放理由框、不走审批；当前花名（没有写「—」）和新花名并排，新值留空。
    */
-  const openRenameAlias = (op: A1Operator, replayRecord?: A1Pending & { expectedAlias: string | null; newAlias: string }) => {
-    const isReplay = Boolean(replayRecord);
-    const initialHasAlias = Boolean(replayRecord ? replayRecord.expectedAlias : op.alias?.trim());
+  const openRenameAlias = (op: A1Operator) => {
     const buildAliasConfirmReq = (
       latestOp: A1Operator,
       overrides?: Partial<A4ActionConfirmReq>,
     ): A4ActionConfirmReq => {
-      const currentAlias = replayRecord ? replayRecord.expectedAlias : (latestOp.alias?.trim() || null);
+      const currentAlias = latestOp.alias?.trim() || null;
       const hasAlias = Boolean(currentAlias);
       const req: A4ActionConfirmReq = {
         briefKind: "security",
         action: "修改账号花名",
-        title: isReplay ? (initialHasAlias ? "重试改花名" : "重试设置花名") : (hasAlias ? "改花名" : "设置花名"),
+        title: hasAlias ? "改花名" : "设置花名",
         detail: "",
         icon: "sliders",
         requireReason: false,
@@ -1388,7 +1398,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
           currentLabel: "当前花名",
           current: currentAlias ?? "",
           displayCurrent: currentAlias ?? "—",
-          initialValue: replayRecord?.newAlias ?? "",
+          initialValue: "",
           label: "新花名",
           placeholder: "输入新花名",
           hint: "1–8 个字，只能用中文、英文字母和数字",
@@ -1399,18 +1409,8 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
           validate: (value) => aliasFormatError(value, true),
           submitEditValue: true,
         },
-        content: isReplay ? <p className="a1-help">按原内容重发，不会重复执行。</p> : undefined,
-        inputsFrozen: isReplay,
-        getPendingReason: isReplay ? () => "" : undefined,
-        getPendingRecovery: isReplay && replayRecord ? () => ({
-          expiresAt: replayRecord.expiresAt,
-          state: a1Recovery.state(replayRecord),
-          blockedReason: retryReason(replayRecord),
-          subscribe: subscribeRecovery, getRevision: recoveryRevision,
-          replayLabel: "按原操作重试",
-        }) : undefined,
         run: async (_reason, newValue) => {
-          const nextAlias = (replayRecord?.newAlias ?? newValue ?? "").trim();
+          const nextAlias = (newValue ?? "").trim();
           const formatErr = aliasFormatError(nextAlias, true);
           if (formatErr) throw new Error(formatErr);
           const showStaleConflict = () => {
@@ -1431,8 +1431,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
             }));
           };
           try {
-            if (replayRecord) await executeOriginal(replayRecord, true);
-            else await submitRequest({ kind: "alias", accountId: latestOp.id, alias: nextAlias, expectedAlias: currentAlias }, {
+            await submitRequest({ kind: "alias", accountId: latestOp.id, alias: nextAlias, expectedAlias: currentAlias }, {
               intent: { kind: "alias", account: latestOp }, reason: "",
               snapshot: { roles, codes: permissionCodesByRole, permissionReady: permissionDiffReady, effectiveSupers },
             });
@@ -1442,7 +1441,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
               return true;
             }
             const code = (error as { backendMessage?: string } | null)?.backendMessage;
-            if (!replayRecord && code === "ADMIN_ALIAS_STALE") {
+            if (code === "ADMIN_ALIAS_STALE") {
               showStaleConflict();
               return false;
             }
@@ -1461,25 +1460,26 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
   const busyReason = mutatingAction ? "正在提交，请稍候" : !overviewReady ? errorMessage(new Error("A1_FRESH_OVERVIEW_REQUIRED")) : null;
   const accountActions = (op: A1Operator): A1AccountAction[] => {
     const enabled = op.status === "enabled";
+    const allowed: Record<string, boolean> = {
+      edit: canEditAccount, role: canChangeRole, password: canResetPassword, "2fa": canReset2fa,
+      logout: canRevokeSession && canPropose, status: canChangeStatus,
+      service: canManageQualifications, supervisor: canManageQualifications,
+    };
+    const qualificationBlock = busyReason ?? (governanceFrozen ? "有效的超级管理员不足 2 人，暂时不能改资格" : null);
     const list: A1AccountAction[] = [
       { key: "edit", label: "编辑资料", verb: "编辑", icon: PencilLine, mode: "approval", impact: "改登录名会让全部设备下线", disabledReason: profileEditBlockReason, onSelect: () => { setDetailAccount(null); setEditAccountTarget(op); } },
       { key: "role", label: "改角色", verb: "改角色", icon: UserCog, mode: "approval", impact: "权限随新角色变，已登录的不下线", disabledReason: busyReason ?? (!roles.length ? "角色目录没有读到" : changeRoleBlockReason(op)), onSelect: () => changeRole(op) },
-      { key: "password", label: "重置密码", verb: "重置", icon: KeyRound, mode: "direct", impact: "全部设备马上下线，下次先改密码", disabledReason: !canResetPassword ? "需要超级管理员和重置密码权限" : busyReason ?? (governanceFrozen ? "有效的超级管理员不足 2 人，暂时不能重置密码" : null), onSelect: () => resetPassword(op) },
+      { key: "password", label: "重置密码", verb: "重置", icon: KeyRound, mode: "direct", impact: "全部设备马上下线，下次先改密码", disabledReason: busyReason ?? (governanceFrozen ? "有效的超级管理员不足 2 人，暂时不能重置密码" : null), onSelect: () => resetPassword(op) },
       { key: "2fa", label: "重置两步验证", verb: "重置", icon: ShieldUser, mode: "approval", impact: "全部设备下线，下次登录重新绑定", disabledReason: busyReason ?? reset2faBlockReason(op), onSelect: () => reset2fa(op) },
-      { key: "logout", label: "撤销全部登录", verb: "撤销", icon: LogOut, mode: "approval", impact: "全部设备下线，可以马上重新登录", disabledReason: busyReason ?? (!canPropose ? errorMessage(new Error("A1_OPERATION_FORBIDDEN")) : forceLogoutBlockReason(op)), onSelect: () => kickAllSessions(op) },
+      { key: "logout", label: "撤销全部登录", verb: "撤销", icon: LogOut, mode: "approval", impact: "全部设备下线，可以马上重新登录", disabledReason: busyReason ?? forceLogoutBlockReason(op), onSelect: () => kickAllSessions(op) },
       enabled
         ? { key: "status", label: "停用账号", verb: "停用", icon: UserMinus, mode: "approval", impact: "全部设备下线，之后不能再登录", danger: true, disabledReason: busyReason ?? disableAccountBlockReason(op), onSelect: () => disableAcct(op) }
         : { key: "status", label: "启用账号", verb: "启用", icon: UserPlus, mode: "approval", impact: "可以重新登录，角色不变", disabledReason: busyReason ?? enableAccountBlockReason(op), onSelect: () => enableAcct(op) },
+      { key: "service", label: "专属客服资格", verb: "管理", icon: Headset, mode: "direct", impact: "不改角色，管能否接待本人客户", explain: "资格不是角色，单独管理；首次启用会把账号放进未分组成员，不会自动绑定或改派客户。停用、移除前要先交接本人客户并退出组。", disabledReason: qualificationBlock, onSelect: () => setQualificationTarget({ id: op.id, kind: "SERVICE" }) },
+      { key: "supervisor", label: "主管资格", verb: "管理", icon: UsersRound, mode: "direct", impact: "不改角色，管客服组", explain: "和专属客服资格互相独立，可以兼任；主管资格不带账号管理权限。停用、移除前要把负责的组（含已归档的）交接给别的主管。", disabledReason: qualificationBlock, onSelect: () => setQualificationTarget({ id: op.id, kind: "SUPERVISOR" }) },
     ];
-    if (canManageQualifications) {
-      const blocked = busyReason ?? (governanceFrozen ? "有效的超级管理员不足 2 人，暂时不能改资格" : null);
-      list.push(
-        { key: "service", label: "专属客服资格", verb: "管理", icon: Headset, mode: "direct", impact: "不改角色，管能否接待本人客户", explain: "资格不是角色，单独管理；首次启用会把账号放进未分组成员，不会自动绑定或改派客户。停用、移除前要先交接本人客户并退出组。", disabledReason: blocked, onSelect: () => setQualificationTarget({ id: op.id, kind: "SERVICE" }) },
-        { key: "supervisor", label: "主管资格", verb: "管理", icon: UsersRound, mode: "direct", impact: "不改角色，管客服组", explain: "和专属客服资格互相独立，可以兼任；主管资格不带账号管理权限。停用、移除前要把负责的组（含已归档的）交接给别的主管。", disabledReason: blocked, onSelect: () => setQualificationTarget({ id: op.id, kind: "SUPERVISOR" }) },
-      );
-    }
     const lockReason = accountLockReason(op);
-    return list.filter(action => action.key !== "role" || canChangeRole)
+    return list.filter(action => allowed[action.key])
       .map(action => ({ ...action, disabledReason: action.disabledReason ?? lockReason }));
   };
   /** 详情抽屉的账号操作：支持花名时在「编辑资料」后放单独的「改花名／设置花名」入口（PRD 3.2）。 */
@@ -1497,7 +1497,8 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
       disabledReason: changeAliasBlockReason(op),
       onSelect: () => openRenameAlias(op),
     };
-    return [base[0], aliasEntry, ...base.slice(1)];
+    base.splice(base[0]?.key === "edit" ? 1 : 0, 0, aliasEntry);
+    return base;
   };
   /** 账号行上的「等批准」标记：和操作菜单的「已提交，等待审批后执行」用同一个判断。 */
   const PENDING_KIND: Partial<Record<A1Intent["kind"], string>> = { profile: "资料修改", role: "改角色", "2fa": "重置两步验证", disable: "停用", enable: "启用", logout: "撤销全部登录" };
@@ -1508,7 +1509,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
   };
   const menuItems = (op: A1Operator): MoreMenuItem[] => accountActions(op).map((action) => ({ key: action.key, label: action.label, danger: action.danger, disabledReason: action.disabledReason ?? undefined, onSelect: action.onSelect }));
 
-  const canWriteSomething = canCreateAccount || canEditAccount || canChangeRole || canReset2fa || canResetPassword || canChangeStatus || canRegisterPermission || canManageQualifications;
+  const canWriteSomething = canOpenCreate || canEditAccount || canChangeRole || canReset2fa || canResetPassword || canChangeStatus || canRevokeSession || canRegisterPermission || canManageQualifications;
   const header = (
     <PageHeader pageId="A1" align="summary" title="运营账号与权限" summary="管谁能登录后台、是什么角色、能做什么。"
       readOnly={!canWriteSomething ? `你只能查看；修改需要「${permName("platform_a1_write")}」等权限` : undefined}
@@ -1516,9 +1517,9 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
         {overviewAt !== null && <span>{`${businessClock(overviewAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading && Boolean(overview)} disabledReason={mutatingAction ? "正在提交，请稍候" : undefined} onClick={() => void refreshOverview(true)}>刷新</Button>
       </span>}
-      actions={<>
-        <Button variant="primary" icon={<UserPlus size={14} />} disabledReason={!overviewReady ? errorMessage(new Error("A1_FRESH_OVERVIEW_REQUIRED")) : !canCreateAccount ? "需要超级管理员和账号管理权限" : governanceFrozen && !canPropose ? errorMessage(new Error("A1_OPERATION_FORBIDDEN")) : !roles.length ? "角色目录没有读到" : mutatingAction ? "正在提交，请稍候" : undefined} onClick={() => setNaOpen(true)}>{governanceFrozen && overview ? "新建超级管理员" : "新建账号"}</Button>
-      </>} />
+      actions={canOpenCreate && (
+        <Button variant="primary" icon={<UserPlus size={14} />} disabledReason={!overviewReady ? errorMessage(new Error("A1_FRESH_OVERVIEW_REQUIRED")) : !roles.length ? "角色目录没有读到" : mutatingAction ? "正在提交，请稍候" : undefined} onClick={() => setNaOpen(true)}>{governanceFrozen && overview ? "新建超级管理员" : "新建账号"}</Button>
+      )} />
   );
 
   const showIntent = (intent: A1Intent) => {
@@ -1535,14 +1536,13 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
         case "permission": submitPermissionRegistration(intent.draft); break;
       }
   };
-  const restoreOperation = (record: A1Pending) => {
-    restoring.current = record;
-    try { showIntent(record.intent); }
-    finally { restoring.current = null; }
+  const retryOriginal = (record: A1Pending) => {
+    void executeOriginal(record, true).catch(error => toast(errorMessage(error)));
   };
   const recoveredDraftBlock = (record: A1Pending) => {
     if (!overviewReady || !freshOverview.current) return errorMessage(new Error("A1_FRESH_OVERVIEW_REQUIRED"));
     if (pendingFor(record.intent)) return errorMessage(new Error("A1_ORIGINAL_OPERATION_PENDING"));
+    if ("account" in record.intent && otherAccountPending(record.intent.account.id)) return ACCOUNT_OUTCOME_UNKNOWN;
     if (naOpen || editAccountTarget || detailAccount || mutatingAction
       || record.intent.kind === "permission" && permissionDraft.code && a1IntentSlot(record.intent) !== a1IntentSlot({ kind: "permission", draft: permissionDraft })) {
       return "请先结束当前编辑。";
@@ -1615,6 +1615,61 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
       reloadPending();
     },
   });
+  // 资格和头像使用各自的原操作记录；在卡片直接重发时也和账号写入共用提交锁。
+  const retryRelated = async (name: string, replay: () => Promise<void>) => {
+    if (accountWriteInFlight.current) return;
+    accountWriteInFlight.current = true;
+    setMutatingAction(name);
+    try {
+      requireActor(null, false);
+      await replay();
+    } catch (error) {
+      toast(errorMessage(error));
+    } finally {
+      accountWriteInFlight.current = false;
+      setMutatingAction(null);
+    }
+  };
+  const retryQualification = async (record: QualificationPending) => {
+    if (!freshOverview.current || needsRecheck.current) throw new Error("A1_FRESH_OVERVIEW_REQUIRED");
+    if (freshOverview.current.stats.effectiveSupers < 2) throw new Error("ADMIN_GOVERNANCE_FROZEN");
+    await qualificationRecovery.replay(record, original =>
+      supportGroupClient.setSupportQualification(original.intent.targetId, original.intent.payload, original.commandKey));
+    requireActor(null, false);
+    await supportGroupClient.qualifications(record.intent.targetId);
+    requireActor(null, false);
+    qualificationRecovery.settleAcknowledged(record);
+    void refreshOverview(true);
+    toast("资格已更新，已重新加载账号资格。");
+  };
+  // 只剩查看权时不能打开带提交按钮的资格编辑器，仍可按原号查回执并核对资格版本。
+  const queryReadOnlyQualification = async (record: QualificationPending) => {
+    requireActor(null, false);
+    const result = await qualificationRecovery.query(record, async (original): Promise<{ conclusion: PendingRecoveryConclusion }> => {
+      const receipt = await supportGroupClient.command(original.commandKey).catch(error => {
+        if (error instanceof SupportClientError && (error.status === 404 || error.apiCode === 404)
+          && error.backendMessage === "SUPPORT_COMMAND_NOT_FOUND") return null;
+        throw error;
+      });
+      requireActor(null, false);
+      if (!receipt) return { conclusion: "not-found" };
+      const succeeded = receipt.status === "SUCCEEDED";
+      if (!succeeded && !["CONFIRMED_REJECTED", "CONFIRMED_NOT_EXECUTED"].includes(receipt.status)) return { conclusion: "unknown" };
+      const { targetId, payload } = original.intent;
+      const current = await supportGroupClient.qualifications(targetId);
+      requireActor(null, false);
+      const fact = current.qualifications.find(row => row.kind === payload.qualificationKind);
+      if (succeeded && (fact?.observationState !== "AVAILABLE" || fact.version === null || fact.version <= payload.expectedQualificationVersion)) return { conclusion: "unknown" };
+      return { conclusion: succeeded ? "succeeded" : "not-executed" };
+    });
+    if (!result) return;
+    if (!qualificationRecovery.settleFromQuery(record, result.conclusion)) {
+      toast(result.conclusion === "not-found" ? "没查到原操作，原记录继续保留。" : "原操作结果未知，请稍后再查询原操作。");
+      return;
+    }
+    void refreshOverview(true);
+    toast(result.conclusion === "succeeded" ? "原操作已成功，已读取当前账号资格。" : "查到原结果：没有执行，记录已解除。");
+  };
   // The durable record still backs the write lock while its first request is pending.
   const recoveryOperations = pendingOperations.filter(record => record.commandKey !== firstSendKey && record.request.kind !== "alias");
   const recoveryRows: A1RecoveryRow[] = recoveryOperations.map(record => {
@@ -1622,7 +1677,8 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
     const recoveryState = a1Recovery.state(record);
     const { expired, capability, busy } = recoveryState;
     const replayRejection = record.ticket?.status !== "pending" && recoveryState.replayRejection;
-    const retryBlock = retryReason(record, recoveryState);
+    const canRetry = canWriteOriginal(record) && !record.ticket && !record.received && !expired && !replayRejection && capability !== "readback";
+    const retryBlock = canRetry ? retryReason(record, recoveryState) : undefined;
     const name = request.kind === "proposal" ? PROPOSAL_NAME[intent.kind] ?? request.input.action.replace(/ \(A1\)$/, "")
       : intent.kind === "create" ? "新建账号" : intent.kind === "password" ? "重置密码" : intent.kind === "session" ? "让这台设备下线" : "登记新权限";
     return {
@@ -1638,15 +1694,15 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
         : intent.kind === "create" ? <>{intent.form.displayName} · <span data-mono>{intent.form.username}</span> · {roleName(record.snapshot.roles, intent.form.role)} · {intent.form.email || "未填邮箱"}</>
         : intent.kind === "permission" ? `${intent.draft.code} · ${intent.draft.name}` : <AdminIdentityInline identity={operatorIdentity(intent.account)} fallback={operatorDisplayLabel(intent.account)} />,
       submittedAt: record.createdAt,
-      note: replayRejection ? `后台已拒绝重试，请先核实原操作。${expired ? RETRY_EXPIRED_TEXT : ""}` : expired ? RETRY_EXPIRED_TEXT
+      note: replayRejection ? replayRejectedText(replayRejection, expired) : expired ? RETRY_EXPIRED_TEXT
         : record.ticket?.status === "pending" ? undefined : record.received ? "请查询原操作，核对当前业务记录。"
-          : retryBlock ?? (capability === "replay" ? "按原操作重试会重新发送一次。" : undefined),
+          : retryBlock ?? (canRetry && capability === "replay" ? "按原操作重试会原样重新发送一次，不会重复执行。" : undefined),
       tag: record.ticket?.status === "pending" ? approvalPendingTag()
         : expired ? expiredTag(RETRY_EXPIRED_TEXT)
         : unknownTag(request.kind === "proposal" ? "approval" : "direct", retryBlock ?? "提交时没收到确定结果，可能已经生效。"),
       actions: <>
         <Button size="sm" disabledReason={mutatingAction || busy ? "正在核对原操作，请稍候。" : undefined} onClick={() => void queryOriginal(record).catch(error => toast(errorMessage(error)))}>查询原操作</Button>
-        {!record.ticket && !record.received && !expired && !replayRejection && capability !== "readback" && <Button size="sm" disabledReason={mutatingAction ? "正在提交，请稍候" : retryBlock} onClick={() => restoreOperation(record)}>按原操作重试</Button>}
+        {canRetry && <Button size="sm" disabledReason={mutatingAction ? "正在提交，请稍候" : retryBlock} onClick={() => retryOriginal(record)}>按原操作重试</Button>}
         {replayRejection && <Button size="sm" disabled={!!busy} onClick={() => confirmLocalRelease(record, name, () => a1Recovery.releaseRejectedReplay(record))}>核实后解除</Button>}
       </>,
     };
@@ -1659,7 +1715,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
       change: intent.kind === "create" ? intent.form.username : "account" in intent ? <AdminIdentityInline identity={operatorIdentity(intent.account)} fallback={operatorDisplayLabel(intent.account)} /> : intent.draft.code,
       changeIdentity: "account" in intent ? intent.account.nameIdentity : undefined,
       submittedAt: record.createdAt, tag: <StatusTag tone="neutral">未执行</StatusTag>,
-      actions: <Button size="sm" disabledReason={recoveredDraftBlock(record)} onClick={() => openRecoveredDraft(record)}>重新确认</Button>,
+      actions: canWriteOriginal(record, true) && <Button size="sm" disabledReason={recoveredDraftBlock(record)} onClick={() => openRecoveredDraft(record)}>重新确认</Button>,
     });
   }
   const permissionVerifications = accountOperations.filter(record => record.actorId === currentAdminId && record.permissionVerificationPending && record.request.kind === "permission");
@@ -1669,25 +1725,29 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
     const busy = a1Recovery.state(record).busy;
     recoveryRows.push({
       key: record.commandKey, name: "登记新权限", change: `${permissionCode} · ${permissionName}`, submittedAt: record.createdAt,
-      note: authorities.includes("platform_a8_read") ? PERMISSION_VERIFICATION_UNAVAILABLE : PERMISSION_VERIFICATION_NOT_ALLOWED,
+      note: authorities.includes("platform_a8_read") ? PERMISSION_VERIFICATION_UNAVAILABLE : undefined,
       tag: <StatusTag tone="ok">已登记</StatusTag>,
-      actions: <Button size="sm" disabledReason={busy ? "正在核对原操作，请稍候。" : undefined}
+      actions: authorities.includes("platform_a8_read") && <Button size="sm" disabledReason={busy ? "正在核对原操作，请稍候。" : undefined}
         onClick={() => void queryOriginal(record).catch(error => toast(errorMessage(error)))}>查询原操作</Button>,
     });
   }
   for (const record of qualificationPending) {
     const intent = record.intent;
     const status = qualificationRecovery.state(record);
-    const open = () => setQualificationTarget({ id: intent.targetId, kind: intent.payload.qualificationKind });
+    const open = () => canManageQualifications
+      ? setQualificationTarget({ id: intent.targetId, kind: intent.payload.qualificationKind })
+      : void queryReadOnlyQualification(record).catch(error => toast(errorMessage(error)));
+    const retryBlock = !overviewReady ? errorMessage(new Error("A1_FRESH_OVERVIEW_REQUIRED"))
+      : governanceFrozen ? "有效的超级管理员不足 2 人，暂时不能改资格"
+        : pendingReplayReason(status, errorMessage(new Error("A1_COMMAND_STORAGE_UNAVAILABLE")));
     recoveryRows.push({ key: record.commandKey, name: record.label, nameIdentity: record.labelIdentity, change: ({ ENABLED: "已启用", DISABLED: "已停用", REMOVED: "已移除" } as Record<string, string>)[intent.payload.state] ?? intent.payload.state, submittedAt: record.createdAt,
-      note: status.expired ? RETRY_EXPIRED_TEXT : !overviewReady || governanceFrozen ? errorMessage(new Error("A1_FRESH_OVERVIEW_REQUIRED"))
-        : pendingReplayReason(status, errorMessage(new Error("A1_OPERATION_FORBIDDEN"))),
+      note: status.replayRejection ? replayRejectedText(status.replayRejection, status.expired) : status.expired ? RETRY_EXPIRED_TEXT : canManageQualifications ? retryBlock : undefined,
       tag: status.expired ? expiredTag(RETRY_EXPIRED_TEXT) : unknownTag("direct", "提交时没收到确定结果，资格可能已经改了。请查询原操作。"),
       actions: <>
-        <Button size="sm" disabled={!!status.busy} onClick={open}>查询原操作</Button>
-        {!status.expired && !status.replayRejection && <Button size="sm"
-          disabledReason={!overviewReady || governanceFrozen ? errorMessage(new Error("A1_FRESH_OVERVIEW_REQUIRED")) : pendingReplayReason(status, errorMessage(new Error("A1_OPERATION_FORBIDDEN")))}
-          onClick={open}>按原操作重试</Button>}
+        {canReadQualifications && <Button size="sm" disabled={!!status.busy} onClick={open}>查询原操作</Button>}
+        {canManageQualifications && !status.expired && !status.replayRejection && <Button size="sm"
+          disabledReason={mutatingAction ? "正在提交，请稍候" : retryBlock}
+          onClick={() => void retryRelated(record.label, () => retryQualification(record))}>按原操作重试</Button>}
         {status.replayRejection && <Button size="sm" disabled={!!status.busy}
           onClick={() => confirmLocalRelease(record, record.label, () => qualificationRecovery.releaseRejectedReplay(record))}>核实后解除</Button>}
       </>,
@@ -1704,15 +1764,19 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
     const target = draft.fingerprint.split(":")[2] ?? "new";
     const cancellation = a1AvatarCancellation(draft);
     const replay = cancellation ? a1AvatarCancellationRecovery.state(cancellation) : a1AvatarPreparationRecovery.state(draft);
-    const avatarRetryBlock = pendingReplayReason(replay, errorMessage(new Error("A1_OPERATION_FORBIDDEN")));
+    const avatarRetryBlock = canWriteAvatar ? pendingReplayReason(replay, errorMessage(new Error("A1_COMMAND_STORAGE_UNAVAILABLE"))) : undefined;
+    const disabledReason = mutatingAction ? "正在提交，请稍候" : avatarRetryBlock;
     const name = cancellation ? "取消账号头像" : "准备账号头像";
     recoveryRows.push({ key: cancellation?.commandKey ?? draft.commandKey, name, change: <>{draft.kind === "UPLOAD" ? draft.fileName ?? "上传的图片" : "随机默认头像"} · {target === "new" ? "新建账号" : <>账号编号 <span data-mono>{target}</span></>}</>,
       submittedAt: cancellation?.createdAt ?? draft.createdAt,
-      note: replay.expired ? RETRY_EXPIRED_TEXT : avatarRetryBlock,
+      note: replay.replayRejection ? replayRejectedText(replay.replayRejection, replay.expired) : replay.expired ? RETRY_EXPIRED_TEXT : avatarRetryBlock,
       tag: replay.expired ? expiredTag(RETRY_EXPIRED_TEXT)
-        : unknownTag("direct", cancellation
+        : unknownTag("direct", replay.replayRejection ? "后台已拒绝重试，请先核实原操作。" : cancellation
           ? avatarRetryBlock ?? "提交时没收到确定结果，取消可能已经生效。"
-          : "提交时没收到确定结果，头像可能已经准备好。24 小时内可以点「处理原头像」按原操作重试，上传的要选同一张图片。"),
+          : canWriteAvatar ? draft.kind === "UPLOAD"
+            ? "提交时没收到确定结果，头像可能已经准备好。24 小时内可以点「处理原头像」，选同一张图片按原操作重试，不会重复准备。"
+            : "提交时没收到确定结果，头像可能已经准备好。24 小时内可以按原操作重试，原样重新发送，不会重复准备。"
+          : "提交时没收到确定结果，可能已经生效。"),
       actions: <>
         <Button size="sm" disabled={!!replay.busy} onClick={() => void (async () => {
           requireActor(null, false);
@@ -1727,12 +1791,21 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
           if (!await refreshOverview(true)) throw new Error("A1_FRESH_OVERVIEW_REQUIRED");
           toast(errorMessage(new Error("A1_AVATAR_READBACK_ONLY")));
         })().catch(error => toast(errorMessage(error)))}>查询原操作</Button>
-        {!replay.expired && !replay.replayRejection && (cancellation
-          ? <Button size="sm" disabledReason={avatarRetryBlock} onClick={() => void (async () => {
+        {canWriteAvatar && !replay.expired && !replay.replayRejection && (cancellation
+          ? <Button size="sm" disabledReason={disabledReason} onClick={() => void retryRelated(name, async () => {
             await replayAvatarCancellation(cancellation);
             await readAfterAvatarCancellation();
-          })().catch(error => toast(errorMessage(error)))}>按原操作重试</Button>
-          : <Button size="sm" disabledReason={avatarRetryBlock} onClick={() => setAvatarRecovery(target)}>处理原头像</Button>)}
+          })}>按原操作重试</Button>
+          : <Button size="sm" disabledReason={disabledReason} onClick={() => {
+            if (draft.kind === "UPLOAD") { setAvatarRecovery(target); return; }
+            void retryRelated(name, async () => {
+              const asset = await a1AvatarPreparationRecovery.replay(draft, original =>
+                prepareDefaultAccountAvatar("admin", original.gender!, original.clientUploadId, original.commandKey));
+              requireActor(null, false);
+              rememberAvatarDraft({ ...draft, asset }, true);
+              toast(target === "new" ? "默认头像已准备好，还没用上：在「新建账号」里提交后才生效。" : "默认头像已准备好，还没保存到账号：在这个账号的「编辑资料」里提交后才生效。");
+            });
+          }}>{draft.kind === "UPLOAD" ? "处理原头像" : "按原操作重试"}</Button>)}
         {replay.replayRejection && <Button size="sm" disabled={!!replay.busy} onClick={() => confirmLocalRelease(cancellation ?? draft, name, () => cancellation
           ? a1AvatarCancellationRecovery.releaseRejectedReplay(cancellation) : a1AvatarPreparationRecovery.releaseRejectedReplay(draft))}>核实后解除</Button>}
       </>,
@@ -1746,7 +1819,8 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
   for (const record of aliasPendingRecords) {
     const expired = record.expiresAt <= Date.now();
     const name = record.expectedAlias ? "改花名" : "设置花名";
-    const retryBlock = mutatingAction ? "正在提交，请稍候" : retryReason(record);
+    const canRetry = canWriteOriginal(record) && !expired && !record.replayRejection && !record.received;
+    const retryBlock = !canRetry ? undefined : mutatingAction ? "正在提交，请稍候" : retryReason(record);
     recoveryRows.push({
       key: record.commandKey,
       name,
@@ -1761,21 +1835,21 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
       note: record.readbackFailed
         ? `原操作已成功：花名已改为 ${record.newAlias}，但最新列表没读到。点「刷新」更新，不要重发。`
         : record.replayRejection
-          ? `后台已拒绝重试，请先核实原操作。${expired ? RETRY_EXPIRED_TEXT : ""}`
+          ? replayRejectedText(record.replayRejection, expired)
           : expired
             ? RETRY_EXPIRED_TEXT
-            : retryBlock ?? "按原操作重试会重新发送一次。",
+            : canRetry ? retryBlock ?? "按原操作重试会原样重新发送一次，不会重复执行。" : undefined,
       tag: record.readbackFailed
         ? <StatusTag tone="ok">已生效</StatusTag>
         : expired
           ? expiredTag(RETRY_EXPIRED_TEXT)
-          : unknownTag("direct", retryBlock ?? "提交时没收到确定结果，可能已经生效。24 小时内可以按原操作重试，不会重复执行。"),
+          : unknownTag("direct", canRetry ? retryBlock : "提交时没收到确定结果，可能已经生效。"),
       actions: record.readbackFailed ? (
         <Button size="sm" onClick={() => void refreshOverview(true)}>刷新</Button>
       ) : (
         <>
-          {!expired && !record.replayRejection && (
-            <Button size="sm" disabledReason={retryBlock} onClick={() => openRenameAlias(record.account, record)}>按原操作重试</Button>
+          {canRetry && (
+            <Button size="sm" disabledReason={retryBlock} onClick={() => retryOriginal(record)}>按原操作重试</Button>
           )}
           {record.replayRejection && (
             <Button
@@ -1794,7 +1868,8 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
   const unknownCount = recoveryRows.length - pendingCount - availableDrafts.length - permissionVerifications.length - aliasReadbackCount;
   // 原操作未执行（留作草稿）、权限已登记（只差核对能不能看到）、改花名已生效待刷新都已有结论，和其他页的恢复条一样算「已有结论」。
   const recovery = <><A1RecoveryNotice title={recoveryTitle(unknownCount, pendingCount, availableDrafts.length + permissionVerifications.length + aliasReadbackCount)} rows={recoveryRows} />
-    {avatarRecovery !== null && <AvatarRecoveryModal target={avatarRecovery} onClose={() => setAvatarRecovery(null)} />}{qualificationTarget && <SupportQualificationEditor adminId={qualificationTarget.id} kind={qualificationTarget.kind} writeBlockedReason={!overviewReady ? errorMessage(new Error("A1_FRESH_OVERVIEW_REQUIRED")) : governanceFrozen ? "有效的超级管理员不足 2 人，暂时不能改资格" : undefined} onClose={() => setQualificationTarget(null)} onChanged={() => void refreshOverview(true)} />}</>;
+    {canWriteAvatar && avatarRecovery !== null && <AvatarRecoveryModal target={avatarRecovery} onClose={() => setAvatarRecovery(null)} />}
+    {canManageQualifications && qualificationTarget && <SupportQualificationEditor adminId={qualificationTarget.id} kind={qualificationTarget.kind} writeBlockedReason={busyReason ?? (governanceFrozen ? "有效的超级管理员不足 2 人，暂时不能改资格" : undefined)} onClose={() => setQualificationTarget(null)} onChanged={() => void refreshOverview(true)} />}</>;
 
   if (loading && !overview) {
     return <div className="a1-page">{header}{recovery}<BlockState state="loading" title="正在加载运营账号与权限" /></div>;
@@ -1912,7 +1987,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
 
       <Panel title="运营账号" flush
         sub={`${operators.length} 个 · 已启用 ${stats ? stats.activeAccounts : enabledOps.length} · 已停用 ${stats ? stats.disabledAccounts : disabledOps.length} · 时间为${zoneNote()}`}
-        actions={<Link className="rd-link" href="/platform/roles">角色管理</Link>}
+        actions={reach("/platform/roles", "platform_a6_read") && <Link className="rd-link" href="/platform/roles">角色管理</Link>}
         explain="角色能做什么在「角色管理」设置；这里只给账号分配角色。点一行看详情和全部操作。">
         <div className="a1-list-tools">
           <StatusDistributionBar label="账号按安全状态" selectedKey={filter === "all" || filter === "super" ? null : filter} segments={[
@@ -1940,7 +2015,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
             </span>
           )}
         </div>
-        {permissionDiffError && (
+        {canReadRoles && permissionDiffError && (
           <div className="a1-inset"><Notice tone="warn" title="角色权限没有读到，暂时不能改角色" action={<Button size="sm" onClick={() => void refreshOverview(true)}>重试</Button>}>{permissionDiffError.replace(/。$/, "")}。其他账号操作不受影响。</Notice></div>
         )}
         <Table label="运营账号" className="a1-accounts">
@@ -1949,6 +2024,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
             {pageRows.map((op) => {
               const self = currentAdminId !== null && operatorAccountId(op.id) === currentAdminId;
               const identity = operatorIdentity(op);
+              const items = menuItems(op);
               return (
                 <Tr key={op.id} selected={activeDetailAccount?.id === op.id} onOpen={() => setDetailAccount(op)} aria-label={`查看账号详情 ${adminIdentityFullText(identity, operatorDisplayName(op))}`}>
                   <Td sticky="start">
@@ -1961,12 +2037,12 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
                       />
                     </span>
                   </Td>
-                  <Td><Cell main={roleName(restoring.current?.snapshot.roles ?? roles, op.role)} sub={permissionDiffReady ? permSummary(codesOf(op.role)) : undefined} /></Td>
+                  <Td><Cell main={roleName(roles, op.role)} sub={permissionDiffReady ? permSummary(codesOf(op.role)) : undefined} /></Td>
                   <Td>{op.tfa ? <StatusTag tone="ok" icon={ShieldCheck}>已绑定</StatusTag> : <StatusTag tone="warn" icon={LockKeyhole}>未绑定</StatusTag>}</Td>
                   <Td><Cell main={<span className="a1-status">{op.status === "enabled" ? "已启用" : <StatusTag tone="done">已停用</StatusTag>}{pendingTag(op)}</span>} sub={op.credentialDeliveryStatus === "PASSWORD_CHANGE_REQUIRED" ? credentialStatusText(op.credentialDeliveryStatus) : undefined} /></Td>
                   <Td align="right"><Cell num main={<AccountListTime value={op.lastLogin} />} /></Td>
                   <Td align="right"><span className="a1-sessions-count" data-empty={op.sessions > 0 ? undefined : ""}>{op.sessions > 0 ? `${op.sessions.toLocaleString("en-US")} 台` : "无"}</span></Td>
-                  <Td sticky="end" data-fit=""><MoreMenu label={`账号操作 ${adminIdentityFullText(identity, operatorDisplayLabel(op))}`} items={menuItems(op)} /></Td>
+                  <Td sticky="end" data-fit="">{items.length > 0 ? <MoreMenu label={`账号操作 ${adminIdentityFullText(identity, operatorDisplayLabel(op))}`} items={items} /> : <Button size="sm" variant="ghost" onClick={() => setDetailAccount(op)}>查看详情</Button>}</Td>
                 </Tr>
               );
             })}
@@ -1998,7 +2074,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
         <p className="a1-help">账号疑似被盗：先在详情里「让此设备下线」，再「重置密码」；要彻底收回，停用账号。<Explain label="锁定规则原文" content={`锁定规则原文：${operatorCopyText(lockBaseline)}`} /></p>
       </Fold>
 
-      <Fold title="登记新权限" summary="登记后不会自动分给任何角色"
+      {canRegisterPermission && <Fold title="登记新权限" summary="登记后不会自动分给任何角色"
         explain="登记只是把新操作写进权限清单，不等于任何人有了这个权限；要在「角色管理」里分配给角色才生效。">
         <div className="a1-register" data-capability="a1-permission-registration">
           <div className="rd-form-grid" data-cols="3" data-dense="">
@@ -2020,12 +2096,12 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
             </div>
           </div>
           <div className="rd-toolbar" data-end="">
-            <Button variant="primary" disabledReason={!overviewReady ? errorMessage(new Error("A1_FRESH_OVERVIEW_REQUIRED")) : pendingFor({ kind: "permission", draft: permissionDraft }) ? errorMessage(new Error("A1_ORIGINAL_OPERATION_PENDING")) : governanceFrozen ? "有效的超级管理员不足 2 人，暂时不能登记" : !canRegisterPermission ? "你没有登记权限的权限" : mutatingAction ? "正在提交，请稍候" : !permissionDraft.code.trim() || !permissionDraft.name.trim() || !permissionDraft.path.trim() ? "先填权限编码、名称和资源路径" : undefined} onClick={() => submitPermissionRegistration()}>登记权限</Button>
+            <Button variant="primary" disabledReason={!overviewReady ? errorMessage(new Error("A1_FRESH_OVERVIEW_REQUIRED")) : pendingFor({ kind: "permission", draft: permissionDraft }) ? errorMessage(new Error("A1_ORIGINAL_OPERATION_PENDING")) : governanceFrozen ? "有效的超级管理员不足 2 人，暂时不能登记" : mutatingAction ? "正在提交，请稍候" : !permissionDraft.code.trim() || !permissionDraft.name.trim() || !permissionDraft.path.trim() ? "先填权限编码、名称和资源路径" : undefined} onClick={() => submitPermissionRegistration()}>登记权限</Button>
           </div>
         </div>
-      </Fold>
+      </Fold>}
 
-      {naOpen && (
+      {canOpenCreate && naOpen && (
         <NewAccountDrawer
           key={recoveredForm?.kind === "create" ? recoveredForm.commandKey : "new"}
           roles={roles}
@@ -2045,11 +2121,11 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
         <AccountDetailDrawer
           account={activeDetailAccount}
           roles={roles}
+          canReadRoles={canReadRoles}
           roleCodes={roleCodesOf(activeDetailAccount)}
           materialPermissionCodes={permissionDiffReady ? permissionCodesByRole[activeDetailAccount.role] ?? [] : null}
           isSelf={currentAdminId !== null && operatorAccountId(activeDetailAccount.id) === currentAdminId}
           sessionRevokeBlockReason={busyReason ?? accountLockReason(activeDetailAccount) ?? forceLogoutBlockReason(activeDetailAccount)}
-          editBlockReason={profileEditBlockReason ?? accountLockReason(activeDetailAccount)}
           actions={detailActions(activeDetailAccount)}
           busy={Boolean(mutatingAction)}
           nav={detailIndex >= 0 ? {
@@ -2058,15 +2134,12 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
             onNext: () => setDetailAccount(pageRows[detailIndex + 1] ?? activeDetailAccount),
           } : undefined}
           onClose={() => setDetailAccount(null)}
-          onEdit={() => {
-            setEditAccountTarget(activeDetailAccount);
-            setDetailAccount(null);
-          }}
-          onRevokeSession={(sessionId) => revokeOneSession(activeDetailAccount, sessionId)}
+          onRevokeSession={canRevokeSession ? (sessionId) => revokeOneSession(activeDetailAccount, sessionId) : undefined}
         />
       )}
-      {editAccountTarget && (
+      {canEditAccount && editAccountTarget && (
         <EditAccountDrawer
+          canWriteAvatar={canWriteAvatar}
           key={recoveredForm?.kind === "profile" && recoveredForm.account.id === editAccountTarget.id ? recoveredForm.commandKey : editAccountTarget.id}
           account={editAccountTarget}
           initialForm={recoveredForm?.kind === "profile" && recoveredForm.account.id === editAccountTarget.id ? recoveredForm.form : undefined}

@@ -248,22 +248,22 @@ function ActionList({ actions }: { actions: A1AccountAction[] }) {
 
 /* ---------- 账号详情抽屉 ---------- */
 
-export function AccountDetailDrawer({ account, roles, roleCodes, materialPermissionCodes, isSelf, sessionRevokeBlockReason, editBlockReason, actions, busy, nav, onClose, onEdit, onRevokeSession }: {
+export function AccountDetailDrawer({ account, roles, canReadRoles, roleCodes, materialPermissionCodes, isSelf, sessionRevokeBlockReason, actions, busy, nav, onClose, onRevokeSession }: {
   account: A1Operator;
   roles: A1RoleDefinition[];
+  canReadRoles: boolean;
   /** 这个角色的实际权限码；null 是没读到。 */
   roleCodes: string[] | null;
   materialPermissionCodes: string[] | null;
   isSelf: boolean;
   sessionRevokeBlockReason: string | null;
-  editBlockReason: string | null;
   actions: A1AccountAction[];
   busy: boolean;
   nav?: { onPrev: () => void; onNext: () => void; hasPrev: boolean; hasNext: boolean };
   onClose: () => void;
-  onEdit: () => void;
-  onRevokeSession: (sessionId: string) => void;
+  onRevokeSession?: (sessionId: string) => void;
 }) {
+  const edit = actions.find(action => action.key === "edit");
   const sessions = account.sessionDetails ?? [];
   const [allSessions, setAllSessions] = useState(false);
   useEffect(() => setAllSessions(false), [account.id]);
@@ -284,7 +284,7 @@ export function AccountDetailDrawer({ account, roles, roleCodes, materialPermiss
   return (
     <Drawer open wide onClose={onClose} title={adminIdentityToastText(identity, operatorDisplayName(account))} icon={UserRound} tone="role-3" busy={busy} nav={nav}
       sub={<span className="a1-drawer-sub">{!sameAccountTitle && <span data-mono>{account.username || "登录名读不到"}</span>}<span>账号编号 <span data-mono>{account.id}</span></span>{isSelf && <StatusTag tone="neutral">你自己</StatusTag>}</span>}
-      footer={<Decision others={<Button onClick={onClose}>关闭</Button>} primary={<Button variant="primary" icon={<PencilLine size={14} />} disabledReason={editBlockReason ?? undefined} onClick={onEdit}>编辑账号</Button>} />}>
+      footer={<Decision others={<Button onClick={onClose}>关闭</Button>} primary={edit && <Button variant="primary" icon={<PencilLine size={14} />} disabledReason={edit.disabledReason ?? undefined} onClick={edit.onSelect}>编辑账号</Button>} />}>
       <div className="a1-page a1-sheet">
       <div className="a1-detail-head">
         <SupportAvatar name={operatorDisplayName(account)} path={account.avatarAssetId ? `/api/admin/platform/accounts/${account.id}/avatar` : undefined} version={account.avatarVersion ?? undefined} size={56} />
@@ -298,7 +298,7 @@ export function AccountDetailDrawer({ account, roles, roleCodes, materialPermiss
         ]} />
       </div>
 
-      <section className="a1-detail-block" aria-labelledby="a1-detail-perms">
+      {canReadRoles && <section className="a1-detail-block" aria-labelledby="a1-detail-perms">
         <h3 id="a1-detail-perms" className="a1-detail-title">这个角色能做什么<Explain label="角色权限的说明" content="按「角色管理」里这个角色现在实际授权的权限显示，按模块分组；问号里是权限码。客服资格、主管资格不在角色里，另外管理。" /><span className="a1-detail-sub">{roleName(roles, account.role)} · {permSummary(account.role === "unassigned" || !account.role ? [] : roleCodes)}</span></h3>
         {roleCodes === null && account.role && account.role !== "unassigned"
           ? <Notice tone="warn">角色权限没有读到，这部分没有显示。刷新后再看；改角色也要等权限读到。</Notice>
@@ -310,7 +310,7 @@ export function AccountDetailDrawer({ account, roles, roleCodes, materialPermiss
             return <div key={permission.code}><dd className="a1-amb-name">{permission.label}</dd><dd className="a1-amb-state">{state === "已授权" ? <StatusTag tone="ok">已授权</StatusTag> : state}</dd></div>;
           })}
         </dl>
-      </section>
+      </section>}
 
       <section className="a1-detail-block" aria-labelledby="a1-detail-sessions">
         <h3 id="a1-detail-sessions" className="a1-detail-title">登录设备<span className="a1-detail-sub">{sessions.length} 台在线 · {zoneNote()}</span></h3>
@@ -323,7 +323,7 @@ export function AccountDetailDrawer({ account, roles, roleCodes, materialPermiss
                   <span className="a1-session-device">{session.device || "未知设备"}<span data-mono>{session.ipAddress || "IP 读不到"}</span></span>
                   <span className="a1-session-time">登录 <AccountListTime value={session.issuedAt} /> · 最近活动 <AccountListTime value={session.lastSeenAt} /></span>
                 </span>
-                <Button size="sm" variant="danger-outline" disabledReason={sessionRevokeBlockReason ?? undefined} onClick={() => onRevokeSession(session.sessionId)} aria-label={`让 ${session.device || "未知设备"} 下线`}>让此设备下线</Button>
+                {onRevokeSession && <Button size="sm" variant="danger-outline" disabledReason={sessionRevokeBlockReason ?? undefined} onClick={() => onRevokeSession(session.sessionId)} aria-label={`让 ${session.device || "未知设备"} 下线`}>让此设备下线</Button>}
               </li>
             ))}
           </ul>
@@ -331,13 +331,13 @@ export function AccountDetailDrawer({ account, roles, roleCodes, materialPermiss
         {sessions.length > 3 && <div><Button size="sm" variant="ghost" onClick={() => setAllSessions((open) => !open)}>{allSessions ? "只看最近 3 台" : `显示全部 ${sessions.length} 台`}</Button></div>}
       </section>
 
-      <section className="a1-detail-block" aria-labelledby="a1-detail-actions">
+      {actions.length > 0 && <section className="a1-detail-block" aria-labelledby="a1-detail-actions">
         <h3 id="a1-detail-actions" className="a1-detail-title">账号操作<Explain label="账号操作的说明" rows={[
           { k: "提交审批", v: "由另一位超级管理员在「操作记录与审批」批准后执行，批准前账号不变" },
           { k: "直接生效", v: "确认后马上执行" },
         ]} /></h3>
         <ActionList actions={actions} />
-      </section>
+      </section>}
 
       <Fold inset title="角色变更记录" summary={entries.length ? `${entries.length} 次变更` : onlyCurrent ? `当前：${roleName(roles, current?.toRole ?? account.role)}` : "无"}
         explain="最多列 20 条能读到的角色变更。只有当前角色时，可能从没变过，也可能更早的记录没读到。">
@@ -507,8 +507,9 @@ export function NewAccountDrawer({ roles, codesByRole, recoveryMode, disabled, a
   );
 }
 
-export function EditAccountDrawer({ account, disabled, initialForm, onClose, onSubmit }: {
+export function EditAccountDrawer({ account, canWriteAvatar, disabled, initialForm, onClose, onSubmit }: {
   account: A1Operator;
+  canWriteAvatar: boolean;
   disabled?: boolean;
   initialForm?: EditAccountForm;
   onClose: () => void;
@@ -573,7 +574,7 @@ export function EditAccountDrawer({ account, disabled, initialForm, onClose, onS
         <Field label="头像分类" explain="修改分类不换图；提交新头像后才会更换。">
           {(control) => <Select {...control} aria-label="头像分类" value={avatarGenderValue} disabled={disabled || avatarBlocking} onChange={(value) => setAvatarGenderValue(value as AvatarGender)} options={AVATAR_GENDER_OPTIONS} />}
         </Field>
-        <div className="a1-avatar-slot"><AccountAvatarPicker account={account} name={displayName} gender={avatarGenderValue} allowDefault={account.role === "support"} disabled={disabled} onChange={setAvatarAssetId} onBlocking={setAvatarBlocking} /></div>
+        {canWriteAvatar && <div className="a1-avatar-slot"><AccountAvatarPicker account={account} name={displayName} gender={avatarGenderValue} allowDefault={account.role === "support"} disabled={disabled} onChange={setAvatarAssetId} onBlocking={setAvatarBlocking} /></div>}
         {avatarBlocking && <Notice tone="warn">新头像尚未上传成功；上传或取消新头像后可提交。</Notice>}
       </fieldset>
     </Drawer>
