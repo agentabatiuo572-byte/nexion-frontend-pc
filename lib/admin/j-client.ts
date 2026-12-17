@@ -1,5 +1,6 @@
 import { parseAdminIdentity, type AdminIdentity } from "./admin-identity";
-import { GIFT_CODE_GATE, hasCompleteGateKeys, type J1GateKey } from "./j1-gates";
+import { GIFT_CODE_GATE, hasCompleteGateKeys, UNAVAILABLE_GATES, type J1GateKey } from "./j1-gates";
+export { UNAVAILABLE_GATES } from "./j1-gates";
 import { isDeterministicRejection, isIdempotencyOutcomeOpen, outcomeStaysUnknown } from "@/lib/admin/outcome-classification";
 import { formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
 import { currentAdminOperator } from "@/lib/admin/current-operator";
@@ -760,11 +761,6 @@ function requiredText(value: unknown, field: string) {
   if (!normalized) throw new Error(`J_DOMAIN_FIELD_REQUIRED:${field}`);
   return normalized;
 }
-
-/** 暂不可用的业务开关。代码都留着，以后恢复这项，删掉对应这一行就行。 */
-export const UNAVAILABLE_GATES: Record<string, { note: string; detail: string }> = {
-  staking: { note: "App 已下线质押功能", detail: "App 已下线质押功能，这一项暂不可用。" },
-};
 
 /** 业务开关的显示顺序（产品 2026-11-07）：提现、试用、兑换、创世节点、礼品码、质押；暂不可用的永远排最后。紧急停用开关和今日概览都按它排。 */
 const GATE_DISPLAY_ORDER: readonly string[] = ["withdraw", "trial", "exchange", "genesis", GIFT_CODE_GATE.key, "staking"];

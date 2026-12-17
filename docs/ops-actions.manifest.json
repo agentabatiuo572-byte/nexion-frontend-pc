@@ -104,35 +104,40 @@
       {"type": "pc-runtime", "file": "lib/nav/console-nav.ts", "positivePatterns": ["\\{ id: \"A1\", [^\\n]+?path: \"/platform/rbac\""]},
       {"type": "pc-runtime", "file": "app/_console/[domain]/[module]/page.tsx", "positivePatterns": ["if \\(PORTED_DOMAINS\\.has\\(match\\.domain\\.code\\) \\|\\| PORTED_MODULES\\.has\\(match\\.l2\\.id\\)\\) \\{\\s*return \\(\\s*<DomainViewSwitch", "l2Id: match\\.l2\\.id"]},
       {"type": "pc-runtime", "file": "app/components/domain-views/ported.ts", "positivePatterns": ["^export const PORTED_MODULES = new Set<string>\\(\\[.*\"A1\""]},
-      {"type": "pc-runtime", "file": "app/components/domain-views/registry.tsx", "positivePatterns": ["import\\(\"\\./a-view\"\\)\\.then\\(m => m\\.ADomainView\\)", "VIEWS\\[code\\]", "A: ADomainView,", "<View meta=\\{meta\\} />"]},
+      {"type": "pc-runtime", "file": "app/components/domain-views/page-modules.ts", "positivePatterns": ["A: part\\(\\(\\) => import\\(\"\\./a-view\"\\)\\.then\\(m => m\\.ADomainView\\)\\),"]},
+      {"type": "pc-runtime", "file": "app/components/domain-views/registry.tsx", "positivePatterns": ["const View = domains\\[code\\]", "<View meta=\\{meta\\} />"]},
       {"type": "pc-runtime", "file": "app/components/domain-views/a-view.tsx", "positivePatterns": ["\\btab === \"A1\"\\)?\\s*(?:&&|(?:\\{\\s*)?return(?:\\s*\\(\\s*<RdPage[^>]*>\\s*)?)\\s*<A1Accounts\\b"]}
     ],
     "A4": [
       {"type": "pc-runtime", "file": "lib/nav/console-nav.ts", "positivePatterns": ["\\{ id: \"A4\", [^\\n]+?path: \"/platform/events\""]},
       {"type": "pc-runtime", "file": "app/_console/[domain]/[module]/page.tsx", "positivePatterns": ["if \\(PORTED_DOMAINS\\.has\\(match\\.domain\\.code\\) \\|\\| PORTED_MODULES\\.has\\(match\\.l2\\.id\\)\\) \\{\\s*return \\(\\s*<DomainViewSwitch", "l2Id: match\\.l2\\.id"]},
       {"type": "pc-runtime", "file": "app/components/domain-views/ported.ts", "positivePatterns": ["^export const PORTED_MODULES = new Set<string>\\(\\[.*\"A4\""]},
-      {"type": "pc-runtime", "file": "app/components/domain-views/registry.tsx", "positivePatterns": ["import\\(\"\\./a-view\"\\)\\.then\\(m => m\\.ADomainView\\)", "VIEWS\\[code\\]", "A: ADomainView,", "<View meta=\\{meta\\} />"]},
+      {"type": "pc-runtime", "file": "app/components/domain-views/page-modules.ts", "positivePatterns": ["A: part\\(\\(\\) => import\\(\"\\./a-view\"\\)\\.then\\(m => m\\.ADomainView\\)\\),"]},
+      {"type": "pc-runtime", "file": "app/components/domain-views/registry.tsx", "positivePatterns": ["const View = domains\\[code\\]", "<View meta=\\{meta\\} />"]},
       {"type": "pc-runtime", "file": "app/components/domain-views/a-view.tsx", "positivePatterns": ["\\btab === \"A4\"\\)?\\s*(?:&&|(?:\\{\\s*)?return(?:\\s*\\(\\s*<RdPage[^>]*>\\s*)?)\\s*<A4Events\\b"]}
     ],
     "C3": [
       {"type": "pc-runtime", "file": "lib/nav/console-nav.ts", "positivePatterns": ["\\{ id: \"C3\", [^\\n]+?path: \"/users/assets\""]},
       {"type": "pc-runtime", "file": "app/_console/[domain]/[module]/page.tsx", "positivePatterns": ["if \\(PORTED_DOMAINS\\.has\\(match\\.domain\\.code\\) \\|\\| PORTED_MODULES\\.has\\(match\\.l2\\.id\\)\\) \\{\\s*return \\(\\s*<DomainViewSwitch", "l2Id: match\\.l2\\.id"]},
       {"type": "pc-runtime", "file": "app/components/domain-views/ported.ts", "positivePatterns": ["^export const PORTED_DOMAINS = new Set<string>\\(\\[\\s*[^\\]]*\"C\""]},
-      {"type": "pc-runtime", "file": "app/components/domain-views/registry.tsx", "positivePatterns": ["import\\(\"\\./c-view\"\\)\\.then\\(m => m\\.CDomainView\\)", "VIEWS\\[code\\]", "C: CDomainView,", "<View meta=\\{meta\\} />"]},
+      {"type": "pc-runtime", "file": "app/components/domain-views/page-modules.ts", "positivePatterns": ["C: part\\(\\(\\) => import\\(\"\\./c-view\"\\)\\.then\\(m => m\\.CDomainView\\)\\),"]},
+      {"type": "pc-runtime", "file": "app/components/domain-views/registry.tsx", "positivePatterns": ["const View = domains\\[code\\]", "<View meta=\\{meta\\} />"]},
       {"type": "pc-runtime", "file": "app/components/domain-views/c-view.tsx", "positivePatterns": ["\\btab === \"C3\"\\)?\\s*(?:&&|(?:\\{\\s*)?return(?:\\s*\\(\\s*<RdPage[^>]*>\\s*)?)\\s*<C3Adjust\\b"]}
     ],
     "C5": [
       {"type": "pc-runtime", "file": "lib/nav/console-nav.ts", "positivePatterns": ["\\{ id: \"C5\", [^\\n]+?path: \"/users/security\""]},
       {"type": "pc-runtime", "file": "app/_console/[domain]/[module]/page.tsx", "positivePatterns": ["if \\(PORTED_DOMAINS\\.has\\(match\\.domain\\.code\\) \\|\\| PORTED_MODULES\\.has\\(match\\.l2\\.id\\)\\) \\{\\s*return \\(\\s*<DomainViewSwitch", "l2Id: match\\.l2\\.id"]},
       {"type": "pc-runtime", "file": "app/components/domain-views/ported.ts", "positivePatterns": ["^export const PORTED_DOMAINS = new Set<string>\\(\\[\\s*[^\\]]*\"C\""]},
-      {"type": "pc-runtime", "file": "app/components/domain-views/registry.tsx", "positivePatterns": ["import\\(\"\\./c-view\"\\)\\.then\\(m => m\\.CDomainView\\)", "VIEWS\\[code\\]", "C: CDomainView,", "<View meta=\\{meta\\} />"]},
+      {"type": "pc-runtime", "file": "app/components/domain-views/page-modules.ts", "positivePatterns": ["C: part\\(\\(\\) => import\\(\"\\./c-view\"\\)\\.then\\(m => m\\.CDomainView\\)\\),"]},
+      {"type": "pc-runtime", "file": "app/components/domain-views/registry.tsx", "positivePatterns": ["const View = domains\\[code\\]", "<View meta=\\{meta\\} />"]},
       {"type": "pc-runtime", "file": "app/components/domain-views/c-view.tsx", "positivePatterns": ["\\btab === \"C5\"\\)?\\s*(?:&&|(?:\\{\\s*)?return(?:\\s*\\(\\s*<RdPage[^>]*>\\s*)?)\\s*<C5Security\\b"]}
     ],
     "C6": [
       {"type": "pc-runtime", "file": "lib/nav/console-nav.ts", "positivePatterns": ["\\{ id: \"C6\", [^\\n]+?path: \"/users/reg-risk\""]},
       {"type": "pc-runtime", "file": "app/_console/[domain]/[module]/page.tsx", "positivePatterns": ["if \\(PORTED_DOMAINS\\.has\\(match\\.domain\\.code\\) \\|\\| PORTED_MODULES\\.has\\(match\\.l2\\.id\\)\\) \\{\\s*return \\(\\s*<DomainViewSwitch", "l2Id: match\\.l2\\.id"]},
       {"type": "pc-runtime", "file": "app/components/domain-views/ported.ts", "positivePatterns": ["^export const PORTED_DOMAINS = new Set<string>\\(\\[\\s*[^\\]]*\"C\""]},
-      {"type": "pc-runtime", "file": "app/components/domain-views/registry.tsx", "positivePatterns": ["import\\(\"\\./c-view\"\\)\\.then\\(m => m\\.CDomainView\\)", "VIEWS\\[code\\]", "C: CDomainView,", "<View meta=\\{meta\\} />"]},
+      {"type": "pc-runtime", "file": "app/components/domain-views/page-modules.ts", "positivePatterns": ["C: part\\(\\(\\) => import\\(\"\\./c-view\"\\)\\.then\\(m => m\\.CDomainView\\)\\),"]},
+      {"type": "pc-runtime", "file": "app/components/domain-views/registry.tsx", "positivePatterns": ["const View = domains\\[code\\]", "<View meta=\\{meta\\} />"]},
       {"type": "pc-runtime", "file": "app/components/domain-views/c-view.tsx", "positivePatterns": ["\\btab === \"C6\"\\)?\\s*(?:&&|(?:\\{\\s*)?return(?:\\s*\\(\\s*<RdPage[^>]*>\\s*)?)\\s*<C6Regrisk\\b"]}
     ],
     "C7": [
@@ -144,154 +149,176 @@
       {"type": "pc-runtime", "file": "lib/nav/console-nav.ts", "positivePatterns": ["\\{ id: \"D1\", [^\\n]+?path: \"/finance/recon\""]},
       {"type": "pc-runtime", "file": "app/_console/[domain]/[module]/page.tsx", "positivePatterns": ["if \\(PORTED_DOMAINS\\.has\\(match\\.domain\\.code\\) \\|\\| PORTED_MODULES\\.has\\(match\\.l2\\.id\\)\\) \\{\\s*return \\(\\s*<DomainViewSwitch", "l2Id: match\\.l2\\.id"]},
       {"type": "pc-runtime", "file": "app/components/domain-views/ported.ts", "positivePatterns": ["^export const PORTED_DOMAINS = new Set<string>\\(\\[\\s*[^\\]]*\"D\""]},
-      {"type": "pc-runtime", "file": "app/components/domain-views/registry.tsx", "positivePatterns": ["import\\(\"\\./d-view\"\\)\\.then\\(m => m\\.DDomainView\\)", "VIEWS\\[code\\]", "D: DDomainView,", "<View meta=\\{meta\\} />"]},
+      {"type": "pc-runtime", "file": "app/components/domain-views/page-modules.ts", "positivePatterns": ["D: part\\(\\(\\) => import\\(\"\\./d-view\"\\)\\.then\\(m => m\\.DDomainView\\)\\),"]},
+      {"type": "pc-runtime", "file": "app/components/domain-views/registry.tsx", "positivePatterns": ["const View = domains\\[code\\]", "<View meta=\\{meta\\} />"]},
       {"type": "pc-runtime", "file": "app/components/domain-views/d-view.tsx", "positivePatterns": ["\\btab === \"D1\"\\)?\\s*(?:&&|(?:\\{\\s*)?return(?:\\s*\\(\\s*<RdPage[^>]*>\\s*)?)\\s*<D1Recon\\b"]}
     ],
     "E2": [
       {"type": "pc-runtime", "file": "lib/nav/console-nav.ts", "positivePatterns": ["\\{ id: \"E2\", [^\\n]+?path: \"/devices/tasks\""]},
       {"type": "pc-runtime", "file": "app/_console/[domain]/[module]/page.tsx", "positivePatterns": ["if \\(PORTED_DOMAINS\\.has\\(match\\.domain\\.code\\) \\|\\| PORTED_MODULES\\.has\\(match\\.l2\\.id\\)\\) \\{\\s*return \\(\\s*<DomainViewSwitch", "l2Id: match\\.l2\\.id"]},
       {"type": "pc-runtime", "file": "app/components/domain-views/ported.ts", "positivePatterns": ["^export const PORTED_DOMAINS = new Set<string>\\(\\[\\s*[^\\]]*\"E\""]},
-      {"type": "pc-runtime", "file": "app/components/domain-views/registry.tsx", "positivePatterns": ["import\\(\"\\./e-view\"\\)\\.then\\(m => m\\.EDomainView\\)", "VIEWS\\[code\\]", "E: EDomainView,", "<View meta=\\{meta\\} />"]},
+      {"type": "pc-runtime", "file": "app/components/domain-views/page-modules.ts", "positivePatterns": ["E: part\\(\\(\\) => import\\(\"\\./e-view\"\\)\\.then\\(m => m\\.EDomainView\\)\\),"]},
+      {"type": "pc-runtime", "file": "app/components/domain-views/registry.tsx", "positivePatterns": ["const View = domains\\[code\\]", "<View meta=\\{meta\\} />"]},
       {"type": "pc-runtime", "file": "app/components/domain-views/e-view.tsx", "positivePatterns": ["\\btab === \"E2\"\\)?\\s*(?:&&|(?:\\{\\s*)?return(?:\\s*\\(\\s*<RdPage[^>]*>\\s*)?)\\s*<E2Tasks\\b"]}
     ],
     "E5": [
       {"type": "pc-runtime", "file": "lib/nav/console-nav.ts", "positivePatterns": ["\\{ id: \"E5\", [^\\n]+?path: \"/devices/ops\""]},
       {"type": "pc-runtime", "file": "app/_console/[domain]/[module]/page.tsx", "positivePatterns": ["if \\(PORTED_DOMAINS\\.has\\(match\\.domain\\.code\\) \\|\\| PORTED_MODULES\\.has\\(match\\.l2\\.id\\)\\) \\{\\s*return \\(\\s*<DomainViewSwitch", "l2Id: match\\.l2\\.id"]},
       {"type": "pc-runtime", "file": "app/components/domain-views/ported.ts", "positivePatterns": ["^export const PORTED_DOMAINS = new Set<string>\\(\\[\\s*[^\\]]*\"E\""]},
-      {"type": "pc-runtime", "file": "app/components/domain-views/registry.tsx", "positivePatterns": ["import\\(\"\\./e-view\"\\)\\.then\\(m => m\\.EDomainView\\)", "VIEWS\\[code\\]", "E: EDomainView,", "<View meta=\\{meta\\} />"]},
+      {"type": "pc-runtime", "file": "app/components/domain-views/page-modules.ts", "positivePatterns": ["E: part\\(\\(\\) => import\\(\"\\./e-view\"\\)\\.then\\(m => m\\.EDomainView\\)\\),"]},
+      {"type": "pc-runtime", "file": "app/components/domain-views/registry.tsx", "positivePatterns": ["const View = domains\\[code\\]", "<View meta=\\{meta\\} />"]},
       {"type": "pc-runtime", "file": "app/components/domain-views/e-view.tsx", "positivePatterns": ["\\btab === \"E5\"\\)?\\s*(?:&&|(?:\\{\\s*)?return(?:\\s*\\(\\s*<RdPage[^>]*>\\s*)?)\\s*<E5Ops\\b"]}
     ],
     "E6": [
       {"type": "pc-runtime", "file": "lib/nav/console-nav.ts", "positivePatterns": ["\\{ id: \"E6\", [^\\n]+?path: \"/devices/compute-config\""]},
       {"type": "pc-runtime", "file": "app/_console/[domain]/[module]/page.tsx", "positivePatterns": ["if \\(PORTED_DOMAINS\\.has\\(match\\.domain\\.code\\) \\|\\| PORTED_MODULES\\.has\\(match\\.l2\\.id\\)\\) \\{\\s*return \\(\\s*<DomainViewSwitch", "l2Id: match\\.l2\\.id"]},
       {"type": "pc-runtime", "file": "app/components/domain-views/ported.ts", "positivePatterns": ["^export const PORTED_DOMAINS = new Set<string>\\(\\[\\s*[^\\]]*\"E\""]},
-      {"type": "pc-runtime", "file": "app/components/domain-views/registry.tsx", "positivePatterns": ["import\\(\"\\./e-view\"\\)\\.then\\(m => m\\.EDomainView\\)", "VIEWS\\[code\\]", "E: EDomainView,", "<View meta=\\{meta\\} />"]},
+      {"type": "pc-runtime", "file": "app/components/domain-views/page-modules.ts", "positivePatterns": ["E: part\\(\\(\\) => import\\(\"\\./e-view\"\\)\\.then\\(m => m\\.EDomainView\\)\\),"]},
+      {"type": "pc-runtime", "file": "app/components/domain-views/registry.tsx", "positivePatterns": ["const View = domains\\[code\\]", "<View meta=\\{meta\\} />"]},
       {"type": "pc-runtime", "file": "app/components/domain-views/e-view.tsx", "positivePatterns": ["\\btab === \"E6\"\\)?\\s*(?:&&|(?:\\{\\s*)?return(?:\\s*\\(\\s*<RdPage[^>]*>\\s*)?)\\s*<E6ComputeConfigComp\\b"]}
     ],
     "F2": [
       {"type": "pc-runtime", "file": "lib/nav/console-nav.ts", "positivePatterns": ["\\{ id: \"F2\", [^\\n]+?path: \"/network/royalty\""]},
       {"type": "pc-runtime", "file": "app/_console/[domain]/[module]/page.tsx", "positivePatterns": ["if \\(PORTED_DOMAINS\\.has\\(match\\.domain\\.code\\) \\|\\| PORTED_MODULES\\.has\\(match\\.l2\\.id\\)\\) \\{\\s*return \\(\\s*<DomainViewSwitch", "l2Id: match\\.l2\\.id"]},
       {"type": "pc-runtime", "file": "app/components/domain-views/ported.ts", "positivePatterns": ["^export const PORTED_DOMAINS = new Set<string>\\(\\[\\s*[^\\]]*\"F\""]},
-      {"type": "pc-runtime", "file": "app/components/domain-views/registry.tsx", "positivePatterns": ["import\\(\"\\./f-view\"\\)\\.then\\(m => m\\.FDomainView\\)", "VIEWS\\[code\\]", "F: FDomainView,", "<View meta=\\{meta\\} />"]},
+      {"type": "pc-runtime", "file": "app/components/domain-views/page-modules.ts", "positivePatterns": ["F: part\\(\\(\\) => import\\(\"\\./f-view\"\\)\\.then\\(m => m\\.FDomainView\\)\\),"]},
+      {"type": "pc-runtime", "file": "app/components/domain-views/registry.tsx", "positivePatterns": ["const View = domains\\[code\\]", "<View meta=\\{meta\\} />"]},
       {"type": "pc-runtime", "file": "app/components/domain-views/f-view.tsx", "positivePatterns": ["\\btab === \"F2\"\\)?\\s*(?:&&|(?:\\{\\s*)?return(?:\\s*\\(\\s*<RdPage[^>]*>\\s*)?)\\s*<F2Page\\b"]}
     ],
     "F3": [
       {"type": "pc-runtime", "file": "lib/nav/console-nav.ts", "positivePatterns": ["\\{ id: \"F3\", [^\\n]+?path: \"/network/binary\""]},
       {"type": "pc-runtime", "file": "app/_console/[domain]/[module]/page.tsx", "positivePatterns": ["if \\(PORTED_DOMAINS\\.has\\(match\\.domain\\.code\\) \\|\\| PORTED_MODULES\\.has\\(match\\.l2\\.id\\)\\) \\{\\s*return \\(\\s*<DomainViewSwitch", "l2Id: match\\.l2\\.id"]},
       {"type": "pc-runtime", "file": "app/components/domain-views/ported.ts", "positivePatterns": ["^export const PORTED_DOMAINS = new Set<string>\\(\\[\\s*[^\\]]*\"F\""]},
-      {"type": "pc-runtime", "file": "app/components/domain-views/registry.tsx", "positivePatterns": ["import\\(\"\\./f-view\"\\)\\.then\\(m => m\\.FDomainView\\)", "VIEWS\\[code\\]", "F: FDomainView,", "<View meta=\\{meta\\} />"]},
+      {"type": "pc-runtime", "file": "app/components/domain-views/page-modules.ts", "positivePatterns": ["F: part\\(\\(\\) => import\\(\"\\./f-view\"\\)\\.then\\(m => m\\.FDomainView\\)\\),"]},
+      {"type": "pc-runtime", "file": "app/components/domain-views/registry.tsx", "positivePatterns": ["const View = domains\\[code\\]", "<View meta=\\{meta\\} />"]},
       {"type": "pc-runtime", "file": "app/components/domain-views/f-view.tsx", "positivePatterns": ["\\btab === \"F3\"\\)?\\s*(?:&&|(?:\\{\\s*)?return(?:\\s*\\(\\s*<RdPage[^>]*>\\s*)?)\\s*<F3Binary\\b"]}
     ],
     "F4": [
       {"type": "pc-runtime", "file": "lib/nav/console-nav.ts", "positivePatterns": ["\\{ id: \"F4\", [^\\n]+?path: \"/network/leadership-pool\""]},
       {"type": "pc-runtime", "file": "app/_console/[domain]/[module]/page.tsx", "positivePatterns": ["if \\(PORTED_DOMAINS\\.has\\(match\\.domain\\.code\\) \\|\\| PORTED_MODULES\\.has\\(match\\.l2\\.id\\)\\) \\{\\s*return \\(\\s*<DomainViewSwitch", "l2Id: match\\.l2\\.id"]},
       {"type": "pc-runtime", "file": "app/components/domain-views/ported.ts", "positivePatterns": ["^export const PORTED_DOMAINS = new Set<string>\\(\\[\\s*[^\\]]*\"F\""]},
-      {"type": "pc-runtime", "file": "app/components/domain-views/registry.tsx", "positivePatterns": ["import\\(\"\\./f-view\"\\)\\.then\\(m => m\\.FDomainView\\)", "VIEWS\\[code\\]", "F: FDomainView,", "<View meta=\\{meta\\} />"]},
+      {"type": "pc-runtime", "file": "app/components/domain-views/page-modules.ts", "positivePatterns": ["F: part\\(\\(\\) => import\\(\"\\./f-view\"\\)\\.then\\(m => m\\.FDomainView\\)\\),"]},
+      {"type": "pc-runtime", "file": "app/components/domain-views/registry.tsx", "positivePatterns": ["const View = domains\\[code\\]", "<View meta=\\{meta\\} />"]},
       {"type": "pc-runtime", "file": "app/components/domain-views/f-view.tsx", "positivePatterns": ["\\btab === \"F4\"\\)?\\s*(?:&&|(?:\\{\\s*)?return(?:\\s*\\(\\s*<RdPage[^>]*>\\s*)?)\\s*<F4Ops\\b"]}
     ],
     "F5": [
       {"type": "pc-runtime", "file": "lib/nav/console-nav.ts", "positivePatterns": ["\\{ id: \"F5\", [^\\n]+?path: \"/network/commissions\""]},
       {"type": "pc-runtime", "file": "app/_console/[domain]/[module]/page.tsx", "positivePatterns": ["if \\(PORTED_DOMAINS\\.has\\(match\\.domain\\.code\\) \\|\\| PORTED_MODULES\\.has\\(match\\.l2\\.id\\)\\) \\{\\s*return \\(\\s*<DomainViewSwitch", "l2Id: match\\.l2\\.id"]},
       {"type": "pc-runtime", "file": "app/components/domain-views/ported.ts", "positivePatterns": ["^export const PORTED_DOMAINS = new Set<string>\\(\\[\\s*[^\\]]*\"F\""]},
-      {"type": "pc-runtime", "file": "app/components/domain-views/registry.tsx", "positivePatterns": ["import\\(\"\\./f-view\"\\)\\.then\\(m => m\\.FDomainView\\)", "VIEWS\\[code\\]", "F: FDomainView,", "<View meta=\\{meta\\} />"]},
+      {"type": "pc-runtime", "file": "app/components/domain-views/page-modules.ts", "positivePatterns": ["F: part\\(\\(\\) => import\\(\"\\./f-view\"\\)\\.then\\(m => m\\.FDomainView\\)\\),"]},
+      {"type": "pc-runtime", "file": "app/components/domain-views/registry.tsx", "positivePatterns": ["const View = domains\\[code\\]", "<View meta=\\{meta\\} />"]},
       {"type": "pc-runtime", "file": "app/components/domain-views/f-view.tsx", "positivePatterns": ["\\btab === \"F5\"\\)?\\s*(?:&&|(?:\\{\\s*)?return(?:\\s*\\(\\s*<RdPage[^>]*>\\s*)?)\\s*<F5Audit\\b"]}
     ],
     "G3": [
       {"type": "pc-runtime", "file": "lib/nav/console-nav.ts", "positivePatterns": ["\\{ id: \"G3\", [^\\n]+?path: \"/finance-products/market\""]},
       {"type": "pc-runtime", "file": "app/_console/[domain]/[module]/page.tsx", "positivePatterns": ["if \\(PORTED_DOMAINS\\.has\\(match\\.domain\\.code\\) \\|\\| PORTED_MODULES\\.has\\(match\\.l2\\.id\\)\\) \\{\\s*return \\(\\s*<DomainViewSwitch", "l2Id: match\\.l2\\.id"]},
       {"type": "pc-runtime", "file": "app/components/domain-views/ported.ts", "positivePatterns": ["^export const PORTED_DOMAINS = new Set<string>\\(\\[\\s*[^\\]]*\"G\""]},
-      {"type": "pc-runtime", "file": "app/components/domain-views/registry.tsx", "positivePatterns": ["import\\(\"\\./g-view\"\\)\\.then\\(m => m\\.GDomainView\\)", "VIEWS\\[code\\]", "G: GDomainView,", "<View meta=\\{meta\\} />"]},
+      {"type": "pc-runtime", "file": "app/components/domain-views/page-modules.ts", "positivePatterns": ["G: part\\(\\(\\) => import\\(\"\\./g-view\"\\)\\.then\\(m => m\\.GDomainView\\)\\),"]},
+      {"type": "pc-runtime", "file": "app/components/domain-views/registry.tsx", "positivePatterns": ["const View = domains\\[code\\]", "<View meta=\\{meta\\} />"]},
       {"type": "pc-runtime", "file": "app/components/domain-views/g-view.tsx", "positivePatterns": ["\\btab === \"G3\"\\)?\\s*(?:&&|(?:\\{\\s*)?return(?:\\s*\\(\\s*<RdPage[^>]*>\\s*)?)\\s*<G3Market\\b"]}
     ],
     "H1": [
       {"type": "pc-runtime", "file": "lib/nav/console-nav.ts", "positivePatterns": ["\\{ id: \"H1\", [^\\n]+?path: \"/growth/phase\""]},
       {"type": "pc-runtime", "file": "app/_console/[domain]/[module]/page.tsx", "positivePatterns": ["if \\(PORTED_DOMAINS\\.has\\(match\\.domain\\.code\\) \\|\\| PORTED_MODULES\\.has\\(match\\.l2\\.id\\)\\) \\{\\s*return \\(\\s*<DomainViewSwitch", "l2Id: match\\.l2\\.id"]},
       {"type": "pc-runtime", "file": "app/components/domain-views/ported.ts", "positivePatterns": ["^export const PORTED_DOMAINS = new Set<string>\\(\\[\\s*[^\\]]*\"H\""]},
-      {"type": "pc-runtime", "file": "app/components/domain-views/registry.tsx", "positivePatterns": ["import\\(\"\\./h-view\"\\)\\.then\\(m => m\\.HDomainView\\)", "VIEWS\\[code\\]", "H: HDomainView,", "<View meta=\\{meta\\} />"]},
+      {"type": "pc-runtime", "file": "app/components/domain-views/page-modules.ts", "positivePatterns": ["H: part\\(\\(\\) => import\\(\"\\./h-view\"\\)\\.then\\(m => m\\.HDomainView\\)\\),"]},
+      {"type": "pc-runtime", "file": "app/components/domain-views/registry.tsx", "positivePatterns": ["const View = domains\\[code\\]", "<View meta=\\{meta\\} />"]},
       {"type": "pc-runtime", "file": "app/components/domain-views/h-view.tsx", "positivePatterns": ["\\btab === \"H1\"\\)?\\s*(?:&&|(?:\\{\\s*)?return(?:\\s*\\(\\s*<RdPage[^>]*>\\s*)?)\\s*<H1Phase\\b"]}
     ],
     "H3": [
       {"type": "pc-runtime", "file": "lib/nav/console-nav.ts", "positivePatterns": ["\\{ id: \"H3\", [^\\n]+?path: \"/growth/quest\""]},
       {"type": "pc-runtime", "file": "app/_console/[domain]/[module]/page.tsx", "positivePatterns": ["if \\(PORTED_DOMAINS\\.has\\(match\\.domain\\.code\\) \\|\\| PORTED_MODULES\\.has\\(match\\.l2\\.id\\)\\) \\{\\s*return \\(\\s*<DomainViewSwitch", "l2Id: match\\.l2\\.id"]},
       {"type": "pc-runtime", "file": "app/components/domain-views/ported.ts", "positivePatterns": ["^export const PORTED_DOMAINS = new Set<string>\\(\\[\\s*[^\\]]*\"H\""]},
-      {"type": "pc-runtime", "file": "app/components/domain-views/registry.tsx", "positivePatterns": ["import\\(\"\\./h-view\"\\)\\.then\\(m => m\\.HDomainView\\)", "VIEWS\\[code\\]", "H: HDomainView,", "<View meta=\\{meta\\} />"]},
+      {"type": "pc-runtime", "file": "app/components/domain-views/page-modules.ts", "positivePatterns": ["H: part\\(\\(\\) => import\\(\"\\./h-view\"\\)\\.then\\(m => m\\.HDomainView\\)\\),"]},
+      {"type": "pc-runtime", "file": "app/components/domain-views/registry.tsx", "positivePatterns": ["const View = domains\\[code\\]", "<View meta=\\{meta\\} />"]},
       {"type": "pc-runtime", "file": "app/components/domain-views/h-view.tsx", "positivePatterns": ["\\btab === \"H3\"\\)?\\s*(?:&&|(?:\\{\\s*)?return(?:\\s*\\(\\s*<RdPage[^>]*>\\s*)?)\\s*<H3QuestTasks\\b"]}
     ],
     "H5": [
       {"type": "pc-runtime", "file": "lib/nav/console-nav.ts", "positivePatterns": ["\\{ id: \"H5\", [^\\n]+?path: \"/growth/daily\""]},
       {"type": "pc-runtime", "file": "app/_console/[domain]/[module]/page.tsx", "positivePatterns": ["if \\(PORTED_DOMAINS\\.has\\(match\\.domain\\.code\\) \\|\\| PORTED_MODULES\\.has\\(match\\.l2\\.id\\)\\) \\{\\s*return \\(\\s*<DomainViewSwitch", "l2Id: match\\.l2\\.id"]},
       {"type": "pc-runtime", "file": "app/components/domain-views/ported.ts", "positivePatterns": ["^export const PORTED_DOMAINS = new Set<string>\\(\\[\\s*[^\\]]*\"H\""]},
-      {"type": "pc-runtime", "file": "app/components/domain-views/registry.tsx", "positivePatterns": ["import\\(\"\\./h-view\"\\)\\.then\\(m => m\\.HDomainView\\)", "VIEWS\\[code\\]", "H: HDomainView,", "<View meta=\\{meta\\} />"]},
+      {"type": "pc-runtime", "file": "app/components/domain-views/page-modules.ts", "positivePatterns": ["H: part\\(\\(\\) => import\\(\"\\./h-view\"\\)\\.then\\(m => m\\.HDomainView\\)\\),"]},
+      {"type": "pc-runtime", "file": "app/components/domain-views/registry.tsx", "positivePatterns": ["const View = domains\\[code\\]", "<View meta=\\{meta\\} />"]},
       {"type": "pc-runtime", "file": "app/components/domain-views/h-view.tsx", "positivePatterns": ["\\btab === \"H5\"\\)?\\s*(?:&&|(?:\\{\\s*)?return(?:\\s*\\(\\s*<RdPage[^>]*>\\s*)?)\\s*<H5DailyMilestones\\b"]}
     ],
     "H7": [
       {"type": "pc-runtime", "file": "lib/nav/console-nav.ts", "positivePatterns": ["\\{ id: \"H7\", [^\\n]+?path: \"/growth/vouchers\""]},
       {"type": "pc-runtime", "file": "app/_console/[domain]/[module]/page.tsx", "positivePatterns": ["if \\(PORTED_DOMAINS\\.has\\(match\\.domain\\.code\\) \\|\\| PORTED_MODULES\\.has\\(match\\.l2\\.id\\)\\) \\{\\s*return \\(\\s*<DomainViewSwitch", "l2Id: match\\.l2\\.id"]},
       {"type": "pc-runtime", "file": "app/components/domain-views/ported.ts", "positivePatterns": ["^export const PORTED_DOMAINS = new Set<string>\\(\\[\\s*[^\\]]*\"H\""]},
-      {"type": "pc-runtime", "file": "app/components/domain-views/registry.tsx", "positivePatterns": ["import\\(\"\\./h-view\"\\)\\.then\\(m => m\\.HDomainView\\)", "VIEWS\\[code\\]", "H: HDomainView,", "<View meta=\\{meta\\} />"]},
+      {"type": "pc-runtime", "file": "app/components/domain-views/page-modules.ts", "positivePatterns": ["H: part\\(\\(\\) => import\\(\"\\./h-view\"\\)\\.then\\(m => m\\.HDomainView\\)\\),"]},
+      {"type": "pc-runtime", "file": "app/components/domain-views/registry.tsx", "positivePatterns": ["const View = domains\\[code\\]", "<View meta=\\{meta\\} />"]},
       {"type": "pc-runtime", "file": "app/components/domain-views/h-view.tsx", "positivePatterns": ["\\btab === \"H7\"\\)?\\s*(?:&&|(?:\\{\\s*)?return(?:\\s*\\(\\s*<RdPage[^>]*>\\s*)?)\\s*<H7VoucherConfig\\b"]}
     ],
     "H8": [
       {"type": "pc-runtime", "file": "lib/nav/console-nav.ts", "positivePatterns": ["\\{ id: \"H8\", [^\\n]+?path: \"/growth/referral-rewards\""]},
       {"type": "pc-runtime", "file": "app/_console/[domain]/[module]/page.tsx", "positivePatterns": ["if \\(PORTED_DOMAINS\\.has\\(match\\.domain\\.code\\) \\|\\| PORTED_MODULES\\.has\\(match\\.l2\\.id\\)\\) \\{\\s*return \\(\\s*<DomainViewSwitch", "l2Id: match\\.l2\\.id"]},
       {"type": "pc-runtime", "file": "app/components/domain-views/ported.ts", "positivePatterns": ["^export const PORTED_DOMAINS = new Set<string>\\(\\[\\s*[^\\]]*\"H\""]},
-      {"type": "pc-runtime", "file": "app/components/domain-views/registry.tsx", "positivePatterns": ["import\\(\"\\./h-view\"\\)\\.then\\(m => m\\.HDomainView\\)", "VIEWS\\[code\\]", "H: HDomainView,", "<View meta=\\{meta\\} />"]},
+      {"type": "pc-runtime", "file": "app/components/domain-views/page-modules.ts", "positivePatterns": ["H: part\\(\\(\\) => import\\(\"\\./h-view\"\\)\\.then\\(m => m\\.HDomainView\\)\\),"]},
+      {"type": "pc-runtime", "file": "app/components/domain-views/registry.tsx", "positivePatterns": ["const View = domains\\[code\\]", "<View meta=\\{meta\\} />"]},
       {"type": "pc-runtime", "file": "app/components/domain-views/h-view.tsx", "positivePatterns": ["\\btab === \"H8\"\\)?\\s*(?:&&|(?:\\{\\s*)?return(?:\\s*\\(\\s*<RdPage[^>]*>\\s*)?)\\s*<H8ReferralRewards\\b"]}
     ],
     "I3": [
       {"type": "pc-runtime", "file": "lib/nav/console-nav.ts", "positivePatterns": ["\\{ id: \"I3\", [^\\n]+?path: \"/content/notifications\""]},
       {"type": "pc-runtime", "file": "app/_console/[domain]/[module]/page.tsx", "positivePatterns": ["if \\(PORTED_DOMAINS\\.has\\(match\\.domain\\.code\\) \\|\\| PORTED_MODULES\\.has\\(match\\.l2\\.id\\)\\) \\{\\s*return \\(\\s*<DomainViewSwitch", "l2Id: match\\.l2\\.id"]},
       {"type": "pc-runtime", "file": "app/components/domain-views/ported.ts", "positivePatterns": ["^export const PORTED_DOMAINS = new Set<string>\\(\\[\\s*[^\\]]*\"I\""]},
-      {"type": "pc-runtime", "file": "app/components/domain-views/registry.tsx", "positivePatterns": ["import\\(\"\\./i-view\"\\)\\.then\\(m => m\\.IDomainView\\)", "VIEWS\\[code\\]", "I: IDomainView,", "<View meta=\\{meta\\} />"]},
+      {"type": "pc-runtime", "file": "app/components/domain-views/page-modules.ts", "positivePatterns": ["I: part\\(\\(\\) => import\\(\"\\./i-view\"\\)\\.then\\(m => m\\.IDomainView\\)\\),"]},
+      {"type": "pc-runtime", "file": "app/components/domain-views/registry.tsx", "positivePatterns": ["const View = domains\\[code\\]", "<View meta=\\{meta\\} />"]},
       {"type": "pc-runtime", "file": "app/components/domain-views/i-view.tsx", "positivePatterns": ["\\btab === \"I3\"\\)?\\s*(?:&&|(?:\\{\\s*)?return(?:\\s*\\(\\s*<RdPage[^>]*>\\s*)?)\\s*<I3Campaign\\b"]}
     ],
     "K2": [
       {"type": "pc-runtime", "file": "lib/nav/console-nav.ts", "positivePatterns": ["\\{ id: \"K2\", [^\\n]+?path: \"/risk/abuse\""]},
       {"type": "pc-runtime", "file": "app/_console/[domain]/[module]/page.tsx", "positivePatterns": ["if \\(PORTED_DOMAINS\\.has\\(match\\.domain\\.code\\) \\|\\| PORTED_MODULES\\.has\\(match\\.l2\\.id\\)\\) \\{\\s*return \\(\\s*<DomainViewSwitch", "l2Id: match\\.l2\\.id"]},
       {"type": "pc-runtime", "file": "app/components/domain-views/ported.ts", "positivePatterns": ["^export const PORTED_DOMAINS = new Set<string>\\(\\[\\s*[^\\]]*\"K\""]},
-      {"type": "pc-runtime", "file": "app/components/domain-views/registry.tsx", "positivePatterns": ["import\\(\"\\./k-view\"\\)\\.then\\(m => m\\.KDomainView\\)", "VIEWS\\[code\\]", "K: KDomainView,", "<View meta=\\{meta\\} />"]},
+      {"type": "pc-runtime", "file": "app/components/domain-views/page-modules.ts", "positivePatterns": ["K: part\\(\\(\\) => import\\(\"\\./k-view\"\\)\\.then\\(m => m\\.KDomainView\\)\\),"]},
+      {"type": "pc-runtime", "file": "app/components/domain-views/registry.tsx", "positivePatterns": ["const View = domains\\[code\\]", "<View meta=\\{meta\\} />"]},
       {"type": "pc-runtime", "file": "app/components/domain-views/k-view.tsx", "positivePatterns": ["\\btab === \"K2\"\\)?\\s*(?:&&|(?:\\{\\s*)?return(?:\\s*\\(\\s*<RdPage[^>]*>\\s*)?)\\s*<K2Arbitrage\\b"]}
     ],
     "K3": [
       {"type": "pc-runtime", "file": "lib/nav/console-nav.ts", "positivePatterns": ["\\{ id: \"K3\", [^\\n]+?path: \"/risk/withdrawal-rules\""]},
       {"type": "pc-runtime", "file": "app/_console/[domain]/[module]/page.tsx", "positivePatterns": ["if \\(PORTED_DOMAINS\\.has\\(match\\.domain\\.code\\) \\|\\| PORTED_MODULES\\.has\\(match\\.l2\\.id\\)\\) \\{\\s*return \\(\\s*<DomainViewSwitch", "l2Id: match\\.l2\\.id"]},
       {"type": "pc-runtime", "file": "app/components/domain-views/ported.ts", "positivePatterns": ["^export const PORTED_DOMAINS = new Set<string>\\(\\[\\s*[^\\]]*\"K\""]},
-      {"type": "pc-runtime", "file": "app/components/domain-views/registry.tsx", "positivePatterns": ["import\\(\"\\./k-view\"\\)\\.then\\(m => m\\.KDomainView\\)", "VIEWS\\[code\\]", "K: KDomainView,", "<View meta=\\{meta\\} />"]},
+      {"type": "pc-runtime", "file": "app/components/domain-views/page-modules.ts", "positivePatterns": ["K: part\\(\\(\\) => import\\(\"\\./k-view\"\\)\\.then\\(m => m\\.KDomainView\\)\\),"]},
+      {"type": "pc-runtime", "file": "app/components/domain-views/registry.tsx", "positivePatterns": ["const View = domains\\[code\\]", "<View meta=\\{meta\\} />"]},
       {"type": "pc-runtime", "file": "app/components/domain-views/k-view.tsx", "positivePatterns": ["\\btab === \"K3\"\\)?\\s*(?:&&|(?:\\{\\s*)?return(?:\\s*\\(\\s*<RdPage[^>]*>\\s*)?)\\s*<K3Rules\\b"]}
     ],
     "K4": [
       {"type": "pc-runtime", "file": "lib/nav/console-nav.ts", "positivePatterns": ["\\{ id: \"K4\", [^\\n]+?path: \"/risk/scoring\""]},
       {"type": "pc-runtime", "file": "app/_console/[domain]/[module]/page.tsx", "positivePatterns": ["if \\(PORTED_DOMAINS\\.has\\(match\\.domain\\.code\\) \\|\\| PORTED_MODULES\\.has\\(match\\.l2\\.id\\)\\) \\{\\s*return \\(\\s*<DomainViewSwitch", "l2Id: match\\.l2\\.id"]},
       {"type": "pc-runtime", "file": "app/components/domain-views/ported.ts", "positivePatterns": ["^export const PORTED_DOMAINS = new Set<string>\\(\\[\\s*[^\\]]*\"K\""]},
-      {"type": "pc-runtime", "file": "app/components/domain-views/registry.tsx", "positivePatterns": ["import\\(\"\\./k-view\"\\)\\.then\\(m => m\\.KDomainView\\)", "VIEWS\\[code\\]", "K: KDomainView,", "<View meta=\\{meta\\} />"]},
+      {"type": "pc-runtime", "file": "app/components/domain-views/page-modules.ts", "positivePatterns": ["K: part\\(\\(\\) => import\\(\"\\./k-view\"\\)\\.then\\(m => m\\.KDomainView\\)\\),"]},
+      {"type": "pc-runtime", "file": "app/components/domain-views/registry.tsx", "positivePatterns": ["const View = domains\\[code\\]", "<View meta=\\{meta\\} />"]},
       {"type": "pc-runtime", "file": "app/components/domain-views/k-view.tsx", "positivePatterns": ["\\btab === \"K4\"\\)?\\s*(?:&&|(?:\\{\\s*)?return(?:\\s*\\(\\s*<RdPage[^>]*>\\s*)?)\\s*<K4Scoring\\b"]}
     ],
     "L5": [
       {"type": "pc-runtime", "file": "lib/nav/console-nav.ts", "positivePatterns": ["\\{ id: \"L5\", [^\\n]+?path: \"/analytics/export\""]},
       {"type": "pc-runtime", "file": "app/_console/[domain]/[module]/page.tsx", "positivePatterns": ["if \\(PORTED_DOMAINS\\.has\\(match\\.domain\\.code\\) \\|\\| PORTED_MODULES\\.has\\(match\\.l2\\.id\\)\\) \\{\\s*return \\(\\s*<DomainViewSwitch", "l2Id: match\\.l2\\.id"]},
       {"type": "pc-runtime", "file": "app/components/domain-views/ported.ts", "positivePatterns": ["^export const PORTED_DOMAINS = new Set<string>\\(\\[\\s*[^\\]]*\"L\""]},
-      {"type": "pc-runtime", "file": "app/components/domain-views/registry.tsx", "positivePatterns": ["import\\(\"\\./l-view\"\\)\\.then\\(m => m\\.LDomainView\\)", "VIEWS\\[code\\]", "L: LDomainView,", "<View meta=\\{meta\\} />"]},
+      {"type": "pc-runtime", "file": "app/components/domain-views/page-modules.ts", "positivePatterns": ["L: part\\(\\(\\) => import\\(\"\\./l-view\"\\)\\.then\\(m => m\\.LDomainView\\)\\),"]},
+      {"type": "pc-runtime", "file": "app/components/domain-views/registry.tsx", "positivePatterns": ["const View = domains\\[code\\]", "<View meta=\\{meta\\} />"]},
       {"type": "pc-runtime", "file": "app/components/domain-views/l-view.tsx", "positivePatterns": ["\\btab === \"L5\"\\)?\\s*(?:&&|(?:\\{\\s*)?return(?:\\s*\\(\\s*<RdPage[^>]*>\\s*)?)\\s*<L5Export\\b"]}
     ],
     "M3": [
       {"type": "pc-runtime", "file": "lib/nav/console-nav.ts", "positivePatterns": ["\\{ id: \"M3\", [^\\n]+?path: \"/service/sessions\""]},
       {"type": "pc-runtime", "file": "app/_console/[domain]/[module]/page.tsx", "positivePatterns": ["if \\(PORTED_DOMAINS\\.has\\(match\\.domain\\.code\\) \\|\\| PORTED_MODULES\\.has\\(match\\.l2\\.id\\)\\) \\{\\s*return \\(\\s*<DomainViewSwitch", "l2Id: match\\.l2\\.id"]},
       {"type": "pc-runtime", "file": "app/components/domain-views/ported.ts", "positivePatterns": ["^export const PORTED_DOMAINS = new Set<string>\\(\\[\\s*[^\\]]*\"M\""]},
-      {"type": "pc-runtime", "file": "app/components/domain-views/registry.tsx", "positivePatterns": ["import \\{ MDomainView \\} from \"\\./m-view\"", "VIEWS\\[code\\]", "M: MDomainView,", "<View meta=\\{meta\\} />"]},
+      {"type": "pc-runtime", "file": "app/components/domain-views/page-modules.ts", "positivePatterns": ["M: part\\(\\(\\) => import\\(\"\\./m-view\"\\)\\.then\\(m => m\\.MDomainView\\)\\),"]},
+      {"type": "pc-runtime", "file": "app/components/domain-views/registry.tsx", "positivePatterns": ["const View = domains\\[code\\]", "<View meta=\\{meta\\} />"]},
       {"type": "pc-runtime", "file": "app/components/domain-views/m-view.tsx", "positivePatterns": ["\\btab === \"M3\"\\)?\\s*(?:&&|(?:\\{\\s*)?return(?:\\s*\\(\\s*<RdPage[^>]*>\\s*)?)\\s*<M3DedicatedChat\\b"]}
     ],
     "M4": [
       {"type": "pc-runtime", "file": "lib/nav/console-nav.ts", "positivePatterns": ["\\{ id: \"M4\", [^\\n]+?path: \"/service/kb-sla\""]},
       {"type": "pc-runtime", "file": "app/_console/[domain]/[module]/page.tsx", "positivePatterns": ["if \\(PORTED_DOMAINS\\.has\\(match\\.domain\\.code\\) \\|\\| PORTED_MODULES\\.has\\(match\\.l2\\.id\\)\\) \\{\\s*return \\(\\s*<DomainViewSwitch", "l2Id: match\\.l2\\.id"]},
       {"type": "pc-runtime", "file": "app/components/domain-views/ported.ts", "positivePatterns": ["^export const PORTED_DOMAINS = new Set<string>\\(\\[\\s*[^\\]]*\"M\""]},
-      {"type": "pc-runtime", "file": "app/components/domain-views/registry.tsx", "positivePatterns": ["import \\{ MDomainView \\} from \"\\./m-view\"", "VIEWS\\[code\\]", "M: MDomainView,", "<View meta=\\{meta\\} />"]},
+      {"type": "pc-runtime", "file": "app/components/domain-views/page-modules.ts", "positivePatterns": ["M: part\\(\\(\\) => import\\(\"\\./m-view\"\\)\\.then\\(m => m\\.MDomainView\\)\\),"]},
+      {"type": "pc-runtime", "file": "app/components/domain-views/registry.tsx", "positivePatterns": ["const View = domains\\[code\\]", "<View meta=\\{meta\\} />"]},
       {"type": "pc-runtime", "file": "app/components/domain-views/m-view.tsx", "positivePatterns": ["\\btab === \"M4\"\\)?\\s*(?:&&|(?:\\{\\s*)?return(?:\\s*\\(\\s*<RdPage[^>]*>\\s*)?)\\s*<M4KbSla\\b"]}
     ],
     "M5": [
       {"type": "pc-runtime", "file": "lib/nav/console-nav.ts", "positivePatterns": ["\\{ id: \"M5\", [^\\n]+?path: \"/service/scripts\""]},
       {"type": "pc-runtime", "file": "app/_console/[domain]/[module]/page.tsx", "positivePatterns": ["if \\(PORTED_DOMAINS\\.has\\(match\\.domain\\.code\\) \\|\\| PORTED_MODULES\\.has\\(match\\.l2\\.id\\)\\) \\{\\s*return \\(\\s*<DomainViewSwitch", "l2Id: match\\.l2\\.id"]},
       {"type": "pc-runtime", "file": "app/components/domain-views/ported.ts", "positivePatterns": ["^export const PORTED_DOMAINS = new Set<string>\\(\\[\\s*[^\\]]*\"M\""]},
-      {"type": "pc-runtime", "file": "app/components/domain-views/registry.tsx", "positivePatterns": ["import \\{ MDomainView \\} from \"\\./m-view\"", "VIEWS\\[code\\]", "M: MDomainView,", "<View meta=\\{meta\\} />"]},
+      {"type": "pc-runtime", "file": "app/components/domain-views/page-modules.ts", "positivePatterns": ["M: part\\(\\(\\) => import\\(\"\\./m-view\"\\)\\.then\\(m => m\\.MDomainView\\)\\),"]},
+      {"type": "pc-runtime", "file": "app/components/domain-views/registry.tsx", "positivePatterns": ["const View = domains\\[code\\]", "<View meta=\\{meta\\} />"]},
       {"type": "pc-runtime", "file": "app/components/domain-views/m-view.tsx", "positivePatterns": ["\\btab === \"M5\"\\)?\\s*(?:&&|(?:\\{\\s*)?return(?:\\s*\\(\\s*<RdPage[^>]*>\\s*)?)\\s*<M5Page\\b"]}
     ]
   },

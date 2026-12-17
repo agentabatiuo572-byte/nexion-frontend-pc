@@ -1,4 +1,4 @@
-import { uploadH4Media, type H4UploadTarget } from "./h4-mutations";
+import type { H4UploadTarget } from "./h4-mutations";
 import { formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
 import { isDeterministicRejection, isIdempotencyOutcomeOpen } from "@/lib/admin/outcome-classification";
 
@@ -75,7 +75,10 @@ export async function uploadAdminMedia(
     params.set("operator", options.operator);
   }
 
-  if (options.domain === "growth" && ["promotion-banner", "promotion-evidence"].includes(options.usage)) return sameOriginPreview(await uploadH4Media(file, params, options.uploadTarget));
+  if (options.domain === "growth" && ["promotion-banner", "promotion-evidence"].includes(options.usage)) {
+    const { uploadH4Media } = await import("./h4-mutations");
+    return sameOriginPreview(await uploadH4Media(file, params, options.uploadTarget));
+  }
   return sameOriginPreview(await mediaRequest<UploadedAsset>(`/uploads?${params.toString()}`, {
     method: "POST",
     body,

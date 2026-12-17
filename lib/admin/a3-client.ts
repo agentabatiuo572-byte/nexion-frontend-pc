@@ -1,6 +1,7 @@
 import { outcomeStaysUnknown } from "@/lib/admin/outcome-classification";
-import { isAdminAuthFailure, resetAdminSession } from "@/lib/admin/auth-session";
-import { formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
+import { guardedFetch } from "@/lib/admin/error-messages";
+import { a3RequestError, a3Text as asText } from "./a3-runtime";
+export { fetchA3RuntimeFlags, type A3RuntimeFlags } from "./a3-runtime";
 import { eventBacklogMetric } from "@/lib/admin/event-backlog-metric";
 
 interface ApiResult<T> {
@@ -136,23 +137,11 @@ export function isA3ReadbackFailedError(error: unknown): error is A3ReadbackFail
   return error instanceof A3ReadbackFailedError;
 }
 
-export interface A3RuntimeFlags {
-  maintenanceBanner: boolean;
-  configured: boolean;
-  value: string;
-  source: string;
-  observedAt: string;
-}
-
 let requestSeq = 0;
 
 function idempotencyKey(prefix: string) {
   requestSeq = (requestSeq + 1) % 1_000_000;
   return `${prefix}-${Date.now()}-${requestSeq}`;
-}
-
-function asText(value: unknown, fallback = "—") {
-  return typeof value === "string" && value.trim() ? value.trim() : fallback;
 }
 
 function normalizeTone(value: string | null | undefined): A3SystemHealth["tone"] {
@@ -277,10 +266,7 @@ async function a3Request<T>(path: string, init?: RequestInit & { idempotencyPref
     if (init?.idempotencyPrefix && outcomeStaysUnknown(response.status, result?.code)) {
       throw new A3OutcomeUncertainError(`A3_MUTATION_OUTCOME_UNCERTAIN_${response.status}`, commandKey);
     }
-    if (isAdminAuthFailure(response.status, result?.message)) {
-      resetAdminSession();
-    }
-    throw new Error(formatAdminApiError(result?.message, `A3_REQUEST_FAILED_${response.status}`));
+    throw a3RequestError(response.status, result?.message);
   }
 
   return result.data as T;
@@ -313,15 +299,4 @@ export async function updateA3FeatureFlag(flagKey: string, value: string, expect
 export async function updateA3Parameter(paramKey: string, value: string, expectedValue: string, reason: string, operator: string, commandKey?: string) {
   await a3Request("/config", { method: "PUT", body: JSON.stringify({ kind: "param", flagKey: paramKey, value, expectedValue, reason, operator }), idempotencyPrefix: "a3-param", idempotencyKey: commandKey });
   try { return await fetchA3Overview(); } catch (error) { throw new A3ReadbackFailedError("A3_WRITE_COMMITTED_READBACK_FAILED", { cause: error }); }
-}
-
-export async function fetchA3RuntimeFlags(): Promise<A3RuntimeFlags> {
-  const data = await a3Request<Partial<A3RuntimeFlags>>("/flags/runtime");
-  return {
-    maintenanceBanner: data?.maintenanceBanner === true,
-    configured: data?.configured === true,
-    value: asText(data?.value, ""),
-    source: asText(data?.source, "未声明"),
-    observedAt: asText(data?.observedAt, "未知"),
-  };
 }

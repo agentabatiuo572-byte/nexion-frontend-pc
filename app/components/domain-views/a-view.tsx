@@ -19,11 +19,7 @@ import { RdPage } from "@/app/components/rd";
 import { OperationConfirmModal, useToast } from "./design-kit";
 import { DomainHeader, type DomainViewMeta } from "./domain-header";
 import { KConfirmModal } from "./k-tabs/confirm-modal";
-import { A1Accounts } from "./a-tabs/a1-accounts";
-import { A2Audit } from "./a-tabs/a2-audit";
-import { A3Page } from "./a-tabs/a3-page";
-import { A4Events } from "./a-tabs/a4-events";
-import { A9DeveloperAccess } from "./a-tabs/a9-developer-access";
+import { tabs } from "./page-modules";
 import type { ACtx, ConfirmReq, A4ActionConfirmReq } from "./a-tabs/types";
 import { fetchA1Overview } from "@/lib/admin/a1-client";
 import { fetchA3Overview } from "@/lib/admin/a3-client";
@@ -32,6 +28,7 @@ import { useBDomainDashboard } from "@/lib/admin/b-client";
 import { B_DASHBOARD_READ_AUTHORITIES } from "@/lib/admin/shell-authorities";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 
+const { A1: A1Accounts, A2: A2Audit, A3: A3Page, A4: A4Events, A9: A9DeveloperAccess } = tabs;
 const FOLD: Record<string, string> = { A1: "A1", A2: "A2", A3: "A3", A4: "A4", A9: "A9" };
 /** 已改版的页：包 RdPage，页头和统计由页面自己写，这里不再另读一次（A2-H06）。 */
 const REDESIGNED = ["A1", "A2", "A3", "A4", "A9"];

@@ -4255,8 +4255,12 @@ export const ADMIN_ERROR_MESSAGES: Record<string, string> = {
   GIFT_CODE_USER_INVALID: "用户编码或系统编号格式不对，请核对后重新查询。",
 };
 
-const ERROR_MESSAGES_BY_CODE_LENGTH = Object.entries(ADMIN_ERROR_MESSAGES)
-  .sort(([left], [right]) => right.length - left.length);
+// Exact codes are direct lookups. Build the longest-match fallback only on first use.
+let byCodeLength: [string, string][] | undefined;
+function messagesByCodeLength() {
+  return byCodeLength ??= Object.entries(ADMIN_ERROR_MESSAGES)
+    .sort(([left], [right]) => right.length - left.length);
+}
 
 /**
  * 机器码兜底判据:裸码,或**带 `:明细` 后缀**的码(`H9_CONFIG_VERSION_CONFLICT:v7`)。
@@ -4377,7 +4381,7 @@ export function formatAdminApiError(
   const exact = ADMIN_ERROR_MESSAGES[raw];
   if (exact) return operation === "read" ? ADMIN_READ_ERROR_MESSAGES[raw] ?? exact : exact;
 
-  for (const [code, translated] of ERROR_MESSAGES_BY_CODE_LENGTH) {
+  for (const [code, translated] of messagesByCodeLength()) {
     if (raw.includes(code)) return operation === "read" ? ADMIN_READ_ERROR_MESSAGES[code] ?? translated : translated;
   }
 
