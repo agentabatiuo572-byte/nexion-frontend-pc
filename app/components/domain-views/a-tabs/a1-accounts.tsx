@@ -385,8 +385,9 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
   };
 
   const pendingFor = (intent: A1Intent) => a1PendingCommands.list().find(r => r.actorId === currentAdminId && !r.verifiedNotExecuted && !r.permissionVerificationPending && a1IntentSlot(r.intent) === a1IntentSlot(intent));
-  const otherAccountPending = (id: string) => qualificationPending.some(row => row.intent.targetId === id)
-    || pendingAvatars.some(row => row.fingerprint === avatarDraftFingerprint(row.actorId, "admin", id));
+  // 调用时现读存储：确认框里的 run 可能是旧渲染的闭包，同框重试头像成功后不能还拿旧的未决记录拦提交。
+  const otherAccountPending = (id: string) => groupPendingCommands.list().some(row => isQualificationPending(row) && row.actorId === currentAdminId && row.intent.targetId === id)
+    || avatarDrafts.list().some(row => row.actorId === currentAdminId && row.scope === "admin" && (!row.asset || row.cancelKey) && row.fingerprint === avatarDraftFingerprint(row.actorId, "admin", id));
   const accountLockReason = (account: A1Operator, forAlias = false) => {
     const pending = pendingFor({ kind: "alias", account });
     if (pending?.ticket?.status === "pending") return forAlias ? ALIAS_APPROVAL_LOCK : "已提交，等待审批后执行";
@@ -1688,7 +1689,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
         : intent.kind === "create" ? <>{intent.form.displayName} · <span data-mono>{intent.form.username}</span> · {roleName(record.snapshot.roles, intent.form.role)} · {intent.form.email || "未填邮箱"}</>
         : intent.kind === "permission" ? `${intent.draft.code} · ${intent.draft.name}` : <AdminIdentityInline identity={operatorIdentity(intent.account)} fallback={operatorDisplayLabel(intent.account)} />,
       submittedAt: record.createdAt,
-      note: replayRejection ? `后台已拒绝重试，请先核实原操作。${expired ? RETRY_EXPIRED_TEXT : ""}` : expired ? RETRY_EXPIRED_TEXT
+      note: replayRejection ? `后台已拒绝重试（${errorMessage(new Error(replayRejection)).replace(/[。.]$/, "")}），请先核实原操作。${expired ? RETRY_EXPIRED_TEXT : ""}` : expired ? RETRY_EXPIRED_TEXT
         : record.ticket?.status === "pending" ? undefined : record.received ? "请查询原操作，核对当前业务记录。"
           : retryBlock ?? (canRetry && capability === "replay" ? "按原操作重试会原样重新发送一次，不会重复执行。" : undefined),
       tag: record.ticket?.status === "pending" ? approvalPendingTag()
@@ -1765,7 +1766,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
       submittedAt: cancellation?.createdAt ?? draft.createdAt,
       note: replay.expired ? RETRY_EXPIRED_TEXT : avatarRetryBlock,
       tag: replay.expired ? expiredTag(RETRY_EXPIRED_TEXT)
-        : unknownTag("direct", cancellation
+        : unknownTag("direct", replay.replayRejection ? "后台已拒绝重试，请先核实原操作。" : cancellation
           ? avatarRetryBlock ?? "提交时没收到确定结果，取消可能已经生效。"
           : canWriteAvatar ? draft.kind === "UPLOAD"
             ? "提交时没收到确定结果，头像可能已经准备好。24 小时内可以点「处理原头像」，选同一张图片按原操作重试，不会重复准备。"
@@ -1797,6 +1798,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
                 prepareDefaultAccountAvatar("admin", original.gender!, original.clientUploadId, original.commandKey));
               requireActor(null, false);
               rememberAvatarDraft({ ...draft, asset }, true);
+              toast(target === "new" ? "默认头像已准备好，还没用上：在「新建账号」里提交后才生效。" : "默认头像已准备好，还没保存到账号：在这个账号的「编辑资料」里提交后才生效。");
             });
           }}>{draft.kind === "UPLOAD" ? "处理原头像" : "按原操作重试"}</Button>)}
         {replay.replayRejection && <Button size="sm" disabled={!!replay.busy} onClick={() => confirmLocalRelease(cancellation ?? draft, name, () => cancellation
@@ -1828,10 +1830,10 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
       note: record.readbackFailed
         ? `原操作已成功：花名已改为 ${record.newAlias}，但最新列表没读到。点「刷新」更新，不要重发。`
         : record.replayRejection
-          ? `后台已拒绝重试，请先核实原操作。${expired ? RETRY_EXPIRED_TEXT : ""}`
+          ? `后台已拒绝重试（${errorMessage(new Error(record.replayRejection)).replace(/[。.]$/, "")}），请先核实原操作。${expired ? RETRY_EXPIRED_TEXT : ""}`
           : expired
             ? RETRY_EXPIRED_TEXT
-            : canRetry ? retryBlock ?? "按原操作重试会重新发送一次。" : undefined,
+            : canRetry ? retryBlock ?? "按原操作重试会原样重新发送一次，不会重复执行。" : undefined,
       tag: record.readbackFailed
         ? <StatusTag tone="ok">已生效</StatusTag>
         : expired
@@ -2035,7 +2037,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
                   <Td><Cell main={<span className="a1-status">{op.status === "enabled" ? "已启用" : <StatusTag tone="done">已停用</StatusTag>}{pendingTag(op)}</span>} sub={op.credentialDeliveryStatus === "PASSWORD_CHANGE_REQUIRED" ? credentialStatusText(op.credentialDeliveryStatus) : undefined} /></Td>
                   <Td align="right"><Cell num main={<AccountListTime value={op.lastLogin} />} /></Td>
                   <Td align="right"><span className="a1-sessions-count" data-empty={op.sessions > 0 ? undefined : ""}>{op.sessions > 0 ? `${op.sessions.toLocaleString("en-US")} 台` : "无"}</span></Td>
-                  <Td sticky="end" data-fit="">{items.length > 0 && <MoreMenu label={`账号操作 ${adminIdentityFullText(identity, operatorDisplayLabel(op))}`} items={items} />}</Td>
+                  <Td sticky="end" data-fit="">{items.length > 0 ? <MoreMenu label={`账号操作 ${adminIdentityFullText(identity, operatorDisplayLabel(op))}`} items={items} /> : <Button size="sm" variant="ghost" onClick={() => setDetailAccount(op)}>查看详情</Button>}</Td>
                 </Tr>
               );
             })}
