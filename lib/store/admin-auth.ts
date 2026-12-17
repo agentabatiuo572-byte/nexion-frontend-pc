@@ -75,7 +75,8 @@ function confirmedSession(state: AdminAuthState, { tokenType, session }: Confirm
     operator: session.operator,
     role: session.role,
     tokenType,
-    session,
+    // Revalidation returns a fresh JSON object even when every session field is unchanged.
+    session: JSON.stringify(state.session) === JSON.stringify(session) ? state.session : session,
     sessionResolution: "authenticated",
     authEpoch: identityChanged || accessChanged ? state.authEpoch + 1 : state.authEpoch,
     logoutPending: false,

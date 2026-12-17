@@ -2,6 +2,7 @@ type AdminFetch = typeof fetch;
 
 type AdminAuthLifecycleState = {
   epoch: number;
+  writeRevision: number;
   logoutPending: boolean;
   readsBlocked: boolean;
   nativeFetch: AdminFetch | null;
@@ -14,11 +15,18 @@ type AdminAuthWindow = Window & typeof globalThis & {
 
 const serverState: AdminAuthLifecycleState = {
   epoch: 0,
+  writeRevision: 0,
   logoutPending: false,
   readsBlocked: false,
   nativeFetch: null,
   installed: false,
 };
+
+export const ADMIN_AUDIT_WRITE_EVENT = "admin:audit-write-completed";
+
+export function adminWriteRevision() {
+  return lifecycleState().writeRevision;
+}
 
 const ADMIN_WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const ADMIN_SESSION_FAILURE_CODES = new Set([
@@ -48,6 +56,7 @@ function lifecycleState(): AdminAuthLifecycleState {
   const target = window as AdminAuthWindow;
   target.__nexionAdminAuthLifecycleV1 ??= {
     epoch: 0,
+    writeRevision: 0,
     logoutPending: false,
     readsBlocked: false,
     nativeFetch: null,
@@ -164,7 +173,16 @@ export function installAdminAuthFetchLifecycle(onUnauthorized: () => void) {
     }
     if (ADMIN_WRITE_METHODS.has(requestMethod(input, init))) {
       const writePath = adminApiPath(input);
-      if (writePath && !writePath.startsWith("/api/admin/auth/")) return observeAdminWrite(nativeFetch, input, init, onUnauthorized);
+      if (writePath && !writePath.startsWith("/api/admin/auth/")) {
+        const epoch = state.epoch;
+        return observeAdminWrite(nativeFetch, input, init, onUnauthorized).finally(() => {
+          // Even a lost response can mean the server committed the write.
+          state.writeRevision += 1;
+          if (writePath.startsWith("/api/admin/platform/audit/") && adminReadCurrent(epoch)) {
+            window.dispatchEvent(new Event(ADMIN_AUDIT_WRITE_EVENT));
+          }
+        });
+      }
     }
     return nativeFetch(input, init);
   }) as AdminFetch;
