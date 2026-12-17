@@ -49,6 +49,18 @@ function rangeLabel({ analysis, members }: ActiveModel, expanded: boolean) {
   const data = analysis.data;
   if (data?.rootStatus === "READY" && data.team.teamVersion === result.team.teamVersion
       && view.paymentStatus === "ALL" && !view.keyword && !view.vRank) {
+    if (view.registeredWithin) {
+      const window = view.registeredWithin;
+      if (window === members.teamWindow) {
+        if (view.layer && (view.layer <= 7 || data.layers.length === 8 || expanded)) {
+          if (data.layers[view.layer - 1]?.newMembers?.[window].value === result.total) return null;
+        } else if (!view.layer && view.relation !== "INDIRECT") {
+          const group = view.relation === "ALL" ? "total" : "direct";
+          if (data.summary.growth?.[window][group].count.value === result.total) return null;
+        }
+      }
+      return `共 ${fmtNum(result.total)} 人`;
+    }
     const layer = view.relation === "DIRECT" ? 1 : view.layer;
     if (layer && (layer <= 7 || data.layers.length === 8 || expanded)) {
       if (data.layers[layer - 1]?.count === result.total) return null;

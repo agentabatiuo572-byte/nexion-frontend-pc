@@ -10,7 +10,7 @@ import {
   analysisFailure, checkAnalysisMembers, fetchTeamAnalysis,
   type AnalysisTarget, type AnalysisTerminal, type TeamAnalysis,
 } from "@/lib/admin/team-analysis-client";
-import { teamFreshness, teamFreshUntil } from "@/lib/admin/team-display";
+import { teamFreshness, teamFreshUntil, teamGrowthSummaryView } from "@/lib/admin/team-display";
 import { fetchTeamMembersAtPage, teamReadFailure, type TeamMembersPage, type TeamMembersQuery } from "@/lib/admin/team-members-client";
 import { invalidTeamResponse, type TeamPublication } from "@/lib/admin/team-statistics";
 import { fetchTeamIdentity } from "@/lib/admin/user360-client";
@@ -210,6 +210,8 @@ export function useTeamAnalysis(target: AnalysisTarget, initialViewState: TeamMe
       ?? (scope === "c1" ? targetId : null),
     identity, analysis: { ...analysis, retry: analysis.data?.rootStatus === "NO_STATS" && !analysis.error ? refresh : analysis.retry },
     team, fresh, busy, refresh, updated,
+    growth: analysis.state === "not-open" ? { state: "unsupported", text: "暂未开放" } as const
+      : analysis.data?.rootStatus === "READY" ? teamGrowthSummaryView(analysis.data.summary.growth, members.teamWindow) : null,
     members: { ...members, state: memberState, retry: members.data?.team.mode === "NO_STATS" && !members.error ? refresh : members.refreshMembers,
       readAt: members.data?.readAt ? Date.parse(members.data.readAt) : null },
   } as const;

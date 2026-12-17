@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { useTeamTableColumns } from "./team-columns";
 import { fetchInviteesForTeam, teamReadFailure, type TeamMembersPage, type TeamMembersQuery, type MemberInviter, type TeamMember } from "@/lib/admin/team-members-client";
-import { teamFreshness, teamFreshUntil, teamMembersView, teamStatsView } from "@/lib/admin/team-display";
-import type { TeamDirection, TeamRelation, TeamSort, TeamStats } from "@/lib/admin/team-statistics";
+import { teamFreshness, teamFreshUntil, teamGrowthView, teamMembersView, teamStatsView } from "@/lib/admin/team-display";
+import { DEFAULT_TEAM_WINDOW, TEAM_GROWTH_SUPPORTED, type TeamDirection, type TeamRelation, type TeamSort, type TeamStats, type TeamWindow } from "@/lib/admin/team-statistics";
 import { DEFAULT_INVITEE_PAGE_SIZE, inviteesDenial, type InviteePageSize } from "@/lib/admin/invitees-client";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
 import { canSearchCustomerPhone, customerPhoneUnavailableReason, isPhoneKeyword, isPossibleCustomerPhone } from "@/lib/admin/customer-phone";
@@ -57,6 +57,20 @@ export function inviterHref(
   return `${base}?${query.toString()}`;
 }
 
+export type RecentMembersTarget = "total" | "direct" | { layer: number };
+
+/** 四期 §5：只给根的确数入口使用。成员自己的团队数、小计、新付费和金额没有入口。 */
+export function recentMembersView(target: RecentMembersTarget, count: number | null, teamWindow: TeamWindow,
+  canReadList: boolean, current?: TeamMembersViewState): TeamMembersViewState | null {
+  if (!TEAM_GROWTH_SUPPORTED || !canReadList || count === null || !Number.isSafeInteger(count) || count <= 0) return null;
+  return {
+    teamWindow, registeredWithin: teamWindow, relation: target === "direct" ? "DIRECT" : "ALL",
+    layer: typeof target === "object" ? target.layer : undefined,
+    paymentStatus: "ALL", keyword: "", vRank: "", page: 1, pageSize: current?.pageSize ?? DEFAULT_INVITEE_PAGE_SIZE,
+    sortBy: current?.sortBy ?? "DEFAULT", sortDirection: current?.sortDirection ?? "ASC",
+  };
+}
+
 type MembersOptions = Pick<InviteesDrawerProps, "open" | "subject" | "scope" | "initialRelation" | "initialPage"
   | "initialFocus" | "initialViewState" | "scopedReader" | "onViewStateChange" | "onTeamReadFailure" | "onCustomerMissing"> & {
   tableKey: "invitees-members-v2" | "detail-team-members-v2" | "analysis-team-members-v1";
@@ -79,6 +93,8 @@ export function useTeamMembers({
   const initKeyword = initialViewState?.keyword ?? "";
   const initLayer = initialViewState?.layer;
   const initVRank = initialViewState?.vRank ?? "";
+  const initWindow = TEAM_GROWTH_SUPPORTED ? initialViewState?.teamWindow ?? DEFAULT_TEAM_WINDOW : DEFAULT_TEAM_WINDOW;
+  const initRegistered = TEAM_GROWTH_SUPPORTED ? initialViewState?.registeredWithin : undefined;
   const initSortBy = initialViewState?.sortBy ?? "DEFAULT";
   const initSortDir = initialViewState?.sortDirection ?? (initSortBy === "DEFAULT" ? "ASC" : "DESC");
   const initPage = initialViewState?.page ?? initialPage;
@@ -92,6 +108,9 @@ export function useTeamMembers({
   const [layer, setLayer] = useState<number | undefined>(initLayer);
   const [pickedLayer, setPickedLayer] = useState<number>();
   const [vRank, setVRank] = useState(initVRank);
+  const [teamWindow, setTeamWindow] = useState(initWindow);
+  const [registeredWithin, setRegisteredWithin] = useState(initRegistered);
+  const [draftRegisteredWithin, setDraftRegisteredWithin] = useState(initRegistered);
   const [sortBy, setSortBy] = useState<TeamSort>(initSortBy);
   const [sortDirection, setSortDirection] = useState<TeamDirection>(initSortDir);
   const [requestedPage, setPage] = useState(initPage);
@@ -131,7 +150,8 @@ export function useTeamMembers({
   // 重读不改变已应用条件。条件变化时只有分页器沿用上次成功的范围。
   const view = useMemo<TeamMembersViewState>(() => ({
     relation, paymentStatus, keyword, layer, vRank, sortBy, sortDirection, page, pageSize,
-  }), [relation, paymentStatus, keyword, layer, vRank, sortBy, sortDirection, page, pageSize]);
+    ...(TEAM_GROWTH_SUPPORTED ? { teamWindow, registeredWithin } : {}),
+  }), [relation, paymentStatus, keyword, layer, vRank, sortBy, sortDirection, page, pageSize, teamWindow, registeredWithin]);
   const data = !changingVersion && previous?.view === view ? previous.result : null;
 
   // 打开另一个对象或从另一个入口进入时重置抽屉状态。
@@ -148,6 +168,9 @@ export function useTeamMembers({
     setKeywordBlocked("");
     setLayer(nextRel === "DIRECT" ? undefined : nextLayer);
     setVRank(initialViewState?.vRank ?? "");
+    setTeamWindow(initWindow);
+    setRegisteredWithin(initRegistered);
+    setDraftRegisteredWithin(initRegistered);
     setSortBy(nextSort);
     setSortDirection(initialViewState?.sortDirection ?? (nextSort === "DEFAULT" ? "ASC" : "DESC"));
     setPage(initialViewState?.page ?? initialPage);
@@ -406,6 +429,13 @@ export function useTeamMembers({
     setPage(1);
   };
 
+  const changeTeamWindow = (next: TeamWindow) => {
+    if (!TEAM_GROWTH_SUPPORTED || next === teamWindow) return;
+    pendingFocusRef.current = null;
+    setTeamWindow(next);
+    setPage(1);
+  };
+
   const handleSortChange = (next: TeamSort) => {
     pendingFocusRef.current = null;
     setSortBy(next);
@@ -433,6 +463,7 @@ export function useTeamMembers({
     if (parsedLayer !== layer) setPickedLayer(undefined);
     setLayer(parsedLayer);
     setVRank(draftVRank);
+    setRegisteredWithin(draftRegisteredWithin);
     setPage(1);
     setMoreOpen(false);
   };
@@ -448,6 +479,8 @@ export function useTeamMembers({
     setVRank("");
     setDraftLayer("");
     setDraftVRank("");
+    setRegisteredWithin(undefined);
+    setDraftRegisteredWithin(undefined);
     setPage(1);
   };
 
@@ -461,6 +494,21 @@ export function useTeamMembers({
       setLayer(level);
       setDraftLayer(String(level));
     }
+    setError("");
+    setRetryTick(tick => tick + 1);
+  };
+
+  const showRecentMembers = (target: RecentMembersTarget, count: number | null) => {
+    const next = recentMembersView(target, count, teamWindow, open && !forbidden && !outOfScope, view);
+    if (!next) return;
+    clearFilters();
+    setMoreOpen(false);
+    setRelation(next.relation);
+    setLayer(next.layer);
+    setPickedLayer(next.layer);
+    setDraftLayer(next.layer ? String(next.layer) : "");
+    setRegisteredWithin(next.registeredWithin);
+    setDraftRegisteredWithin(next.registeredWithin);
     setError("");
     setRetryTick(tick => tick + 1);
   };
@@ -489,9 +537,9 @@ export function useTeamMembers({
   const isRefreshing = isLoading && data !== null && data.status !== "UNAVAILABLE";
   const isFirstLoading = isLoading && !hasMeta && (!sameSubject || !rootStats);
   const records = data?.records ?? [];
-  const hasFilters = paymentStatus !== "ALL" || keyword !== "" || layer !== undefined || vRank !== "";
-  const canClear = hasFilters || draftKeyword !== "";
-  const moreFilterCount = Number(layer !== undefined && relation !== "DIRECT") + Number(vRank !== "");
+  const hasFilters = paymentStatus !== "ALL" || keyword !== "" || layer !== undefined || vRank !== "" || registeredWithin !== undefined;
+  const canClear = hasFilters || draftKeyword !== "" || draftRegisteredWithin !== undefined;
+  const moreFilterCount = Number(layer !== undefined && relation !== "DIRECT") + Number(vRank !== "") + Number(registeredWithin !== undefined);
   const isEmpty = records.length === 0 && data?.status === "AVAILABLE";
   const isPartialEmpty = data?.status === "PARTIAL" && records.length === 0;
   const hasUnnavigable = records.some((row) => !row.navigable);
@@ -506,6 +554,7 @@ export function useTeamMembers({
   const effectiveTeam = data?.team ?? team;
   const fresh = effectiveTeam ? teamFreshness(effectiveTeam, freshNow) : null;
   const rootView = sameSubject && !changingVersion && rootStats ? teamStatsView(rootStats) : null;
+  const rootGrowth = rootView ? teamGrowthView({ teamStats: rootStats }, teamWindow) : null;
 
   // 分页：首屏加载、失败、无权、移出范围或 0 人时不渲染（probe §6）；PARTIAL 写「已读到 N 人」；同屏去重（DP-61）。
   const pagingTotal = previous?.result.total ?? null;
@@ -513,14 +562,17 @@ export function useTeamMembers({
   const showPager = !isFirstLoading && !forbidden && !outOfScope && !error && pagingTotal !== null && pagingTotal > 0;
   const lastReadablePage = pagingTotal == null ? 1 : Math.max(1, Math.ceil(pagingTotal / pagingView.pageSize));
   const rootGroup = pagingView.relation === "DIRECT" ? rootView?.direct : rootView?.indirect;
+  const recentGroup = pagingView.relation === "ALL" ? "total" : pagingView.relation === "DIRECT" ? "direct" : null;
   const matchesRoot = previous?.result.status === "AVAILABLE"
     && !pagingView.keyword && pagingView.layer === undefined && !pagingView.vRank
-    && ((pagingView.paymentStatus === "ALL" && (pagingView.relation === "ALL"
+    && (pagingView.registeredWithin ? pagingView.paymentStatus === "ALL" && pagingView.registeredWithin === teamWindow
+      && recentGroup && rootGrowth?.state === "ready" && pagingTotal === rootGrowth[recentGroup].count.value
+      : (pagingView.paymentStatus === "ALL" && (pagingView.relation === "ALL"
         ? pagingTotal === rootView?.total.count.value
         : embedded && pagingTotal === rootGroup?.count.value))
       || (pagingView.relation === "ALL" && pagingView.paymentStatus === "PAID" && pagingTotal === rootView?.total.paidCount.value));
   const pagerRangeLabel = previous?.result.status === "PARTIAL" && pagingTotal !== null
-    ? `已读到 ${fmtNum(pagingTotal)} 人`
+    ? `已读到 ${fmtNum(pagingTotal)} ${pagingView.registeredWithin ? "位" : "人"}`
     : (!matchesRoot && pagingTotal !== null ? `共 ${fmtNum(pagingTotal)} 人` : undefined);
 
   const maxLayerOption = analysisDepth !== undefined ? analysisDepth ?? 0 : rootView?.maxDepth.value ?? 0;
@@ -546,6 +598,7 @@ export function useTeamMembers({
     keyword && `含「${keyword}」`,
     layer !== undefined && relation !== "DIRECT" && `第 ${layer} 层`,
     vRank && `团队等级 ${vRank}`,
+    registeredWithin && `注册日期在近 ${registeredWithin === "7d" ? 7 : 30} 天`,
   ].filter(Boolean) as string[];
 
   const selectPage = (nextPage: number) => {
@@ -568,13 +621,18 @@ export function useTeamMembers({
   };
   const removeLayer = () => { setPickedLayer(undefined); setLayer(undefined); setDraftLayer(""); setPage(1); };
   const removeVRank = () => { setVRank(""); setDraftVRank(""); setPage(1); };
+  const removeRegisteredWithin = () => { setRegisteredWithin(undefined); setDraftRegisteredWithin(undefined); setPage(1); };
   const cancelMore = () => {
+    setDraftRegisteredWithin(registeredWithin);
     setDraftLayer(layer === undefined ? "" : String(layer));
     setDraftVRank(vRank);
     setMoreOpen(false);
   };
   return {
     relation, paymentStatus, draftKeyword, keywordProblem, layer, vRank, changingVersion,
+    teamWindow, changeTeamWindow, rootGrowth, showRecentMembers,
+    growthEnabled: TEAM_GROWTH_SUPPORTED && (previous?.result.team ?? team)?.mode !== "NO_STATS",
+    registeredWithin, draftRegisteredWithin, setDraftRegisteredWithin, removeRegisteredWithin,
     canRetryPhone: keywordBlocked === "phone" && phoneAccess?.status === "failed",
     setDraftKeyword(value: string) {
       setKeywordBlocked("");

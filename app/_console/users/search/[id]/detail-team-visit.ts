@@ -3,6 +3,7 @@ import type { TeamMembersViewState } from "@/app/components/invitation/invitees-
 import { CUSTOMER_FILTER_URL_MARKER } from "@/lib/admin/customer-phone";
 import { INVITEE_PAGE_SIZES } from "@/lib/admin/invitees-client";
 import { TEAM_SORTS } from "@/lib/admin/team-statistics";
+import { readTeamWindow } from "@/lib/admin/team-filter-url";
 import { teamTabType } from "@/lib/nav/team-analysis";
 
 type Focus = { member: string; column: "member" | "inviter" };
@@ -44,6 +45,7 @@ export function readView(params: URLSearchParams, scoped: boolean, saved?: Saved
     keyword: keyword || saved?.keyword || "",
     layer: relation === "DIRECT" || (relation === "INDIRECT" && layer === 1) ? undefined : layer,
     vRank: /^V[0-8]$/.test(rank) ? rank : "",
+    teamWindow: readTeamWindow(params), registeredWithin: readTeamWindow(params, "registeredWithin"),
     sortBy, sortDirection: sortBy === "DEFAULT" || params.get("dir") === "ASC" ? "ASC" : "DESC",
     page: positive(params.get("page")) ?? 1,
     pageSize: INVITEE_PAGE_SIZES.find(size => String(size) === params.get("pageSize")) ?? 20,
@@ -57,6 +59,7 @@ export function writeView(url: URL, view: TeamMembersViewState, scoped: boolean)
     relation: view.relation !== "ALL" && view.relation,
     q: keyword !== CUSTOMER_FILTER_URL_MARKER && keyword, qPhone: keyword === CUSTOMER_FILTER_URL_MARKER && "1",
     paymentStatus: view.paymentStatus !== "ALL" && view.paymentStatus, vRank: view.vRank, layer: view.layer,
+    teamWindow: view.teamWindow, registeredWithin: view.registeredWithin,
     sort: view.sortBy !== "DEFAULT" && view.sortBy, dir: view.sortBy !== "DEFAULT" && view.sortDirection,
     page: view.page !== 1 && view.page, pageSize: view.pageSize !== 20 && view.pageSize,
   };

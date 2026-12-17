@@ -29,9 +29,10 @@ import {
 } from "@/app/components/invitation/team-cells";
 import { inviterView } from "@/app/components/invitation/wiring";
 import { teamFreshness } from "@/lib/admin/team-display";
-import { useTeamTableColumns } from "@/app/components/invitation/team-columns";
+import { TEAM_GROWTH_COLUMNS, teamGrowthColumns, useTeamTableColumns } from "@/app/components/invitation/team-columns";
+import { readTeamWindow } from "@/lib/admin/team-filter-url";
 import { listKeyword, rememberTeamReturn, readTeamReturn, clearTeamReturn, type TeamResume, type TeamReturn } from "./c1-team-return";
-import { TEAM_SORTS, teamInvitationCounts, type TeamContext, type TeamDirection, type TeamRelation, type TeamSort } from "@/lib/admin/team-statistics";
+import { TEAM_SORTS, teamInvitationCounts, type TeamContext, type TeamDirection, type TeamRelation, type TeamSort, type TeamWindow } from "@/lib/admin/team-statistics";
 import { teamReadFailure } from "@/lib/admin/team-members-client";
 import { AdvisorShortCell, BalanceCell, InviterIconCell, LoginCell, StatusLevelCell, TotalsCell, UnfinishedCell } from "./c1-user-cells";
 import { C1PresenceBar, type PresenceSummaryState } from "./c1-presence-bar";
@@ -95,6 +96,7 @@ type Applied = {
   usesFullPhoneSearch?: boolean;
   teamSort: TeamSort;
   teamDirection: TeamDirection;
+  teamWindow?: TeamWindow;
 };
 type Overview = Awaited<ReturnType<typeof fetchC1Overview>>;
 type ExportQuery = Omit<UserProfilePresenceQuery, "pageNum" | "pageSize" | "includeRobots">;
@@ -202,9 +204,9 @@ const UNKNOWN_STATUS = { label: "状态未知", tone: "warn" as StateTone, icon:
 const SEARCH_EXPLAIN_CODE = "可搜用户编码（U 加数字或系统编号）、昵称、邀请码、脱敏手机号（如 138****8010）或手机号加密编号。";
 const SEARCH_EXPLAIN_NO_FULL = `${SEARCH_EXPLAIN_CODE} 你没有查看客户完整手机号的权限，不能按手机号查。`;
 const SEARCH_EXPLAIN_PHONE = "可搜手机号（完整号或末尾至少 4 位）、用户编码、昵称、邀请码、脱敏手机号或手机号加密编号。纯数字同时按用户编码和手机号查。";
-/** 列偏好 v3（PRD 4.1 团队裂变二期）：继承同账号 v2（或 v1）对已有列的选择，新增 5 个团队附加列默认隐藏。 */
-const COLUMNS_ID = "c1-users-v3";
-const EXTRA_TEAM_COLS = ["teamAmount", "directTeam", "indirectTeam", "firstSevenTeam", "selfPayment"] as const;
+/** 列偏好 v4：继承同账号对原有列的选择，新增三列默认隐藏。 */
+const COLUMNS_ID = "c1-users-v4";
+const EXTRA_TEAM_COLS = ["teamAmount", "directTeam", "indirectTeam", "firstSevenTeam", "selfPayment", ...TEAM_GROWTH_COLUMNS] as const;
 const RETRY_EXPLAIN = "按原操作重发。原操作已经生成过文件时，直接给回那个文件，不会再记一条导出。";
 
 const exportStore = createPendingMutationStore<StoredExport>({
@@ -363,7 +365,8 @@ function readQuery(params: URLSearchParams, canReadRisk: boolean, canReadTeam: b
   const teamSort = canReadTeam && sort && (direction === "ASC" || direction === "DESC") ? sort : "DEFAULT";
   const teamDirection: TeamDirection = teamSort !== "DEFAULT" && direction === "DESC" ? "DESC" : "ASC";
   return {
-    applied: { seg, keyword: q, keywordParams: keywordQuery(q), filters, includeRobots, teamSort, teamDirection },
+    applied: { seg, keyword: q, keywordParams: keywordQuery(q), filters, includeRobots, teamSort, teamDirection,
+      teamWindow: canReadTeam ? readTeamWindow(params) : undefined },
     lostPhone,
     page: !lostPhone && Number.isSafeInteger(page) && page > 0 ? page : 1,
     pageSize: PAGE_SIZES.some((size) => size === pageSize) ? pageSize : DEFAULT_PAGE_SIZE,
@@ -395,6 +398,8 @@ function writeQueryParams(params: URLSearchParams, applied: Applied, page: numbe
   }
   if (applied.includeRobots) params.set("includeRobots", "true");
   else params.delete("includeRobots");
+  if (applied.teamWindow) params.set("teamWindow", applied.teamWindow);
+  else params.delete("teamWindow");
   if (applied.teamSort === "DEFAULT") {
     params.delete("teamSort");
     params.delete("teamDirection");
@@ -691,7 +696,9 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   }, [canRead, scope, queryKey, presenceReload]);
 
   const resetSort = () => {
-    setApplied(current => current.teamSort === "DEFAULT" ? current : { ...current, teamSort: "DEFAULT", teamDirection: "ASC" });
+    setApplied(current => current.teamSort === "DEFAULT" && (canReadTeam || !current.teamWindow) ? current : {
+      ...current, teamSort: "DEFAULT", teamDirection: "ASC", teamWindow: canReadTeam ? current.teamWindow : undefined,
+    });
   };
 
   const closeMembers = () => {
@@ -788,6 +795,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       ...(includeRobots ? { includeRobots: true } : {}),
       teamSort: applied.teamSort,
       teamDirection: applied.teamDirection,
+      teamWindow: applied.teamWindow,
       expectedTeamVersion: pendingTeam.current?.version,
       pageNum: page,
       pageSize,
@@ -979,6 +987,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       usesFullPhoneSearch: phoneSearch && isPhoneKeyword(draftKeyword.trim()) || undefined,
       filters: { ...draftFilters, referralCode: draftFilters.referralCode.trim() },
       includeRobots: current.includeRobots,
+      teamWindow: current.teamWindow,
       teamSort: current.teamSort,
       teamDirection: current.teamDirection,
     }));
@@ -1024,16 +1033,18 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       keywordParams: {},
       filters: EMPTY_FILTERS,
       includeRobots: false,
+      teamWindow: current.teamWindow,
       teamSort: current.teamSort,
       teamDirection: current.teamDirection,
     }));
     setPage(1);
   };
 
-  const changeTeamSort = (next: TeamSort) => {
-    setProblem(null);
+  const changeTeamSort = (next: TeamSort, teamWindow = applied.teamWindow) => {
+    if (teamWindow === applied.teamWindow) setProblem(null);
     setApplied((current) => ({
       ...current,
+      teamWindow,
       teamSort: next,
       teamDirection: next === "DEFAULT" ? "ASC" : (current.teamSort === "DEFAULT" ? "DESC" : current.teamDirection),
     }));
@@ -1366,6 +1377,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     { key: "indirectTeam", label: "间接邀请付费人数和订单额", extra: true, group: "团队" },
     { key: "firstSevenTeam", label: "第 1–7 层人数和订单额", extra: true, group: "团队" },
     { key: "selfPayment", label: "本人付费订单额", extra: true, group: "团队" },
+    ...teamGrowthColumns(applied.teamWindow),
     { key: "advisor", label: "专属客服", group: generalGroup },
     ...(canReadRisk ? [{ key: "risk", label: "风险", locked: "风险列不能关" }] : []),
     ...(showBalance ? [{ key: "balance", label: "可用余额", locked: "余额不能关" }] : []),

@@ -16,16 +16,8 @@ import { fmtNum } from "@/lib/format";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
 import { teamCellView, teamStatsView } from "@/lib/admin/team-display";
 import type { MemberInviter } from "@/lib/admin/team-members-client";
-import type { TeamCounts, TeamDirection, TeamRelation, TeamSort, TeamStats } from "@/lib/admin/team-statistics";
+import { TEAM_GROWTH_SORTS, TEAM_SORTS, type TeamCounts, type TeamDirection, type TeamRelation, type TeamSort, type TeamStats } from "@/lib/admin/team-statistics";
 import "./team-view.css";
-
-export const TEAM_SORT_OPTIONS: readonly { value: TeamSort; label: string }[] = [
-  { value: "DEFAULT", label: "默认顺序" },
-  { value: "TEAM_COUNT", label: "团队人数" },
-  { value: "TEAM_PAID_COUNT", label: "团队付费人数" },
-  { value: "TEAM_AMOUNT_USDT", label: "团队订单额" },
-  { value: "DIRECT_PAID_COUNT", label: "直接邀请付费人数" },
-];
 
 export const TEAM_SORT_LABELS: Record<TeamSort, string> = {
   DEFAULT: "默认顺序",
@@ -33,13 +25,22 @@ export const TEAM_SORT_LABELS: Record<TeamSort, string> = {
   TEAM_PAID_COUNT: "团队付费人数",
   TEAM_AMOUNT_USDT: "团队订单额",
   DIRECT_PAID_COUNT: "直接邀请付费人数",
+  RECENT_TEAM_COUNT: "近期新增成员",
+  RECENT_TEAM_PAID_COUNT: "近期新付费",
+  RECENT_TEAM_AMOUNT_USDT: "近期新增订单额",
 };
+
+export const TEAM_SORT_OPTIONS = TEAM_SORTS.map(value => ({ value, label: TEAM_SORT_LABELS[value] }));
+const cumulativeOptions = TEAM_SORT_OPTIONS.filter(option => !TEAM_GROWTH_SORTS.some(sort => sort === option.value));
 
 export const TEAM_SORT_BADGES: Record<Exclude<TeamSort, "DEFAULT">, string> = {
   TEAM_COUNT: "人数",
   TEAM_PAID_COUNT: "付费人数",
   TEAM_AMOUNT_USDT: "订单额",
   DIRECT_PAID_COUNT: "直邀付费",
+  RECENT_TEAM_COUNT: TEAM_SORT_LABELS.RECENT_TEAM_COUNT,
+  RECENT_TEAM_PAID_COUNT: TEAM_SORT_LABELS.RECENT_TEAM_PAID_COUNT,
+  RECENT_TEAM_AMOUNT_USDT: TEAM_SORT_LABELS.RECENT_TEAM_AMOUNT_USDT,
 };
 
 export const TEAM_INVITER_HEADER_TITLE = "当前直接邀请人（被改过邀请人时显示的是新的上级）；能否点开取决于邀请人是否在你的查看范围内。";
@@ -52,6 +53,7 @@ export function TeamSortControls({
   sort,
   direction,
   disabled,
+  growthEnabled = true,
   label = "排序项",
   directionLabels = ["从多到少", "从少到多"],
   onSortChange,
@@ -60,6 +62,7 @@ export function TeamSortControls({
   sort: TeamSort;
   direction: TeamDirection;
   disabled?: boolean;
+  growthEnabled?: boolean;
   label?: string;
   directionLabels?: readonly [string, string];
   onSortChange: (next: TeamSort) => void;
@@ -74,7 +77,7 @@ export function TeamSortControls({
         value={sort}
         disabled={disabled}
         onChange={(value) => onSortChange(value as TeamSort)}
-        options={TEAM_SORT_OPTIONS}
+        options={growthEnabled ? TEAM_SORT_OPTIONS : cumulativeOptions}
       />
       {sort !== "DEFAULT" && (
         <Button

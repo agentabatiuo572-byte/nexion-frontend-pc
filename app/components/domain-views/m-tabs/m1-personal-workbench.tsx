@@ -20,6 +20,7 @@ import { visibleReasonLength } from "@/lib/admin/a2-client";
 import { useReach } from "@/lib/nav/use-reach";
 import { consumeSupportHomeM1Entry, isSupportHomeM1Entry } from "@/lib/nav/support-home";
 import { useM1CustomerColumns } from "./m1-customer-columns";
+import { teamGrowthColumns } from "@/app/components/invitation/team-columns";
 import { forgetDrawerSource } from "@/lib/nav/team-drawer-trip";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { SupportSeatRoleModal } from "./m1-overview";
@@ -59,7 +60,7 @@ import { readTeamOrder, teamForbidden, useMissingCustomerNotice, type useM1Team,
 type Permission = "agent" | "supervisor" | "superadmin";
 export type PersonalWorkbenchView = "dashboard" | "customers";
 const PAGE_SIZES = [10, 20, 50, 100];
-const PERSONAL_COLUMNS_ID = "m1-personal-customers-v1";
+const PERSONAL_COLUMNS_ID = "m1-personal-customers-v2";
 const metricDefs = [
   { key: "boundCustomers", label: "绑定客户", filter: "ALL", icon: Users, hint: "当前归属的客户" },
   { key: "windowActiveCustomers", label: "活跃客户", filter: "WINDOW_ACTIVE", icon: Activity, hint: "按活跃统计天数算" },
@@ -329,9 +330,12 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
   const [knownInvites, setKnownInvites] = useState<boolean | null>(null);
   const [freshNow, setFreshNow] = useState(() => Date.now());
   const [teamOrder, setTeamOrder] = useState<SupportTeamOrder>(() =>
-    !fromOverview && teamList.allowed ? readTeamOrder(entry, "personal") : {});
+    teamList.allowed ? readTeamOrder(fromOverview ? new URLSearchParams() : entry, "personal") : {});
   function changeTeamOrder(order: SupportTeamOrder) {
-    setTeamOrder(order.teamSort && order.teamSort !== "DEFAULT" ? order : {});
+    setTeamOrder(current => {
+      if (order.teamWindow && !order.teamSort) return { ...current, teamWindow: order.teamWindow };
+      return { teamWindow: current.teamWindow, ...(order.teamSort && order.teamSort !== "DEFAULT" ? order : {}) };
+    });
     setPage(1);
   }
   const noticeActionRef = useRef<HTMLButtonElement | null>(null);
@@ -420,6 +424,8 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
     url.searchParams.set("page", String(page));
     url.searchParams.set("pageSize", String(pageSize));
     url.searchParams.delete("expectedVersion");
+    if (teamOrder.teamWindow && teamList.allowed) url.searchParams.set("teamWindow", teamOrder.teamWindow);
+    else url.searchParams.delete("teamWindow");
     if (teamOrder.teamSort && teamList.allowed) {
       url.searchParams.set("teamSort", teamOrder.teamSort);
       url.searchParams.set("teamDirection", teamOrder.teamDirection ?? "ASC");
@@ -792,6 +798,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
     { key: "indirectTeam", label: "间接邀请付费人数和订单额", extra: true, group: "团队" },
     { key: "firstSevenTeam", label: "第 1–7 层人数和订单额", extra: true, group: "团队" },
     { key: "selfPayment", label: "本人付费订单额", extra: true, group: "团队" },
+    ...teamGrowthColumns(teamOrder.teamWindow),
     { key: "funds", label: "资金", locked: "资金列不能关" },
     { key: "login", label: "上次登录", locked: "上次登录列不能关" },
     { key: "action", label: "操作", locked: "操作列不能关" },

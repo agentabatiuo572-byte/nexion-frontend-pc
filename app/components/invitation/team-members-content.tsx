@@ -751,6 +751,7 @@ export function TeamMembersContent({
 
   const sortControl = (
     <TeamSortControls
+      growthEnabled={members.growthEnabled}
       sort={sortBy}
       direction={sortDirection}
       disabled={isFirstLoading}

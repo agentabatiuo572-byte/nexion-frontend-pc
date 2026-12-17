@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { SupportOpportunity } from "@/lib/nav/support-home";
+import type { homeGrowth7d } from "@/lib/admin/support-home-client";
 
 /** Shared block lifecycle states (PRD §7: every block renders independently). */
 export type SupportBlockStatus = "ready" | "loading" | "empty" | "error" | "unavailable";
@@ -384,11 +385,9 @@ export interface SupportOpportunityPendingOrderRow {
 }
 
 /** Row for growth7d tab (PRD §3.7 + Phase 4 team fission). */
-export interface SupportOpportunityGrowthRow {
+export interface SupportOpportunityGrowthRow extends ReturnType<typeof homeGrowth7d> {
   customer: SupportCustomerIdentity;
   advisor?: SupportAgentIdentity | null;
-  newPaid7d: number | null;
-  newMembers7d: number | null;
   /** Clickable entry to member list when count > 0 and reachable per Phase 4 §5. */
   newMembersHref?: string;
   onOpenNewMembers?: () => void;
