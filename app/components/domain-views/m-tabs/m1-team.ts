@@ -223,7 +223,8 @@ export function useM1Team(source: Source, adminId: number | undefined, authorize
     onClose: close,
   };
   const dismissUpdated = () => setUpdated(undefined);
-  return { allowed, opportunityState, payableVersion, retryCapability, growthCapability: allowed ? capability : undefined, growthEnabled: allowed && capability === "supported", version, known, returnedQuery, returnedKeyword, replaceQuery, changing, updated, dismissUpdated, inviteesView, setInviteesView, drawer, remember, restore, reset, restart, accept };
+  const deviceCapability = data && capabilityStatus("B311", data);
+  return { allowed, opportunityState, payableVersion, retryCapability, deviceCapability, growthCapability: allowed ? capability : undefined, growthEnabled: allowed && capability === "supported", version, known, returnedQuery, returnedKeyword, replaceQuery, changing, updated, dismissUpdated, inviteesView, setInviteesView, drawer, remember, restore, reset, restart, accept };
 }
 
 export type TeamFailure = ReturnType<typeof teamReadFailure>;

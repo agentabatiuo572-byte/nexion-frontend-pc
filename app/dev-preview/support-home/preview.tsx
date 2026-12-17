@@ -14,6 +14,7 @@ import { Sidebar } from "@/app/components/shell/sidebar";
 import { TopBar } from "@/app/components/shell/topbar";
 import { CONSOLE_NAV } from "@/lib/nav/console-nav";
 import { previewQuickView } from "./opportunity-fixtures";
+import { customerViewAllLabel } from "@/app/_console/command-center/support/use-support-customers";
 import {
   SupportCardsSection,
   SupportConclusionBanner,
@@ -234,10 +235,7 @@ function PersonalPreviewSample({ stateName }: { stateName: PersonalStateName }) 
     },
   };
 
-  const activeViewAll =
-    fixture.customers?.viewAll && combo === "team"
-      ? { ...fixture.customers.viewAll, label: "查看全部 · 带上「裂变」这组列" }
-      : fixture.customers?.viewAll;
+  const activeViewAll = fixture.customers?.viewAll && { ...fixture.customers.viewAll, label: customerViewAllLabel(combo) };
 
   const customerProps = fixture.customers && {
     ...fixture.customers,
@@ -487,10 +485,7 @@ function ManagedPreviewSample({ stateName }: { stateName: ManagedStateName }) {
     },
   };
 
-  const activeViewAll =
-    fixture.customers?.viewAll && combo === "team"
-      ? { ...fixture.customers.viewAll, label: "查看全部 · 带上「裂变」这组列" }
-      : fixture.customers?.viewAll;
+  const activeViewAll = fixture.customers?.viewAll && { ...fixture.customers.viewAll, label: customerViewAllLabel(combo) };
 
   const customerProps = fixture.customers && {
     ...fixture.customers,

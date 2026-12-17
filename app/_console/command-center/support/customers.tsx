@@ -328,7 +328,7 @@ export function SupportCustomerListPreview({
                   }}
                 >
                   <span>{combo.label}</span>
-                  {combo.unavailable && <span className="sh-soon">暂未开放</span>}
+                  {combo.unavailable && <span className="sh-soon">{combo.unavailableReason ?? "暂未开放"}</span>}
                 </button>
               ))}
             </div>

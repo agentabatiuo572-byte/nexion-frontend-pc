@@ -513,6 +513,7 @@ export const ADMIN_ERROR_MESSAGES: Record<string, string> = {
   SUPPORT_PAYABLE_QUERY_INVALID: "读取请求格式不正确，请重试；持续失败请联系值班人员。",
   SUPPORT_CUSTOMER_FILTER_INVALID: "读取请求格式不正确，请重试；持续失败请联系值班人员。",
   SUPPORT_ANALYTICS_SOURCE_UNAVAILABLE: "统计来源暂不可用，请稍后重试。",
+  SUPPORT_DEVICE_HOLDING_UNAVAILABLE: "统计来源暂不可用，请稍后重试。",
   SUPPORT_ANALYTICS_HISTORY_INCOMPLETE: "业绩历史还在同步，稍后再看。",
   SUPPORT_ANALYTICS_DETAIL_MISMATCH: "明细和已确认的金额或笔数对不上，先不显示；一直这样请联系值班人员。",
   SUPPORT_ANALYTICS_DETAIL_QUERY_INVALID: "这项统计明细不支持当前查询，请返回原统计重新打开。",

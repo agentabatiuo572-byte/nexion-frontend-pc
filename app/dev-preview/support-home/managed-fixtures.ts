@@ -2,6 +2,7 @@ import { parseInboxHistoryRow } from "@/lib/admin/m-client";
 import { capabilityStatus, parseCapabilities } from "@/lib/admin/support-home-capabilities";
 import { severeTodoEntry, unassignedWaits as readUnassignedWaits } from "@/app/_console/command-center/support/use-support-inbox";
 import { previewDays, previewSources } from "./binding-fixtures";
+import { previewDeviceCapability, previewDevices } from "./customer-device-fixtures";
 import { previewLeader } from "./growth-fixtures";
 import { previewPayableOrders, previewTeamLists } from "./opportunity-fixtures";
 import type {
@@ -173,8 +174,7 @@ function makeSupCustomerRows(single: boolean, sessionLabel?: string, emphasizeAc
       teamPaidCount: 3,
       teamTotalCount: 10,
       teamOrderAmountUsdt: "1620.00",
-      deviceHeldCount: 2,
-      deviceOnlineCount: 2,
+      ...previewDevices(2, 2),
       maintenanceStatus: "normal",
       activityState: "active",
       todoReasons: ["reply"],
@@ -189,8 +189,7 @@ function makeSupCustomerRows(single: boolean, sessionLabel?: string, emphasizeAc
       teamPaidCount: 6,
       teamTotalCount: 19,
       teamOrderAmountUsdt: "3410.00",
-      deviceHeldCount: 3,
-      deviceOnlineCount: 3,
+      ...previewDevices(3, 3),
       maintenanceStatus: "waiting",
       activityState: emphasizeActivityGaps ? "unknown" : "active",
       activityReason: emphasizeActivityGaps ? "本统计期未活跃，无法判断是否沉睡" : undefined,
@@ -208,8 +207,7 @@ function makeSupCustomerRows(single: boolean, sessionLabel?: string, emphasizeAc
       teamPaidCount: 1,
       teamTotalCount: 3,
       teamOrderAmountUsdt: "640.00",
-      deviceHeldCount: 1,
-      deviceOnlineCount: 1,
+      ...previewDevices(1, 1),
       maintenanceStatus: "due",
       activityState: "active",
       todoReasons: ["due"],
@@ -224,8 +222,7 @@ function makeSupCustomerRows(single: boolean, sessionLabel?: string, emphasizeAc
       teamPaidCount: 2,
       teamTotalCount: 5,
       teamOrderAmountUsdt: "980.00",
-      deviceHeldCount: 2,
-      deviceOnlineCount: 1,
+      ...previewDevices(2, 1),
       maintenanceStatus: "normal",
       activityState: emphasizeActivityGaps ? null : "active",
       activityReason: emphasizeActivityGaps ? "活动数据未知" : undefined,
@@ -241,8 +238,7 @@ function makeSupCustomerRows(single: boolean, sessionLabel?: string, emphasizeAc
       teamPaidCount: 0,
       teamTotalCount: 0,
       teamOrderAmountUsdt: "0.00",
-      deviceHeldCount: 1,
-      deviceOnlineCount: 1,
+      ...previewDevices(1, 1),
       maintenanceStatus: "normal",
       activityState: "active",
       todoReasons: ["first"],
@@ -259,8 +255,7 @@ function makeSupCustomerRows(single: boolean, sessionLabel?: string, emphasizeAc
       teamPaidCount: 4,
       teamTotalCount: 13,
       teamOrderAmountUsdt: "2250.00",
-      deviceHeldCount: 3,
-      deviceOnlineCount: 2,
+      ...previewDevices(3, 2),
       maintenanceStatus: "stopped",
       activityState: "active",
       todoReasons: null,
@@ -277,8 +272,7 @@ function makeSupCustomerRows(single: boolean, sessionLabel?: string, emphasizeAc
       teamPaidCount: 1,
       teamTotalCount: 1,
       teamOrderAmountUsdt: "300.00",
-      deviceHeldCount: 1,
-      deviceOnlineCount: 0,
+      ...previewDevices(1, 0),
       maintenanceStatus: "due",
       activityState: "active",
       todoReasons: ["due"],
@@ -293,8 +287,7 @@ function makeSupCustomerRows(single: boolean, sessionLabel?: string, emphasizeAc
       teamPaidCount: 0,
       teamTotalCount: 0,
       teamOrderAmountUsdt: "0.00",
-      deviceHeldCount: 1,
-      deviceOnlineCount: 1,
+      ...previewDevices(1, 1),
       maintenanceStatus: "normal",
       activityState: "active",
       todoReasons: ["first"],
@@ -311,9 +304,7 @@ function makeSupCustomerRows(single: boolean, sessionLabel?: string, emphasizeAc
       teamPaidCount: 2,
       teamTotalCount: 5,
       teamOrderAmountUsdt: "760.00",
-      deviceHeldCount: 2,
-      deviceOnlineCount: null,
-      deviceOnlineReason: "在网情况加载失败",
+      ...previewDevices(2, null),
       maintenanceStatus: "normal",
       activityState: "active",
       todoReasons: null,
@@ -328,8 +319,7 @@ function makeSupCustomerRows(single: boolean, sessionLabel?: string, emphasizeAc
       teamPaidCount: 0,
       teamTotalCount: 0,
       teamOrderAmountUsdt: "0.00",
-      deviceHeldCount: 1,
-      deviceOnlineCount: 0,
+      ...previewDevices(1, 0),
       maintenanceStatus: "due",
       activityState: "unknown",
       activityReason: "本统计期未活跃，无法判断是否沉睡",
@@ -1174,7 +1164,7 @@ export function buildManagedFixture(stateName: ManagedStateName, selectedGroupId
   const supCombos: SupportCustomerComboOption[] = [
     { key: "service", label: "服务" },
     { key: "team", label: "裂变" },
-    { key: "devices", label: "设备", unavailable: isPre },
+    { key: "devices", label: "设备", unavailable: previewDeviceCapability(isPre) === "unsupported" },
   ];
 
   const customers: SupportCustomerListPreviewProps | null = hasM1
