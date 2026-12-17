@@ -24,7 +24,8 @@ import { DListBand, type DListBandItem } from "./d-list-band";
 import { formatFixedAmount, sumDecimalAmounts } from "./d-amount";
 import { businessClock, businessOffsetMinutes, businessZone, formatBusinessTimeCompact, formatBusinessTimeFull, parseBusinessTime } from "@/lib/admin/business-time";
 import { fmtConfigPct, fmtPct, amountDisplay } from "@/lib/format";
-import { fetchWithdrawalGateOpen } from "@/lib/admin/ops-dashboard-client";
+import { fetchWithdrawalGateOpen, useJ1DutyAlerts } from "@/lib/admin/ops-dashboard-client";
+import { usePageRead } from "../use-page-read";
 import { createPendingMutationStore, type PendingMutationExtra, type PendingMutationRecord } from "@/lib/admin/pending-mutation-store";
 import { checkFundCommand, fundCommandOrigin, fundCommandResult, fundCommandSettled, fundCommandBatchResolved, fundInvestigationAccess, type FundCommandOrigin, type FundCommandEvidence, type FundInvestigationOutcome } from "@/lib/admin/fund-command-investigation";
 import { FundCheckButtons, FundClosureModal, FundRecoveryPanel, closureKnown, fundReadBlock, fundRecoveryStatus, type FundRecoveryRow, type FundSettled } from "../fund-command-check";
@@ -1152,45 +1153,54 @@ function supportsLateConflict(pages: PageResult<D2Withdrawal>[]) {
   return pages.some(page => page.records.some(row => Object.hasOwn(row, "lateConflict")));
 }
 
+type WithdrawalPage = PageResult<D2Withdrawal>;
+type QueueRead = { page: WithdrawalPage; byStatus: Map<string, WithdrawalPage>; conflicts?: WithdrawalPage };
+
 /** 接口的 status 只收一个值。看整组时按状态分别取到当前页为止，合并排序后切出这一页，总数相加。 */
-async function fetchQueue(query: D2Query, customer: CustomerListQuery, supportAdminId?: SupportAdminIdFilter): Promise<PageResult<D2Withdrawal>> {
+async function fetchQueue(query: D2Query, customer: CustomerListQuery, supportAdminId: SupportAdminIdFilter | undefined,
+  refunded: () => Promise<WithdrawalPage>, signal?: AbortSignal): Promise<QueueRead> {
   const filters = { ...filtersOf(query), ...customer, userId: query.userId || customer.userId };
   const statuses = query.status ? [query.status] : query.group === "all" ? [] : groupStatuses(query.group);
   if (statuses.length <= 1) {
-    return fetchD2Withdrawals({ ...filters, status: statuses[0] ?? "", pageNum: query.page, pageSize: query.pageSize, supportAdminId });
+    const page = await fetchD2Withdrawals({ ...filters, status: statuses[0] ?? "", pageNum: query.page, pageSize: query.pageSize, supportAdminId }, signal);
+    return { page, byStatus: new Map() };
   }
   const needed = query.page * query.pageSize;
   const chunk = Math.min(needed, 100);
   const readPart = async (filter: { status: string } | { lateConflictNeedsReview: true }) => {
     const records: D2Withdrawal[] = [];
     for (let pageNum = 1; ; pageNum += 1) {
-      const result = await fetchD2Withdrawals({ ...filters, ...filter, pageNum, pageSize: chunk, supportAdminId });
+      signal?.throwIfAborted();
+      const result = await fetchD2Withdrawals({ ...filters, ...filter, pageNum, pageSize: chunk, supportAdminId }, signal);
       records.push(...result.records);
       if (result.records.length === 0 || records.length >= Math.min(needed, result.total)) return { ...result, records };
     }
   };
   const parts = await Promise.all(statuses.map(status => readPart({ status })));
+  const byStatus = new Map(statuses.map((status, index) => [status, parts[index]]));
+  let conflicts: WithdrawalPage | undefined;
   let merged = parts.flatMap(part => part.records);
   if (query.group === "todo") {
+    signal?.throwIfAborted();
     // D2: B239 普通状态组没有行时，读取已退款组确认投影；探测读取失败交给列表错误处理。
     // 已退款组成功读到空页时，可读范围内没有可并入的冲突单。
     const capability = supportsLateConflict(parts) || (!merged.length
-      && await fetchD2Withdrawals({ status: "REFUNDED", pageNum: 1, pageSize: 1 })
-        .then(page => supportsLateConflict([page])));
+      && supportsLateConflict([await refunded()]));
     if (capability) {
-      const conflicts = await readPart({ lateConflictNeedsReview: true });
+      conflicts = await readPart({ lateConflictNeedsReview: true });
       parts.push(conflicts);
       merged = [...new Map([...merged, ...conflicts.records].map(row => [row.withdrawalNo, row])).values()];
     }
   }
   merged.sort((left, right) => compareRows(left, right, query.sortBy, query.sortDirection));
-  return {
+  const page = {
     // 冲突筛选只返回 REFUNDED，普通「要处理」的状态不含 REFUNDED，服务端总数可直接相加。
     total: parts.reduce((sum, part) => sum + part.total, 0),
     pageNum: query.page,
     pageSize: query.pageSize,
     records: merged.slice(needed - query.pageSize, needed),
   };
+  return { page, byStatus, conflicts };
 }
 
 const QUEUE_COLUMNS: readonly TableColumn[] = [
@@ -1474,6 +1484,12 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const requestSeq = useRef(0);
   const loadedSubmission = useRef<{ query: D2Query; advisor?: SupportAdminIdFilter; customer: CustomerListQuery } | null>(null);
   const countSeq = useRef(0);
+  const countKey = useRef<string | null>(null);
+  const listRead = usePageRead(), countRead = usePageRead(), detailRead = usePageRead();
+  const gateSeq = useRef(0);
+  const j1 = useJ1DutyAlerts(!scoped && withdrawGate === null);
+  const [subscribed, setSubscribed] = useState(false);
+  const waitingForJ1 = useRef(false);
   /** 详情抽屉同样只接受最后一次请求；关闭抽屉会主动让在途响应失效。 */
   const detailRequestSeq = useRef(0);
   // 确认框的回调在打开时就定了，提交完要按当时最新的条件和抽屉刷新。
@@ -1551,8 +1567,22 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
 
   const syncPending = () => setPendingCommands(pendingKeys.list().filter((record) => record.kind));
 
-  const load = async (next = queryRef.current, submitted?: { advisor?: SupportAdminIdFilter; apply: () => void; customer: CustomerListQuery }) => {
+  const load = async (next = queryRef.current, submitted?: { advisor?: SupportAdminIdFilter; apply: () => void; customer: CustomerListQuery },
+    mode: "query" | "refresh" | "readback" = "query") => {
     const customer = submitted ? submitted.customer : customerParams;
+    if (advisorRead.current.waitingForDelivery) return;
+    const advisor = submitted ? submitted.advisor : advisorRead.current.supportAdminId;
+    // 列表条件变化时重新取一批全量数；翻页、页长和排序不改变统计范围。
+    const criteria = [next.keyword, next.minAmount, next.maxAmount, next.minRiskScore, next.ipSegment,
+      next.createdFrom, next.createdTo, next.userId, customer?.customer, customer?.userId, advisor];
+    const key = JSON.stringify([session?.adminId, scope, next.group, next.status, !!customer, ...criteria]);
+    const count = mode !== "query" || key !== countKey.current;
+    countKey.current = key;
+    const readback = mode === "readback";
+    const signal = listRead.start(readback);
+    const countSignal = count ? countRead.start(readback) : signal;
+    let probe: Promise<WithdrawalPage> | undefined;
+    const refunded = () => probe ??= fetchD2Withdrawals({ status: "REFUNDED", pageNum: 1, pageSize: 1 }, countSignal);
     if (!customer) {
       requestSeq.current++;
       setRows({ total: 0, pageNum: 1, pageSize: next.pageSize, records: [] });
@@ -1561,10 +1591,9 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       setWritesEnabled(false);
       writesRef.current = false;
       setLoading(false);
+      if (count) await loadCounts(refunded, countSignal);
       return;
     }
-    if (advisorRead.current.waitingForDelivery) return;
-    const advisor = submitted ? submitted.advisor : advisorRead.current.supportAdminId;
     const seq = ++requestSeq.current;
     let dateRejected = false;
     // 翻页、切状态或操作后的刷新按上次生效的值查，输入框改回这个值，不再留着被拒绝的数。
@@ -1574,10 +1603,14 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     setRiskDropped(dropped);
     setLoading(true);
     setWritesEnabled(false);
+    // 共享的队列读取由统计这一轮持有，翻页不应中断仍在使用它的统计。
+    const share = count && next.group === "todo" && !next.status && !criteria.some(Boolean);
+    const queue = fetchQueue(next, customer, advisor, refunded, share ? countSignal : signal);
+    const counting = count ? loadCounts(refunded, countSignal, share ? queue : undefined) : undefined;
     try {
-      const [nextRows, nextD5] = await Promise.all([
-        fetchQueue(next, customer, advisor),
-        canReadD5 ? fetchD5WithdrawalParams() : null,
+      const [{ page: nextRows }, nextD5] = await Promise.all([
+        queue,
+        canReadD5 ? fetchD5WithdrawalParams(signal) : null,
       ]);
       if (seq !== requestSeq.current) return;
       setError("");
@@ -1615,18 +1648,30 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
         }
         setLoading(false);
       }
+      await counting;
     }
   };
 
   /** 13 个状态按账号可读范围取全量总数，独立于列表筛选（PG-30）。 */
-  const loadCounts = async () => {
+  const loadCounts = async (refunded: () => Promise<WithdrawalPage>, signal?: AbortSignal, shared?: Promise<QueueRead>) => {
     const seq = ++countSeq.current;
+    setStatusCounts(null);
+    setCountsFailed(false);
+    setCountsReadAt("");
     try {
-      const pages = await Promise.all(ALL_STATUSES.map((status) => fetchD2Withdrawals({ status, pageNum: 1, pageSize: 1 })));
+      const pages = await Promise.all(ALL_STATUSES.map(async status => {
+        if (status === "REFUNDED") return refunded();
+        if (shared && groupStatuses("todo").includes(status)) {
+          const part = (await shared).byStatus.get(status);
+          if (!part) throw new Error("D2_QUEUE_INCOMPLETE");
+          return part;
+        }
+        return fetchD2Withdrawals({ status, pageNum: 1, pageSize: 1 }, signal);
+      }));
       if (seq !== countSeq.current) return;
       // D2: B239 计数口径和原分组一样，不套当前筛选。冲突单在「全部」「已结束」已计过。
-      const conflicts = supportsLateConflict(pages)
-        ? await fetchD2Withdrawals({ lateConflictNeedsReview: true, pageNum: 1, pageSize: 1 }) : null;
+      const conflicts = (await shared)?.conflicts ?? (supportsLateConflict(pages)
+        ? await fetchD2Withdrawals({ lateConflictNeedsReview: true, pageNum: 1, pageSize: 1 }, signal) : null);
       if (seq !== countSeq.current) return;
       setStatusCounts(Object.fromEntries(ALL_STATUSES.map((status, index) => [status, pages[index].total])));
       setLateConflictCount(conflicts?.total ?? 0);
@@ -1642,18 +1687,21 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
 
   const loadGate = async () => {
     if (scoped) return;
+    const seq = ++gateSeq.current;
     let gate: "open" | "closed" | "unknown";
     try {
       gate = await fetchWithdrawalGateOpen() ? "open" : "closed";
     } catch {
       gate = "unknown";
     }
+    if (seq !== gateSeq.current) return;
     gateRef.current = gate;
     setWithdrawGate(gate);
   };
 
-  // 客服视图不读提现开关（平台闸门，B215 第 4 条）。
-  const refresh = () => Promise.all([load(), loadCounts(), scoped ? undefined : loadGate()]);
+  // 客服视图不读提现开关（平台闸门，B215 第 4 条）。手动刷新和写后读取都不复用旧快照。
+  const refresh = (readback = true) => Promise.all([load(queryRef.current, undefined, readback ? "readback" : "refresh"), loadGate()]);
+  const retryList = () => { countKey.current = null; setPage(1); void loadGate(); };
 
   useEffect(() => {
     const submitted = loadedSubmission.current;
@@ -1662,11 +1710,23 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     /* eslint-disable-next-line react-hooks/exhaustive-deps */
   }, [query, supportAdminId, waitingForDelivery, customerParams]);
   useEffect(() => {
-    void loadCounts();
-    if (!scoped) { void loadGate(); syncPending(); }
-    return () => { requestSeq.current += 1; countSeq.current += 1; detailRequestSeq.current += 1; };
+    setSubscribed(true);
+    if (!scoped) syncPending();
+    return () => { countKey.current = null; requestSeq.current++; countSeq.current++; detailRequestSeq.current++; };
     /* eslint-disable-next-line react-hooks/exhaustive-deps */
   }, []);
+  useEffect(() => {
+    if (scoped || !subscribed || gateSeq.current || withdrawGate !== null) return;
+    // 订阅时立即交付的已完成快照可能早于本次进入；只接受订阅后才完成的首读。
+    if (!j1.settled) { waitingForJ1.current = true; return; }
+    if (!waitingForJ1.current) { void loadGate(); return; }
+    const disabled = j1.alerts.find(alert => alert.id === "J1-KILL-STATE");
+    const gate = j1.error !== null || (disabled && !disabled.closedKeys) ? "unknown"
+      : disabled?.closedKeys?.includes("withdraw") ? "closed" : "open";
+    gateRef.current = gate;
+    setWithdrawGate(gate);
+    /* eslint-disable-next-line react-hooks/exhaustive-deps */
+  }, [j1, subscribed, scoped, withdrawGate]);
   useEffect(() => { writeQueryToUrl(query, ruleFilter, defaultGroup); }, [query, ruleFilter, defaultGroup]);
   // 后端只在私有 dev 注册此能力；公网及生产构建不应探测不存在的接口。
   const developmentCapabilitiesProbed = useRef(false);
@@ -1676,10 +1736,11 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
         || !detail || developmentCapabilitiesProbed.current) return;
     developmentCapabilitiesProbed.current = true;
     let active = true;
-    void fetchD2DevelopmentCapabilities()
+    const controller = new AbortController();
+    void fetchD2DevelopmentCapabilities(controller.signal)
       .then((capabilities) => { if (active) setDevelopmentCapabilities(capabilities); })
       .catch(() => { if (active) setDevelopmentCapabilities(null); });
-    return () => { active = false; };
+    return () => { active = false; controller.abort(); };
   }, [detail, scoped]);
 
   const visibleRows = useMemo(() => {
@@ -1756,7 +1817,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
         const open = detailRef.current;
         const channelRefusal = isChannelRecovery(extra.kind) && cause instanceof DRequestError
           ? closedChannelRefusal(cause) : undefined;
-        const latest = open && extra.nos.includes(open.withdrawalNo) ? await openDetail(open)
+        const latest = open && extra.nos.includes(open.withdrawalNo) ? await openDetail(open, false, true)
           : !unknown && (onRefused || channelRefusal && extra.fromStatus !== "REFUNDED")
             ? await fetchD2WithdrawalDetail(extra.nos[0]).catch(() => null) : null;
         const closedRefusal = channelRefusal && (extra.fromStatus === "REFUNDED"
@@ -1798,7 +1859,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       const state = statusLabel(updated.status);
       toast(`${shortNo(withdrawalNo)} 已${actionLabel(action)}${state.replace(/^已/, "") === actionLabel(action) ? "" : ` · ${state}`}`, "success");
       // 从列表发起的处理完留在列表（DP-50），只有抽屉开着这一笔时才刷新抽屉。
-      await Promise.all([detailRef.current?.withdrawalNo === withdrawalNo ? openDetail(updated) : null, refresh()]);
+      await Promise.all([detailRef.current?.withdrawalNo === withdrawalNo ? openDetail(updated, false, true) : null, refresh()]);
     },
     onRefused,
   );
@@ -1946,7 +2007,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     const open = detailRef.current;
     const [, latest] = await Promise.all([
       refresh(),
-      open?.withdrawalNo === withdrawalNo ? openDetail(open) : fetchD2WithdrawalDetail(withdrawalNo).catch(() => null),
+      open?.withdrawalNo === withdrawalNo ? openDetail(open, false, true) : fetchD2WithdrawalDetail(withdrawalNo).catch(() => null),
     ]);
     if (latest?.withdrawalNo === withdrawalNo) toast(`${shortNo(withdrawalNo)} ${accepted}`, "success");
     else toast(RECEIPT_READBACK_PENDING, "warn");
@@ -2124,8 +2185,9 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     return request;
   };
 
-  const openDetail = async (row: D2Withdrawal, alreadyRead = false) => {
+  const openDetail = async (row: D2Withdrawal, alreadyRead = false, readback = false) => {
     const seq = ++detailRequestSeq.current;
+    const signal = detailRead.start(readback);
     setDetail(row);
     setBankDetail(null);
     setCregisDetail(null);
@@ -2133,14 +2195,14 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     setDetailLoading(true);
     setDetailError("");
     try {
-      const latest = alreadyRead ? row : await fetchD2WithdrawalDetail(row.withdrawalNo);
+      const latest = alreadyRead ? row : await fetchD2WithdrawalDetail(row.withdrawalNo, signal);
       if (seq !== detailRequestSeq.current) return null;
       setDetail(latest);
       // 主单回读用于冲突确认。渠道读失败时保留主单，沿用渠道区的不可用状态。
       let channelFailure = "";
       const noteChannel = (cause: unknown) => { channelFailure = displayAdminReadError(cause); return null; };
-      const bank = latest.chain === "BANK-VND" ? await fetchD2BankPayout(row.withdrawalNo).catch(noteChannel) : null;
-      const cregis = isCregisWithdrawal(latest) ? await fetchD2CregisPayout(row.withdrawalNo).catch(noteChannel) : null;
+      const bank = latest.chain === "BANK-VND" ? await fetchD2BankPayout(row.withdrawalNo, signal).catch(noteChannel) : null;
+      const cregis = isCregisWithdrawal(latest) ? await fetchD2CregisPayout(row.withdrawalNo, signal).catch(noteChannel) : null;
       if (seq !== detailRequestSeq.current) return null;
       setBankDetail(bank);
       setCregisDetail(cregis);
@@ -2156,18 +2218,19 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     }
   };
 
-  const reopenDetail = async () => detailRef.current ? openDetail(detailRef.current) : null;
+  const reopenDetail = async () => detailRef.current ? openDetail(detailRef.current, false, true) : null;
 
   /** 打款信息区单独重读，不重读主单（ST-35）。 */
   const reloadChannel = async (row: D2Withdrawal) => {
-    const seq = detailRequestSeq.current;
+    const seq = ++detailRequestSeq.current;
+    const signal = detailRead.start();
     setChannelError("");
     try {
       if (row.chain === "BANK-VND") {
-        const bank = await fetchD2BankPayout(row.withdrawalNo);
+        const bank = await fetchD2BankPayout(row.withdrawalNo, signal);
         if (seq === detailRequestSeq.current) setBankDetail(bank);
       } else {
-        const cregis = await fetchD2CregisPayout(row.withdrawalNo);
+        const cregis = await fetchD2CregisPayout(row.withdrawalNo, signal);
         if (seq === detailRequestSeq.current) setCregisDetail(cregis);
       }
     } catch (cause) {
@@ -2247,7 +2310,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       if (state === "TX_ORPHANED") {
         const open = detailRef.current;
         const read = open?.withdrawalNo === row.withdrawalNo
-          ? openDetail(open) : fetchD2WithdrawalDetail(row.withdrawalNo).catch(() => null);
+          ? openDetail(open, false, true) : fetchD2WithdrawalDetail(row.withdrawalNo).catch(() => null);
         const [, latest] = await Promise.all([refresh(), read]);
         const lost = latest?.withdrawalNo === row.withdrawalNo && (latest.actionBlockedReason === "ERC20_CONFIRMATION_LOST"
           || latest.actionBlockedReason == null && erc20ConfirmationLost(latest));
@@ -2343,7 +2406,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     (key) => simulateD2CooldownExpiry(withdrawalNo, reason, key),
     async (updated) => {
       toast(`${withdrawalNo} 已模拟冷却到期 · 结果：${statusLabel(updated.status)}`, "success");
-      await Promise.all([openDetail(updated), refresh()]);
+      await Promise.all([openDetail(updated, false, true), refresh()]);
     },
   );
 
@@ -2367,6 +2430,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
 
   const closeDetail = () => {
     detailRequestSeq.current += 1;
+    detailRead.cancel();
     setDetail(null);
     setBankDetail(null);
     setCregisDetail(null);
@@ -2680,7 +2744,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     if (result?.latest !== undefined) {
       const latest = result.latest;
       const drawerRefresh = detailRef.current?.withdrawalNo === no
-        && (latest ? openDetail(latest, true) : reopenDetail());
+        && (latest ? openDetail(latest, true, true) : reopenDetail());
       await Promise.all([refresh(), drawerRefresh]);
       return;
     }
@@ -2689,7 +2753,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     const from = record.fromStatus ? `，发出时是「${withdrawalLabel({ ...latest, status: record.fromStatus })}」` : "";
     notePending(record, `这笔提现现在是「${withdrawalLabel(latest)}」${from}。${STATE_NOT_RESULT}`);
     // 查询后只刷新列表，不弹抽屉挡住待确认条；抽屉正开着这一笔就原地刷新。「看现在的状态」是要看这笔，照旧打开（DT-11）。
-    await Promise.all([show ? openDetail(latest) : detailRef.current?.withdrawalNo === no ? reopenDetail() : undefined, refresh()]);
+    await Promise.all([show ? openDetail(latest, false, true) : detailRef.current?.withdrawalNo === no ? reopenDetail() : undefined, refresh()]);
   };
 
   const resultsUnavailable = loading || !writesEnabled;
@@ -3180,7 +3244,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
           ? <Link className="d2-rule-pill" href="/finance/params" prefetch={false} title="按「提现规则」现在的设置；已提交的提现按提交时的时限。">{rulePillContent}<ChevronRight size={14} aria-hidden /></Link>
           : <span className="d2-rule-pill" title={canReadD5 ? "按「提现规则」现在的设置；已提交的提现按提交时的时限。" : "你没有「提现规则」的查看权限，不能放行。"}>{rulePillContent}</span>)}
         {readAt && <span title="打开和点「刷新」时加载，不自动刷新。">{`${readAt} 加载（${businessZone().label}）`}</span>}
-        <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} onClick={() => void refresh()}>刷新</Button>
+        <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} onClick={() => void refresh(false)}>刷新</Button>
       </span>}
       readOnly={scope ? scopeReadOnlyText(scope) : canWriteAny ? undefined : `你只能查看；审核需要「${permName("finance_d2_withdrawal_approve")}」等权限`} />
 
@@ -3333,8 +3397,8 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
         </thead>
         <tbody>
           {loading ? <TableLoading columns={tableColumnCount} rows={Math.min(query.pageSize, 10)} />
-            : error ? <TableMessage columns={tableColumnCount} role="alert" title="提现列表加载失败">已暂停操作。{error} <Button size="sm" onClick={() => { setPage(1); void loadCounts(); void loadGate(); }}>重试</Button></TableMessage>
-              : !writesEnabled ? <TableMessage columns={tableColumnCount} role="alert">提现数据暂不可用。 <Button size="sm" onClick={() => { setPage(1); void loadCounts(); void loadGate(); }}>重试</Button></TableMessage>
+            : error ? <TableMessage columns={tableColumnCount} role="alert" title="提现列表加载失败">已暂停操作。{error} <Button size="sm" onClick={retryList}>重试</Button></TableMessage>
+              : !writesEnabled ? <TableMessage columns={tableColumnCount} role="alert">提现数据暂不可用。 <Button size="sm" onClick={retryList}>重试</Button></TableMessage>
                 : visibleRows.length === 0 ? <TableMessage columns={tableColumnCount} role="status">
                   {rows.records.length > 0 ? <>当前页没有匹配，其他页可能有。 <Button size="sm" onClick={() => setRuleFilter("")}>清除触发规则</Button></>
                     : narrowsResults ? <>没有符合条件的提现单。 <Button size="sm" onClick={clearAllFilters}>清除筛选</Button></>
