@@ -182,7 +182,7 @@ export function M1TodoPanel(props: TodoPanelProps) {
   const list = ready && ready.rows.length > 0 ? { rows: ready.rows, total: ready.total } : kept ? { rows: null, total: kept } : null;
   // 列宽和间隙（ST-75）：各列收到内容宽，余下的宽度平分到列间隙；表出现、换行数据时重新量。
   useEvenGaps("m1-todo-table", [list?.rows, list === null]);
-  const sub = <>{scopeNode(props.scope)}{ready && ready.rows.length > 0 && <>{repliesOnly ? "" : " · 待回复在前"} · {asOf(ready.evaluatedAt)}{filter === "SEVERE_OVERDUE" ? " · 等得最久的在前" : ""}</>}</>;
+  const sub = <>{scopeNode(props.scope)}{ready && ready.rows.length > 0 && <>{repliesOnly ? (filter === "SEVERE_OVERDUE" ? " · 等得最久的在前" : "") : " · 待回复在前"} · {asOf(ready.evaluatedAt)}</>}</>;
   return <Panel className="m1-todo" title="待跟进客户" sub={sub} explainLabel="待跟进客户的说明"
     explain="一位客户只算一次、占一行。不带筛选时和今日概览用同一范围，各自刷新。待回复的排在前面。">
     <FilterBar onSubmit={props.onSubmit} querying={props.querying} onClear={props.onClear} canClear={props.canClear} moreCount={props.moreCount} applied={props.applied}
