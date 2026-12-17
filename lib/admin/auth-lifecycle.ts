@@ -29,6 +29,8 @@ export function adminWriteRevision() {
 }
 
 const ADMIN_WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+// Every page with live messages asks for a connection ticket; it changes no data.
+const REALTIME_TICKET_PATH = "/api/admin/content/conversations/realtime-ticket";
 const ADMIN_SESSION_FAILURE_CODES = new Set([
   "ADMIN_AUTH_REQUIRED",
   "ADMIN_SESSION_INVALID",
@@ -177,7 +179,7 @@ export function installAdminAuthFetchLifecycle(onUnauthorized: () => void) {
         const epoch = state.epoch;
         return observeAdminWrite(nativeFetch, input, init, onUnauthorized).finally(() => {
           // Even a lost response can mean the server committed the write.
-          state.writeRevision += 1;
+          if (writePath !== REALTIME_TICKET_PATH) state.writeRevision += 1;
           if (writePath.startsWith("/api/admin/platform/audit/") && adminReadCurrent(epoch)) {
             window.dispatchEvent(new Event(ADMIN_AUDIT_WRITE_EVENT));
           }
