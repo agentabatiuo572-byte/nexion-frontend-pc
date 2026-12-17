@@ -3,13 +3,13 @@
 import { Activity, memo, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { motion, useReducedMotion } from "framer-motion";
-import dynamic from "next/dynamic";
 import { usePathname, useSearchParams } from "next/navigation";
 // 隐藏页的导航 hooks 要读自己的地址；升级 Next 时核对模块路径、三个 Context 以及开发模式优先读取的导航 Promise。
 import { NavigationPromisesContext, PathnameContext, PathParamsContext, SearchParamsContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { registerPageReveal } from "@/lib/nav/leave-navigation";
 import { findByPath, type NavDomain, type NavL2 } from "@/lib/nav/console-nav";
-import { DomainModuleBoundary, DomainModuleLoading } from "../domain-views/domain-module-state";
+import { DomainModuleBoundary } from "../domain-views/domain-module-state";
+import { RetainedDomain } from "../domain-views/page-modules";
 import { ConsoleMenuContext } from "./console-menu";
 
 // 只登记能由 RetainedDomain 按路径直接挂载的页面入口。显式路由参数为空，通用路由传 [domain]/[module]。
@@ -24,10 +24,8 @@ const RETAINED_ROUTES = new Map<string, Record<string, string>>([
   ["/devices/orders", { domain: "devices", module: "orders" }],
 ]);
 const PAGE_LIMIT = 5; // 含当前页；淘汰内容不关闭标签。
-const loadRetained = () => import("../domain-views/registry").then(m => m.RetainedDomain);
 // 会话核对期间就开始下载，首次打开少等一次往返。
-if (typeof window !== "undefined") void loadRetained().catch(() => {});
-const RetainedDomain = dynamic(loadRetained, { loading: DomainModuleLoading });
+if (typeof window !== "undefined") void RetainedDomain.preload().catch(() => {});
 type Jump = { from: string; url: URL; replace?: boolean };
 
 // React has changed Activity visibility by the layout phase. Update the address

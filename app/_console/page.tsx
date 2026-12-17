@@ -293,7 +293,7 @@ function OperationsOverview({ home, extension }: { home: SupportHomeContext; ext
 
   const businessBlocks = [business, devices, exchangeQueue, referralRewards, promotionRewards];
   const extensionReads = extension ? [...extension.reads, ...extension.cardReads] : [];
-  const pageLoading = entering || j1Refreshing || pendingReads.some(read => read.loading) || extension?.cardReads.some(read => read.loading) || bDomain.loading || reserve.loading || flows.loading || systemProcessing.loading
+  const pageLoading = entering || j1Refreshing || pendingReads.some(read => read !== supportTodo && read.loading) || extension?.cardReads.some(read => read.loading) || bDomain.loading || reserve.loading || flows.loading || systemProcessing.loading
     || reviewPending.loading || topup.loading || businessBlocks.some((block) => block.loading) || pendingLoading
     || yesterday.loading || kpis.loading || redemption.loading;
   const statusLoading = (bDomain.loading && !bDomain.hasData) || pendingLoading
@@ -301,11 +301,17 @@ function OperationsOverview({ home, extension }: { home: SupportHomeContext; ext
   const [readAt, setReadAt] = useState<number | null>(null);
   // 页头时间只在至少一块读到数据时写；全部没读到时只留「刷新」（ST-31）。
   const anyRead = bDomain.hasData || [reserve, flows, topup, systemProcessing, ...businessBlocks, approvals, reviewPending, orphaned, supportTodo, pendingRisk, yesterday, kpis, redemption, ...extensionReads].some((block) => block.data !== null);
-  // 切回时旧内容保留原来的加载时间，等这一次读取开始并读完才换新时间（ST-43）。
-  const awaitingRead = useRef(false);
-  useLayoutEffect(() => () => { awaitingRead.current = true; }, []);
-  useLayoutEffect(() => { if (pageLoading) awaitingRead.current = false; }, [pageLoading]);
-  useEffect(() => { if (!awaitingRead.current && !pageLoading) setReadAt(anyRead ? Date.now() : null); }, [pageLoading, anyRead]);
+  // 打开、切回或点「刷新」的这一轮读完才换加载时间；待办每 30 秒的自动重读不算（ST-43）。
+  const round = useRef<"asked" | "reading">(undefined);
+  useLayoutEffect(() => { round.current = "asked"; }, [refreshKey]);
+  useEffect(() => {
+    if (pageLoading) {
+      if (round.current === "asked") round.current = "reading";
+    } else if (round.current === "reading" || readAt === null) {
+      round.current = undefined;
+      setReadAt(anyRead ? Date.now() : null);
+    }
+  }, [pageLoading, anyRead, refreshKey]);
   const clock = readAt === null ? null : businessClock(readAt);
   const fundClock = bDomain.readAt === null ? null : businessClock(Date.parse(bDomain.readAt));
   const refresh = () => {
