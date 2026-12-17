@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { useRouter } from "next/navigation";
+import { SHELL_REFRESH_EVENT } from "@/lib/admin/shell-reads";
 import { limitOverviewReads } from "@/lib/admin/overview-read-scheduling";
 import { LayoutGrid } from "lucide-react";
 import { canAccessResolvedPath, CONSOLE_NAV, findByPath, type NavDomain } from "@/lib/nav/console-nav";
@@ -315,6 +316,7 @@ export function usePageTabs({
         requestPageRefresh(() => {
           scroll.remember();
           if (currentAddress.current) currentAddress.current.scroll = main.current?.scrollTop;
+          window.dispatchEvent(new Event(SHELL_REFRESH_EVENT));
           setReopening(key);
           setReloadRevision(old => old + 1);
           finish("done");
