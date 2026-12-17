@@ -1742,17 +1742,27 @@ export default function UserDetailPage() {
   const ledgerUnread = !!detail?.financial && !ledger && (rawLedger?.view === "SUMMARY" || !Array.isArray(rawLedger?.rows));
   const earningsTotal = ledger?.earningsTotal ?? earningsRecords.length;
   const earningsPage = ledger ? Math.min(requestedEarningsPage, Math.max(1, Math.ceil(earningsTotal / earningsPageSize))) : requestedEarningsPage;
+  const replaceLedgerRows = useCallback((kind: "earning" | "exchange", before: JsonRecord[], after: JsonRecord[]) => {
+    setRecord(selected => {
+      if (selected?.kind !== kind) return selected;
+      const prior = before[selected.index];
+      const index = prior?.id == null ? -1 : after.findIndex(row => row.id === prior.id && row.bizNo === prior.bizNo);
+      return index < 0 ? null : { kind, index };
+    });
+  }, []);
   const earningsRead = useDetailLedger(ledger, "EARNINGS", activeTab === "devices" && !!detail?.earnings && !sectionFailed(detail.earnings),
-    handleProfileDenial, earningsPage, earningsPageSize);
-  const exchangeRead = useDetailLedger(ledger, "EXCHANGE", activeTab === "funds" && !sectionFailed(detail?.financial), handleProfileDenial);
+    handleProfileDenial, readKey, replaceLedgerRows, earningsPage, earningsPageSize);
+  const exchangeRead = useDetailLedger(ledger, "EXCHANGE", activeTab === "funds" && !sectionFailed(detail?.financial),
+    handleProfileDenial, readKey, replaceLedgerRows);
   const earningsUnread = ledgerUnread || earningsRead.failed;
   const exchangeUnread = ledgerUnread || exchangeRead.failed;
   const visibleEarnings = ledger ? earningsRead.rows : earningsRecords.slice((earningsPage - 1) * earningsPageSize, earningsPage * earningsPageSize);
   const exchanges = ledger ? exchangeRead.rows : exchangeRows;
   const stakingTotal = ledger?.stakingTotal ?? (Array.isArray(detail?.financial?.stakingLedgerRows) ? detail.financial.stakingLedgerRows.length : undefined);
   const recordRows: Record<RecordKind, JsonRecord[]> = {
-    session: visibleSessions, payment: methods, deposit: deposits, topup: latestDeposit ? [latestDeposit] : [], withdrawal: withdrawals, device: devices, earning: visibleEarnings,
-    member: members, engagement, exchange: exchanges, notification: notifications, order: orders,
+    session: visibleSessions, payment: methods, deposit: deposits, topup: latestDeposit ? [latestDeposit] : [], withdrawal: withdrawals, device: devices,
+    earning: earningsRead.previous ?? visibleEarnings, exchange: exchangeRead.previous ?? exchanges,
+    member: members, engagement, notification: notifications, order: orders,
   };
   // 有明确的页签或分区时用网址参数。工单锚点只在首次进入时使用，等支付方式读完再定位（C1-L07）。
   const layoutReady = detailKey === readKey && !!detail && (!paymentMethodsApplicable || !!paymentMethods || !!paymentError);
