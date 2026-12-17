@@ -931,10 +931,10 @@ export function CregisStatus({ active, ctx, advisors, onCount, onActivity, onAle
     setRejectedReviews(listD1RejectedReviewCommands());
     setSwitchPending(listD1PendingCregisSwitchCommands());
   }, []);
-  const summaryRead = usePageRead(), alertsRead = usePageRead(), casesRead = usePageRead();
+  const summaryRead = usePageRead(), alertsRead = usePageRead(), casesRead = usePageRead(), targetRead = usePageRead();
   const refresh = useCallback(async (readback = false) => {
     const current = ++sequence.current, authEpoch = adminAuthLifecycleEpoch();
-    alertsRead.cancel(); casesRead.cancel();
+    alertsRead.cancel(); casesRead.cancel(); targetRead.cancel();
     setLoading(true);
     setError("");
     setExtraAlerts([]);
@@ -953,7 +953,7 @@ export function CregisStatus({ active, ctx, advisors, onCount, onActivity, onAle
     } finally {
       if (current === sequence.current && authEpoch === adminAuthLifecycleEpoch()) setLoading(false);
     }
-  }, [syncPending, summaryRead, alertsRead, casesRead]);
+  }, [syncPending, summaryRead, alertsRead, casesRead, targetRead]);
   useEffect(() => {
     if (canRead) void refresh();
     return () => { sequence.current++; summaryRead.cancel(); };
@@ -1528,8 +1528,16 @@ export function CregisStatus({ active, ctx, advisors, onCount, onActivity, onAle
     if (source.kind === "manual") {
       const intent = reviewIntent.current;
       const authEpoch = adminAuthLifecycleEpoch();
-      const row = exceptionObject(await financeAdminRequest<unknown>(`/cregis/low-amount-target/${exceptionId(target.cid)}`, { bankManualAuthEpoch: authEpoch }));
-      if (intent !== reviewIntent.current || authEpoch !== adminAuthLifecycleEpoch()) return;
+      const signal = targetRead.start();
+      let result: unknown;
+      try {
+        result = await financeAdminRequest<unknown>(`/cregis/low-amount-target/${exceptionId(target.cid)}`, { bankManualAuthEpoch: authEpoch, signal });
+      } catch (failure) {
+        if (signal?.aborted) return;
+        throw failure;
+      }
+      if (signal?.aborted || intent !== reviewIntent.current || authEpoch !== adminAuthLifecycleEpoch()) return;
+      const row = exceptionObject(result);
       if (row.status === "DUST_HOLD") {
         setClaim(lowAmountSource({ ...row, ...parseCustomerPhoneFields(row), d1User: parseCregisUser(row, row.userId, () => { throw new Error("收到的原充值资料不完整"); }, "mark-unreadable") }));
         return;
@@ -1810,7 +1818,7 @@ export function CregisStatus({ active, ctx, advisors, onCount, onActivity, onAle
           {canManage && <div className="rd-toolbar">
             {/* 标签在框左边，和输入框、按钮同一条线（rubric 28）；输入框撑满这一行，照 D4「按用户查账单」的单框工具条，右边不空一大片（FP-2）。 */}
             <label className="rd-toolbar-note" htmlFor="d1-review-cid">按 CID 发起</label>
-            <FilterField grow><Input id="d1-review-cid" data-search aria-label="待审核 CID" placeholder="CID" inputMode="numeric" value={manualCid} onChange={(event) => { reviewIntent.current++; setManualCid(event.target.value.trim()); }} /></FilterField>
+            <FilterField grow><Input id="d1-review-cid" data-search aria-label="待审核 CID" placeholder="CID" inputMode="numeric" value={manualCid} onChange={(event) => { reviewIntent.current++; targetRead.cancel(); setManualCid(event.target.value.trim()); }} /></FilterField>
             {/* 原工单可能在没加载的页里：点了先查工单，查不到才核验证据，按钮和异常表同叫「入金复核」。 */}
             <Button size="sm" disabledReason={manualReviewBlock} loading={reviewLookup?.status === "searching" && reviewLookup.source.kind === "manual"} onClick={openManualReview}>{manualCase ? "打开工单" : hasMoreReviewCases ? "入金复核" : "实时核验证据"}</Button>
           </div>}
@@ -1851,7 +1859,7 @@ export function CregisStatus({ active, ctx, advisors, onCount, onActivity, onAle
     </div>
 
     <div {...subIds.panel("dust")} hidden={sub !== "dust"} className="rd-tab-pane">
-      {dustOpened && <CregisDustRecords reloadKey={reloadTick + dustReloadKey} onOpenExceptions={() => setSub("exceptions")} />}
+      {dustOpened && <CregisDustRecords reloadKey={reloadTick} writeKey={dustReloadKey} onOpenExceptions={() => setSub("exceptions")} />}
     </div>
 
     <div {...subIds.panel("settings")} hidden={sub !== "settings"} className="rd-tab-pane">
