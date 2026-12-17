@@ -378,7 +378,7 @@ function agentScopeDenied(cause: unknown) {
   const status = analyticsResponseStatus(cause);
   return status === 403 || status === 404 && cause.backendMessage === "SUPPORT_GROUP_NOT_FOUND";
 }
-export function AnalyticsTable({ data, currency, drill, openProfile, invitationProjection, openInvitees, selectedInviteesId, session, perf, query, onSourceRefreshed, onSourceDenied, onAgentMissing }: { data: SupportAnalyticsResponse; currency: Currency; drill: Drill; openProfile: (customerId: string) => void; invitationProjection?: boolean; openInvitees?: (target: M1Invitees, trigger?: HTMLButtonElement) => void; selectedInviteesId?: string; session?: CustomerSessionStart; perf: AnalyticsPerf; query: AnalyticsQueryState; onSourceRefreshed: (data: SupportAnalyticsResponse) => void; onSourceDenied: () => void; onAgentMissing: (accountId: string) => void }) {
+export function AnalyticsTable({ data, currency, drill, openProfile, invitationProjection, openInvitees, selectedInviteesId, session, perf, query, onSourceRefreshed, onSourceDenied, onAgentMissing, canClearFilters, onClearFilters }: { data: SupportAnalyticsResponse; currency: Currency; drill: Drill; openProfile: (customerId: string) => void; invitationProjection?: boolean; openInvitees?: (target: M1Invitees, trigger?: HTMLButtonElement) => void; selectedInviteesId?: string; session?: CustomerSessionStart; perf: AnalyticsPerf; query: AnalyticsQueryState; onSourceRefreshed: (data: SupportAnalyticsResponse) => void; onSourceDenied: () => void; onAgentMissing: (accountId: string) => void; canClearFilters?: boolean; onClearFilters?: () => void }) {
   const { month, groupId } = query;
   const [selection, setSelection] = useState<{ subject: AgentSubject; origin: SupportAnalyticsResponse } | null>(null);
   const [read, setRead] = useState<AgentStatisticsRead>({ status: "loading" });
@@ -459,7 +459,27 @@ export function AnalyticsTable({ data, currency, drill, openProfile, invitationP
   const agentDrawer = selection && <AgentStatisticsDrawer read={read} subject={read.status === "ready" ? read.subject : read.status === "loading" ? selection.subject : undefined}
     month={month} currency={currency} drill={drill} onClose={() => setSelection(null)}
     onRetry={() => { if (selection) { setRead({ status: "loading" }); setSelection({ ...selection }); } }} />;
-  if (!data.records.length) return <><BlockState state="empty" title={data.total === null ? "还没数到记录，总数还在统计。" : "当前筛选下没有记录。"} />{agentDrawer}</>;
+  if (!data.records.length) {
+    const emptyCanClear = data.total !== null && Boolean(canClearFilters && onClearFilters);
+    const isCustomerView = data.view === "CUSTOMERS" || data.view === "ACTIVITY";
+    return (
+      <>
+        <BlockState
+          state="empty"
+          title={
+            data.total === null
+              ? "还没数到记录，总数还在统计。"
+              : emptyCanClear && isCustomerView
+                ? "没有符合条件的客户。"
+                : "当前筛选下没有记录。"
+          }
+          onRetry={emptyCanClear ? onClearFilters : undefined}
+          retryLabel={emptyCanClear ? "清除筛选" : undefined}
+        />
+        {agentDrawer}
+      </>
+    );
+  }
   const name = (row: Pick<SupportAnalyticsCustomer, "nickname" | "customerNo" | "customerId">) => operatorNicknameText(row.nickname || "") || m1CustomerCode(row.customerId);
   const unit = nexGridBrandText(currency);
   if (data.view === "AGENTS") {
@@ -718,6 +738,8 @@ function CustomerStatisticsTable({
   onRetry,
   onCancel,
   waitingForGroup,
+  canClearFilters,
+  onClearFilters,
 }: {
   data: Extract<SupportAnalyticsResponse, { records: SupportAnalyticsCustomer[] }> | null;
   loading: boolean;
@@ -740,6 +762,8 @@ function CustomerStatisticsTable({
   onRetry: () => void;
   onCancel: () => void;
   waitingForGroup: boolean;
+  canClearFilters?: boolean;
+  onClearFilters?: () => void;
 }) {
   const isCurrentAsset = query.basis === "CURRENT_ASSET";
   const isTeamNoStats = team?.mode === "NO_STATS";
@@ -971,7 +995,18 @@ function CustomerStatisticsTable({
           </TableMessage>
         ) : records.length === 0 ? (
           <TableMessage columns={visibleColumnCount} role="status">
-            <BlockState state="empty" title={data?.total === null ? "还没数到记录，总数还在统计。" : "当前筛选下没有记录。"} />
+            <BlockState
+              state="empty"
+              title={
+                data?.total === null
+                  ? "还没数到记录，总数还在统计。"
+                  : canClearFilters
+                    ? "没有符合条件的客户。"
+                    : "当前筛选下没有记录。"
+              }
+              onRetry={data?.total !== null && canClearFilters ? onClearFilters : undefined}
+              retryLabel={data?.total !== null && canClearFilters ? "清除筛选" : undefined}
+            />
           </TableMessage>
         ) : records.map(row => {
           const [status, statusTone] = serviceTag(row.task);
@@ -2340,6 +2375,11 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     setPendingPager(null);
     setData(null);
   };
+  const clearAnalyticsFilters = () => {
+    setKeyword("");
+    change({ groupId: undefined, agentId: undefined, basis: defaultBasis, keyword: undefined, firstState: "ALL", filter: "ALL", category: "ALL", sortKey: undefined, direction: undefined });
+  };
+  const canClearAnalyticsFilters = activeConditions.length > 0 || queryState.basis !== defaultBasis;
   return <section ref={workbenchRef} className="sa-workbench" {...tabIds.panel(currentTab)}>
     {header}
     {!isPersonal && <M1LiveService ctx={ctx} sessionsReachable={sessionsReachable} />}
@@ -2428,7 +2468,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       {(isPersonal || queryState.view !== "CUSTOMERS") && <PageTabs level={2} label="数据视角" value={queryState.view} items={DATASETS.filter(x => isPersonal ? !["OVERVIEW", "AGENTS"].includes(x.value) : x.value !== "CUSTOMERS")} onChange={value => change({ view: value, ...(value === "DEVICES" ? { basis: "CURRENT_ASSET" as const } : {}) })} />}
       {/* 总览只有三个范围控件：包一层让三格等宽铺开（样式见 m1-analytics-workbench.css）。 */}
       <div className={queryState.view === "OVERVIEW" ? "m1-overview-filter" : undefined}>
-      <FilterBar onSubmit={() => change({ keyword: keyword.trim() || undefined })} querying={loading} action={queryState.view === "OVERVIEW" ? <></> : <Button type="submit">查询</Button>} onClear={() => { setKeyword(""); change({ groupId: undefined, agentId: undefined, basis: defaultBasis, keyword: undefined, firstState: "ALL", filter: "ALL", category: "ALL", sortKey: undefined, direction: undefined }); }} canClear={activeConditions.length > 0 || queryState.basis !== defaultBasis}
+      <FilterBar onSubmit={() => change({ keyword: keyword.trim() || undefined })} querying={loading} action={queryState.view === "OVERVIEW" ? <></> : <Button type="submit">查询</Button>} onClear={clearAnalyticsFilters} canClear={canClearAnalyticsFilters}
         sort={!isPersonal && !isCustomerStatistics ? sortField : undefined}
         moreCount={isCustomerStatistics ? activeConditions.filter(condition => condition.key === "firstState").length : activeConditions.filter(condition => ["basis", "firstState", "direction"].includes(condition.key)).length}
         applied={activeConditions.map(condition => ({ key: condition.key, label: condition.label, onRemove: () => { if (condition.key === "keyword") setKeyword(""); change(condition.remove); } }))}
@@ -2556,6 +2596,8 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
           onRetry={reloadFirstPage}
           onCancel={cancelLoading}
           waitingForGroup={waitingForGroup}
+          canClearFilters={canClearAnalyticsFilters}
+          onClearFilters={clearAnalyticsFilters}
         />
       </> : <>
       {loading && <div className="sa-state" role="status">正在加载…<Button type="button" size="sm" onClick={cancelLoading}>取消</Button></div>}
@@ -2618,7 +2660,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
           {noManagedGroups && <BlockState state="empty" title="当前没有负责组。" />}
         </> : <>
           {sessionError && <TodoHoldNotice name={customerName(sessionError)} onRead={() => { const row = sessionError; setSessionError(null); openSessions(row); }} onDismiss={() => setSessionError(null)} />}
-          <AnalyticsTable invitationProjection={invitationProjection} data={data} currency={currency} drill={change} openProfile={(id) => { setInviteesView(null); setProfileId(id); }} openInvitees={canOpenInvitees ? (target, trigger) => { inviteesTrigger.current = trigger ?? null; setProfileId(null); setInviteesView(target); } : undefined} selectedInviteesId={inviteesView?.subject.targetId} session={undefined} perf={perf} query={queryState} onSourceRefreshed={setData} onSourceDenied={invalidateAgentScope} onAgentMissing={reloadAfterMissingAgent} /></>}
+          <AnalyticsTable invitationProjection={invitationProjection} data={data} currency={currency} drill={change} openProfile={(id) => { setInviteesView(null); setProfileId(id); }} openInvitees={canOpenInvitees ? (target, trigger) => { inviteesTrigger.current = trigger ?? null; setProfileId(null); setInviteesView(target); } : undefined} selectedInviteesId={inviteesView?.subject.targetId} session={undefined} perf={perf} query={queryState} onSourceRefreshed={setData} onSourceDenied={invalidateAgentScope} onAgentMissing={reloadAfterMissingAgent} canClearFilters={canClearAnalyticsFilters} onClearFilters={clearAnalyticsFilters} /></>}
       </>}
       </>}
       {pager && <AnalyticsPagination data={pager} page={queryState.pageNum} pageSize={queryState.pageSize ?? ANALYTICS_SIZES[0]} sizes={ANALYTICS_SIZES} loading={loading || !data} onPage={page} onPageSize={pageSize => change({ pageSize })} />}

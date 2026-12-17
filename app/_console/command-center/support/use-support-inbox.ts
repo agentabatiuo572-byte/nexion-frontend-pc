@@ -4,12 +4,13 @@ import { useEffect } from "react";
 import type { SessionConvo } from "@/app/components/domain-views/m-tabs/data";
 import { businessClock } from "@/lib/admin/business-time";
 import { replyTimeout } from "@/lib/admin/customer-conversations";
-import { fetchInbox, fetchMConversationTimeoutPolicy, readInboxPreviews, type ConversationTimeoutPolicy } from "@/lib/admin/m-client";
+import { ADMIN_ERROR_MESSAGES } from "@/lib/admin/error-messages";
+import { fetchInbox, fetchMConversationTimeoutPolicy, readInboxPreviews, type ConversationTimeoutPolicy, type InboxRecord } from "@/lib/admin/m-client";
 import type { SupportCustomer } from "@/lib/admin/m-support-client";
-import { supportContractMalformed } from "@/lib/admin/m-support-read-contract";
-import { missingHomeData } from "@/lib/admin/support-home-client";
+import { MContentReadError, supportContractMalformed } from "@/lib/admin/m-support-read-contract";
+import { capabilityStatus, type CapabilityStatus } from "@/lib/admin/support-home-capabilities";
 import { fmtNum } from "@/lib/format";
-import { supportHomeSessionHref } from "@/lib/nav/support-home";
+import { supportHomeM1Href, supportHomeSessionHref } from "@/lib/nav/support-home";
 import type { SupportBannerSegment, SupportConclusionBannerProps, SupportWaitLaneProps } from "./types";
 import { useSupportRead, type SupportHomeScope } from "./use-support-read";
 
@@ -49,6 +50,28 @@ function waits(rows: SessionConvo[], readAt: number, policy?: ConversationTimeou
   });
 }
 
+// 先裁路由再按客户取最早一条。路由未知的未回客户不能用已知部分推算总数和最久等待。
+export function unassignedWaits(records: InboxRecord[], readAt: number, groupId?: number) {
+  const rows = records.filter(row => row.ownerUnbound && !row.archived && !row.robot);
+  if (groupId === undefined) return { waits: waits(rows, readAt) };
+  if (rows.some(row => !row.routing)) return { errorDetail: ADMIN_ERROR_MESSAGES.M3_CONVERSATION_PAGE_MALFORMED };
+  const matched = rows.filter(row => row.routing?.routeState === "GROUP" && row.routing.routeGroupId === groupId);
+  const confirmed = waits(matched, readAt);
+  if (rows.some(row => row.pendingReplyCount && row.routing?.routeState === "UNKNOWN")) {
+    // 确定已超时的客户仍触发横幅，但不把这一部分写成总数。
+    return { confirmed, errorTitle: "— · 未知", errorDetail: "没人接的会话现在分不出属于哪个组" };
+  }
+  return { waits: confirmed };
+}
+
+export function severeTodoEntry(state: SupportHomeScope["state"], reach: SupportHomeScope["reach"], capability?: CapabilityStatus) {
+  const href = supportHomeM1Href(state, reach, { view: "todo", filter: "SEVERE_OVERDUE" });
+  if (!href) return { reason: "无权限" };
+  if (capability === "supported") return { href };
+  if (capability === "failed") return { reason: ADMIN_ERROR_MESSAGES.SUPPORT_CONTRACT_MALFORMED, failed: true };
+  return { reason: capability === "unsupported" ? "暂未开放" : undefined };
+}
+
 type Waits = ReturnType<typeof waits>;
 function conclusion(scope: SupportHomeScope, options: InboxOptions, failed: boolean, retry: () => void,
   severe?: Waits, self?: Waits, unassignedOverdue?: Waits, policy?: ConversationTimeoutPolicy): SupportConclusionBannerProps | null {
@@ -79,10 +102,22 @@ function conclusion(scope: SupportHomeScope, options: InboxOptions, failed: bool
 }
 
 export function useSupportInbox(scope: SupportHomeScope, options: InboxOptions = {}) {
-  const { state, refreshKey, sessionKey } = scope;
+  const { state, refreshKey, sessionKey, capabilities } = scope;
   const key = scope.m3 ? scope.key : null;
-  const index = useSupportRead<Awaited<ReturnType<typeof fetchInbox>>>(key, refreshKey, async (signal, previous) => {
-    const snapshot = await fetchInbox({ summaryOnly: !options.includeMessageKinds }, signal, previous);
+  const capability = capabilities.data && capabilityStatus("B317", capabilities.data);
+  const groupId = scope.customers?.groupId;
+  const summaryOnly = !options.includeMessageKinds;
+  const singleGroup = scope.m3 && summaryOnly && state.mode === "MANAGED" && groupId !== undefined;
+  const includeRouting = singleGroup && capability === "supported";
+  // 能力与组目录并读。旧版或能力读取失败仍读基础索引，不能挡住组内待回复。
+  const indexKey = singleGroup && !capability ? null : includeRouting ? `${key}|routing` : key;
+  const index = useSupportRead<Awaited<ReturnType<typeof fetchInbox>>>(indexKey, refreshKey, async (signal, previous) => {
+    const query = { summaryOnly, includeRouting };
+    const snapshot = await fetchInbox(query, signal, previous).catch(cause => {
+      if (!includeRouting || signal.aborted || !(cause instanceof MContentReadError) || cause.backendMessage !== "M3_CONVERSATION_SNAPSHOT_UNSTABLE"
+          || (cause.status === 200 ? cause.apiCode : cause.status) !== 409) throw cause;
+      return fetchInbox(query, signal);
+    });
     if (snapshot.mode !== (scope.dual ? "MANAGED" : state.mode)) throw new Error("M3_CONVERSATION_SCOPE_CHANGED");
     for (const row of snapshot.records) {
       if (row.archived || row.robot) continue;
@@ -107,9 +142,14 @@ export function useSupportInbox(scope: SupportHomeScope, options: InboxOptions =
     && (!managed || memberIds!.has(row.ownerAdminId)));
   const waiting = assigned && waits(assigned, readAt!, policy);
   const self = managed && mine ? waits(mine, readAt!, policy) : undefined;
-  const unassigned = personal || state.groupId ? undefined : visible && waits(visible.filter(row => row.ownerUnbound), readAt!);
+  const routed = !personal && data && (!singleGroup || includeRouting) ? unassignedWaits(data.records, readAt!, groupId) : undefined;
+  const unassigned = routed?.waits;
+  const routingFailed = singleGroup && capability === "failed";
+  const unassignedStatus = singleGroup && capability === "unsupported" ? "unavailable" as const
+    : routingFailed || routed?.errorDetail ? "error" as const : unassigned ? "ready" as const : index.status;
   const severe = policy && waiting?.filter(row => row.tone === "danger");
-  const unassignedOverdue = alertMinutes != null && alertMinutes > 0 ? unassigned?.filter(row => row.minutes >= alertMinutes) : undefined;
+  const unassignedOverdue = alertMinutes != null && alertMinutes > 0
+    ? (unassigned ?? routed?.confirmed)?.filter(row => row.minutes >= alertMinutes) : undefined;
   const waitLane: SupportWaitLaneProps | null = waiting ? { waits: waiting.map(row => row.minutes), plain: !policy,
     marks: policy ? [{ minutes: policy.warnMinutes, label: "提醒", tone: "warn" },
       { minutes: policy.closeMinutes, label: "严重超时", tone: "danger" }] : [] } : null;
@@ -129,7 +169,10 @@ export function useSupportInbox(scope: SupportHomeScope, options: InboxOptions =
   });
   if (!key) return null;
   return { index, thresholds, waitLane, unassignedLane, banner, waiting, self, severe, unassigned, unassignedOverdue,
-    unassignedStatus: state.groupId ? missingHomeData("B317") : index.status,
+    unassignedRead: { status: unassignedStatus, errorTitle: routed?.errorTitle,
+      errorDetail: routingFailed ? ADMIN_ERROR_MESSAGES.SUPPORT_CONTRACT_MALFORMED : routed?.errorDetail ?? errorDetail,
+      onRetry: routingFailed ? capabilities.onRetry : onRetry, retrying: routingFailed ? capabilities.retrying : index.retrying },
+    severeEntry: severeTodoEntry(state, scope.reach, capability),
     asOf: readAt ? `读取于 ${businessClock(readAt)}` : undefined,
     staleMessage: readAt && errorDetail ? `自动刷新失败，下面是 ${businessClock(readAt)} 的数据` : undefined,
     previewKind: selected?.lastMessageKind, preview: selected?.lastPreview || preview.data || undefined,

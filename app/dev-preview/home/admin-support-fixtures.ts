@@ -193,8 +193,19 @@ export function buildAdminSupportPendingInput(
       severeOverdue: {
         status: "ready",
         count: 0,
-        href: "/service/overview?view=todo&filter=WAITING_REPLY&entry=overview",
-        inWaitingReplyFallback: true,
+        href: "/service/overview?view=todo&filter=SEVERE_OVERDUE&entry=overview",
+        inWaitingReplyFallback: false,
+      },
+    };
+  }
+  if (stateName === "admin-pre-backend") {
+    return {
+      unassignedOverdue: { status: "ready", count: 3, href: "/service/sessions?tab=unassigned" },
+      severeOverdue: {
+        status: "ready",
+        count: 11,
+        sub: "暂未开放",
+        inWaitingReplyFallback: false,
       },
     };
   }
@@ -207,8 +218,8 @@ export function buildAdminSupportPendingInput(
         ? {
             status: "ready",
             count: 11,
-            href: "/service/overview?view=todo&filter=WAITING_REPLY&entry=overview",
-            inWaitingReplyFallback: true,
+            href: "/service/overview?view=todo&filter=SEVERE_OVERDUE&entry=overview",
+            inWaitingReplyFallback: false,
           }
         : { status: "unknown", reason: "超时策略加载失败", onRetry: () => onRecover("severe") },
     };
@@ -218,8 +229,8 @@ export function buildAdminSupportPendingInput(
     severeOverdue: {
       status: "ready",
       count: 11,
-      href: "/service/overview?view=todo&filter=WAITING_REPLY&entry=overview",
-      inWaitingReplyFallback: true,
+      href: "/service/overview?view=todo&filter=SEVERE_OVERDUE&entry=overview",
+      inWaitingReplyFallback: false,
     },
   };
 }

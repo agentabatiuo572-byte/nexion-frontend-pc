@@ -40,6 +40,12 @@ const DEFAULT_EMPTY_TITLES: Record<SupportOpportunityTabKey, string> = {
   growth7d: "暂无符合条件的客户",
 };
 
+const DEFAULT_EMPTY_DETAILS: Partial<Record<SupportOpportunityTabKey, string>> = {
+  pendingPayment: "客户下了还能付款的设备订单，就会出现在这里",
+};
+
+const DEFAULT_EMPTY_DETAIL = "名单按最近一次统计筛出，有客户符合条件就会出现在这里";
+
 function renderNil(reason?: string) {
   return (
     <span className="sh-nil" data-has-reason={reason ? "" : undefined} title={reason}>
@@ -71,7 +77,7 @@ export function SupportOpportunities({
   scopeNote,
   viewAll,
   emptyTitle,
-  emptyDetail = "名单按最近一次统计筛出，有客户符合条件就会出现在这里",
+  emptyDetail,
   errorTitle = "裂变机会加载失败",
   errorDetail = "其余内容照常显示；重试只重新加载裂变机会",
   onRetry,
@@ -150,30 +156,35 @@ export function SupportOpportunities({
   const resolvedTabKey = activeTabItem?.key ?? activeTab;
   const resolvedPanelStatus = tabStatus ?? (activeTabItem?.unavailable ? "unavailable" : status);
   const resolvedEmptyTitle = emptyTitle ?? DEFAULT_EMPTY_TITLES[resolvedTabKey];
+  const resolvedEmptyDetail = emptyDetail ?? DEFAULT_EMPTY_DETAILS[resolvedTabKey] ?? DEFAULT_EMPTY_DETAIL;
 
   const renderCustomerCell = (
     customer: SupportOpportunityTeamRow["customer"],
     onOpenQuickView?: () => void,
-  ) => (
-    <div className="sh-cust">
-      <SupportAvatarBadge
-        name={customer.name}
-        toneIndex={customer.avatarTone ?? 0}
-        size={26}
-        avatarUrl={customer.avatarUrl}
-      />
-      <div className="sh-cust-meta">
-        {onOpenQuickView ? (
-          <button type="button" className="sh-cust-name" title={customer.name} onClick={onOpenQuickView}>
-            {customer.name}
-          </button>
-        ) : (
-          <span className="sh-cust-name" title={customer.name}>{customer.name}</span>
-        )}
-        <span className="sh-code" title={customer.code}>{customer.code}</span>
+  ) => {
+    const displayName = customer.name.trim() || customer.code.trim();
+    const showCodeLine = Boolean(customer.code.trim() && customer.code.trim() !== displayName);
+    return (
+      <div className="sh-cust">
+        <SupportAvatarBadge
+          name={displayName}
+          toneIndex={customer.avatarTone ?? 0}
+          size={26}
+          avatarUrl={customer.avatarUrl}
+        />
+        <div className="sh-cust-meta">
+          {onOpenQuickView ? (
+            <button type="button" className="sh-cust-name" title={displayName} onClick={onOpenQuickView}>
+              {displayName}
+            </button>
+          ) : (
+            <span className="sh-cust-name" title={displayName}>{displayName}</span>
+          )}
+          {showCodeLine && <span className="sh-code" title={customer.code}>{customer.code}</span>}
+        </div>
       </div>
-    </div>
-  );
+    );
+  };
 
   let panelBody;
   if (resolvedPanelStatus === "loading") {
@@ -218,7 +229,7 @@ export function SupportOpportunities({
           icon={Users}
           tone="magenta"
           title={resolvedEmptyTitle}
-          detail={emptyDetail}
+          detail={resolvedEmptyDetail}
           minHeight={230}
         />
       );
@@ -293,7 +304,7 @@ export function SupportOpportunities({
           icon={Users}
           tone="magenta"
           title={resolvedEmptyTitle}
-          detail={emptyDetail}
+          detail={resolvedEmptyDetail}
           minHeight={230}
         />
       );
@@ -338,11 +349,11 @@ export function SupportOpportunities({
                   row.newMembers7d === null || row.newMembers7d === undefined ? (
                     renderNil(row.newMembersReason && TEAM_GROWTH_REASONS[row.newMembersReason])
                   ) : canOpenNewMembers && row.newMembersHref ? (
-                    <Link href={row.newMembersHref} prefetch={false} className="sh-lnk" onClick={row.onOpenNewMembers}>
+                    <Link href={row.newMembersHref} prefetch={false} className="sh-num-lnk" onClick={row.onOpenNewMembers}>
                       {fmtNum(row.newMembers7d)} 人
                     </Link>
                   ) : canOpenNewMembers ? (
-                    <button type="button" className="sh-lnk" onClick={row.onOpenNewMembers}>
+                    <button type="button" className="sh-num-lnk" onClick={row.onOpenNewMembers}>
                       {fmtNum(row.newMembers7d)} 人
                     </button>
                   ) : (
@@ -366,19 +377,24 @@ export function SupportOpportunities({
                       ) : (
                         <span>
                           <b>{row.teamDirectHref && row.teamDirect > 0 ? (
-                            <Link href={row.teamDirectHref} prefetch={false} className="sh-lnk">{fmtNum(row.teamDirect)}</Link>
+                            <Link href={row.teamDirectHref} prefetch={false} className="sh-num-lnk">{fmtNum(row.teamDirect)}</Link>
                           ) : fmtNum(row.teamDirect)}</b> · {row.teamIndirectHref && row.teamIndirect > 0 ? (
-                            <Link href={row.teamIndirectHref} prefetch={false} className="sh-lnk">{fmtNum(row.teamIndirect)}</Link>
+                            <Link href={row.teamIndirectHref} prefetch={false} className="sh-num-lnk">{fmtNum(row.teamIndirect)}</Link>
                           ) : fmtNum(row.teamIndirect)}
                         </span>
                       )}
                     </td>
-                    <td>
+                    <td className="sh-cell-ratio">
                       {row.teamTotalCount !== null ? (
-                        <span>
-                          付费 <b>{row.teamPaidCount === null ? renderNil(row.teamPaidReason) : fmtNum(row.teamPaidCount)}</b> / 共 {row.teamTotalHref && row.teamTotalCount > 0 ? (
-                            <Link href={row.teamTotalHref} prefetch={false} className="sh-lnk">{fmtNum(row.teamTotalCount)}</Link>
-                          ) : fmtNum(row.teamTotalCount)} 人
+                        <span className="sh-team-ratio">
+                          <span className="sh-team-ratio-part">
+                            付费 <b>{row.teamPaidCount === null ? renderNil(row.teamPaidReason) : fmtNum(row.teamPaidCount)}</b> /
+                          </span>
+                          <span className="sh-team-ratio-part">
+                            共 {row.teamTotalHref && row.teamTotalCount > 0 ? (
+                              <Link href={row.teamTotalHref} prefetch={false} className="sh-num-lnk">{fmtNum(row.teamTotalCount)}</Link>
+                            ) : fmtNum(row.teamTotalCount)} 人
+                          </span>
                         </span>
                       ) : (
                         renderNil(row.teamPaidReason)
@@ -423,7 +439,7 @@ export function SupportOpportunities({
           icon={Users}
           tone="magenta"
           title={resolvedEmptyTitle}
-          detail={emptyDetail}
+          detail={resolvedEmptyDetail}
           minHeight={230}
         />
       );
@@ -466,21 +482,26 @@ export function SupportOpportunities({
                     {row.teamDirect !== null && row.teamIndirect !== null ? (
                       <span>
                         <b>{row.teamDirectHref && row.teamDirect > 0 ? (
-                          <Link href={row.teamDirectHref} prefetch={false} className="sh-lnk">{fmtNum(row.teamDirect)}</Link>
+                          <Link href={row.teamDirectHref} prefetch={false} className="sh-num-lnk">{fmtNum(row.teamDirect)}</Link>
                         ) : fmtNum(row.teamDirect)}</b> · {row.teamIndirectHref && row.teamIndirect > 0 ? (
-                          <Link href={row.teamIndirectHref} prefetch={false} className="sh-lnk">{fmtNum(row.teamIndirect)}</Link>
+                          <Link href={row.teamIndirectHref} prefetch={false} className="sh-num-lnk">{fmtNum(row.teamIndirect)}</Link>
                         ) : fmtNum(row.teamIndirect)}
                       </span>
                     ) : (
                       renderNil(row.teamUnavailableReason)
                     )}
                   </td>
-                  <td className={sortBySelfPaid ? undefined : "sh-sortcol"}>
+                  <td className={sortBySelfPaid ? "sh-cell-ratio" : "sh-sortcol sh-cell-ratio"}>
                     {row.teamTotalCount !== null ? (
-                      <span>
-                        付费 <b>{row.teamPaidCount === null ? renderNil(row.teamPaidReason ?? row.teamUnavailableReason) : fmtNum(row.teamPaidCount)}</b> / 共 {row.teamTotalHref && row.teamTotalCount > 0 ? (
-                          <Link href={row.teamTotalHref} prefetch={false} className="sh-lnk">{fmtNum(row.teamTotalCount)}</Link>
-                        ) : fmtNum(row.teamTotalCount)} 人
+                      <span className="sh-team-ratio">
+                        <span className="sh-team-ratio-part">
+                          付费 <b>{row.teamPaidCount === null ? renderNil(row.teamPaidReason ?? row.teamUnavailableReason) : fmtNum(row.teamPaidCount)}</b> /
+                        </span>
+                        <span className="sh-team-ratio-part">
+                          共 {row.teamTotalHref && row.teamTotalCount > 0 ? (
+                            <Link href={row.teamTotalHref} prefetch={false} className="sh-num-lnk">{fmtNum(row.teamTotalCount)}</Link>
+                          ) : fmtNum(row.teamTotalCount)} 人
+                        </span>
                       </span>
                     ) : (
                       renderNil(row.teamPaidReason ?? row.teamUnavailableReason)

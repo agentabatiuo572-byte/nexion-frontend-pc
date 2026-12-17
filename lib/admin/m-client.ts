@@ -1882,11 +1882,13 @@ const INCOMPLETE_CONVERSATION_READ = new Set([
   "M3_CONVERSATION_SNAPSHOT_UNSTABLE",
 ]);
 
-export type InboxQuery = { summaryOnly: boolean; dock?: string };
+export type InboxQuery = { summaryOnly: boolean; dock?: string; includeRouting?: boolean };
+type InboxRoute = { routeState: "GROUP"; routeGroupId: number } | { routeState: "GLOBAL_UNROUTED" | "UNKNOWN" };
+export type InboxRecord = SessionConvo & { routing?: InboxRoute };
 type InboxSnapshot = {
   version: string;
   mode: "PERSONAL" | "MANAGED" | "ALL";
-  records: SessionConvo[];
+  records: InboxRecord[];
   summary?: { waiting: number; unassigned: number; oldest: number | null };
 };
 type InboxPreview = { id: number; conversationNo: string; version: number; lastMessage?: string | null };
@@ -1914,10 +1916,37 @@ export function readInboxPreviews(ids: number[], signal: AbortSignal) {
   return supportRequest("/conversations/inbox/previews?ids=" + ids.join(","), parsePreviews, { signal });
 }
 
+// 路由缺失或矛盾只影响单组无人接待，不能用 UNKNOWN 掩盖缺字段，也不影响已归属会话。
+function inboxRoute(value: unknown): InboxRoute | undefined {
+  const { routeState, routeGroupId } = supportObject(value, "history.routing");
+  if (routeState === "GROUP" && typeof routeGroupId === "number" && Number.isSafeInteger(routeGroupId) && routeGroupId > 0) {
+    return { routeState, routeGroupId };
+  }
+  if ((routeState === "GLOBAL_UNROUTED" || routeState === "UNKNOWN") && routeGroupId == null) return { routeState };
+}
+
+export function parseInboxHistoryRow(item: unknown, includeRouting: boolean): InboxRecord {
+  const row = assertConversationRow(item);
+  const type = conversationType(row.conversationType);
+  const owner = str(row.ownerAgentName, "Unassigned");
+  const customerId = String(supportWireId(row.userId, "history.customer"));
+  return { id: row.conversationNo!, version: row.version!, customerId, type, roleKey: roleKey(type),
+    owner, agentName: owner, ownerAgentIdentity: row.ownerAgentIdentity, ownerAgentId: str(row.ownerAgentId), ownerUnbound: row.ownerAgentId === null,
+    ownerAdminId: row.ownerAgentId == null ? null : supportWireId(row.ownerAgentId, "history.owner"),
+    ...(includeRouting && row.ownerAgentId === null && { routing: inboxRoute(item) }),
+    customer: row.customerNickname?.trim() || "用户 U-" + customerId.padStart(5, "0"), unread: row.unreadCount!,
+    robot: row.robot === true, previewId: row.robot ? undefined : row.id, lastPublicMessageId: row.lastPublicMessageId,
+    status: conversationStatus(row.status), lastTs: asTs(row.lastMessageAt, asTs(row.updatedAt)),
+    archived: row.archived === true, messages: [], pendingReplyCount: row.pendingReplyCount,
+    pendingReplySince: row.pendingReplySince ? parseBusinessTime(row.pendingReplySince) : null };
+}
+
 export async function fetchInbox(query: InboxQuery, signal?: AbortSignal, previous?: InboxSnapshot): Promise<InboxSnapshot> {
   const auth = useAdminAuth.getState();
   const params = new URLSearchParams();
+  const includeRouting = query.summaryOnly && query.includeRouting === true && auth.session?.authorities.includes("service_m3_read") === true;
   if (query.summaryOnly) params.set("summaryOnly", "true");
+  if (includeRouting) params.set("includeRouting", "true");
   if (query.dock) params.set("dock", query.dock);
   if (previous) params.set("knownVersion", previous.version);
   const result = supportObject(await apiRequest<unknown>("/conversations/inbox?" + params, { signal }), "inbox");
@@ -1929,7 +1958,7 @@ export async function fetchInbox(query: InboxQuery, signal?: AbortSignal, previo
   if (result.unchanged !== false || !Array.isArray(result.records) || typeof result.version !== "string" || !/^[a-f0-9]{64}$/.test(result.version))
     throw new Error("M3_CONVERSATION_PAGE_INCOMPLETE");
   const previews = new Map(parsePreviews(result.previews).map(row => [row.conversationNo, row]));
-  const records = result.records.map(item => {
+  const records: InboxRecord[] = result.records.map(item => {
     const row = assertConversationRow(item);
     const preview = previews.get(row.conversationNo!);
     if (preview && (preview.id !== row.id || preview.version !== row.version)) throw new Error("M3_CONVERSATION_SNAPSHOT_UNSTABLE");
@@ -1942,19 +1971,8 @@ export async function fetchInbox(query: InboxQuery, signal?: AbortSignal, previo
     if (!Array.isArray(result.history)) throw new Error("M3_CONVERSATION_PAGE_INCOMPLETE");
     const complete = new Set(records.map(row => row.id));
     for (const item of result.history) {
-      const row = assertConversationRow(item);
-      if (complete.has(row.conversationNo!)) continue; // The dock has a complete row.
-      const type = conversationType(row.conversationType);
-      const owner = str(row.ownerAgentName, "Unassigned");
-      const customerId = String(supportWireId(row.userId, "history.customer"));
-      records.push({ id: row.conversationNo!, version: row.version!, customerId, type, roleKey: roleKey(type),
-        owner, agentName: owner, ownerAgentIdentity: row.ownerAgentIdentity, ownerAgentId: str(row.ownerAgentId), ownerUnbound: row.ownerAgentId === null,
-        ownerAdminId: row.ownerAgentId == null ? null : supportWireId(row.ownerAgentId, "history.owner"),
-        customer: row.customerNickname?.trim() || "用户 U-" + customerId.padStart(5, "0"), unread: row.unreadCount!,
-        robot: row.robot === true, previewId: row.robot ? undefined : row.id, lastPublicMessageId: row.lastPublicMessageId,
-        status: conversationStatus(row.status), lastTs: asTs(row.lastMessageAt, asTs(row.updatedAt)),
-        archived: row.archived === true, messages: [], pendingReplyCount: row.pendingReplyCount,
-        pendingReplySince: row.pendingReplySince ? parseBusinessTime(row.pendingReplySince) : null });
+      const row = parseInboxHistoryRow(item, includeRouting);
+      if (!complete.has(row.id)) records.push(row); // The dock has a complete row.
     }
   }
   if (new Set(records.map(row => row.id)).size !== records.length) throw new Error("M3_CONVERSATION_PAGE_INCOMPLETE");

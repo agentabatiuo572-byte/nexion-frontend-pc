@@ -1,3 +1,6 @@
+import { parseInboxHistoryRow } from "@/lib/admin/m-client";
+import { capabilityStatus, parseCapabilities } from "@/lib/admin/support-home-capabilities";
+import { severeTodoEntry, unassignedWaits as readUnassignedWaits } from "@/app/_console/command-center/support/use-support-inbox";
 import { previewLeader } from "./growth-fixtures";
 import { previewPayableOrders, previewTeamLists } from "./opportunity-fixtures";
 import type {
@@ -113,8 +116,8 @@ export interface ManagedPreviewFixture {
 }
 
 const MANAGED_GROUPS: readonly ManagedGroupOption[] = [
-  { id: "g1", name: "越南一组", memberCount: 5 },
-  { id: "g2", name: "越南二组", memberCount: 4 },
+  { id: "1", name: "越南一组", memberCount: 5 },
+  { id: "2", name: "越南二组", memberCount: 4 },
 ];
 
 const SUP_DAYS_7D_ALL: readonly SupportBindingsDay[] = [
@@ -342,11 +345,11 @@ function makeSupTeamRows(single: boolean, sessionLabel?: string): SupportOpportu
     {
       customer: { customerId: "1071880", name: "Dinh Cong Vinh", code: "U01071880", avatarTone: 1 },
       advisor: { name: "黎氏秋", alias: "阿秋", account: "le.thu" },
-      teamDirect: 12,
-      teamIndirect: 22,
-      teamPaidCount: 14,
-      teamTotalCount: 34,
-      teamOrderAmountUsdt: "8640.00",
+      teamDirect: 186,
+      teamIndirect: 12159,
+      teamPaidCount: 1023,
+      teamTotalCount: 12345,
+      teamOrderAmountUsdt: "386420.00",
       selfPaid: true,
       lastLoginAt: supListTime("12-16 13:52"),
       sessionAction: act("U01071880"),
@@ -394,7 +397,7 @@ function makeSupTeamRows(single: boolean, sessionLabel?: string): SupportOpportu
       teamAction: teamAct("U01060291"),
     },
     {
-      customer: { customerId: "1049377", name: "高雨萱", code: "U01049377", avatarTone: 0 },
+      customer: { customerId: "1049377", name: "U01049377", code: "U01049377", avatarTone: 0 },
       advisor: single
         ? { name: "赵一鸣", account: "zhao.ym" }
         : { name: "吴佳琪", alias: "Kiki07", account: "wu.jq" },
@@ -418,12 +421,13 @@ function makeSupGrowthRows(sessionLabel?: string): SupportOpportunityGrowthRow[]
     {
       customer: { customerId: "1071880", name: "Dinh Cong Vinh", code: "U01071880", avatarTone: 1 },
       advisor: { name: "黎氏秋", alias: "阿秋", account: "le.thu" },
-      ...previewLeader(34, 14, "8640.00", 11, 6),
+      ...previewLeader(12345, 1023, "386420.00", 142, 38),
       selfPaid: null,
       selfPaidUnavailableReason: "这位成员的订单这次没读全，本人付费情况暂不显示。",
       newMembersHref: "#members-1071880",
       teamDirectHref: "#direct-1071880",
       teamIndirectHref: "#indirect-1071880",
+      teamTotalHref: "#total-1071880",
       lastLoginAt: supListTime("12-16 13:52"),
       sessionAction: act("U01071880"),
       teamAction: teamAct("U01071880"),
@@ -724,7 +728,7 @@ function makePerfByPeriod(single: boolean, totalHidden: boolean): Record<Managed
     ? []
     : [
         {
-          groupId: "g1",
+          groupId: "1",
           groupName: "越南一组",
           netUsdt: "42246.90",
           depositUsdt: "96520.00",
@@ -734,7 +738,7 @@ function makePerfByPeriod(single: boolean, totalHidden: boolean): Record<Managed
         },
         totalHidden
           ? {
-              groupId: "g2",
+              groupId: "2",
               groupName: "越南二组",
               incomplete: true,
               incompleteMessage: "这个组这次不写：业绩榜有一页加载失败",
@@ -745,7 +749,7 @@ function makePerfByPeriod(single: boolean, totalHidden: boolean): Record<Managed
               firstChargeCount: null,
             }
           : {
-              groupId: "g2",
+              groupId: "2",
               groupName: "越南二组",
               netUsdt: "13359.70",
               depositUsdt: "32420.00",
@@ -800,7 +804,7 @@ function makePerfByPeriod(single: boolean, totalHidden: boolean): Record<Managed
     ? []
     : [
         {
-          groupId: "g1",
+          groupId: "1",
           groupName: "越南一组",
           netUsdt: "9840.20",
           depositUsdt: "24120.00",
@@ -809,7 +813,7 @@ function makePerfByPeriod(single: boolean, totalHidden: boolean): Record<Managed
           href: "#leaderboard-g1-week",
         },
         {
-          groupId: "g2",
+          groupId: "2",
           groupName: "越南二组",
           netUsdt: "-1420.50",
           depositUsdt: "6840.00",
@@ -836,7 +840,7 @@ function makePerfByPeriod(single: boolean, totalHidden: boolean): Record<Managed
         ? []
         : [
             {
-              groupId: "g1",
+              groupId: "1",
               groupName: "越南一组",
               netUsdt: "2410.00",
               depositUsdt: "5800.00",
@@ -845,7 +849,7 @@ function makePerfByPeriod(single: boolean, totalHidden: boolean): Record<Managed
               href: "#leaderboard-g1-today",
             },
             {
-              groupId: "g2",
+              groupId: "2",
               groupName: "越南二组",
               netUsdt: "710.50",
               depositUsdt: "2620.50",
@@ -873,7 +877,7 @@ function makePerfByPeriod(single: boolean, totalHidden: boolean): Record<Managed
         ? []
         : [
             {
-              groupId: "g1",
+              groupId: "1",
               groupName: "越南一组",
               netUsdt: "68410.20",
               depositUsdt: "148200.00",
@@ -882,7 +886,7 @@ function makePerfByPeriod(single: boolean, totalHidden: boolean): Record<Managed
               href: "#leaderboard-g1-last",
             },
             {
-              groupId: "g2",
+              groupId: "2",
               groupName: "越南二组",
               netUsdt: "22870.60",
               depositUsdt: "58200.00",
@@ -999,7 +1003,20 @@ function makeSeatWallRows(
   return single ? base.filter((r) => ["le.thu", "chen.jj", "xu.jn", "hoang.mt", "zhao.ym"].includes(r.id)) : base;
 }
 
-export function buildManagedFixture(stateName: ManagedStateName): ManagedPreviewFixture {
+function previewUnassigned(groupId?: string) {
+  const readAt = Date.parse("2026-12-16T07:20:00Z");
+  const rows = [[101, 1, 4], [101, 1, 12], [102, 2, 8], [103, 2, 6]].map(([userId, group, minutes], i) =>
+    parseInboxHistoryRow({ id: i + 1, conversationNo: `preview-${i}`, userId, ownerAgentId: null,
+      conversationType: "SUPPORT", status: "OPEN", archived: false, version: 1, unreadCount: 1,
+      updatedAt: new Date(readAt).toISOString(), pendingReplyCount: 1, pendingReplySince: new Date(readAt - minutes * 60_000).toISOString(),
+      ...(groupId && { routeState: "GROUP", routeGroupId: group }),
+    }, !!groupId));
+  const result = readUnassignedWaits(rows, readAt, groupId ? Number(groupId) : undefined);
+  if (!result.waits) throw new Error(result.errorDetail);
+  return result.waits.map(row => row.minutes);
+}
+
+export function buildManagedFixture(stateName: ManagedStateName, selectedGroupId: string | null): ManagedPreviewFixture {
   const isLoading = stateName === "sup-loading";
   const isPre = stateName === "sup-pre-backend";
   const isSingle = stateName === "sup-single";
@@ -1020,6 +1037,11 @@ export function buildManagedFixture(stateName: ManagedStateName): ManagedPreview
   const hasM3Write = true;
   const hasTeamRead = true;
   const hasAssign = !isNoM1;
+  const groupId = selectedGroupId ?? undefined;
+  const capability = capabilityStatus("B317", parseCapabilities({ B317: isPre ? "unsupported" : "supported" }, "support"));
+  const routingUnavailable = !!groupId && capability === "unsupported";
+  const unassignedWaits = isCalm || isZero || routingUnavailable ? [] : previewUnassigned(groupId);
+  const severeEntry = severeTodoEntry({ mode: "MANAGED", groupId }, () => hasM1, capability);
 
   // 1. Header controls (视角与组切换)
   const headerControls: ManagedHeaderControlsProps = {
@@ -1030,7 +1052,7 @@ export function buildManagedFixture(stateName: ManagedStateName): ManagedPreview
         : {
             status: "ready",
             groups: MANAGED_GROUPS,
-            selectedGroupId: isSingle ? "g1" : null,
+            selectedGroupId,
             allLabel: "全部负责组",
             allSubLabel: "越南一组、越南二组",
           },
@@ -1047,7 +1069,7 @@ export function buildManagedFixture(stateName: ManagedStateName): ManagedPreview
         }
       : null,
     unassignedAlert:
-      !isLoading && !isNoGroup && !isBlockFailed && !isCalm && !isZero && !isSingle && !isThresholdUnknown
+      !isLoading && !isNoGroup && !isBlockFailed && unassignedWaits.some(minutes => minutes >= 5) && !isThresholdUnknown
         ? {
             thresholdMinutes: 5,
             action: {
@@ -1205,7 +1227,6 @@ export function buildManagedFixture(stateName: ManagedStateName): ManagedPreview
   };
 
   // 7. Managed Now Panel (PRD §4.2; 会话、待分配池、接待名册时间按 PRD §6 写「读取于」)
-  const unassignedWaits = isCalm || isZero ? [] : [12, 8, 6];
   const groupWaits = isZero
     ? []
     : isCalm
@@ -1237,9 +1258,9 @@ export function buildManagedFixture(stateName: ManagedStateName): ManagedPreview
     emptyText: "组内没有待回复",
   };
 
-  const severeChipToggleMode = isPre || !hasM1;
   const nowPanel: ManagedNowPanelProps = {
     status: isLoading ? "loading" : "ready",
+    subtitle: groupId ? "当前 · 所选组组员名下和分到本组没人接的会话，一位客户只算一次" : undefined,
     sessionReadAt: "读取于 14:20",
     sessionError: isBlockFailed
       ? {
@@ -1250,7 +1271,7 @@ export function buildManagedFixture(stateName: ManagedStateName): ManagedPreview
       : null,
     unassigned: isBlockFailed
       ? null
-      : isSingle
+      : routingUnavailable
         ? {
             status: "unavailable",
             unavailableTitle: "选单组时还看不出无人接待",
@@ -1284,21 +1305,8 @@ export function buildManagedFixture(stateName: ManagedStateName): ManagedPreview
             status: "ready",
             count: groupWaits.length,
             severeCount,
-            severeAction:
-              severeCount > 0
-                ? severeChipToggleMode
-                  ? {
-                      label: "查看严重超时",
-                      onClick: () => {},
-                      expanded: isSevereOpen,
-                    }
-                  : {
-                      label: "查看严重超时",
-                      onClick: () => {},
-                      chevron: isSevereOpen ? "up" : "right",
-                      expanded: isSevereOpen,
-                    }
-                : undefined,
+            severeAction: severeCount > 0 && severeEntry.href ? { label: "查看严重超时", href: severeEntry.href } : undefined,
+            policyError: severeCount > 0 && severeEntry.reason ? { message: `严重超时 · ${severeEntry.reason}` } : null,
             actionLink: hasM1 ? { label: "去待跟进", href: "#managed-todo-reply" } : undefined,
             lane: groupReplyLane,
           },

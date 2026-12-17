@@ -6,7 +6,7 @@ export const SUPPORT_TODO_PATH = "/service/overview";
 export const SUPPORT_TODO_HOME = SUPPORT_TODO_PATH + "?view=todo&entry=overview";
 export const PERSONAL_TODO_HOME = SUPPORT_TODO_PATH + "?view=my-customers&filter=TODO&page=1&entry=overview";
 
-export const TODO_FILTERS = ["TODO", "WAITING_REPLY", "FIRST_CONTACT", "DUE"] as const;
+export const TODO_FILTERS = ["TODO", "WAITING_REPLY", "SEVERE_OVERDUE", "FIRST_CONTACT", "DUE"] as const;
 export const TODO_PAGE_SIZES = [10, 20, 50];
 
 export type TodoFilter = typeof TODO_FILTERS[number];

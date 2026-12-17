@@ -4,7 +4,11 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { supportClient, SupportClientError, isSupportSessionExpired, type SupportCustomer } from "@/lib/admin/m-support-client";
 import { readGiftPage } from "@/lib/admin/m-support-gift-codes";
-import { displayAdminReadError, supportContractReadError } from "@/lib/admin/error-messages";
+import { ADMIN_ERROR_MESSAGES, displayAdminReadError, supportContractReadError } from "@/lib/admin/error-messages";
+import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
+import { capabilityStatus, useCapabilities } from "@/lib/admin/support-home-capabilities";
+import { readSupportFirstPage, supportReadVersionChanged } from "@/lib/admin/team-members-client";
+import { useAdminAuth } from "@/lib/store/admin-auth";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
 import { isOverviewTodoEntry, readTodoLocation, SUPPORT_TODO_PATH, todoListHref, type TodoListLocation } from "@/lib/admin/support-todo-route";
 import { overviewEntryState, useOverviewEntry } from "@/lib/nav/use-overview-entry";
@@ -83,6 +87,13 @@ export function M1TodoTab({ adminId, mode, groups, revision, conversationSnapsho
     return { fromOverview, query: initialQuery(keywordKey, params, fromOverview) };
   });
   const [query, setQuery] = useState(entry.query);
+  const session = useAdminAuth(state => state.session);
+  const canSevere = !!session?.authorities.includes("service_m1_read") && !!session.supportReadModes?.includes(mode);
+  const capabilities = useCapabilities("support", canSevere, revision);
+  const capability = capabilities.data && capabilityStatus("B317", capabilities.data);
+  const severe = query.reason === "SEVERE_OVERDUE";
+  // 直接打开带筛选的网址也要核验；不把普通待办作为严重超时的回退结果。
+  const gate = severe ? (canSevere ? capability ?? "loading" : "denied") : undefined;
   const [keyword, setKeyword] = useState(query.keyword);
   const [result, setResult] = useState<{ query: Query; read: TodoListRead }>();
   const [querying, setQuerying] = useState(true);
@@ -138,8 +149,17 @@ export function M1TodoTab({ adminId, mode, groups, revision, conversationSnapsho
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
+    if (gate && gate !== "supported") {
+      setQuerying(gate === "loading");
+      setResult({ query, read: gate === "loading" ? { state: "loading" }
+        : gate === "denied" ? { state: "denied", detail: ADMIN_ERROR_MESSAGES.SUPPORT_SCOPE_FORBIDDEN }
+        : gate === "unsupported" ? { state: "missing", detail: "暂未开放" }
+        : { state: "error", detail: ADMIN_ERROR_MESSAGES.SUPPORT_CONTRACT_MALFORMED } });
+      return;
+    }
     setQuerying(true);
-    void supportClient.customers({
+    const load = () => supportClient.customers({
+      mode: severe ? mode : undefined,
       pageNum: query.page,
       pageSize: query.pageSize,
       filter: query.reason,
@@ -147,7 +167,8 @@ export function M1TodoTab({ adminId, mode, groups, revision, conversationSnapsho
       groupId: query.groupId ? Number(query.groupId) : undefined,
       agentId: query.agentId ? Number(query.agentId) : undefined,
       signal,
-    }).then(page => {
+    });
+    void (severe && query.page === 1 ? readSupportFirstPage(load, signal) : load()).then(page => {
       if (signal.aborted) return;
       if (page.available) {
         const lastPage = Math.max(1, Math.ceil(page.total / query.pageSize));
@@ -164,13 +185,21 @@ export function M1TodoTab({ adminId, mode, groups, revision, conversationSnapsho
     }).catch(cause => {
       if (signal.aborted || isSupportSessionExpired(cause)) return;
       const status = cause instanceof SupportClientError ? cause.status === 200 ? cause.apiCode : cause.status : undefined;
+      if (severe && status === 403) {
+        setProfileId(null);
+        announcePermissionDenied({ silent: true });
+      }
+      if (severe && query.page > 1 && supportReadVersionChanged(cause)) {
+        setQuery({ ...query, page: 1 });
+        return;
+      }
       const detail = supportContractReadError(cause) ?? displayAdminReadError(cause);
       setResult({ query, read: { state: status === 403 ? "denied" : status === 404 ? "missing" : "error", detail } });
     }).finally(() => {
       if (!signal.aborted) setQuerying(false);
     });
     return () => controller.abort();
-  }, [query, retry, revision, conversationSnapshot]);
+  }, [query, retry, revision, conversationSnapshot, severe, mode, gate]);
 
   function apply(next: Query) {
     onQueryChanged();
@@ -213,13 +242,14 @@ export function M1TodoTab({ adminId, mode, groups, revision, conversationSnapsho
   const selectProfile = (customerId: string | null) => { onQueryChanged(); setProfileId(customerId); };
 
   return <>
-    <M1TodoPanel scope={scope} read={read} filter={query.reason} onFilter={reason => change({ reason })}
+    <M1TodoPanel scope={scope} read={read} filter={query.reason} showSevere={canSevere && (capability === "supported" || severe)} onFilter={reason => change({ reason })}
       keyword={keyword} onKeyword={setKeyword} onSubmit={() => change({ keyword: keyword.trim() })} draftChanged={keyword.trim() !== query.keyword} appliedKeyword={query.keyword}
       groupValue={query.groupId} groupOptions={groups} onGroup={groupId => change({ groupId, agentId: "" })}
       agentValue={query.agentId} agentOptions={agents} onAgent={agentId => change({ agentId })}
       applied={chips} moreCount={[query.groupId, query.agentId].filter(Boolean).length} canClear={canClear}
       onClear={() => { setKeyword(""); change({ reason: "TODO", groupId: "", agentId: "", keyword: "" }); }}
-      querying={querying || read.state === "loading"} keptTotal={keptTotal} onRetry={() => setRetry(n => n + 1)} configLink={configLink} noGroups={noGroups}
+      querying={querying || read.state === "loading" || (gate === "failed" && capabilities.retrying)} keptTotal={keptTotal}
+      onRetry={gate === "failed" ? capabilities.onRetry : () => setRetry(n => n + 1)} configLink={configLink} noGroups={noGroups}
       page={query.page} pageSize={query.pageSize} onPage={page => apply({ ...query, page })} onPageSize={pageSize => change({ pageSize })}
       access={access} checkingId={checkingId} selectedId={profileId}
       onStart={row => onStart(toTarget(row), false)} onRead={row => onOpenSessions(toTarget(row))} onProfile={row => selectProfile(row.customerId)}
