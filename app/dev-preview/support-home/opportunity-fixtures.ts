@@ -54,8 +54,11 @@ const buyers = {
 } as const;
 type Mode = HomeCustomerScope["mode"];
 export function previewPayableOrders(mode: Mode, total: number, sessionLabel?: string, agents?: SupportOpportunityTeamRow[]) {
+  // 一位客户只有一个专属客服：名单里已有的客户沿用那一行的客服，其余按位置借一个。
+  const advisorOf = (customerId: number | string, index: number) =>
+    (agents?.find(row => row.customer.customerId === String(customerId)) ?? agents?.[index])?.advisor;
   const records = buyers[mode].slice(0, total).map(([customerId, nickname], index) => {
-    const advisor = agents?.[index]?.advisor;
+    const advisor = advisorOf(customerId, index);
     const createdAt = new Date(Date.parse(evaluatedAt) - (index + 1) * 240_000).toISOString();
     return { customerId, customerNo: `U0${customerId}`, nickname, agentAdminId: advisor ? 200 + index : 100,
       agentName: advisor?.name ?? null, productName: index % 2 ? "X1 Mini 算力机" : "X1 Pro 算力机", amountUsdt: index % 2 ? "600.00" : "1200.00",
@@ -64,7 +67,7 @@ export function previewPayableOrders(mode: Mode, total: number, sessionLabel?: s
   const page = parseHomePayableOrders({ mode, total, evaluatedAt, queryVersion: "a".repeat(64), pageNum: 1, pageSize: 5, records }, { mode, adminId: 100 });
   return { total: page.total, rows: page.records.map((row, index) => ({
     customer: { customerId: row.customerId, code: row.customerNo, name: row.nickname!, avatarTone: buyers[mode][index][2] },
-    advisor: agents?.[index]?.advisor, ...homePayableFields(row, page.evaluatedAt),
+    advisor: advisorOf(row.customerId, index), ...homePayableFields(row, page.evaluatedAt),
     sessionAction: sessionLabel ? { label: sessionLabel, href: `#session-${row.customerNo}` } : undefined,
   })) };
 }
