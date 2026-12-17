@@ -125,7 +125,7 @@ export function Sidebar({
         <LogoMark />
         {!collapsed && (
           <>
-            <Image className="rd-logo-lockup" src="/uvel-lockup-on-light.png" width={86} height={30} alt="" aria-hidden loading="eager" />
+            <Image className="rd-logo-lockup" src="/uvel-lockup-on-light.png" width={86} height={30} alt="" aria-hidden loading="eager" unoptimized />
             <span className="flex flex-col leading-tight">
               <span className="font-display rd-side-name">UVEL</span>
               <span className="text-[10px] rd-side-role">运营控制台</span>
