@@ -27,10 +27,12 @@ interface CommandPaletteProps {
   showHome: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  query: string;
+  onQueryChange: (query: string) => void;
   triggerRef: React.RefObject<HTMLButtonElement | null>;
 }
 
-export function CommandPalette({ domains, showHome, open, onOpenChange, triggerRef }: CommandPaletteProps) {
+export function CommandPalette({ domains, showHome, open, onOpenChange, query, onQueryChange, triggerRef }: CommandPaletteProps) {
   const router = useRouter();
   const savedHref = useRememberedMenuHref();
 
@@ -51,7 +53,7 @@ export function CommandPalette({ domains, showHome, open, onOpenChange, triggerR
       title="查找功能页面"
       description="搜索并跳转到任意运营模块"
     >
-      <CommandInput placeholder="输入页面名称" />
+      <CommandInput placeholder="输入页面名称" value={query} onValueChange={onQueryChange} />
       <CommandList>
         <CommandEmpty>没有匹配的页面</CommandEmpty>
         {showHome && (

@@ -7,9 +7,8 @@
  * 只放要处理的事(DP-65):覆盖率正常、风险结论行这类正常状态不进列表。铃铛数字 = 列表里的告警 + 待确认,两边一致。
  */
 import { useEffect, useState } from "react";
-import dynamic from "next/dynamic";
 import { Bell } from "lucide-react";
-import { DomainModuleBoundary, DomainModuleLoading } from "../domain-views/domain-module-state";
+import { notifications } from "./shell-overlays";
 import { usePathname } from "next/navigation";
 import { ADMIN_AUDIT_WRITE_EVENT } from "@/lib/admin/auth-lifecycle";
 import { useShellApprovals, SHELL_REFRESH_EVENT, useShellDashboard } from "@/lib/admin/shell-reads";
@@ -44,11 +43,9 @@ function toShellAlert(alert: OpsDashboardAlert): ShellAlert {
   };
 }
 
-const NotificationDrawer = dynamic(() => import("./notification-drawer"), { loading: DomainModuleLoading });
-
 export function NotificationBell() {
   const [open, setOpen] = useState(false);
-  const [opened, setOpened] = useState(false);
+  const NotificationDrawer = notifications.usePanel(open, () => setOpen(false));
   const session = useAdminAuth((state) => state.session);
   const pathname = usePathname();
   const authorities = session?.authorities ?? [];
@@ -142,9 +139,9 @@ export function NotificationBell() {
     <>
       <button
         type="button"
-        onClick={() => { if (!open) window.dispatchEvent(new Event(SHELL_REFRESH_EVENT)); setOpened(true); setOpen(true); }}
+        onClick={() => { if (!open) window.dispatchEvent(new Event(SHELL_REFRESH_EVENT)); setOpen(true); }}
         aria-haspopup="dialog"
-        aria-expanded={open}
+        aria-expanded={open && !!NotificationDrawer}
         aria-label={`告警和待审批的申请${badge > 0 ? ` · ${fmtNum(badge)} 条` : ""}`}
         className="rd-top-item rd-bell"
       >
@@ -152,11 +149,9 @@ export function NotificationBell() {
         {/* 写真实合计，和抽屉副标题对得上（PG-09）；位数多时按钮跟着变宽，不截成「9+」。 */}
         {badge > 0 && <span className="rd-top-count font-mono-tabular">{fmtNum(badge)}</span>}
       </button>
-      {opened && <DomainModuleBoundary>
-        <NotificationDrawer open={open} directAlerts={directAlerts} accountAlerts={accountAlerts} alertsLoading={bDomain.loading && !bDomain.hasData} canReadA2={canReadA2} pendingOperations={pendingOperations}
-          a2WaitingForFirstRead={canReadA2 && pendingOperations === null && !a2Error}
-          a2Error={a2Error} a2Loading={a2Loading} onRetryA2={refreshA2} onClose={() => setOpen(false)} />
-      </DomainModuleBoundary>}
+      {NotificationDrawer && <NotificationDrawer open={open} directAlerts={directAlerts} accountAlerts={accountAlerts} alertsLoading={bDomain.loading && !bDomain.hasData} canReadA2={canReadA2} pendingOperations={pendingOperations}
+        a2WaitingForFirstRead={canReadA2 && pendingOperations === null && !a2Error}
+        a2Error={a2Error} a2Loading={a2Loading} onRetryA2={refreshA2} onClose={() => setOpen(false)} />}
     </>
   );
 }

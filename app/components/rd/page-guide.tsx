@@ -10,14 +10,11 @@
  * 气泡开着时读屏读气泡，关着时读 hidden 的那句，不读两遍，也不在按钮后面按顺序再读一遍。
  */
 import { useCallback, useEffect, useId, useState } from "react";
-import dynamic from "next/dynamic";
 import * as Tooltip from "@radix-ui/react-tooltip";
 import { BookOpen } from "lucide-react";
 import { hasPageGuide, type PageGuideContent, type PageGuideExtra } from "@/lib/admin/page-guides";
 import { useAdminAuth } from "@/lib/store/admin-auth";
-import { DomainModuleBoundary, DomainModuleLoading } from "../domain-views/domain-module-state";
-
-const GuideDrawer = dynamic(() => import("./page-guide-drawer"), { loading: DomainModuleLoading });
+import { guide } from "../shell/shell-overlays";
 
 function seenKey(adminId: number | undefined, pageId: string) {
   return `nexion-admin-page-guide-seen-v1:${adminId ?? "anonymous"}:${pageId}`;
@@ -49,7 +46,7 @@ export function PageGuide({
   }, [isControlled, onOpenChange]);
   const [hint, setHint] = useState(false);
   const [tip, setTip] = useState(false);
-  const [opened, setOpened] = useState(false);
+  const GuideDrawer = guide.usePanel(open, () => setOpen(false));
   const hintId = useId();
   useEffect(() => {
     try {
@@ -66,20 +63,17 @@ export function PageGuide({
       // 存不下时下次再提示一次。
     }
   }, [adminId, pageId]);
-  // Keep the drawer mounted after first use for its close transition and focus return.
+  // A failed download isn't a visit to the guide.
   useEffect(() => {
-    if (open) {
-      setOpened(true);
-      dismissHint();
-    }
-  }, [open, dismissHint]);
+    if (open && GuideDrawer) dismissHint();
+  }, [open, GuideDrawer, dismissHint]);
   if (!content && !hasPageGuide(guideId)) return null;
   return (
     <>
       <Tooltip.Provider delayDuration={100}>
         <Tooltip.Root open={hint && tip} onOpenChange={setTip}>
           <Tooltip.Trigger asChild>
-            <button type="button" className="rd-guide-entry" aria-describedby={hint && !tip ? hintId : undefined} onClick={() => { dismissHint(); setOpen(true); }}>
+            <button type="button" className="rd-guide-entry" aria-describedby={hint && !tip ? hintId : undefined} onClick={() => setOpen(true)}>
               <BookOpen size={14} aria-hidden /> 这页怎么用
               {hint && <span className="rd-guide-dot" aria-hidden />}
             </button>
@@ -88,9 +82,7 @@ export function PageGuide({
         </Tooltip.Root>
       </Tooltip.Provider>
       {hint && <span id={hintId} hidden>第一次来，可以先看这里</span>}
-      {(open || opened) && <DomainModuleBoundary>
-        <GuideDrawer guideId={guideId} content={content} extra={extra} open={open} onClose={() => setOpen(false)} />
-      </DomainModuleBoundary>}
+      {GuideDrawer && <GuideDrawer guideId={guideId} content={content} extra={extra} open={open} onClose={() => setOpen(false)} />}
     </>
   );
 }

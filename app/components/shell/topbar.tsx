@@ -16,7 +16,8 @@ import { UtcClock } from "./utc-clock";
 import Link from "next/link";
 import { fmtPct } from "@/lib/format";
 import { NotificationBell } from "./notification-bell";
-import { DomainModuleBoundary, DomainModuleLoading } from "../domain-views/domain-module-state";
+import { preloadPage } from "../domain-views/page-modules";
+import { palette, useIdleOverlays } from "./shell-overlays";
 import { useShellDashboard } from "@/lib/admin/shell-reads";
 import { displayAdminError, guardedFetch } from "@/lib/admin/error-messages";
 import type { SupportPendingCount } from "./use-service-badges";
@@ -34,7 +35,6 @@ import "./topbar.css";
 
 // 只在点了「更换本人头像」时才加载抽屉和确认框。
 const ShellSelfAvatar = dynamic(() => import("./self-avatar-host"), { ssr: false });
-const CommandPalette = dynamic(() => import("../command-palette").then(m => m.CommandPalette), { loading: DomainModuleLoading });
 
 function RoleSwitcher({ role, operator, identity }: { role: AdminRole; operator: string; identity?: AdminIdentity | null }) {
   const supportReadModes = useAdminAuth((s) => s.session?.supportReadModes);
@@ -214,14 +214,19 @@ function CoveragePill({ enabled, destinationName }: { enabled: boolean; destinat
 // 全局命令面板触发器(设计稿顶栏签名元素)。点击或 ⌘K/Ctrl+K 打开 shadcn(cmdk)命令面板,
 // 跳转到任意运营模块(消费 IA 统一来源 visibleDomains)。真实可再接 A4 事件流 / userId 检索。
 function SearchBox({ domains, showHome }: { domains: NavDomain[]; showHome: boolean }) {
-  // Undefined until first open; keep Radix mounted through close and focus return.
-  const [open, setOpen] = useState<boolean>();
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const CommandPalette = palette.usePanel(open, () => {
+    setOpen(false);
+    triggerRef.current?.focus();
+  });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         if (!open && isCommandPaletteBlockedByModal()) return;
+        setQuery("");
         setOpen(!open);
       }
     };
@@ -233,7 +238,7 @@ function SearchBox({ domains, showHome }: { domains: NavDomain[]; showHome: bool
       <button
         ref={triggerRef}
         type="button"
-        onClick={() => { if (!isCommandPaletteBlockedByModal()) setOpen(true); }}
+        onClick={() => { if (!isCommandPaletteBlockedByModal()) { setQuery(""); setOpen(true); } }}
         aria-label="打开查找功能页面"
         aria-keyshortcuts="Meta+K Control+K"
         className="admin-topbar-search rd-top-item inline-flex shrink-0 items-center gap-2 text-left"
@@ -244,9 +249,16 @@ function SearchBox({ domains, showHome }: { domains: NavDomain[]; showHome: bool
         </span>
         <kbd className="admin-topbar-search-shortcut font-mono-tabular">⌘K</kbd>
       </button>
-      {open !== undefined && <DomainModuleBoundary>
-        <CommandPalette domains={domains} showHome={showHome} open={open} onOpenChange={setOpen} triggerRef={triggerRef} />
-      </DomainModuleBoundary>}
+      {/* Take focus immediately on a cold shortcut. Native input keeps text, paste and IME off the page draft. */}
+      {open && !CommandPalette && <input autoFocus className="sr-only" aria-label="查找功能页面"
+        value={query} onChange={event => setQuery(event.target.value)}
+        onKeyDown={event => {
+          if (event.nativeEvent.isComposing) return;
+          if (event.key === "Enter") event.preventDefault();
+          if (event.key === "Escape") { setOpen(false); triggerRef.current?.focus(); }
+        }} />}
+      {CommandPalette && <CommandPalette domains={domains} showHome={showHome} open={open} onOpenChange={setOpen}
+        query={query} onQueryChange={setQuery} triggerRef={triggerRef} />}
     </>
   );
 }
@@ -301,6 +313,7 @@ export function TopBar({
   authorities: string[];
   servicePending: SupportPendingCount;
 }) {
+  useIdleOverlays();
   const supportOnly = role === "support";
   const session = useAdminAuth((s) => s.session);
   const adminId = session?.adminId;
@@ -310,12 +323,15 @@ export function TopBar({
   const coverageDestinationName = findByPath(COVERAGE_PATH, domains)?.l2.name;
   const sessionsReachable = canAccessResolvedPath(domains, "/service/sessions");
   const pending = blocks.supportHome || workbenchReachable ? servicePending : undefined;
-  // Fetch only the authorized route shell while the toolbar still awaits the task count.
+  // Warm the authorized route and its code together, without starting any M1 reads.
   const router = useRouter();
   const warmOverview = servicePending === undefined && session?.supportReadModes?.includes("ALL")
     && authorities.includes("service_m1_read") && workbenchReachable;
   useEffect(() => {
-    if (warmOverview && location.pathname !== B0_SUPPORT_TODO_PATH) router.prefetch(B0_SUPPORT_TODO_PATH);
+    if (warmOverview && location.pathname !== B0_SUPPORT_TODO_PATH) {
+      router.prefetch(B0_SUPPORT_TODO_PATH);
+      preloadPage("M1");
+    }
   }, [router, warmOverview]);
   return (
     <header
