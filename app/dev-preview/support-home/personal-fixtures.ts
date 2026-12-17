@@ -504,7 +504,10 @@ function makeGrowthRows(sessionLabel?: string, hasTeam = true): SupportOpportuni
     {
       customer: { customerId: "1071234", name: "Le Hoang Nam", code: "U01071234", avatarTone: 1 },
       ...previewLeader(34, 14, "8640.00", 9, 5),
+      selfPaid: true,
       newMembersHref: "#members-1071234",
+      teamDirectHref: "#direct-1071234",
+      teamIndirectHref: "#indirect-1071234",
       lastLoginAt: listTime("12-16 13:52"),
       sessionAction: act("U01071234"),
       teamAction: teamAct("U01071234"),
@@ -512,7 +515,11 @@ function makeGrowthRows(sessionLabel?: string, hasTeam = true): SupportOpportuni
     {
       customer: { customerId: "1058812", name: "赵雅婷", code: "U01058812", avatarTone: 3 },
       ...previewLeader(24, 11, "6215.50", 7, 4),
+      selfPaid: null,
+      selfPaidUnavailableReason: "这位成员的订单这次没读全，本人付费情况暂不显示。",
       newMembersHref: "#members-1058812",
+      teamDirectHref: "#direct-1058812",
+      teamIndirectHref: "#indirect-1058812",
       lastLoginAt: listTime("12-16 10:07"),
       sessionAction: act("U01058812"),
       teamAction: teamAct("U01058812"),
@@ -520,6 +527,8 @@ function makeGrowthRows(sessionLabel?: string, hasTeam = true): SupportOpportuni
     {
       customer: { customerId: "1048273", name: "陈嘉怡", code: "U01048273", avatarTone: 0 },
       ...previewLeader(31, 9, "5120.00", null, 3),
+      teamDirect: null,
+      teamIndirect: null,
       lastLoginAt: listTime("12-16 13:53"),
       sessionAction: act("U01048273"),
       teamAction: teamAct("U01048273"),

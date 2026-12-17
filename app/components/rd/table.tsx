@@ -58,9 +58,8 @@ import type { DomainTone } from "./tone";
 
 const INTERACTIVE = "a, button, input, select, textarea, label, summary, [role='button'], [role='checkbox'], [role='menuitem'], [role='combobox']";
 
-/** rowFocus：行本身是一组单选，Tab 只停在当前行，滚动区不再占一个停靠点。
- *  density="compact"：单元格上下 6、左右 5，只给 1440 不收列就放不下的表用（C1 用户列表），默认不变。 */
-export function Table({ label, rowFocus, density, children, className, ...rest }: HTMLAttributes<HTMLTableElement> & { label: string; rowFocus?: boolean; density?: "compact" }) {
+/** 表格的横向滚动区：能用键盘滚，两侧还有内容时标出来。Table 自带；只有自己排格子的表（客服首页的网格表）才单独用。 */
+export function TableScroll({ label, rowFocus, children }: { label: string; rowFocus?: boolean; children: ReactNode }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   // 两侧还有内容时写 data-more-start、data-more-end，固定列据此带影子（antd 固定列）。
   useEffect(() => {
@@ -81,10 +80,16 @@ export function Table({ label, rowFocus, density, children, className, ...rest }
       observer.disconnect();
     };
   }, []);
+  return <div ref={scrollRef} className="rd-table-scroll" role="region" aria-label={label} tabIndex={rowFocus ? undefined : 0}>{children}</div>;
+}
+
+/** rowFocus：行本身是一组单选，Tab 只停在当前行，滚动区不再占一个停靠点。
+ *  density="compact"：单元格上下 6、左右 5，只给 1440 不收列就放不下的表用（C1 用户列表），默认不变。 */
+export function Table({ label, rowFocus, density, children, className, ...rest }: HTMLAttributes<HTMLTableElement> & { label: string; rowFocus?: boolean; density?: "compact" }) {
   return (
-    <div ref={scrollRef} className="rd-table-scroll" role="region" aria-label={label} tabIndex={rowFocus ? undefined : 0}>
+    <TableScroll label={label} rowFocus={rowFocus}>
       <table {...rest} data-density={density} className={className ? `rd-table ${className}` : "rd-table"}>{children}</table>
-    </div>
+    </TableScroll>
   );
 }
 
