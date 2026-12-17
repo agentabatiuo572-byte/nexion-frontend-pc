@@ -1962,6 +1962,9 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     form: BusinessFormValue | undefined,
     requestFor: (row: D2Withdrawal) => ActionConfirmReq,
   ) => {
+    // 确认框开着时列表可能重读失败或开关变了，提交前按最新读取结果再查一次。
+    const blocked = staleBlock(action);
+    if (blocked) throw new Error(blocked);
     failedReviewDrafts.current.delete(reviewScope(row.withdrawalNo, action));
     return runReview(row.withdrawalNo, action, reason, form, row.status.toUpperCase(), OPERATOR(), (cause, latest) => {
       const current = latest?.withdrawalNo === row.withdrawalNo ? latest : null;
@@ -2636,6 +2639,8 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       confirmLabel: `确认批量${actionLabel(action)}`,
       confirmTone: action === "APPROVE" || action === "REJECT" ? "danger" : undefined,
       run: async (reason, _newValue, businessValue) => {
+        const blocked = staleBlock(action);
+        if (blocked) throw new Error(blocked);
         try {
           failedReviewDrafts.current.delete(fingerprint);
           await runBatch(action, ids, reason, businessValue);

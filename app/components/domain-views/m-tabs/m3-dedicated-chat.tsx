@@ -1009,7 +1009,12 @@ export function M3DedicatedChat({ ctx, snapshotRevision, connectionRevision, bac
     }
   }, [selected?.id, requestedCustomerId, qualificationUnknown, conversationsAvailable, ctx]);
 
+  const followedLink = useRef("");
   useEffect(() => {
+    // 切回页面会重跑这里。网址指向的会话没变就不再跟随，免得改掉当前的范围筛选。
+    const link = `${linkedConversationNo ?? ""}|${linkedCustomerId ?? ""}`;
+    if (followedLink.current === link) return;
+    followedLink.current = link;
     setRequestedCustomerId(linkedConversationNo ? null : linkedCustomerId);
     if (linkedConversationNo || linkedCustomerId) {
       selectionRestored.current = true;
