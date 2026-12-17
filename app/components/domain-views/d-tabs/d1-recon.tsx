@@ -264,9 +264,18 @@ function D1Workspace({ ctx }: { ctx: DCtx }) {
   const usdtOpened = useD1Visit(section === "usdt");
   const [mountUsdt, setMountUsdt] = useState(true);
   const lastSub = useRef<string | null>(null);
-  const [counts, setCounts] = useState<Record<D1Section, D1Count>>({ payments: undefined, bank: undefined, usdt: undefined, ledger: undefined });
-  const [activity, setActivity] = useState<Record<D1Section, D1Activity>>({ payments: [], bank: [], usdt: [], ledger: [] });
-  const [usdtAlert, setUsdtAlert] = useState(false);
+  const [reportedCounts, setCounts] = useState<Record<D1Section, D1Count>>({ payments: undefined, bank: undefined, usdt: undefined, ledger: undefined });
+  const [reportedActivity, setActivity] = useState<Record<D1Section, D1Activity>>({ payments: [], bank: [], usdt: [], ledger: [] });
+  const [reportedAlert, setUsdtAlert] = useState(false);
+  // USDT 区离开就卸载；切回重读期间，摘要、提醒和页签数字先用离开时的，读到新的再换。
+  const [usdtBefore, setUsdtBefore] = useState<{ count: D1Count; activity: D1Activity; alert: boolean } | null>(null);
+  const held = reportedCounts.usdt === undefined ? usdtBefore : null;
+  const counts = held ? { ...reportedCounts, usdt: held.count } : reportedCounts;
+  const activity = held ? { ...reportedActivity, usdt: held.activity } : reportedActivity;
+  const usdtAlert = held ? held.alert : reportedAlert;
+  const usdtShown = useRef({ count: counts.usdt, activity: activity.usdt, alert: usdtAlert });
+  useLayoutEffect(() => { usdtShown.current = { count: counts.usdt, activity: activity.usdt, alert: usdtAlert }; });
+  useEffect(() => { if (reportedCounts.usdt !== undefined) setUsdtBefore(null); }, [reportedCounts.usdt]);
   const [unconfiguredFees, setUnconfiguredFees] = useState(0);
   const [reloadTick, setReloadTick] = useState(0);
   const [readAt, setReadAt] = useState<number | null>(null);
@@ -279,6 +288,7 @@ function D1Workspace({ ctx }: { ctx: DCtx }) {
     return () => {
       setMountUsdt(false);
       lastSub.current = null;
+      setUsdtBefore(usdtShown.current);
       setUsdtAlert(false);
       setCounts(current => ({ ...current, usdt: undefined }));
       setActivity(current => ({ ...current, usdt: [] }));
@@ -289,8 +299,8 @@ function D1Workspace({ ctx }: { ctx: DCtx }) {
   useLayoutEffect(() => () => { awaitingRead.current = true; }, []);
   useLayoutEffect(() => { if (refreshing) awaitingRead.current = false; }, [refreshing]);
   useEffect(() => {
-    if (!awaitingRead.current && !refreshing && Object.values(counts).some(value => value && value !== "failed")) setReadAt(Date.now());
-  }, [counts, refreshing]);
+    if (!awaitingRead.current && !refreshing && Object.values(reportedCounts).some(value => value && value !== "failed")) setReadAt(Date.now());
+  }, [reportedCounts, refreshing]);
   // The domain owns the modal. Never revive an action captured against a previous visit.
   const closeConfirmation = useRef(ctx.closeExportConfirmation);
   useLayoutEffect(() => {

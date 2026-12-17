@@ -1488,6 +1488,8 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const [cregisDetail, setCregisDetail] = useState<D2CregisPayout | null>(null);
   const [channelError, setChannelError] = useState("");
   const [detailLoading, setDetailLoading] = useState(false);
+  // 切回重读时抽屉先留着上次的内容，按钮仍由 detailLoading 锁住。
+  const [detailKept, setDetailKept] = useState(false);
   const [detailError, setDetailError] = useState("");
   /** 单调递增请求号:并发 load 时只有最后一发的响应可以落地,旧响应不许覆盖新筛选结果。 */
   const requestSeq = useRef(0);
@@ -1744,7 +1746,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     setWritesEnabled(false);
     setLoading(true);
     if (gateSeq.current) void loadGate(); // First mount uses the shared J1 read below.
-    if (detailRef.current) void openDetail(detailRef.current);
+    if (detailRef.current) void openDetail(detailRef.current, false, false, true);
     return () => {
       writesRef.current = false;
       loadedSubmission.current = null;
@@ -1924,7 +1926,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     if (blocked) { toast(blocked, "warn"); return; }
     // 银行单放行要看收款账户资格，列表里没有这项，先进详情（D2-C62）。
     // 资格不合格的单在上面的 blocked 里已经拦下。
-    if (action === "APPROVE" && row.chain === "BANK-VND" && bankDetail?.withdrawalNo !== row.withdrawalNo) {
+    if (action === "APPROVE" && row.chain === "BANK-VND" && (detailLoading || bankDetail?.withdrawalNo !== row.withdrawalNo)) {
       void openDetail(row);
       toast("银行提现要先确认收款账户，请在详情里放行", "info");
       return;
@@ -2247,12 +2249,12 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     return request;
   };
 
-  const openDetail = async (row: D2Withdrawal, alreadyRead = false, readback = false) => {
+  const openDetail = async (row: D2Withdrawal, alreadyRead = false, readback = false, keep = false) => {
     const seq = ++detailRequestSeq.current;
     const signal = detailRead.start(readback);
     setDetail(row);
-    setBankDetail(null);
-    setCregisDetail(null);
+    setDetailKept(keep);
+    if (!keep) { setBankDetail(null); setCregisDetail(null); }
     setChannelError("");
     setDetailLoading(true);
     setDetailError("");
@@ -2272,6 +2274,8 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       return latest;
     } catch (cause) {
       if (seq !== detailRequestSeq.current) return null;
+      setBankDetail(null);
+      setCregisDetail(null);
       // 抽屉开着，失败只写在抽屉里，不再弹一条（VS-107）。
       setDetailError(cause instanceof Error ? displayAdminReadError(cause) : "单笔详情读取失败");
       return null;
@@ -3568,7 +3572,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
         {!scoped && lateCheck && <SettledLine label={closedCheckLabel(lateCheck.receipt)} text={closedCheckResult(lateCheck, lateCheck.withdrawal && "status" in lateCheck.withdrawal ? conflict?.recheckedAt : null)} />}
         {detailError && <Notice tone="danger" title="详情读取失败" action={<Button size="sm"
           onClick={() => void (lateCheck?.withdrawal && "error" in lateCheck.withdrawal ? readClosedCheck(lateCheck.receipt, "withdrawal") : openDetail(shown))}>重试</Button>}>{detailError}</Notice>}
-        <JudgmentPoints title={`判断要点 · 时间均为${businessZone().label}`} loading={detailLoading} rows={judgment} />
+        <JudgmentPoints title={`判断要点 · 时间均为${businessZone().label}`} loading={detailLoading && (!detailKept || !!channelDetailMissing)} rows={judgment} />
         <Fold inset title="风险规则" summary={riskFoldSummary} alert={riskFoldAlert} icon={Shield} tone="risk">
           <div className="rd-stack">
             {riskHits.length > 0 && !riskPassed && <RecordList label="触发的风险规则" records={riskHits} />}
@@ -3577,7 +3581,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
           </div>
         </Fold>
         {isCregisWithdrawal(shown) && <Fold inset title="Cregis 打款核对" icon={Link2} alert={!!channelError || !detailLoading && !detailError && (!cregisDetail || cregisDetail.canRecover || (!!lateCregisConflict || conflict?.channel === "CREGIS") && lateOpen)} alertTone={cregisDetail?.canRecover ? "danger" : "warn"}
-          summary={lateCregisConflict || conflict?.channel === "CREGIS" ? lateSummary : cregisDetail ? (detailProvider ? cregisStatusLabel(cregisDetail.state) : "未经 Cregis 打款") : detailError ? "还没读取" : "暂时无法获取"}>
+          summary={lateCregisConflict || conflict?.channel === "CREGIS" ? lateSummary : cregisDetail ? (detailProvider ? cregisStatusLabel(cregisDetail.state) : "未经 Cregis 打款") : detailError ? "还没读取" : detailLoading ? "正在加载…" : "暂时无法获取"}>
           {cregisDetail ? <>
             {/* 结束后又收到打款结果（B233）：先一句是什么、下一步，证据在下面（DP-03、OP-126）。不算打款成功，没有动钱。 */}
             {(lateCregisConflict || conflict?.channel === "CREGIS") && lateNotice}
@@ -3612,7 +3616,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
             : channelReadState}
         </Fold>}
         {shown.chain === "BANK-VND" && <Fold inset title="银行打款" icon={Landmark} alert={!!channelError || !detailLoading && !detailError && ((!!lateBankConflict || conflict?.channel === "BANK") && lateOpen || bankDetail?.beneficiaryEligibility?.canWithdraw !== true || bankDetail?.state === "MANUAL_REVIEW")}
-          summary={lateBankConflict || conflict?.channel === "BANK" ? lateSummary : bankDetail ? (bankDetail.state === "MANUAL_REVIEW" ? "待人工核查" : bankDetail.beneficiaryEligibility?.canWithdraw === true ? "收款账户一致" : "暂不能审核放行") : detailError ? "还没读取" : "暂时无法获取"}>
+          summary={lateBankConflict || conflict?.channel === "BANK" ? lateSummary : bankDetail ? (bankDetail.state === "MANUAL_REVIEW" ? "待人工核查" : bankDetail.beneficiaryEligibility?.canWithdraw === true ? "收款账户一致" : "暂不能审核放行") : detailError ? "还没读取" : detailLoading ? "正在加载…" : "暂时无法获取"}>
           {bankDetail ? <>
             {(lateBankConflict || conflict?.channel === "BANK") && lateNotice}
             {bankDetail.beneficiaryEligibility?.canWithdraw !== true && bankDetail.beneficiaryEligibility?.reasonCode !== "BANK_CODE_MISSING" && <Notice tone="warn">{bankDetail.beneficiaryEligibility?.reasonCode ? displayAdminError(new Error(bankDetail.beneficiaryEligibility.reasonCode)) : "收款账户状态加载失败，请刷新后重试。"}</Notice>}

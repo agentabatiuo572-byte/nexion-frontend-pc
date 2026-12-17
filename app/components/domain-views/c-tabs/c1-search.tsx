@@ -134,6 +134,11 @@ function writeCachedShape(scope: string, next: ListShape) {
     // 会话存储不可用时只在本次内存生效。
   }
 }
+// 「近期增长」支不支持由后端版本决定，和账号无关。记住上次的结果，首次打开不用等能力结果回来再把列表读一遍；结果不一样时照旧按新结果重读。
+const GROWTH_STORAGE_KEY = "nexion-admin-c1-growth-v1";
+function growthSupportedBefore() {
+  try { return window.localStorage.getItem(GROWTH_STORAGE_KEY) === "supported"; } catch { return false; }
+}
 function teamProblemNotice(kind: ReturnType<typeof teamReadFailure>["kind"]): TeamProblemNotice {
   if (kind === "user-forbidden") {
     return {
@@ -558,7 +563,13 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const listError = listFailure ? displayAdminReadError(listFailure) : "";
   const [listLoading, setListLoading] = useState(true);
   const [listReload, setListReload] = useState(0);
-  const { growth: growthCapability } = useCapabilities("c1", canRead && canReadTeam && !!teamQualified, listReload);
+  const readsGrowth = canRead && canReadTeam && !!teamQualified;
+  const { growth: growthRead } = useCapabilities("c1", readsGrowth, listReload);
+  const [growthBefore] = useState(growthSupportedBefore);
+  const growthCapability = growthRead ?? (readsGrowth && growthBefore ? "supported" : undefined);
+  useEffect(() => {
+    if (growthRead) try { window.localStorage.setItem(GROWTH_STORAGE_KEY, growthRead); } catch { /* 存不了就下次照旧读两遍。 */ }
+  }, [growthRead]);
   const growthEnabled = growthCapability === "supported";
   // 未决或读取失败只影响本次请求和排序标记，不改已应用条件和返回地址。
   const recentSort = !teamSorts(false).includes(applied.teamSort);
