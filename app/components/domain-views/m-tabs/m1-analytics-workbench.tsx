@@ -59,16 +59,18 @@ import { PerfExportRecords } from "./perf-export-records";
 import { InviterCell } from "@/app/components/invitation/invitation-view";
 import { InvitationCountsCell, countsCellFromSupportView, invitationCountsHeaderExplain, invitationCountsView } from "@/app/components/invitation/invitation-counts-cell";
 import { InviteesDrawer } from "@/app/components/invitation/invitees-drawer";
+import { recentMembersView } from "@/app/components/invitation/use-team-members";
 import {
   TeamAmountListCell, TeamDash, TeamFirstSevenListCell, TeamListCell, TeamNoStatsCell, TeamPaidGroupListCell,
-  TeamSelfPaymentListCell, TeamSortMark, TeamTh, TEAM_SORT_LABELS,
+  TeamRecentAmountListCell, TeamRecentDirectPaidListCell, TeamSelfPaymentListCell,
+  TeamSortMark, TeamTh, TeamWindowSwitch, TEAM_SORT_LABELS, teamWindowLabel,
 } from "@/app/components/invitation/team-cells";
 import { inviterView, supportCountsView } from "@/app/components/invitation/wiring";
 import { formatUniformAmount } from "@/app/components/domain-views/c-tabs/c1-user-cells";
 import { canReadSupportTeam } from "@/lib/admin/invitees-client";
 import { teamFreshness } from "@/lib/admin/team-display";
 import { teamReadFailure } from "@/lib/admin/team-members-client";
-import { TEAM_GROWTH_SORTS, TEAM_GROWTH_SUPPORTED, teamInvitationCounts, type TeamContext, type TeamRelation, type TeamSort } from "@/lib/admin/team-statistics";
+import { DEFAULT_TEAM_WINDOW, TEAM_GROWTH_SORTS, TEAM_GROWTH_SUPPORTED, teamInvitationCounts, type TeamContext, type TeamRelation, type TeamSort, type TeamWindow } from "@/lib/admin/team-statistics";
 import { readTeamOrder, teamForbidden, useM1Team, useMissingCustomerNotice, type M1Invitees, type TeamFailure } from "./m1-team";
 import { claimDrawerSource, forgetDrawerSource } from "@/lib/nav/team-drawer-trip";
 
@@ -302,7 +304,7 @@ export function analyticsOptionIndex(key: string, selected: number, length: numb
   return selected < 0 ? 0 : (selected + 1) % length;
 }
 function sortDirectionText(key: string): [string, string] {
-  return ["PERFORMANCE_AMOUNT", "PERSONAL_DEPOSIT", "TEAM_DEPOSIT", "TEAM_AMOUNT_USDT", "AMOUNT", "HASHRATE"].includes(key) ? ["从高到低", "从低到高"]
+  return ["PERFORMANCE_AMOUNT", "PERSONAL_DEPOSIT", "TEAM_DEPOSIT", "TEAM_AMOUNT_USDT", "RECENT_TEAM_AMOUNT_USDT", "AMOUNT", "HASHRATE"].includes(key) ? ["从高到低", "从低到高"]
     : ["LAST_ACTIVE_AT", "REGISTERED_AT", "ASSIGNED_AT", "FIRST_SUCCEEDED_AT", "SUCCEEDED_AT"].includes(key) ? ["从近到远", "从早到晚"] : ["从多到少", "从少到多"];
 }
 function AnalyticsSelect({ label, value, options, onChange }: { label: string; value: string; options: HDOption[]; onChange: (value: string) => void }) {
@@ -736,8 +738,16 @@ function CustomerStatisticsTable({
   const indirectTeamVisible = isTeamShell && showInviteCounts && columns.isVisible("indirectTeam");
   const firstSevenTeamVisible = isTeamShell && showInviteCounts && columns.isVisible("firstSevenTeam");
   const selfPaymentVisible = isTeamShell && showInviteCounts && columns.isVisible("selfPayment");
-  const extraCount = [teamAmountVisible, directTeamVisible, indirectTeamVisible, firstSevenTeamVisible, selfPaymentVisible].filter(Boolean).length;
+  const recentTeamAmountVisible = isTeamShell && showInviteCounts && columns.isVisible("recentTeamAmount");
+  const recentDirectAmountVisible = isTeamShell && showInviteCounts && columns.isVisible("recentDirectAmount");
+  const recentDirectPaidVisible = isTeamShell && showInviteCounts && columns.isVisible("recentDirectPaidCount");
+  const extraCount = [
+    teamAmountVisible, directTeamVisible, indirectTeamVisible, firstSevenTeamVisible, selfPaymentVisible,
+    recentTeamAmountVisible, recentDirectAmountVisible, recentDirectPaidVisible,
+  ].filter(Boolean).length;
   const visibleColumnCount = 5 + (showInviter ? 1 : 0) + (showInviteCounts ? 1 : 0) + extraCount;
+  const activeTeamWindow: TeamWindow = query.teamWindow ?? DEFAULT_TEAM_WINDOW;
+  const activeWinLabel = teamWindowLabel(activeTeamWindow);
 
   const activeTeamListSort: TeamSort | undefined = query.sortKey === "TEAM_CUSTOMER_COUNT"
     ? "TEAM_COUNT"
@@ -762,10 +772,16 @@ function CustomerStatisticsTable({
     <TeamSortMark sort="TEAM_COUNT" direction={activeDirection} />
   ) : isTeamShell && query.teamSort === "TEAM_PAID_COUNT" ? (
     <TeamSortMark sort="TEAM_PAID_COUNT" direction={activeDirection} />
+  ) : isTeamShell && query.teamSort === "RECENT_TEAM_COUNT" ? (
+    <TeamSortMark sort="RECENT_TEAM_COUNT" direction={activeDirection} />
+  ) : isTeamShell && query.teamSort === "RECENT_TEAM_PAID_COUNT" ? (
+    <TeamSortMark sort="RECENT_TEAM_PAID_COUNT" direction={activeDirection} />
   ) : isTeamShell && query.teamSort === "DIRECT_PAID_COUNT" && !directTeamVisible ? (
     <TeamSortMark sort="DIRECT_PAID_COUNT" direction={activeDirection} />
   ) : isTeamShell && query.teamSort === "TEAM_AMOUNT_USDT" && !teamAmountVisible ? (
     <TeamSortMark sort="TEAM_AMOUNT_USDT" direction={activeDirection} directionLabels={["从高到低", "从低到高"]} />
+  ) : isTeamShell && query.teamSort === "RECENT_TEAM_AMOUNT_USDT" && !recentTeamAmountVisible ? (
+    <TeamSortMark sort="RECENT_TEAM_AMOUNT_USDT" direction={activeDirection} directionLabels={["从高到低", "从低到高"]} />
   ) : undefined;
 
   const name = (row: Pick<SupportAnalyticsCustomer, "nickname" | "customerNo" | "customerId">) =>
@@ -846,6 +862,26 @@ function CustomerStatisticsTable({
           {selfPaymentVisible && (
             <Th align="right" className="m1-cust-c-team-num" title="这位客户本人的累计有效付款订单额（USDT）和单数，不随筛选条件变；只显示，不能点。">
               <TeamTh align="right" main="本人付费" sub={<span className="m1-th-lock"><Lock size={11} aria-hidden /><span>累计 · USDT</span></span>} />
+            </Th>
+          )}
+          {recentTeamAmountVisible && (
+            <Th align="right" className="m1-cust-c-team-num" title={`团队成员${activeWinLabel}有效付款净订单额（USDT），不随月份、统计规则、币种变；只显示，不能点。`}>
+              <TeamTh
+                align="right"
+                main={`${activeWinLabel} 新增订单额`}
+                sortMark={query.teamSort === "RECENT_TEAM_AMOUNT_USDT" ? <TeamSortMark sort="RECENT_TEAM_AMOUNT_USDT" direction={activeDirection} directionLabels={["从高到低", "从低到高"]} compact /> : undefined}
+                sub={<span className="m1-th-lock"><Lock size={11} aria-hidden /><span>全部层 · USDT</span></span>}
+              />
+            </Th>
+          )}
+          {recentDirectAmountVisible && (
+            <Th align="right" className="m1-cust-c-team-num" title={`直接邀请（第 1 层）成员${activeWinLabel}有效付款净订单额（USDT），不随月份、统计规则、币种变；只显示，不能点。`}>
+              <TeamTh align="right" main={`${activeWinLabel} 直接新增订单额`} sub={<span className="m1-th-lock"><Lock size={11} aria-hidden /><span>第 1 层 · USDT</span></span>} />
+            </Th>
+          )}
+          {recentDirectPaidVisible && (
+            <Th align="right" className="m1-cust-c-team-num" title={`直接邀请（第 1 层）成员${activeWinLabel}首次有效付款人数，不随月份、统计规则、币种变；只显示，不能点。`}>
+              <TeamTh align="right" main={`${activeWinLabel} 直接新付费人数`} sub={<span className="m1-th-lock"><Lock size={11} aria-hidden /><span>第 1 层</span></span>} />
             </Th>
           )}
           <Th
@@ -1002,7 +1038,25 @@ function CustomerStatisticsTable({
                       subjectName={rowName}
                       triggerKey={row.customerId}
                       activeSort={activeTeamListSort}
+                      teamWindow={activeTeamWindow}
+                      showGrowth={TEAM_GROWTH_SUPPORTED}
                       onOpen={openMembers}
+                      onOpenRecent={openInvitees ? (target, count, trigger) => {
+                        const next = recentMembersView(target, count, activeTeamWindow, Boolean(openInvitees));
+                        if (!next) return;
+                        openInvitees({
+                          relation: next.relation,
+                          initialViewState: next,
+                          subject: {
+                            team,
+                            targetId: row.customerId,
+                            name: rowName,
+                            userNo: row.customerNo ?? m1CustomerCode(row.customerId),
+                            directCount: invView.kind === "ready" ? invView.direct : null,
+                            indirectCount: invView.kind === "ready" ? invView.indirect : null,
+                          },
+                        }, trigger);
+                      } : undefined}
                     />
                   </Td>
                 )
@@ -1012,6 +1066,9 @@ function CustomerStatisticsTable({
               {indirectTeamVisible && <Td align="right" className="m1-cust-c-team-num"><TeamPaidGroupListCell row={teamRow} group="indirect" /></Td>}
               {firstSevenTeamVisible && <Td align="right" className="m1-cust-c-team-num"><TeamFirstSevenListCell row={teamRow} /></Td>}
               {selfPaymentVisible && <Td align="right" className="m1-cust-c-team-num"><TeamSelfPaymentListCell row={teamRow} /></Td>}
+              {recentTeamAmountVisible && <Td align="right" className="m1-cust-c-team-num"><TeamRecentAmountListCell row={teamRow} group="total" teamWindow={activeTeamWindow} lead={query.teamSort === "RECENT_TEAM_AMOUNT_USDT"} /></Td>}
+              {recentDirectAmountVisible && <Td align="right" className="m1-cust-c-team-num"><TeamRecentAmountListCell row={teamRow} group="direct" teamWindow={activeTeamWindow} /></Td>}
+              {recentDirectPaidVisible && <Td align="right" className="m1-cust-c-team-num"><TeamRecentDirectPaidListCell row={teamRow} teamWindow={activeTeamWindow} /></Td>}
               <Td align="right" className="m1-cust-c-perf">
                 {isCurrentAsset ? (
                   <TeamDash reason="按当前设备口径不统计历史累计业绩额，切回「按现在的客户」或「按发生时归属」可看。" />
@@ -2225,6 +2282,14 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
         {isCustomerStatistics && (isCustomerTeamShell || isCustomerTeamNoStats) && <span className="m1-panel-hint">团队列里带<span className="tm-hint-u">下划线</span>的人数可点开名单，其余团队数和金额只显示</span>}
       </>}
       actions={isCustomerStatistics ? <>
+        {isCustomerTeamShell && TEAM_GROWTH_SUPPORTED && (
+          <TeamWindowSwitch
+            compact
+            value={queryState.teamWindow ?? DEFAULT_TEAM_WINDOW}
+            disabled={teamControlsDisabled}
+            onChange={next => change({ teamWindow: next })}
+          />
+        )}
         <CustomerSortControls
           query={queryState}
           currency={currency}

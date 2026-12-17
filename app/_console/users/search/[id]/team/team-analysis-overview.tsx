@@ -7,13 +7,18 @@ import {
   ChevronRight,
   ChevronUp,
   Layers,
+  TrendingUp,
   UserCheck,
   Users,
   Wallet,
 } from "lucide-react";
-import { TeamAmountText, TeamDash } from "@/app/components/invitation/team-cells";
-import type { AnalysisGroup, AnalysisLayer, TeamAnalysis } from "@/lib/admin/team-analysis-client";
-import { teamGroupView } from "@/lib/admin/team-display";
+import {
+  TeamAmountText, TeamDash, TeamWindowSwitch, teamWindowLabel,
+  type TeamGrowthSummaryResult,
+} from "@/app/components/invitation/team-cells";
+import type { AnalysisBreakdown, AnalysisGroup, AnalysisLayer, TeamAnalysis } from "@/lib/admin/team-analysis-client";
+import { teamGroupView, teamGrowthSummaryView, teamNewMembersView } from "@/lib/admin/team-display";
+import { DEFAULT_TEAM_WINDOW, type TeamWindow } from "@/lib/admin/team-statistics";
 import { fmtNum } from "@/lib/format";
 
 type ReadyAnalysis = Extract<TeamAnalysis, { rootStatus: "READY" }>;
@@ -84,20 +89,70 @@ function UnknownCell({
   );
 }
 
+function LayerGrowthCell({
+  newMembers,
+  teamWindow,
+  growthState,
+  layer,
+  clickable,
+  onPickLayerRecent,
+}: {
+  newMembers?: AnalysisBreakdown["newMembers"];
+  teamWindow: TeamWindow;
+  growthState?: TeamGrowthSummaryResult["state"];
+  layer?: number;
+  clickable: boolean;
+  onPickLayerRecent?: (layer: number, count: number) => void;
+}) {
+  if (growthState === "unsupported" || (!newMembers && growthState !== "failed")) {
+    return <span className="ta-k">暂未开放</span>;
+  }
+  if (growthState === "failed" || !newMembers) {
+    return <TeamDash text="—" tone="warn" reason="近期新增统计这次没读出来，请重试。" />;
+  }
+  const metric = teamNewMembersView(newMembers[teamWindow]);
+  if (metric.value === null) return <TeamDash reason={metric.reason} />;
+  if (metric.value === 0) return <span className="ta-zero">0</span>;
+  const formatted = fmtNum(metric.value);
+  const winLabel = teamWindowLabel(teamWindow);
+  if (clickable && layer !== undefined && onPickLayerRecent) {
+    return (
+      <button
+        type="button"
+        className="ta-num-btn"
+        title={`看第 ${layer} 层${winLabel}新增成员（${formatted} 人）`}
+        aria-label={`查看第 ${layer} 层${winLabel}新增成员，共 ${formatted} 人`}
+        onClick={() => onPickLayerRecent(layer, metric.value!)}
+      >
+        +{formatted}
+      </button>
+    );
+  }
+  return <span className="ta-v">+{formatted}</span>;
+}
+
 function LayerRow({
   row,
   rowClassName,
   picked,
   maxCount,
   maxAmount,
+  showGrowth,
+  teamWindow,
+  growthState,
   onPickLayer,
+  onPickLayerRecent,
 }: {
   row: AnalysisLayer;
   rowClassName: string;
   picked: boolean;
   maxCount: number;
   maxAmount: number;
+  showGrowth: boolean;
+  teamWindow: TeamWindow;
+  growthState?: TeamGrowthSummaryResult["state"];
   onPickLayer?: (layer: number) => void;
+  onPickLayerRecent?: (layer: number, count: number) => void;
 }) {
   const peopleW = barWidth(row.count, maxCount);
   const paidW = row.paidCount !== undefined ? barWidth(row.paidCount, maxCount) : undefined;
@@ -162,6 +217,18 @@ function LayerRow({
           />
         )}
       </td>
+      {showGrowth && (
+        <td className="is-r ta-col-gr">
+          <LayerGrowthCell
+            newMembers={row.newMembers}
+            teamWindow={teamWindow}
+            growthState={growthState}
+            layer={row.layer}
+            clickable
+            onPickLayerRecent={onPickLayerRecent}
+          />
+        </td>
+      )}
       <td>
         <div className="ta-ac">
           <span className="ta-abar" aria-hidden>
@@ -197,11 +264,17 @@ function SubtotalCells({
   affectedPaidLayers,
   affectedAmtLayers,
   spark,
+  showGrowth,
+  teamWindow,
+  growthState,
 }: {
-  group: AnalysisGroup;
+  group: AnalysisGroup & { newMembers?: AnalysisBreakdown["newMembers"] };
   affectedPaidLayers: number[];
   affectedAmtLayers: number[];
   spark?: React.ReactNode;
+  showGrowth: boolean;
+  teamWindow: TeamWindow;
+  growthState?: TeamGrowthSummaryResult["state"];
 }) {
   const view = teamGroupView(group);
   const paidHint = formatSubHint(affectedPaidLayers, "付费情况未知");
@@ -231,6 +304,16 @@ function SubtotalCells({
           <UnknownCell reason={paidReason} shortLabel={paidHint} />
         )}
       </td>
+      {showGrowth && (
+        <td className="is-r ta-col-gr">
+          <LayerGrowthCell
+            newMembers={group.newMembers}
+            teamWindow={teamWindow}
+            growthState={growthState}
+            clickable={false}
+          />
+        </td>
+      )}
       <td>
         <div className="ta-ac">
           <span className="ta-abar" aria-hidden />
@@ -250,20 +333,36 @@ function SubtotalCells({
 export function TeamAnalysisOverview({
   data,
   selectedLayer,
+  showGrowth = false,
+  teamWindow = DEFAULT_TEAM_WINDOW,
+  growth,
+  onTeamWindowChange,
   onShowAll,
+  onShowRecentMembers,
   onPickLayer,
+  onPickLayerRecent,
   onDeepExpandedChange,
 }: {
   data: ReadyAnalysis;
   selectedLayer?: number | null;
+  showGrowth?: boolean;
+  teamWindow?: TeamWindow;
+  growth?: TeamGrowthSummaryResult | null;
+  onTeamWindowChange?: (next: TeamWindow) => void;
   onShowAll?: () => void;
+  onShowRecentMembers?: (target: "total" | "direct", count: number) => void;
   onPickLayer?: (layer: number) => void;
+  onPickLayerRecent?: (layer: number, count: number) => void;
   onDeepExpandedChange?: (expanded: boolean) => void;
 }) {
   const [deepExpanded, setDeepExpanded] = useState(false);
 
   const { summary, layers } = data;
   const { total, firstSeven, beyondSeven, maxDepth } = summary;
+  const resolvedGrowth = showGrowth
+    ? (growth ?? teamGrowthSummaryView(summary.growth, teamWindow))
+    : null;
+  const winLabel = teamWindowLabel(teamWindow);
   const isDeepTree = maxDepth !== null && maxDepth > 7;
   const hasCollapsibleDeep = maxDepth !== null && maxDepth > 8;
   const isCompact = !isDeepTree;
@@ -313,11 +412,11 @@ export function TeamAnalysisOverview({
   ) : undefined;
 
   const deepTickCount = maxDepth !== null && maxDepth > 7 ? Math.min(maxDepth - 7, 12) : 0;
-  const ovClass = `ta-ov${isCompact ? " is-compact" : ""}${isOpen ? " is-open" : ""}`;
+  const ovClass = `ta-ov${isCompact ? " is-compact" : ""}${isOpen ? " is-open" : ""}${showGrowth ? " has-growth" : ""}`;
 
   return (
     <div className={ovClass} data-layout-mode={isCompact ? "compact" : "split"}>
-      <section className="rd-panel ta-sump" aria-label="团队汇总">
+      <section className={showGrowth ? "rd-panel ta-sump has-growth" : "rd-panel ta-sump"} aria-label="团队汇总">
         <div className="ta-st4">
           <div className="ta-st-hd">
             <span className="ta-itl is-ppl" aria-hidden>
@@ -442,6 +541,138 @@ export function TeamAnalysisOverview({
             <div className="ta-st-sub">还没有团队成员</div>
           )}
         </div>
+
+        {showGrowth && resolvedGrowth && (
+          <div className="ta-st4 is-growth" aria-label="近期新增">
+            <div className="ta-st-hd ta-gr-hd">
+              <span className="ta-itl is-growth" aria-hidden>
+                <TrendingUp size={13} strokeWidth={2} />
+              </span>
+              <span>近期新增</span>
+              {resolvedGrowth.state !== "unsupported" && onTeamWindowChange && (
+                <span className="ta-gr-sw">
+                  <TeamWindowSwitch compact value={teamWindow} onChange={onTeamWindowChange} />
+                </span>
+              )}
+            </div>
+            {resolvedGrowth.state === "unsupported" ? (
+              <div className="ta-st-sub ta-gr-note">{resolvedGrowth.text}</div>
+            ) : resolvedGrowth.state === "failed" ? (
+              <div className="ta-st-sub ta-gr-note">
+                <TeamDash text="读取失败" tone="warn" reason="近期新增统计这次没读出来，请重试。" />
+              </div>
+            ) : resolvedGrowth.total.noGrowth ? (
+              <div className="ta-gr-zero">{winLabel}无新增</div>
+            ) : (
+              <>
+                <div className="ta-gr-grid">
+                  <div className="ta-gr-m">
+                    <span className="ta-k">新增成员</span>
+                    <span className="ta-gr-v">
+                      {resolvedGrowth.total.count.value === null ? (
+                        <TeamDash reason={resolvedGrowth.total.count.reason} />
+                      ) : resolvedGrowth.total.count.value > 0 && onShowRecentMembers ? (
+                        <>
+                          <button
+                            type="button"
+                            className="ta-num-btn is-hero"
+                            title={`看${winLabel}新增成员（${fmtNum(resolvedGrowth.total.count.value)} 人）`}
+                            aria-label={`查看${winLabel}新增成员，共 ${fmtNum(resolvedGrowth.total.count.value)} 人`}
+                            onClick={() => onShowRecentMembers("total", resolvedGrowth.total.count.value!)}
+                          >
+                            +{fmtNum(resolvedGrowth.total.count.value)}
+                          </button>
+                          <small>人</small>
+                        </>
+                      ) : (
+                        <>
+                          <span className={resolvedGrowth.total.count.value === 0 ? "ta-zero" : undefined}>
+                            +{fmtNum(resolvedGrowth.total.count.value)}
+                          </span>
+                          <small>人</small>
+                        </>
+                      )}
+                    </span>
+                  </div>
+                  <div className="ta-gr-m">
+                    <span className="ta-k">新付费</span>
+                    <span className="ta-gr-v">
+                      {resolvedGrowth.total.paidCount.value === null ? (
+                        <TeamDash reason={resolvedGrowth.total.paidCount.reason} />
+                      ) : (
+                        <>
+                          <span className={resolvedGrowth.total.paidCount.value === 0 ? "ta-zero" : undefined}>
+                            {fmtNum(resolvedGrowth.total.paidCount.value)}
+                          </span>
+                          <small>人</small>
+                        </>
+                      )}
+                    </span>
+                  </div>
+                  <div className="ta-gr-m is-amt">
+                    <span className="ta-k">新增订单额</span>
+                    <span className="ta-gr-v">
+                      {resolvedGrowth.total.amountUsdt.value === null ? (
+                        <TeamDash reason={resolvedGrowth.total.amountUsdt.reason} />
+                      ) : (
+                        <>
+                          <TeamAmountText raw={resolvedGrowth.total.amountUsdt.value} lead />
+                          <small>USDT</small>
+                        </>
+                      )}
+                    </span>
+                  </div>
+                </div>
+                <div className="ta-gr-dir">
+                  <span>直接</span>
+                  <span>
+                    {resolvedGrowth.direct.count.value === null ? (
+                      <TeamDash reason={resolvedGrowth.direct.count.reason} />
+                    ) : resolvedGrowth.direct.count.value > 0 && onShowRecentMembers ? (
+                      <button
+                        type="button"
+                        className="ta-num-btn"
+                        title={`看${winLabel}直接新增成员（${fmtNum(resolvedGrowth.direct.count.value)} 人）`}
+                        aria-label={`查看${winLabel}直接新增成员，共 ${fmtNum(resolvedGrowth.direct.count.value)} 人`}
+                        onClick={() => onShowRecentMembers("direct", resolvedGrowth.direct.count.value!)}
+                      >
+                        +{fmtNum(resolvedGrowth.direct.count.value)}
+                      </button>
+                    ) : (
+                      <span className={resolvedGrowth.direct.count.value === 0 ? "ta-zero" : "ta-v"}>
+                        +{fmtNum(resolvedGrowth.direct.count.value)}
+                      </span>
+                    )}
+                    {resolvedGrowth.direct.count.value !== null && " 人"}
+                  </span>
+                  <span aria-hidden>·</span>
+                  <span>
+                    新付费{" "}
+                    {resolvedGrowth.direct.paidCount.value === null ? (
+                      <TeamDash reason={resolvedGrowth.direct.paidCount.reason} />
+                    ) : (
+                      <span className={resolvedGrowth.direct.paidCount.value === 0 ? "ta-zero" : "ta-v"}>
+                        {fmtNum(resolvedGrowth.direct.paidCount.value)}
+                      </span>
+                    )}
+                  </span>
+                  <span aria-hidden>·</span>
+                  <span>
+                    订单额{" "}
+                    {resolvedGrowth.direct.amountUsdt.value === null ? (
+                      <TeamDash reason={resolvedGrowth.direct.amountUsdt.reason} />
+                    ) : (
+                      <>
+                        <TeamAmountText raw={resolvedGrowth.direct.amountUsdt.value} />
+                        {" USDT"}
+                      </>
+                    )}
+                  </span>
+                </div>
+              </>
+            )}
+          </div>
+        )}
       </section>
 
       <section className="rd-panel ta-layp" aria-label="逐层分布">
@@ -475,13 +706,16 @@ export function TeamAnalysisOverview({
             </div>
 
             <div className="ta-lt-scroll">
-              <table className="ta-lt">
+              <table className={showGrowth ? "ta-lt has-growth" : "ta-lt"}>
                 <thead>
                   <tr>
-                    <th scope="col" style={{ width: "22%" }}>层级</th>
-                    <th scope="col" style={{ width: "33%" }}>人数</th>
-                    <th scope="col" className="is-r" style={{ width: "12%" }}>付费人数</th>
-                    <th scope="col" className="is-r" style={{ width: "33%" }}>订单额 USDT</th>
+                    <th scope="col" style={{ width: showGrowth ? "19%" : "22%" }}>层级</th>
+                    <th scope="col" style={{ width: showGrowth ? "27%" : "33%" }}>人数</th>
+                    <th scope="col" className="is-r" style={{ width: showGrowth ? "11%" : "12%" }}>付费人数</th>
+                    {showGrowth && (
+                      <th scope="col" className="is-r ta-col-gr" style={{ width: "14%" }}>{winLabel}新增</th>
+                    )}
+                    <th scope="col" className="is-r" style={{ width: showGrowth ? "29%" : "33%" }}>订单额 USDT</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -493,7 +727,11 @@ export function TeamAnalysisOverview({
                       picked={selectedLayer === row.layer}
                       maxCount={maxCount}
                       maxAmount={maxAmount}
+                      showGrowth={showGrowth}
+                      teamWindow={teamWindow}
+                      growthState={resolvedGrowth?.state}
                       onPickLayer={onPickLayer}
+                      onPickLayerRecent={onPickLayerRecent}
                     />
                   ))}
 
@@ -509,6 +747,9 @@ export function TeamAnalysisOverview({
                         group={firstSeven}
                         affectedPaidLayers={firstSevenPaidUnknown}
                         affectedAmtLayers={firstSevenAmtUnknown}
+                        showGrowth={showGrowth}
+                        teamWindow={teamWindow}
+                        growthState={resolvedGrowth?.state}
                       />
                     </tr>
                   )}
@@ -520,7 +761,11 @@ export function TeamAnalysisOverview({
                       picked={selectedLayer === 8}
                       maxCount={maxCount}
                       maxAmount={maxAmount}
+                      showGrowth={showGrowth}
+                      teamWindow={teamWindow}
+                      growthState={resolvedGrowth?.state}
                       onPickLayer={onPickLayer}
+                      onPickLayerRecent={onPickLayerRecent}
                     />
                   )}
 
@@ -554,6 +799,9 @@ export function TeamAnalysisOverview({
                           affectedPaidLayers={deepPaidUnknown}
                           affectedAmtLayers={deepAmtUnknown}
                           spark={deepSpark}
+                          showGrowth={showGrowth}
+                          teamWindow={teamWindow}
+                          growthState={resolvedGrowth?.state}
                         />
                       </tr>
 
@@ -565,7 +813,11 @@ export function TeamAnalysisOverview({
                           picked={selectedLayer === row.layer}
                           maxCount={maxCount}
                           maxAmount={maxAmount}
+                          showGrowth={showGrowth}
+                          teamWindow={teamWindow}
+                          growthState={resolvedGrowth?.state}
                           onPickLayer={onPickLayer}
+                          onPickLayerRecent={onPickLayerRecent}
                         />
                       ))}
                     </>

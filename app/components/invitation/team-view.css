@@ -288,3 +288,145 @@
 /* 内嵌分页条：紧贴名单下方 */
 .tm-embed-pager { border-top: 1px solid var(--rd-border); padding-top: var(--rd-space-1); }
 .tm-embed-pager > .rd-pager { padding: var(--rd-space-2) 2px 2px; }
+
+/* ── 第四期：窗口切换、团队格第三行与近期新增汇总条（严守 --rd-* 令牌，border: 0 内舱分层） ── */
+.tm-win-switch { display: inline-flex; align-items: center; flex: none; }
+.tm-win-switch.is-compact .rd-segs { padding: 2px; border-radius: var(--rd-radius-control); }
+.tm-win-switch.is-compact .rd-seg { height: var(--rd-control-h-sm); padding: 0 9px; font-size: var(--rd-text-axis); line-height: 1; }
+
+/* 团队格第三行：比前两行弱一级（12px、弱字色，不撑乱格子；DP-13 / ST-04 / CP-35 规范例外仅限此格） */
+.tm-growth-line {
+  gap: 3px;
+  margin-top: 1px;
+  padding-top: 2px;
+  border-top: 1px dashed var(--rd-border);
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
+  color: var(--rd-ink-3);
+}
+.tm-growth-win {
+  color: var(--rd-role-3);
+  font-weight: var(--rd-weight-medium);
+  margin-right: 1px;
+}
+.tm-growth-unit {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 2px;
+}
+.tm-growth-paren {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 2px;
+  color: var(--rd-ink-3);
+}
+.tm-growth-val {
+  color: var(--rd-ink-2);
+  font-weight: var(--rd-weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+.tm-growth-val.tm-lead {
+  color: var(--rd-ink);
+  font-weight: 700;
+}
+.tm-growth-btn {
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
+  font-weight: var(--rd-weight-semibold);
+  color: var(--rd-ink-2);
+  text-underline-offset: 2px;
+}
+.tm-growth-btn.tm-lead {
+  color: var(--rd-ink);
+  font-weight: 700;
+}
+.tm-growth-zero {
+  color: var(--rd-ink-zero);
+  font-weight: var(--rd-weight-regular);
+}
+.tm-growth-muted {
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
+  color: var(--rd-ink-3);
+  font-weight: var(--rd-weight-regular);
+  white-space: nowrap;
+}
+
+/* 名单抽屉与用户详情近期新增汇总条（第 2 层无框色阶舱 border: 0） */
+.tm-growth-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 10px 16px;
+  border: 0;
+  border-radius: var(--rd-r-tile);
+  background: var(--rd-surface-subtle);
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+}
+.tm-growth-strip-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.tm-growth-strip-main {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+  color: var(--rd-ink);
+}
+.tm-growth-strip-sub {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
+  color: var(--rd-ink-3);
+}
+.tm-growth-strip-sub .tm-amt {
+  font-size: var(--rd-text-axis);
+  color: var(--rd-ink-2);
+  font-weight: var(--rd-weight-medium);
+}
+.tm-growth-strip-sub .tm-num-btn {
+  font-size: var(--rd-text-axis);
+  color: var(--rd-ink-2);
+}
+.tm-growth-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: var(--rd-radius-tag);
+  background: var(--rd-role-3-bg);
+  color: var(--rd-role-3);
+  font-size: var(--rd-text-axis);
+  line-height: 1;
+  font-weight: var(--rd-weight-semibold);
+  white-space: nowrap;
+}
+.tm-growth-metrics {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+}
+.tm-growth-item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  white-space: nowrap;
+}
+.tm-growth-strip-end {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}

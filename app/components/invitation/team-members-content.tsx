@@ -35,7 +35,7 @@ import {
   TeamMemberGroupCell, TeamMemberInviterCell, TeamMemberPaymentCell,
   TeamPending, TeamSortControls, TeamSortMark, TeamTh,
 } from "./team-cells";
-import { teamMembersView, teamStatsView } from "@/lib/admin/team-display";
+import { teamGrowthView, teamMembersView, teamStatsView } from "@/lib/admin/team-display";
 import { INVITEE_PAGE_SIZES } from "@/lib/admin/invitees-client";
 import { businessListTime, businessZone, subscribeBusinessZone } from "@/lib/admin/business-time";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
@@ -175,10 +175,12 @@ export function TeamMembersContent({
   const tableId = useId();
   const layerSelectId = useId();
   const vRankSelectId = useId();
+  const regWithinSelectId = useId();
   const zoneLabel = useSyncExternalStore(subscribeBusinessZone, businessZone, businessZone).label;
 
   const {
     relation, paymentStatus, draftKeyword, setDraftKeyword, layer, vRank,
+    teamWindow, growthEnabled, registeredWithin, draftRegisteredWithin, setDraftRegisteredWithin, removeRegisteredWithin,
     sortBy, sortDirection, page, setPage, pageSize, moreOpen,
     draftLayer, setDraftLayer, draftVRank, setDraftVRank, setLoading,
     error, data, hasMeta, fundsVisibility, showIp, pickerColumns,
@@ -187,7 +189,7 @@ export function TeamMembersContent({
     colCount, switchRelation, handlePaymentChange, handleSortChange, handleDirectionToggle, openMorePopover,
     applyMoreFilters, clearFilters, refreshMembers, isRefreshing, isLoading, isFirstLoading, records,
     hasFilters, canClear, moreFilterCount, isEmpty, isPartialEmpty, showScopeHint,
-    allFundsFailed, partialFundsFailed, fundsScopeNote, lastReadablePage, layerOptions, vRankOptions,
+    allFundsFailed, partialFundsFailed, fundsScopeNote, lastReadablePage, pagerRangeLabel, layerOptions, vRankOptions,
     relationLabel, emptyFilterParts, changePage, changePageSize, submitKeyword, removeLayer, removeVRank,
     cancelMore, fresh, pendingFocusRef,
   } = members;
@@ -323,6 +325,9 @@ export function TeamMembersContent({
     sortBy === "TEAM_COUNT"
     || sortBy === "TEAM_PAID_COUNT"
     || sortBy === "TEAM_AMOUNT_USDT"
+    || sortBy === "RECENT_TEAM_COUNT"
+    || sortBy === "RECENT_TEAM_PAID_COUNT"
+    || sortBy === "RECENT_TEAM_AMOUNT_USDT"
     || (sortBy === "DIRECT_PAID_COUNT" && !directIndirectVisible)
   ) ? <TeamSortMark sort={sortBy} direction={sortDirection} /> : undefined;
 
@@ -451,6 +456,10 @@ export function TeamMembersContent({
   const onRemoveVRank = () => {
     captureBeforeQuery("query", true);
     removeVRank();
+  };
+  const onRemoveRegisteredWithin = () => {
+    captureBeforeQuery("query", true);
+    removeRegisteredWithin();
   };
   const onClearFilters = () => {
     captureBeforeQuery("query", true);
@@ -856,14 +865,30 @@ export function TeamMembersContent({
                       options={vRankOptions}
                     />
                   </div>
+                  {growthEnabled && (
+                    <div className="tm-filter-pop-field">
+                      <label htmlFor={regWithinSelectId}>注册日期</label>
+                      <Select
+                        id={regWithinSelectId}
+                        aria-label="注册日期"
+                        value={draftRegisteredWithin ?? ""}
+                        onChange={(value) => setDraftRegisteredWithin(value === "7d" || value === "30d" ? value : undefined)}
+                        options={[
+                          { value: "", label: "不限" },
+                          { value: "7d", label: "注册日期在近 7 天" },
+                          { value: "30d", label: "注册日期在近 30 天" },
+                        ]}
+                      />
+                    </div>
+                  )}
                   <div className="tm-filter-pop-foot">
                     <Button
                       variant="ghost"
                       size="sm"
-                      disabled={!draftLayer && !draftVRank}
-                      onClick={() => { setDraftLayer(""); setDraftVRank(""); }}
+                      disabled={!draftLayer && !draftVRank && !draftRegisteredWithin}
+                      onClick={() => { setDraftLayer(""); setDraftVRank(""); setDraftRegisteredWithin(undefined); }}
                     >
-                      清除这两项
+                      {growthEnabled ? "清除这三项" : "清除这两项"}
                     </Button>
                     <div className="tm-filter-pop-actions">
                       <Button size="sm" onClick={cancelMore}>取消</Button>
@@ -903,6 +928,19 @@ export function TeamMembersContent({
                 className="rd-chip-x"
                 aria-label={`移除条件 团队等级 ${vRank}`}
                 onClick={onRemoveVRank}
+              >
+                <X size={12} aria-hidden />
+              </button>
+            </span>
+          )}
+          {registeredWithin && (
+            <span className="rd-chip tm-chip-vio">
+              注册日期在近 {registeredWithin === "7d" ? 7 : 30} 天
+              <button
+                type="button"
+                className="rd-chip-x"
+                aria-label={`移除条件 注册日期在近 ${registeredWithin === "7d" ? 7 : 30} 天`}
+                onClick={onRemoveRegisteredWithin}
               >
                 <X size={12} aria-hidden />
               </button>
@@ -1036,14 +1074,14 @@ export function TeamMembersContent({
               >
                 {analysisMode ? (
                   <>
-                    <b>成员表只读到一部分。</b>
+                    <b>成员表只读到一部分{pagerRangeLabel ? `（${pagerRangeLabel}）` : ""}。</b>
                     {analysisAvailable
                       ? "其余成员这次没读出来，只能翻已读到的部分；上面的汇总和逐层来自完整统计，照常。"
                       : "其余成员这次没读出来，只能翻已读到的部分。"}
                   </>
                 ) : (
                   <>
-                    <b>名单只读到一部分。</b>其余成员这次没读出来，只能翻已读到的部分；上方团队汇总来自完整统计，照常。
+                    <b>名单只读到一部分{pagerRangeLabel ? `（${pagerRangeLabel}）` : ""}。</b>其余成员这次没读出来，只能翻已读到的部分；上方团队汇总来自完整统计，照常。
                   </>
                 )}
               </Notice>
@@ -1120,14 +1158,16 @@ export function TeamMembersContent({
               <div ref={stageRef} className={embedded ? "tm-embed-stage is-state" : undefined}>
                 <div className="tm-state-box" role="status">
                   <div className="tm-state-title">
-                    {analysisMode && data?.total === 0 ? "已读到 0 人" : "这一页的成员暂时读不到"}
+                    {data?.total === 0 && (analysisMode || registeredWithin)
+                      ? (pagerRangeLabel ?? "已读到 0 人")
+                      : "这一页的成员暂时读不到"}
                   </div>
                   <p className="tm-state-detail">
-                    {analysisMode && data?.total === 0
-                      ? "成员表只读到一部分（已读到 0 人），不能确认没有成员；可稍后重试。"
+                    {data?.total === 0 && (analysisMode || registeredWithin)
+                      ? `${analysisMode ? "成员表" : "名单"}只读到一部分（${pagerRangeLabel ?? "已读到 0 人"}），不能确认没有成员；可稍后重试。`
                       : page > 1
-                        ? (analysisMode && data?.total != null
-                          ? `成员表只读到一部分（已读到 ${fmtNum(data.total)} 人），可稍后重试，或回到第 1 页查看已读到的成员。`
+                        ? ((analysisMode || registeredWithin) && data?.total != null
+                          ? `${analysisMode ? "成员表" : "名单"}只读到一部分（${pagerRangeLabel ?? `已读到 ${fmtNum(data.total)} 人`}），可稍后重试，或回到第 1 页查看已读到的成员。`
                           : "部分邀请关系暂时无法读取，可稍后重试，或回到第 1 页查看已读到的成员。")
                         : "部分邀请关系暂时无法读取，可稍后重试。"}
                   </p>
@@ -1269,6 +1309,10 @@ export function TeamMembersContent({
                                   leadCount={sortBy === "TEAM_COUNT"}
                                   leadPaid={sortBy === "TEAM_PAID_COUNT"}
                                   leadAmount={sortBy === "TEAM_AMOUNT_USDT"}
+                                  teamWindow={teamWindow}
+                                  growth={growthEnabled ? teamGrowthView(row, teamWindow) : undefined}
+                                  leadRecentCount={sortBy === "RECENT_TEAM_COUNT"}
+                                  leadRecentPaid={sortBy === "RECENT_TEAM_PAID_COUNT"}
                                 />
                               </Td>
                             ),

@@ -6,10 +6,16 @@ import { DEFAULT_TEAM_WINDOW, TEAM_GROWTH_SUPPORTED, type TeamWindow } from "@/l
 export const TEAM_GROWTH_COLUMNS = ["recentTeamAmount", "recentDirectAmount", "recentDirectPaidCount"] as const;
 
 // 列键不随窗口、权限和能力变化。完整定义用于读取旧偏好，筛掉不可选列后再交给选择器。
-export function teamGrowthColumns(window: TeamWindow = DEFAULT_TEAM_WINDOW): TableColumn[] {
+export function teamGrowthColumns(window: TeamWindow = DEFAULT_TEAM_WINDOW, supported = TEAM_GROWTH_SUPPORTED): TableColumn[] {
   const prefix = window === "7d" ? "近 7 天" : "近 30 天";
   const labels = ["新增订单额", "直接新增订单额", "直接新付费人数"];
-  return TEAM_GROWTH_COLUMNS.map((key, index) => ({ key, label: `${prefix} ${labels[index]}`, extra: true, group: "团队" }));
+  return TEAM_GROWTH_COLUMNS.map((key, index) => ({
+    key,
+    label: `${prefix} ${labels[index]}`,
+    extra: true,
+    group: "团队",
+    ...(supported ? {} : { unavailable: "暂未开放" }),
+  }));
 }
 
 const previous = {
@@ -53,10 +59,10 @@ export function useTeamTableColumns(table: keyof typeof previous, columns: reado
   }, [adminId, table]);
   const choices = useTableColumns(table, columns, temporaryVisible);
   const available = (id: string) => TEAM_GROWTH_SUPPORTED || !TEAM_GROWTH_COLUMNS.some(key => key === id);
-  const all = choices.all.filter(column => available(column.key));
+  const all = choices.all.map(column => available(column.key) ? column : { ...column, unavailable: column.unavailable ?? "暂未开放" });
   return {
     ...choices, all, isVisible: (id: string) => available(id) && choices.isVisible(id),
-    extraSelected: all.filter(column => column.extra && choices.isVisible(column.key)).length,
+    extraSelected: all.filter(column => column.extra && available(column.key) && choices.isVisible(column.key)).length,
     reset: () => {
       choices.reset();
       // 通用重置会移除键。明确记下新版默认值，避免下次打开又从旧版恢复。

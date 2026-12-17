@@ -21,18 +21,20 @@ import {
 } from "@/app/components/rd";
 import { INVITER_SCOPE_NOTE } from "@/app/components/invitation/invitation-view";
 import { InvitationCountsCell, invitationCountsHeaderExplain, invitationCountsView } from "@/app/components/invitation/invitation-counts-cell";
-import { InviteesDrawer, type InviteesSubject } from "@/app/components/invitation/invitees-drawer";
+import { InviteesDrawer, type InviteesSubject, type TeamMembersViewState } from "@/app/components/invitation/invitees-drawer";
+import { recentMembersView } from "@/app/components/invitation/use-team-members";
 import {
   TEAM_FIRST_SEVEN_HEADER_TITLE, TEAM_INVITER_HEADER_TITLE,
   TeamAmountListCell, TeamFirstSevenListCell, TeamListCell, TeamNoStatsCell, TeamPaidGroupListCell,
-  TeamSelfPaymentListCell, TeamSortControls, TeamSortMark, TeamTh,
+  TeamRecentAmountListCell, TeamRecentDirectPaidListCell, TeamSelfPaymentListCell,
+  TeamSortControls, TeamSortMark, TeamTh, TeamWindowSwitch, teamWindowLabel,
 } from "@/app/components/invitation/team-cells";
 import { inviterView } from "@/app/components/invitation/wiring";
 import { teamFreshness } from "@/lib/admin/team-display";
 import { TEAM_GROWTH_COLUMNS, teamGrowthColumns, useTeamTableColumns } from "@/app/components/invitation/team-columns";
 import { readTeamWindow } from "@/lib/admin/team-filter-url";
 import { listKeyword, rememberTeamReturn, readTeamReturn, clearTeamReturn, type TeamResume, type TeamReturn } from "./c1-team-return";
-import { TEAM_SORTS, teamInvitationCounts, type TeamContext, type TeamDirection, type TeamRelation, type TeamSort, type TeamWindow } from "@/lib/admin/team-statistics";
+import { DEFAULT_TEAM_WINDOW, TEAM_GROWTH_SUPPORTED, TEAM_SORTS, teamInvitationCounts, type TeamContext, type TeamDirection, type TeamRelation, type TeamSort, type TeamWindow } from "@/lib/admin/team-statistics";
 import { teamReadFailure } from "@/lib/admin/team-members-client";
 import { AdvisorShortCell, BalanceCell, InviterIconCell, LoginCell, StatusLevelCell, TotalsCell, UnfinishedCell } from "./c1-user-cells";
 import { C1PresenceBar, type PresenceSummaryState } from "./c1-presence-bar";
@@ -580,7 +582,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   // 资金明细抽屉（boards 04）：从这一行「提现中」打开。
   const [fundsUser, setFundsUser] = useState<{ userKey: string; name: string; userNo: string } | null>(null);
   // 邀请名单抽屉：从这一行「团队」列的直接 / 间接 / 共 T 人按钮打开对应页签。
-  const [inviteesView, setInviteesView] = useState<{ subject: InviteesSubject; relation: TeamRelation; resume?: TeamResume } | null>(null);
+  const [inviteesView, setInviteesView] = useState<{ subject: InviteesSubject; relation: TeamRelation; initialViewState?: TeamMembersViewState; resume?: TeamResume } | null>(null);
   const inviteesTrigger = useRef<HTMLButtonElement | null>(null);
   // 修改邀请人（boards 05a–05d）：从这一行「⋯」打开弹窗。
   const [inviterFor, setInviterFor] = useState<User360Profile | null>(null);
@@ -1396,7 +1398,14 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const indirectTeamVisible = showTeamExtra && columns.isVisible("indirectTeam");
   const firstSevenTeamVisible = showTeamExtra && columns.isVisible("firstSevenTeam");
   const selfPaymentVisible = showTeamExtra && columns.isVisible("selfPayment");
-  const teamExtraCount = Number(teamAmountVisible) + Number(directTeamVisible) + Number(indirectTeamVisible) + Number(firstSevenTeamVisible) + Number(selfPaymentVisible);
+  const recentTeamAmountVisible = showTeamExtra && columns.isVisible("recentTeamAmount");
+  const recentDirectAmountVisible = showTeamExtra && columns.isVisible("recentDirectAmount");
+  const recentDirectPaidVisible = showTeamExtra && columns.isVisible("recentDirectPaidCount");
+  const teamExtraCount = Number(teamAmountVisible) + Number(directTeamVisible) + Number(indirectTeamVisible)
+    + Number(firstSevenTeamVisible) + Number(selfPaymentVisible)
+    + Number(recentTeamAmountVisible) + Number(recentDirectAmountVisible) + Number(recentDirectPaidVisible);
+  const activeTeamWindow: TeamWindow = applied.teamWindow ?? DEFAULT_TEAM_WINDOW;
+  const activeWinLabel = teamWindowLabel(activeTeamWindow);
   const advisorVisible = advisorData && columns.isVisible("advisor");
   const totalsVisible = showFunds && columns.isVisible("totals");
   const loginVisible = columns.isVisible("login");
@@ -1679,6 +1688,14 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       explain={tableExplain}
       actions={(
         <>
+          {showTeamExtra && TEAM_GROWTH_SUPPORTED && (
+            <TeamWindowSwitch
+              compact
+              value={activeTeamWindow}
+              disabled={listLoading}
+              onChange={(next) => changeTeamSort(applied.teamSort, next)}
+            />
+          )}
           {showTeamExtra && (
             <TeamSortControls
               sort={applied.teamSort}
@@ -1863,8 +1880,11 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
                       applied.teamSort !== "DEFAULT" && (
                         applied.teamSort === "TEAM_COUNT"
                         || applied.teamSort === "TEAM_PAID_COUNT"
+                        || applied.teamSort === "RECENT_TEAM_COUNT"
+                        || applied.teamSort === "RECENT_TEAM_PAID_COUNT"
                         || (applied.teamSort === "TEAM_AMOUNT_USDT" && !teamAmountVisible)
                         || (applied.teamSort === "DIRECT_PAID_COUNT" && !directTeamVisible)
+                        || (applied.teamSort === "RECENT_TEAM_AMOUNT_USDT" && !recentTeamAmountVisible)
                       ) ? <TeamSortMark sort={applied.teamSort} direction={applied.teamDirection} /> : undefined
                     }
                     sub={teamFresh?.state === "delayed" ? "统计延迟" : teamFresh?.state === "failed" ? "更新失败" : teamFresh?.text ?? "统计截至 —"}
@@ -1912,6 +1932,26 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
             selfPaymentVisible && (
               <Th key="selfPayment" align="right" className="c1-col-num" title="该用户本人的累计有效付款订单额（USDT）和单数，只显示，不能点。">
                 <TeamTh align="right" main="本人付费" sub="累计 · USDT" />
+              </Th>
+            ),
+            recentTeamAmountVisible && (
+              <Th key="recentTeamAmount" align="right" className="c1-col-num" title={`团队成员${activeWinLabel}有效付款净订单额（USDT），只显示，不能点。`}>
+                <TeamTh
+                  align="right"
+                  main={`${activeWinLabel} 新增订单额`}
+                  sortMark={applied.teamSort === "RECENT_TEAM_AMOUNT_USDT" ? <TeamSortMark sort="RECENT_TEAM_AMOUNT_USDT" direction={applied.teamDirection} compact /> : undefined}
+                  sub="全部层 · USDT"
+                />
+              </Th>
+            ),
+            recentDirectAmountVisible && (
+              <Th key="recentDirectAmount" align="right" className="c1-col-num" title={`直接邀请（第 1 层）成员${activeWinLabel}有效付款净订单额（USDT），只显示，不能点。`}>
+                <TeamTh align="right" main={`${activeWinLabel} 直接新增订单额`} sub="第 1 层 · USDT" />
+              </Th>
+            ),
+            recentDirectPaidVisible && (
+              <Th key="recentDirectPaidCount" align="right" className="c1-col-num" title={`直接邀请（第 1 层）成员${activeWinLabel}首次有效付款人数，只显示，不能点。`}>
+                <TeamTh align="right" main={`${activeWinLabel} 直接新付费人数`} sub="第 1 层" />
               </Th>
             ),
             advisorVisible && <Th key="advisor" className="c1-col-advisor" title={advisorAccounts ? "现在负责这位用户的专属客服，名字后面是客服账号；下面一行是怎么分到的。" : "现在负责这位用户的专属客服，下面一行是怎么分到的。"}>专属客服</Th>,
@@ -2000,12 +2040,33 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
                         subjectName={nickname || userNo}
                         triggerKey={userNo || undefined}
                         activeSort={applied.teamSort}
+                        teamWindow={activeTeamWindow}
+                        showGrowth={TEAM_GROWTH_SUPPORTED}
                         onOpen={userNo ? (relation, trigger) => {
                           setTeamProblem(null);
                           inviteesTrigger.current = trigger;
                           setFundsUser(null);
                           setInviteesView({
                             relation,
+                            subject: {
+                              targetId: userNo,
+                              team: shown.team,
+                              name: nickname,
+                              userNo,
+                              directCount: inviteCounts?.status === "AVAILABLE" ? inviteCounts.direct : null,
+                              indirectCount: inviteCounts?.status === "AVAILABLE" ? inviteCounts.indirect : null,
+                            },
+                          });
+                        } : undefined}
+                        onOpenRecent={userNo ? (target, count, trigger) => {
+                          const next = recentMembersView(target, count, activeTeamWindow, canOpenDetail && Boolean(userNo));
+                          if (!next) return;
+                          setTeamProblem(null);
+                          inviteesTrigger.current = trigger;
+                          setFundsUser(null);
+                          setInviteesView({
+                            relation: next.relation,
+                            initialViewState: next,
                             subject: {
                               targetId: userNo,
                               team: shown.team,
@@ -2091,6 +2152,21 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
                 selfPaymentVisible && (
                   <Td key="selfPayment" align="right" className="c1-col-num">
                     <TeamSelfPaymentListCell row={row} />
+                  </Td>
+                ),
+                recentTeamAmountVisible && (
+                  <Td key="recentTeamAmount" align="right" className="c1-col-num">
+                    <TeamRecentAmountListCell row={row} group="total" teamWindow={activeTeamWindow} lead={applied.teamSort === "RECENT_TEAM_AMOUNT_USDT"} />
+                  </Td>
+                ),
+                recentDirectAmountVisible && (
+                  <Td key="recentDirectAmount" align="right" className="c1-col-num">
+                    <TeamRecentAmountListCell row={row} group="direct" teamWindow={activeTeamWindow} />
+                  </Td>
+                ),
+                recentDirectPaidVisible && (
+                  <Td key="recentDirectPaidCount" align="right" className="c1-col-num">
+                    <TeamRecentDirectPaidListCell row={row} teamWindow={activeTeamWindow} />
                   </Td>
                 ),
                 advisorVisible && <Td key="advisor" className="c1-col-advisor">{row.supportAdvisor ? <AdvisorShortCell advisor={row.supportAdvisor} /> : <span className="rd-weak">—</span>}</Td>,
@@ -2179,7 +2255,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       returnTo={listReturnTo}
       teamUpdatedNotice={inviteesView?.resume ? teamUpdatedNotice : null}
       scopedReader={scoped}
-      initialViewState={inviteesView?.resume?.view}
+      initialViewState={inviteesView?.resume?.view ?? inviteesView?.initialViewState}
       initialFocus={inviteesView?.resume?.focus}
       focusAnalysis={inviteesView?.resume?.analysisEntry}
       onOpenAnalysis={blockedRoot ? undefined : tripId => {
