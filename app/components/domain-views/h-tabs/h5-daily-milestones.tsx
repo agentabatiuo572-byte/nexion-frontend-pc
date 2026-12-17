@@ -271,9 +271,13 @@ export function H5DailyMilestones({ ctx }: { ctx: HCtx }) {
             if (!raw) return { message: "", invalid: false };
             const decimal = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/.test(raw);
             const probability = Number(raw);
+            // 非有效十进制（如仅输入「.」）时不拼 NaN% 合计，直接给格式提示（OP-17）。
+            if (!decimal || !Number.isFinite(probability)) {
+              return { field: rule.key, message: "概率请填写普通十进制数字，不支持科学计数法。", invalid: true };
+            }
             const total = probability + otherProbability;
-            const invalid = !decimal || probability < 0 || probability > 100 || total > 100;
-            return { message: `两档概率合计 ${Number(total.toFixed(4))}%；${!decimal ? "概率请填写普通十进制数字，不支持科学计数法" : probability < 0 || probability > 100 ? "单项概率必须在 0–100%" : total > 100 ? "两档合计不能超过 100%" : "符合单项范围和合计要求"}。`, invalid };
+            const invalid = probability < 0 || probability > 100 || total > 100;
+            return { message: `两档概率合计 ${Number(total.toFixed(4))}%；${probability < 0 || probability > 100 ? "单项概率必须在 0–100%" : total > 100 ? "两档合计不能超过 100%" : "符合单项范围和合计要求"}。`, invalid };
           },
         },
         run: (reason, _value, values) => submit(reason, values?.[rule.key]),

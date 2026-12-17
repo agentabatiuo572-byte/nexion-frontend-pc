@@ -1866,11 +1866,14 @@ function missingBusinessFields(spec: BusinessFormSpec | undefined, state: Busine
           normalize(field, state[field.key]) !== normalize(field, field.current));
       if (!changed) missing.push(spec.unchangedMessage ?? NO_CHANGE_MISSING);
     }
-    const nums = spec.fields.filter((f) => isVisible(f) && f.inputKind === "number").map((f) => ({ f, raw: (state[f.key] ?? "").trim(), n: Number(state[f.key]) }));
-    const hasInvalidNumber = nums.some(({ n }) => !Number.isFinite(n));
+    const nums = spec.fields.filter((f) => isVisible(f) && f.inputKind === "number").map((f) => {
+      const raw = (state[f.key] ?? "").trim();
+      return { f, raw, n: raw ? Number(raw) : Number.NaN };
+    });
     const hasUnreportedInvalidNumber = nums.some(({ f, raw, n }) => raw !== "" && !Number.isFinite(n) && !issues[f.key] && !(feedback?.invalid && (!feedback.field || feedback.field === f.key)));
     if (hasUnreportedInvalidNumber) missing.push("数值字段须为有效数字");
-    if (!hasInvalidNumber && spec.ascending) {
+    // 空值不按 0 参与递增比较（OP-17）；真 0（raw === "0"）照常比较。
+    if (spec.ascending && nums.every(({ raw, n }) => raw !== "" && Number.isFinite(n))) {
       for (let i = 1; i < nums.length; i++) {
         if (nums[i].n <= nums[i - 1].n) { missing.push(`${nums[i].f.label} 须大于 ${nums[i - 1].f.label}`); break; }
       }
