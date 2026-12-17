@@ -19,7 +19,8 @@ import { useReasonRule } from "@/lib/admin/use-reason-rule";
 import { visibleReasonLength } from "@/lib/admin/a2-client";
 import { useReach } from "@/lib/nav/use-reach";
 import { fixedOrders } from "@/lib/admin/support-opportunities";
-import { consumeSupportHomeM1Entry, isSupportHomeM1Entry } from "@/lib/nav/support-home";
+import { bindingSourceLabels } from "@/lib/admin/support-binding-sources";
+import { consumeSupportHomeM1Entry, isSupportHomeM1Entry, readM1BindingSource } from "@/lib/nav/support-home";
 import { useM1CustomerColumns } from "./m1-customer-columns";
 import { teamGrowthColumns } from "@/app/components/invitation/team-columns";
 import { forgetDrawerSource } from "@/lib/nav/team-drawer-trip";
@@ -272,7 +273,9 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
     return ["my-customers", "mine"].includes(params.get("view") ?? "") ? params : new URLSearchParams();
   });
   const fromOverview = isSupportHomeM1Entry(entry);
+  const [bindingSource, setBindingSource] = useState(() => readM1BindingSource(entry));
   const [filter, setFilter] = useState<SupportCustomerFilter>(() => {
+    if (fromOverview && bindingSource) return "ALL";
     const values = entry.getAll("filter");
     return values.length === 1 ? filters.find(x => x.value === values[0])?.value ?? "TODO" : "TODO";
   });
@@ -347,7 +350,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
     return teamList.allowed || order.opportunity ? order : {};
   });
   const requestOrder = effectiveTeamOrder(teamOrder, growthEnabled);
-  const { waitingForOpportunity, opportunityError, capabilityFailed } = teamList.opportunityState(teamOrder.opportunity);
+  const { waitingForOpportunity, opportunityError, capabilityFailed } = teamList.opportunityState(teamOrder.opportunity, bindingSource);
   const payable = teamOrder.opportunity === "PAYABLE_ONLY";
   useEffect(() => {
     if (keepGrowth) return;
@@ -448,6 +451,8 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
     url.searchParams.set("page", String(page));
     url.searchParams.set("pageSize", String(pageSize));
     url.searchParams.delete("expectedVersion");
+    if (bindingSource) url.searchParams.set("bindingSource", bindingSource);
+    else url.searchParams.delete("bindingSource");
     if (teamOrder.opportunity) url.searchParams.set("opportunity", fixedOrders[teamOrder.opportunity].key);
     else url.searchParams.delete("opportunity");
     if (teamList.allowed && teamOrder.teamWindow && teamOrder.teamWindow !== DEFAULT_TEAM_WINDOW) url.searchParams.set("teamWindow", teamOrder.teamWindow);
@@ -461,7 +466,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
     }
     teamList.replaceQuery(url, keyword);
     try { sessionStorage.setItem(personalSearchKey, keyword); } catch { /* Search still works without memory. */ }
-  }, [active, view, filter, page, pageSize, keyword, personalSearchKey, teamOrder, teamList.allowed]);
+  }, [active, view, filter, page, pageSize, keyword, personalSearchKey, teamOrder, bindingSource, teamList.allowed]);
   const conversationSnapshot = ctx.pget("I.session.inboxVersion") || ctx.pget("I.session.convos");
   const priorConversationSnapshot = useRef(conversationSnapshot);
   useEffect(() => { if (priorConversationSnapshot.current === conversationSnapshot) return; priorConversationSnapshot.current = conversationSnapshot; setRowsRefresh(n => n + 1); setRecentRefresh(n => n + 1); }, [conversationSnapshot]);
@@ -473,7 +478,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
   useEffect(() => {
     setSnapshot(null);
     if (!withFunds) setCustomerTotal(0);
-  }, [authEpoch, view, page, pageSize, keyword, activeFilter, active, withFunds, teamOrder, requestOrder.teamSort]);
+  }, [authEpoch, view, page, pageSize, keyword, activeFilter, active, withFunds, teamOrder, bindingSource, requestOrder.teamSort]);
   useEffect(() => {
     const controller = new AbortController();
     snapshotController.current = controller;
@@ -492,8 +497,8 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
       const read = (pageNum: number, expectedTeamVersion?: string, expectedPayableVersion?: string) =>
         supportClient.teamCustomers({ pageNum, pageSize, keyword: keyword || undefined, filter: activeFilter, signal },
           { ...(teamList.allowed && { ...requestOrder, growthCapability, expectedTeamVersion }),
-            opportunity: teamOrder.opportunity, expectedPayableVersion });
-      if (page === 1 && payable && !teamList.version.current) return readSupportFirstPage(() => read(1), signal);
+            bindingSource, opportunity: teamOrder.opportunity, expectedPayableVersion });
+      if (page === 1 && (bindingSource || payable) && !teamList.version.current) return readSupportFirstPage(() => read(1), signal);
       if (page === 1) return read(1, teamList.version.current);
       if (teamList.known.current && (!payable || teamList.payableVersion.current)) {
         return read(page, teamList.version.current, payable ? teamList.payableVersion.current : undefined);
@@ -568,7 +573,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
       })
       .finally(() => { if (!controller.signal.aborted) { setRowsLoading(false); setOverviewLoading(false); } });
     return () => { controller.abort(); if (snapshotController.current === controller) snapshotController.current = null; };
-  }, [authEpoch, view, page, pageSize, keyword, activeFilter, rowsRefresh, active, withFunds, onInvitationProjection, teamOrder, customerGrowth, waitingForOpportunity, opportunityError]);
+  }, [authEpoch, view, page, pageSize, keyword, activeFilter, rowsRefresh, active, withFunds, onInvitationProjection, teamOrder, bindingSource, customerGrowth, waitingForOpportunity, opportunityError]);
   useEffect(() => {
     if (!adminId || view !== "dashboard") { setRecent(null); return; }
     const controller = new AbortController();
@@ -923,13 +928,13 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
   // 旧后端：带 includeFunds 读回来的这一页每行都没有 funds（新后端每行都有，整块读不出也是 status=ERROR）。首页待办卡不带 includeFunds、空页看不出来，都不算旧后端，资金视图照常问 fund-summary。
   const fundsHidden = withFunds && fundsMissing;
   const fundErrorRows = listRecords.filter(row => row.funds?.status === "ERROR").length;
-  const clearFilters = () => { if (teamOrder.opportunity) changeTeamOrder({}); setFilter("TODO"); setKeyword(""); setKeywordDraft(""); setPage(1); };
+  const clearFilters = () => { if (teamOrder.opportunity) changeTeamOrder({}); setBindingSource(undefined); setFilter("TODO"); setKeyword(""); setKeywordDraft(""); setPage(1); };
   const hasCustomersBodyMessage = rowsLoading || (rowsFilterRejected && withdrawingFilter) || Boolean(rowsError) || listRecords.length === 0;
-  const personalEmptyTitle = keyword || teamOrder.opportunity ? "没有符合条件的客户。"
+  const personalEmptyTitle = keyword || bindingSource || teamOrder.opportunity ? "没有符合条件的客户。"
     : filter === "TODO" ? "当前没有待办客户。"
     : filter === "ALL" ? "暂无本人客户。主管分配后会显示在这里。"
     : withdrawingFilter ? "没有提现中的客户。" : "没有符合条件的客户。";
-  const personalEmptyCanClear = Boolean(keyword) || Boolean(teamOrder.opportunity) || (filter !== "TODO" && filter !== "ALL");
+  const personalEmptyCanClear = Boolean(keyword || bindingSource || teamOrder.opportunity) || (filter !== "TODO" && filter !== "ALL");
   const drawerProfile = detailActorKey === sessionKey ? detail?.profile : undefined;
   const drawerInviter = inviterDetailView(drawerProfile?.identity.data?.inviter, true, reach);
   const drawerStats = drawerProfile?.statistics;
@@ -1074,8 +1079,11 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
         {canBulk && <Button onClick={() => setBulkOpen(true)}>圈选群发</Button>}
       </>}
     >
-      <FilterBar onSubmit={() => { setPage(1); setKeyword(keywordDraft.trim()); }} onClear={clearFilters} canClear={filter !== "TODO" || Boolean(keyword) || !!teamOrder.opportunity}
-        applied={teamOrder.opportunity ? [{ key: "opportunity", label: fixedOrders[teamOrder.opportunity].label, onRemove: () => changeTeamOrder({}) }] : undefined} action={<Button type="submit">查询</Button>}>
+      <FilterBar onSubmit={() => { setPage(1); setKeyword(keywordDraft.trim()); }} onClear={clearFilters} canClear={filter !== "TODO" || Boolean(keyword || bindingSource || teamOrder.opportunity)}
+        applied={[
+          ...(bindingSource ? [{ key: "bindingSource", label: `绑定来源：${bindingSourceLabels[bindingSource]}`, onRemove: () => { setBindingSource(undefined); setPage(1); } }] : []),
+          ...(teamOrder.opportunity ? [{ key: "opportunity", label: fixedOrders[teamOrder.opportunity].label, onRemove: () => changeTeamOrder({}) }] : []),
+        ]} action={<Button type="submit">查询</Button>}>
         <FilterField label="客户" grow><Input aria-label="查询客户名称或用户编码" value={keywordDraft} onChange={e => setKeywordDraft(e.target.value)} placeholder="客户名称或用户编码" /></FilterField>
         <FilterField label="服务状态"><Select aria-label="筛选客户" value={filter} options={[{ value: "ALL", label: filterLabel("ALL") }]} groups={filterGroups(fundsHidden)} onChange={value => { setFilter(value as SupportCustomerFilter); setPage(1); }} /></FilterField>
       </FilterBar>

@@ -1,6 +1,7 @@
 import { parseInboxHistoryRow } from "@/lib/admin/m-client";
 import { capabilityStatus, parseCapabilities } from "@/lib/admin/support-home-capabilities";
 import { severeTodoEntry, unassignedWaits as readUnassignedWaits } from "@/app/_console/command-center/support/use-support-inbox";
+import { previewDays, previewSources } from "./binding-fixtures";
 import { previewLeader } from "./growth-fixtures";
 import { previewPayableOrders, previewTeamLists } from "./opportunity-fixtures";
 import type {
@@ -1130,29 +1131,21 @@ export function buildManagedFixture(stateName: ManagedStateName, selectedGroupId
   };
 
   // 4. Shared Group Customer Network
-  const days7d = isSingle ? SUP_DAYS_7D_SINGLE : SUP_DAYS_7D_ALL;
-  const days30d = expand30d(days7d);
+  const scope = { mode: "MANAGED", groupId: isSingle ? 1 : undefined } as const;
+  const series = isSingle ? SUP_DAYS_7D_SINGLE : SUP_DAYS_7D_ALL;
+  const days7d = previewDays(scope, 7, series);
+  const days30d = previewDays(scope, 30, expand30d(series));
 
   const network: SupportCustomerNetworkProps = {
     title: "组客户网络",
     status: isLoading ? "loading" : "ready",
-    currentAsOf: "截至 14:18",
     customersLink: hasM1 ? { label: "去「客户」", href: "#managed-customers" } : undefined,
-    boundTotal: isSingle ? 702 : 1284,
-    boundHref: hasM1 ? "#managed-customers-all" : undefined,
+    boundHref: hasM1 && !isPre ? "#managed-customers-all" : undefined,
+    boundUnavailableReason: isPre ? "暂未开放" : undefined,
     sourcesStatus: isPre ? "unavailable" : "ready",
-    sources: isSingle
-      ? [
-          { key: "INHERITED", label: "邀请继承", count: 405, href: hasM1 ? "#src-inh" : undefined },
-          { key: "ADVISOR_CODE", label: "客服邀请码", count: 221, href: hasM1 ? "#src-inv" : undefined },
-          { key: "ASSIGNED", label: "分配", count: 76, href: hasM1 ? "#src-oth" : undefined },
-        ]
-      : [
-          { key: "INHERITED", label: "邀请继承", count: 742, href: hasM1 ? "#src-inh" : undefined },
-          { key: "ADVISOR_CODE", label: "客服邀请码", count: 391, href: hasM1 ? "#src-inv" : undefined },
-          { key: "ASSIGNED", label: "分配", count: 128, href: hasM1 ? "#src-oth" : undefined },
-          { key: "MIGRATED", label: "历史迁移", count: 23, href: hasM1 ? "#src-mig" : undefined },
-        ],
+    ...(isPre ? { boundTotal: null, sources: [] } : previewSources(scope, isSingle ? 702 : 1284, isSingle
+      ? { INHERITED: 405, ADVISOR_CODE: 221, ASSIGNED: 76, MIGRATED: 0 }
+      : { INHERITED: 742, ADVISOR_CODE: 391, ASSIGNED: 128, MIGRATED: 23 }, hasM1)),
     sourcesExplain: "客户用组员的邀请码注册算客服邀请码；客户邀请来的人自动跟同一位客服，算邀请继承",
     stats: [
       { key: "active", label: "近 30 天活跃", count: isSingle ? 281 : 506, dotTone: "ok", href: hasM1 ? "#stat-active" : undefined },

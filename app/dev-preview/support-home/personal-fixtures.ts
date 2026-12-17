@@ -1,4 +1,5 @@
 import { parseFirstPaymentBreakdown } from "@/lib/admin/support-leaderboard-client";
+import { previewDays, previewPersonalDevices, previewSources } from "./binding-fixtures";
 import { previewLeader } from "./growth-fixtures";
 import { previewPayableOrders, previewTeamLists } from "./opportunity-fixtures";
 import {
@@ -876,8 +877,10 @@ export function buildPersonalFixture(stateName: PersonalStateName): PersonalPrev
   }
 
   // 2. Customer Network + Bindings Chart
-  const zeroDays7d = DAYS_7D.map((d) => ({ ...d, advisorCode: 0, inherited: 0, other: 0 }));
-  const zeroDays30d = DAYS_30D.map((d) => ({ ...d, advisorCode: 0, inherited: 0, other: 0 }));
+  const scope = { mode: "PERSONAL" } as const;
+  const series = isNewbie ? DAYS_30D.map(d => ({ ...d, advisorCode: 0, inherited: 0, other: 0 })) : DAYS_30D;
+  const days7d = previewDays(scope, 7, series.slice(-7));
+  const days30d = previewDays(scope, 30, series);
   const activeCount = stateName === "activity-verifying" ? 58 : isNewbie ? 0 : 64;
   const isBlockFailed = stateName === "block-failed";
   const isWithdrawingFailed = stateName === "network-withdrawing-failed";
@@ -888,18 +891,12 @@ export function buildPersonalFixture(stateName: PersonalStateName): PersonalPrev
     status: isLoading ? "loading" : isBlockFailed ? "error" : "ready",
     overviewStatus: isNetworkPartial ? "error" : undefined,
     overviewErrorDetail: isNetworkPartial ? "客户概况加载失败，提现中和名下设备照常显示" : undefined,
-    currentAsOf: isNetworkPartial ? "设备截至 14:16 · 提现中截至 14:18" : "截至 14:18",
     customersLink: hasM1 ? { label: "去「我的客户」", href: "#my-customers" } : undefined,
-    boundTotal: isBlockFailed || isNetworkPartial ? null : isNewbie ? 0 : 186,
-    boundHref: hasM1 ? "#my-customers-all" : undefined,
-    sourcesStatus: isBlockFailed ? "error" : isPre || isDualSelf || isNetworkPartial ? "unavailable" : isNewbie ? "empty" : "ready",
-    sources: isNewbie || isBlockFailed || isNetworkPartial
-      ? []
-      : [
-          { key: "INHERITED", label: "邀请继承", count: 120, href: hasM1 ? "#src-inherited" : undefined },
-          { key: "ADVISOR_CODE", label: "客服邀请码", count: 52, href: hasM1 ? "#src-advisor" : undefined },
-          { key: "ASSIGNED", label: "分配", count: 14, href: hasM1 ? "#src-assigned" : undefined },
-        ],
+    boundHref: hasM1 && !isPre && !isBlockFailed ? "#my-customers-all" : undefined,
+    boundUnavailableReason: isPre ? "暂未开放" : undefined,
+    sourcesStatus: isBlockFailed ? "error" : isPre ? "unavailable" : isNewbie ? "empty" : "ready",
+    ...(isBlockFailed || isPre ? { boundTotal: null, sources: [] } : previewSources(scope, isNewbie ? 0 : 186,
+      { INHERITED: isNewbie ? 0 : 120, ADVISOR_CODE: isNewbie ? 0 : 52, ASSIGNED: isNewbie ? 0 : 14, MIGRATED: 0 }, hasM1)),
     sourcesExplain: "客户用你的邀请码注册算客服邀请码；客户邀请来的人自动跟你，算邀请继承",
     stats: [
       {
@@ -939,32 +936,18 @@ export function buildPersonalFixture(stateName: PersonalStateName): PersonalPrev
           offline: null,
           connectionUnknown: null,
         }
-      : isDualSelf
-        ? {
-            status: "unavailable",
-            total: null,
-            online: null,
-            offline: null,
-            connectionUnknown: null,
-            unavailableText: "「我本人」下的设备统计开放后显示",
-          }
-        : {
-            status: "ready",
-            asOf: isNetworkPartial ? "截至 14:16" : undefined,
-            total: isNewbie ? 0 : 212,
-            online: isNewbie ? 0 : 176,
-            offline: isNewbie ? 0 : 27,
-            connectionUnknown: isNewbie ? 0 : 5,
-            notApplicable: isNewbie ? 0 : 4,
-            unknownHoldingCount: isNewbie ? 0 : 2,
-            href: hasM1 ? "#devices" : undefined,
-          },
+      : {
+          status: "ready",
+          asOf: isNetworkPartial ? "截至 14:16" : undefined,
+          ...previewPersonalDevices(isNewbie),
+          href: hasM1 ? "#devices" : undefined,
+        },
     bindings: {
-      status: isBlockFailed ? "error" : isPre || isDualSelf ? "unavailable" : isNewbie ? "empty" : "ready",
+      status: isBlockFailed ? "error" : isPre ? "unavailable" : isNewbie ? "empty" : "ready",
       range: "7d",
-      days: isNewbie ? zeroDays7d : DAYS_7D,
+      days: days7d,
       publishedAt: "12-16 14:10",
-      unavailableDetail: isDualSelf ? "「我本人」下的新增绑定统计开放后显示" : "按天统计新增绑定及来源，开放后显示",
+      unavailableDetail: "按天统计新增绑定及来源，开放后显示",
     },
   };
 
@@ -1404,8 +1387,8 @@ export function buildPersonalFixture(stateName: PersonalStateName): PersonalPrev
     hasTeamRead,
     banner,
     network,
-    bindingsDays7d: isNewbie ? zeroDays7d : DAYS_7D,
-    bindingsDays30d: isNewbie ? zeroDays30d : DAYS_30D,
+    bindingsDays7d: days7d,
+    bindingsDays30d: days30d,
     customers,
     opportunities,
     opportunitiesByTab: {

@@ -126,7 +126,7 @@ async function fundPage(source: Extract<StatisticSource, { kind: "fund" }>, page
   };
   if (source.detailView || metric === "net" && query.basis === "PERIOD_EVENT") {
     const view = source.detailView ?? "NET_CONTRIBUTIONS";
-    const options = { basis: "PERIOD_EVENT", from: query.from, to: query.to, groupId: query.groupId, agentId: query.agentId,
+    const options = { mode: query.mode, basis: "PERIOD_EVENT", from: query.from, to: query.to, groupId: query.groupId, agentId: query.agentId,
       currency: query.currency, sortKey: "SUCCEEDED_AT", direction: "DESC", pageNum: page, pageSize: size, expectedVersion: version, signal } as const;
     const list = origin.performance && view !== "NET_CONTRIBUTIONS"
       ? await supportPerformanceAnalyticsClient.firstDetails({ ...options, view }, origin.performance.window)

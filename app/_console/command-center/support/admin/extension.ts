@@ -7,6 +7,8 @@ import { supportHomeLeaderboardHref, supportHomeSessionHref } from "@/lib/nav/su
 import { adminSupportPendingRows, type PendingFailure, type PendingRow } from "../../pending";
 import type { Block } from "../../use-block";
 import type { SupportHomeContext } from "../home-context";
+import type { SupportBlockStatus } from "../types";
+import { useSupportBindings } from "../use-support-bindings";
 import { useSupportInbox } from "../use-support-inbox";
 import { useHomeAsOf, useSupportHomeScope, useSupportRead, type SupportHomeScope } from "../use-support-read";
 import { AdminSupportCard } from "./admin-support-card";
@@ -22,7 +24,7 @@ export type AdminHomeExtension = {
   card: ReactNode;
 };
 
-function source(read: ReturnType<typeof useSupportRead>) {
+function source(read: Pick<ReturnType<typeof useSupportRead>, "data" | "errorDetail" | "retrying" | "onRetry"> & { status: SupportBlockStatus }) {
   return { data: read.data ?? null, error: read.errorDetail ?? null,
     loading: read.status === "loading" || read.retrying, reload: read.onRetry };
 }
@@ -85,7 +87,8 @@ export function useAdminHomeExtension(home: SupportHomeContext): AdminHomeExtens
   if (directoryKey) cardReads.push(source(directory));
   if (groupKey) cardReads.push(source(groups));
   if (peopleKey) cardReads.push(source(people));
-  const bindingsStatus = missingHomeData("B310");
+  const { current, daily, asOf, items, bindings } = useSupportBindings(scope, home.replace);
+  if (key && current.status !== "unavailable") cardReads.push(source(current), source(daily));
   const card = key && createElement(AdminSupportCard, {
     performance: performanceKey && boardHref ? {
       monthLabel: `${Number(month.slice(5))} 月`, hasGroups,
@@ -101,8 +104,10 @@ export function useAdminHomeExtension(home: SupportHomeContext): AdminHomeExtens
       },
     } : null,
     coverage: { status: missingHomeData("B315") },
-    sources: { status: bindingsStatus, items: [] },
-    bindings: { status: bindingsStatus, range: "7d", days: [] },
+    sources: { status: current.status, asOf: asOf && `当前 · ${asOf}`, items,
+      errorDetail: current.errorDetail, onRetry: current.onRetry, retrying: current.retrying },
+    bindings, bindingsPublishedAt: bindings.publishedAt,
+    statisticsStart: daily.data?.from === "2026-11-20" ? daily.data.from : undefined,
   });
   return { ...pending, cardReads, card };
 }
