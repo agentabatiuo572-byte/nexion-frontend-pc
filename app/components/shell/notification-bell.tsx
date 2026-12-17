@@ -17,7 +17,7 @@ import { Drawer } from "@/app/components/rd/overlay";
 import { ListTime } from "@/app/components/rd/list-time";
 import { ADMIN_AUDIT_WRITE_EVENT } from "@/lib/admin/auth-lifecycle";
 import { readShellApprovals, SHELL_REFRESH_EVENT, useShellDashboard } from "@/lib/admin/shell-reads";
-import type { A2OperationRow } from "@/lib/admin/a2-client";
+import { readBellGrantNames, type A2OperationRow } from "@/lib/admin/a2-client";
 import { businessZone, subscribeBusinessZone } from "@/lib/admin/business-time";
 import { opsAlertHref, type OpsDashboardAlert, useC2HighRiskAlerts, useJ1DutyAlerts, useJ2GeoAlerts, useJ3TamperConfigAlerts } from "@/lib/admin/ops-dashboard-client";
 import { useAdminAuth } from "@/lib/store/admin-auth";
@@ -154,6 +154,17 @@ export function NotificationBell() {
     };
   }, [canReadA2, refreshA2]);
   useEffect(() => loadA2(false), [loadA2, pathname]);
+  const [named, setNamed] = useState<{ source: A2OperationRow[]; rows: A2OperationRow[] }>();
+  useEffect(() => {
+    if (!open || !canReadA2 || a2Loading || !pendingOperations) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    readBellGrantNames(pendingOperations, signal)?.then(rows => {
+      if (!signal.aborted) setNamed({ source: pendingOperations, rows });
+    });
+    return () => controller.abort();
+  }, [open, canReadA2, a2Loading, pendingOperations]);
+  const drawerOperations = named && named.source === pendingOperations ? named.rows : pendingOperations;
   const bDomain = useShellDashboard(canReadBDomain);
   // 外壳不随切页重挂：页面换了就收起抽屉（经离开确认放行的跳转不会走链接自己的关闭回调）。
   useEffect(() => setOpen(false), [pathname]);
@@ -233,7 +244,7 @@ export function NotificationBell() {
         {/* 写真实合计，和抽屉副标题对得上（PG-09）；位数多时按钮跟着变宽，不截成「9+」。 */}
         {badge > 0 && <span className="rd-top-count font-mono-tabular">{fmtNum(badge)}</span>}
       </button>
-      <NotificationDrawer open={open} directAlerts={directAlerts} accountAlerts={accountAlerts} alertsLoading={bDomain.loading && !bDomain.hasData} canReadA2={canReadA2} pendingOperations={pendingOperations}
+      <NotificationDrawer open={open} directAlerts={directAlerts} accountAlerts={accountAlerts} alertsLoading={bDomain.loading && !bDomain.hasData} canReadA2={canReadA2} pendingOperations={drawerOperations}
         a2WaitingForFirstRead={canReadA2 && pendingOperations === null && !a2Error}
         a2Error={a2Error} a2Loading={a2Loading} onRetryA2={refreshA2} onClose={() => setOpen(false)} />
     </>
