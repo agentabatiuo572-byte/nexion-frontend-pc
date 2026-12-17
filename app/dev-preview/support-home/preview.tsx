@@ -452,16 +452,14 @@ function PersonalPreviewSample({ stateName }: { stateName: PersonalStateName }) 
 }
 
 function ManagedPreviewSample({ stateName }: { stateName: ManagedStateName }) {
-  const fixture = useMemo(() => buildManagedFixture(stateName), [stateName]);
+  const [selectedGroupId, setSelectedGroupId] = useState<string | null>(stateName === "sup-single" ? "1" : null);
+  const fixture = useMemo(() => buildManagedFixture(stateName, selectedGroupId), [stateName, selectedGroupId]);
   const [range, setRange] = useState<SupportBindingsRange>(fixture.network.bindings.range);
   const [combo, setCombo] = useState<SupportCustomerCombo>(fixture.customers?.activeCombo ?? "service");
   const [oppTab, setOppTab] = useState<SupportOpportunityTabKey>(fixture.opportunities.activeTab);
   const [drawerOpen, setDrawerOpen] = useState(fixture.quickView.initialOpen);
   const [drawerCustomer, setDrawerCustomer] = useState<SupportCustomerIdentity | null>(null);
   const [activeView, setActiveView] = useState<ManagedViewKey>("managed");
-  const [selectedGroupId, setSelectedGroupId] = useState<string | null>(
-    fixture.exclusive.headerControls.groupScope?.selectedGroupId ?? null,
-  );
   const [severeOpen, setSevereOpen] = useState(fixture.exclusive.severeInitialOpen);
   const [perfPeriod, setPerfPeriod] = useState<ManagedPerfPeriod>(fixture.exclusive.groupPerformance.period);
   const [totalRecovered, setTotalRecovered] = useState(false);
@@ -612,22 +610,7 @@ function ManagedPreviewSample({ stateName }: { stateName: ManagedStateName }) {
     totalMemberCount: activePeriodSample.members.length,
   };
 
-  const baseNow = fixture.exclusive.nowPanel;
-  const nowPanelProps = {
-    ...baseNow,
-    groupReply: baseNow.groupReply
-      ? {
-          ...baseNow.groupReply,
-          severeAction: baseNow.groupReply.severeAction
-            ? {
-                ...baseNow.groupReply.severeAction,
-                expanded: severeOpen,
-                onClick: () => setSevereOpen((prev) => !prev),
-              }
-            : undefined,
-        }
-      : null,
-  };
+  const nowPanelProps = fixture.exclusive.nowPanel;
 
   const dualCards = fixture.exclusive.dualMeCard
     ? [<ManagedDualMeCard key="dual-me" {...fixture.exclusive.dualMeCard} />]

@@ -3,7 +3,7 @@ import { businessDay } from "@/lib/admin/business-time";
 import { supportGroupClient } from "@/lib/admin/support-group-client";
 import { missingHomeData } from "@/lib/admin/support-home-client";
 import { fmtNum } from "@/lib/format";
-import { supportHomeLeaderboardHref, supportHomeM1Href, supportHomeSessionHref } from "@/lib/nav/support-home";
+import { supportHomeLeaderboardHref, supportHomeSessionHref } from "@/lib/nav/support-home";
 import { adminSupportPendingRows, type PendingFailure, type PendingRow } from "../../pending";
 import type { Block } from "../../use-block";
 import type { SupportHomeContext } from "../home-context";
@@ -51,12 +51,12 @@ function useAdminPending(scope: SupportHomeScope, home: SupportHomeContext) {
   const { state, reach } = scope;
   const unassigned = pending(inbox.unassignedOverdue?.length, unboundPolicy,
     supportHomeSessionHref(state, reach, { tab: "unassigned" }));
-  // B317 前使用待回复筛选，保留待处理行自带的「在待回复里」。
-  const severe = pending(inbox.severe?.length, source(inbox.thresholds),
-    supportHomeM1Href(state, reach, { view: "todo", filter: "WAITING_REPLY" }));
-  const rows = adminSupportPendingRows({ unassignedOverdue: unassigned.item, severeOverdue: severe.item });
+  const severe = pending(inbox.severe?.length, source(inbox.thresholds), inbox.severeEntry.href ?? null);
+  const severeOverdue = severe.item?.status === "ready"
+    ? { ...severe.item, inWaitingReplyFallback: false, sub: inbox.severeEntry.reason } : severe.item;
+  const rows = adminSupportPendingRows({ unassignedOverdue: unassigned.item, severeOverdue });
   return {
-    rows: rows.map(row => "onRetry" in row || !inbox.asOf ? row : { ...row, sub: `${row.sub} · ${inbox.asOf}` }),
+    rows: rows.map(row => "onRetry" in row || !inbox.asOf ? row : { ...row, sub: row.sub ? `${row.sub} · ${inbox.asOf}` : inbox.asOf }),
     reads: [unassigned.read, severe.read], polling: true,
   };
 }

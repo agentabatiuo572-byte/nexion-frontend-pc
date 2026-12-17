@@ -14,7 +14,7 @@ import { LIST_FUND_LEAVES, UNFINISHED_STAGES, WITHDRAWAL_STAGES, type FundEarlie
 
 const BASE = "/api/admin/content";
 // WITHDRAWING（提现中）只在 PERSONAL 范围可用（B153）；旧后端回 422 SUPPORT_FILTER_INVALID（SupportWorkbenchService.java:60），算不出时 customers.available=false。
-const FILTERS = ["ALL", "WINDOW_ACTIVE", "ACTIVE", "DORMANT", "UNKNOWN", "TODO", "DUE", "WAITING_REPLY", "FIRST_CONTACT", "STOPPED", "WITHDRAWING"] as const;
+const FILTERS = ["ALL", "WINDOW_ACTIVE", "ACTIVE", "DORMANT", "UNKNOWN", "TODO", "DUE", "WAITING_REPLY", "SEVERE_OVERDUE", "FIRST_CONTACT", "STOPPED", "WITHDRAWING"] as const;
 const POOL_REASONS = ["NO_INVITER", "INVITER_UNBOUND", "DEPTH_LIMIT", "RULE_UNCONFIGURED", "AGENT_UNAVAILABLE", "MIGRATION_REVIEW"] as const;
 const MODES = ["UNCONFIGURED", "UNLIMITED", "LIMITED"] as const;
 
@@ -607,7 +607,7 @@ function workbenchSnapshot(value: unknown, team?: TeamContext): SupportWorkbench
   // B153：「提现中」算不出时 available=false、total=null；旧后端其他不可用的筛选给 0。不可用时页面不读总数（名单区是可重试的错误卡，总数写「—」），按 0 记。
   const customers = { ...page(!available && rawPage.total === null ? { ...rawPage, total: 0 } : rawPage, value => customer(value, overview.evaluatedAt, team)), evaluatedAt: overview.evaluatedAt, available, filter: enumValue(rawPage.filter, FILTERS, "workbench.customers.filter") };
   if (!customers.available && (customers.total !== 0 || customers.records.length !== 0)) malformed("workbench.customers.records");
-  if (!customers.available && ["TODO", "WAITING_REPLY", "FIRST_CONTACT"].includes(customers.filter)) malformed("workbench.customers.available");
+  if (!customers.available && ["TODO", "WAITING_REPLY", "SEVERE_OVERDUE", "FIRST_CONTACT"].includes(customers.filter)) malformed("workbench.customers.available");
   const completenessValue = {
     unknownCount: count(completeness.unknownCount, "workbench.completeness.unknownCount"),
     unknownWindowCount: count(completeness.unknownWindowCount, "workbench.completeness.unknownWindowCount"),
@@ -755,7 +755,7 @@ async function teamCustomers(options: PersonalCustomersQuery, team: SupportTeamQ
   const { signal, includeFunds = true, ...params } = options;
   const pageNum = positive(options.pageNum, "pageNum");
   const pageSize = positive(options.pageSize, "pageSize");
-  if (pageSize > 100 || !FILTERS.includes(options.filter)) malformed("workbench.customers.query");
+  if (pageSize > 100 || options.filter === "SEVERE_OVERDUE" || !FILTERS.includes(options.filter)) malformed("workbench.customers.query");
   const path = "/support-workbench/customers/team-stats";
   const search = query({ ...params, mode: "PERSONAL", includeFunds: includeFunds ? "true" : undefined, ...supportTeamParams(team, pageNum) });
   try {
@@ -788,14 +788,29 @@ async function teamCustomers(options: PersonalCustomersQuery, team: SupportTeamQ
   }
 }
 
+function customerFilter(filter?: SupportCustomerFilter, mode?: SupportReadMode) {
+  if (filter === "WITHDRAWING" && mode !== "PERSONAL") malformed("filter");
+  if (filter === "SEVERE_OVERDUE" && mode !== "MANAGED" && mode !== "ALL") malformed("filter");
+  return filter;
+}
+
 export const supportClient = {
   teamCustomers,
   /** includeFunds（B153 名单资金块）和「提现中」筛选只给本人客户表用，只在 mode=PERSONAL 时发。 */
   snapshot: (options: { pageNum: number; pageSize: number; keyword?: string; filter?: SupportCustomerFilter; agentId?: number; mode?: SupportReadMode; groupId?: number; from?: string; to?: string; includeFunds?: boolean; signal?: AbortSignal }) =>
-    request(`/support-workbench/customers${query({ pageNum: positive(options.pageNum, "pageNum"), pageSize: positive(options.pageSize, "pageSize"), keyword: options.keyword, filter: options.filter === "WITHDRAWING" && options.mode !== "PERSONAL" ? malformed("filter") : options.filter, includeFunds: options.includeFunds ? options.mode === "PERSONAL" ? "true" : malformed("includeFunds") : undefined, agentId: options.agentId, mode: options.mode === undefined ? undefined : enumValue(options.mode, ["PERSONAL", "MANAGED", "ALL"] as const, "mode"), groupId: options.groupId === undefined ? undefined : positive(options.groupId, "groupId"), from: options.from, to: options.to })}`, value => {
+    request(`/support-workbench/customers${query({ pageNum: positive(options.pageNum, "pageNum"), pageSize: positive(options.pageSize, "pageSize"), keyword: options.keyword, filter: customerFilter(options.filter, options.mode), includeFunds: options.includeFunds ? options.mode === "PERSONAL" ? "true" : malformed("includeFunds") : undefined, agentId: options.agentId, mode: options.mode === undefined ? undefined : enumValue(options.mode, ["PERSONAL", "MANAGED", "ALL"] as const, "mode"), groupId: options.groupId === undefined ? undefined : positive(options.groupId, "groupId"), from: options.from, to: options.to })}`, value => {
       const result = workbenchSnapshot(value);
       if (options.mode !== undefined && result.overview.scope.mode !== options.mode) malformed("workbench.scope.modeMismatch");
       if (result.customers.filter !== (options.filter ?? "ALL")) malformed("workbench.customers.filter");
+      if (options.filter === "SEVERE_OVERDUE") {
+        const { records, total, pageNum, pageSize } = result.customers;
+        if (result.overview.scope.groupId !== (options.groupId ?? null) || result.overview.scope.agentAdminId !== (options.agentId ?? null)
+          || pageNum !== options.pageNum || pageSize !== options.pageSize
+          || records.length !== Math.min(pageSize, Math.max(0, total - (pageNum - 1) * pageSize))
+          || new Set(records.map(row => row.customerId)).size !== records.length
+          || records.some(row => row.robot || !row.agentAdminId || !row.waitingReply || !row.pendingReplyCount
+            || !row.pendingConversationNo || !row.pendingThroughMessageId)) malformed("workbench.customers.severeOverdue");
+      }
       return result;
     }, { signal: options.signal }),
   overview: async (options: { from?: string; to?: string; mode?: SupportReadMode; groupId?: number; agentId?: number; signal?: AbortSignal } = {}) =>
