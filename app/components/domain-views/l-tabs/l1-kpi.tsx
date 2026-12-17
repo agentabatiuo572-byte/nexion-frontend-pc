@@ -287,7 +287,7 @@ function useL1Export(ctx: LCtx, source: L1ExportSource | null | undefined, rerea
     setRetryNote("");
     setExportDraft(null);
     setFinished(mode);
-    await ctx.reloadBi?.();
+    await ctx.reloadBi?.("readback");
     ctx.toast(reach(EXPORT_PAGE, "bi_l5_read") ? `已提交导出，生成后到「${pageName}」下载` : "已提交导出，文件生成后才能下载", "success");
   };
 
@@ -522,6 +522,11 @@ export function L1Kpi({ ctx, onExportSource, source, title, summary }: { ctx: LC
   const selectedQuery = useRef<L1KpiQuery>(DEFAULT_QUERY);
   const initialized = useRef(false);
   const drillRead = useRef(0);
+  const drillController = useRef<AbortController | null>(null);
+  const invalidateDrill = () => {
+    drillRead.current += 1;
+    drillController.current?.abort();
+  };
 
   useEffect(() => {
     let next = selectedQuery.current;
@@ -558,7 +563,7 @@ export function L1Kpi({ ctx, onExportSource, source, title, summary }: { ctx: LC
 
   useEffect(() => () => {
     l1Requests.current.invalidate();
-    drillRead.current += 1;
+    invalidateDrill();
   }, []);
 
   const data = localData;
@@ -576,18 +581,18 @@ export function L1Kpi({ ctx, onExportSource, source, title, summary }: { ctx: LC
     setRefreshing(true);
     setLocalData(data ?? null);
     selectedQuery.current = next;
-    drillRead.current += 1;
+    invalidateDrill();
     setDrillKpi(null);
     setDrillTrend(null);
     setDrillError("");
     onExportSource?.({ parentData: ctx.biData?.l1, data, query: next, status: "loading" });
     l1Requests.current.run(
-      () => fetchL1Kpi(next).then(result => validateL1Dashboard(result, next)),
+      signal => fetchL1Kpi(next, signal).then(result => validateL1Dashboard(result, next)),
       (result) => {
         const boundQuery = result.query ?? next;
         setLocalData(result);
         onExportSource?.({ parentData: ctx.biData?.l1, data: result, query: boundQuery, status: "ready" });
-        drillRead.current += 1;
+        invalidateDrill();
         setDrillKpi(null);
         setDrillTrend(null);
         setDrillError("");
@@ -771,14 +776,17 @@ export function L1Kpi({ ctx, onExportSource, source, title, summary }: { ctx: LC
       setPicked(index);
       const kpiId = Number(KPIS[index]?.kpiId);
       if (!kpiId) return;
-      const read = ++drillRead.current;
+      invalidateDrill();
+      const read = drillRead.current;
+      drillController.current = new AbortController();
+      const { signal } = drillController.current;
       setDrillKpi(null);
       setDrillTrend(null);
       setDrillError("");
       try {
         const [drilldown, trend] = await Promise.all([
-          fetchL1KpiDrilldown(kpiId, applied),
-          fetchL1KpiTrend(kpiId, applied),
+          fetchL1KpiDrilldown(kpiId, applied, signal),
+          fetchL1KpiTrend(kpiId, applied, signal),
         ]);
         const checkedDrilldown = validateL1Drilldown(drilldown, kpiId, applied, WEEKS);
         const checkedTrend = validateL1Trend(trend, kpiId, applied, WEEKS);

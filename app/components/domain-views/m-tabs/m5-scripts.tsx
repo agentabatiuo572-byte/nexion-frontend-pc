@@ -273,7 +273,17 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
   const [overviewReading, setOverviewReading] = useState(false);
   const overviewRead = useRef<Promise<MSupportAgent[] | undefined> | null>(null);
   const [scopeError, setScopeError] = useState("");
-  const agentRead = useRef<{ forPage: number; size: number; promise: Promise<boolean> } | null>(null);
+  const agentRead = useRef<{ forPage: number; size: number; promise: Promise<boolean>; controller?: AbortController } | null>(null);
+  const templateController = useRef<AbortController | null>(null);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      templateController.current?.abort();
+      agentRead.current?.controller?.abort();
+    };
+  }, []);
   const requestedAgentPage = useRef(agentPage);
   requestedAgentPage.current = agentPage;
   const [writePending, setWritePending] = useState(false);
@@ -385,11 +395,14 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
 
   const readTemplates = (fresh = false) => joinRead(templateRead, async isCurrent => {
     if (!authorities?.includes("service_m5_read")) return true;
-    const canApply = () => isCurrent() && sameActor();
+    templateController.current?.abort();
+    templateController.current = fresh ? null : new AbortController();
+    const signal = templateController.current?.signal;
+    const canApply = () => !signal?.aborted && isCurrent() && sameActor();
     setNeedsRead(true);
     setTemplateReading(true);
     try {
-      await ctx.refreshTemplates(canApply);
+      await ctx.refreshTemplates(canApply, signal);
       if (!canApply()) return false;
       setNeedsRead(false);
       setTemplateError("");
@@ -403,11 +416,14 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
   }, fresh);
 
   const readAgentPage = (pageNum: number, overview = agentsListed ? supportAgents : undefined, fresh = false): Promise<boolean> => {
-    if (!fresh && agentRead.current?.forPage === pageNum && agentRead.current.size === agentPageSize) return agentRead.current.promise;
+    if (!fresh && !mounted.current) return Promise.resolve(false);
+    if (!fresh && agentRead.current?.forPage === pageNum && agentRead.current.size === agentPageSize && !agentRead.current.controller?.signal.aborted) return agentRead.current.promise;
+    agentRead.current?.controller?.abort();
+    const controller = fresh ? undefined : new AbortController();
     setAgentPageLoading(true);
     setAgentPageError("");
     const request = (async () => {
-      let page = await fetchMSupportAgentsPage(pageNum, agentPageSize);
+      let page = await fetchMSupportAgentsPage(pageNum, agentPageSize, controller?.signal);
       while (isCurrent()) {
         const effectivePage = clampPage(page.pageNum, page.total, agentPageSize);
         if (effectivePage === page.pageNum) {
@@ -419,7 +435,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
           }
           return true;
         }
-        page = await fetchMSupportAgentsPage(effectivePage, agentPageSize);
+        page = await fetchMSupportAgentsPage(effectivePage, agentPageSize, controller?.signal);
       }
       return false;
     })()
@@ -434,9 +450,9 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
         }
       });
     function isCurrent() {
-      return sameActor() && requestedAgentPage.current === pageNum && agentRead.current?.promise === request;
+      return !controller?.signal.aborted && sameActor() && requestedAgentPage.current === pageNum && agentRead.current?.promise === request;
     }
-    agentRead.current = { forPage: pageNum, size: agentPageSize, promise: request };
+    agentRead.current = { forPage: pageNum, size: agentPageSize, promise: request, controller };
     return request;
   };
 

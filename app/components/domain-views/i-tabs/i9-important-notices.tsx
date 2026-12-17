@@ -74,6 +74,7 @@ export function I9ImportantNotices({ toast }: { toast: (text: string, kind?: Toa
   // 离开确认可以在保存读回后才执行原来的切换动作，此时要用读回的版本，而非点击时的闭包。
   const latest = useRef<NoticeOverview | null>(null);
   const overviewRead = useRef(0);
+  const pageRead = useRef<AbortController | null>(null);
   const overviewSettled = useRef(0);
   const [reading, setReading] = useState(true);
   const [loadedAt, setLoadedAt] = useState<string>();
@@ -138,6 +139,7 @@ export function I9ImportantNotices({ toast }: { toast: (text: string, kind?: Toa
 
   function deny(read: boolean) {
     overviewRead.current++;
+    pageRead.current?.abort();
     latest.current = null;
     setOverview(null);
     rejectedDrafts.current.clear();
@@ -161,12 +163,14 @@ export function I9ImportantNotices({ toast }: { toast: (text: string, kind?: Toa
   }
 
   // 所有整页 GET 在发出时排同一个序。命令按套结清，只有最后一次读能换掉列表和禁写状态。
-  async function readOverview(saved?: NoticeCommand) {
+  async function readOverview(saved?: NoticeCommand, pageOnly = false) {
     const id = ++overviewRead.current;
+    pageRead.current?.abort();
+    pageRead.current = pageOnly ? new AbortController() : null;
     // 被更晚的读取顶掉：那次已经回来就用它的结果，还没回来就告诉调用方先等。
     const overtaken = () => overviewSettled.current > id ? latest.current : "superseded" as const;
     try {
-      const data = await fetchNoticeOverview(actorId, saved);
+      const data = await fetchNoticeOverview(actorId, saved, pageRead.current?.signal);
       if (!current()) return;
       if (id !== overviewRead.current) return overtaken();
       overviewSettled.current = id;
@@ -195,7 +199,7 @@ export function I9ImportantNotices({ toast }: { toast: (text: string, kind?: Toa
   async function reload(checkOriginals = true) {
     setReading(true);
     refreshJournal(n => n + 1);
-    const data = await readOverview();
+    const data = await readOverview(undefined, checkOriginals);
     // 重新进页、手动刷新都不复用上次查无的结论，不自动重发。
     if (data && data !== "superseded" && checkOriginals) for (const command of pendingNoticeCommands(actorId)) void recover(command, false);
   }
@@ -204,7 +208,7 @@ export function I9ImportantNotices({ toast }: { toast: (text: string, kind?: Toa
     mounted.current = true;
     let disposed = false;
     queueMicrotask(() => { if (!disposed && readable) void reload(); });
-    return () => { disposed = true; mounted.current = false; };
+    return () => { disposed = true; mounted.current = false; pageRead.current?.abort(); };
     // 身份和权限变化由 i-view 的 scopeKey 重新挂载。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [readable]);

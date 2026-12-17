@@ -229,11 +229,11 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
     setUiParams(session?.adminId ? readDockUi(session.adminId) : {});
   }, [authEpoch, session?.adminId]);
 
-  const reloadMContent = useCallback(async () => {
+  const reloadMContent = useCallback(async (purpose: "page" | "readback" = "page") => {
     if (currentAuthEpoch.current !== authEpoch) return;
     const generation = mLoadCoordinator.current.beginFullLoad();
     pageReads.current?.abort();
-    const controller = tab === "M1" || tab === "M3" ? new AbortController() : null;
+    const controller = purpose === "page" ? new AbortController() : null;
     pageReads.current = controller;
     const liveReads: typeof m1LiveReads.current = {};
     m1LiveReads.current = liveReads;
@@ -275,6 +275,8 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
       if (isCurrent()) setMLoading(false);
     }
   }, [authEpoch, tab]);
+
+  const refreshContent = useCallback(() => reloadMContent(tab === "M1" ? "readback" : "page"), [reloadMContent, tab]);
 
   const refreshLiveSource = useCallback(async (source: M1LiveSource) => {
     const auth = useAdminAuth.getState();
@@ -321,8 +323,8 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
     return next.faqs;
   }, [authEpoch]);
 
-  const refreshTemplates = useCallback(async (isCurrent: () => boolean = () => true) => {
-    const next = await readSupportTemplates();
+  const refreshTemplates = useCallback(async (isCurrent: () => boolean = () => true, signal?: AbortSignal) => {
+    const next = await readSupportTemplates(signal);
     if (isCurrent() && currentAuthEpoch.current === authEpoch) {
       setMData(previous => previous || tab === "M5" ? { ...(previous ?? initialMContentData()), ...next } : previous);
     }
@@ -709,7 +711,7 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
           lastOperationNotice = { adminId: session?.adminId, text: closeMatch ? "会话已标记为已解决。" : `${meta?.action || "会话操作"}已完成。`, tone: "progress" };
           setOperationNotice(lastOperationNotice);
         }
-        await reloadMContent();
+        await reloadMContent("readback");
         if (original) mSharedWriteRecovery.settleAcknowledged(original);
         else {
           mCommands.forget(slot, idempotencyKey);
@@ -726,7 +728,7 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
         if (error instanceof UnsentMWriteError) return reportFailure(displayAdminError(error), error.blocked ? "blocked" : "failed");
         const rejectionCode = sent && !writeConfirmed ? explicitMContentRejectionCode(error) : undefined;
         if (rejectionCode && original) {
-          if (!m3Annotation) await reloadMContent();
+          if (!m3Annotation) await reloadMContent("readback");
           return reportReplayRejected();
         }
         const rejected = rejectionCode !== undefined;
@@ -734,7 +736,7 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
           mCommands.forget(slot, idempotencyKey);
           redrawSharedWrites(n => n + 1);
         }
-        if (!m3Annotation) await reloadMContent();
+        if (!m3Annotation) await reloadMContent("readback");
         const message = m3Write && error instanceof MContentReadError && error.backendMessage === "ADMIN_AUTH_REQUIRED"
           ? "登录已失效，请重新登录。" : displayAdminError(error);
         if (!sent || rejected || writeConfirmed) return reportFailure(message, "failed");
@@ -829,7 +831,7 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
       }
     },
     refreshConversation: applyReplySnapshot,
-    refreshContent: reloadMContent,
+    refreshContent,
     refreshLiveSource,
     liveSourceRefreshing,
     refreshM5Roster,
@@ -863,7 +865,7 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
         const result = await mSharedWriteRecovery.query(record, readMSharedWriteOutcome);
         if (result?.conclusion !== "succeeded" && result?.conclusion !== "not-executed") return;
         if (currentAuthEpoch.current !== authEpoch) return;
-        await reloadMContent();
+        await reloadMContent("readback");
         if (currentAuthEpoch.current !== authEpoch) return;
         const settled = mSharedWriteRecovery.settleFromQuery(record, result.conclusion);
         if (settled && result.conclusion === "succeeded") setToast("原操作已确认成功。", "success");

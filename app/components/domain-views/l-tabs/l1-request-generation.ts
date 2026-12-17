@@ -1,6 +1,6 @@
 export type L1ReadController = {
   run<T>(
-    read: () => Promise<T>,
+    read: (signal: AbortSignal) => Promise<T>,
     commit: (value: T) => void,
     reject?: (error: unknown) => void,
     finish?: () => void,
@@ -10,11 +10,15 @@ export type L1ReadController = {
 
 export function createL1ReadController(): L1ReadController {
   let current = 0;
+  let active: AbortController | undefined;
   return {
     run: (read, commit, reject, finish) => {
       const generation = ++current;
+      active?.abort();
+      active = new AbortController();
+      const { signal } = active;
       void Promise.resolve()
-        .then(read)
+        .then(() => { signal.throwIfAborted(); return read(signal); })
         .then((value) => {
           if (generation === current) commit(value);
         })
@@ -26,6 +30,6 @@ export function createL1ReadController(): L1ReadController {
         });
       return generation;
     },
-    invalidate: () => { ++current; },
+    invalidate: () => { ++current; active?.abort(); },
   };
 }

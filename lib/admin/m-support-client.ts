@@ -1082,17 +1082,19 @@ export const supportPhraseClient = {
   remove: (phraseId: string) => request(`/support-workbench/phrases/${encodeURIComponent(id(phraseId, "phrase.id"))}`, phraseList, { method: "DELETE" }),
 };
 
-export async function findSupportPoolCustomer(customerId: string, groupId?: number): Promise<SupportBindingPoolItem | null> {
+export async function findSupportPoolCustomer(customerId: string, groupId?: number, signal?: AbortSignal): Promise<SupportBindingPoolItem | null> {
   for (let pageNum = 1; ; pageNum++) {
-    const result = await supportClient.bindingPool({ pageNum, pageSize: 100, keyword: customerId, groupId });
+    signal?.throwIfAborted();
+    const result = await supportClient.bindingPool({ pageNum, pageSize: 100, keyword: customerId, groupId, signal });
     const found = result.records.find(row => row.customerId === customerId);
     if (found) return found;
     if (!result.records.length || pageNum * result.pageSize >= result.total) return null;
   }
 }
 
-export async function readSupportPoolCustomer(customerId: string, groupId?: number): Promise<SupportBindingPoolItem> {
-  const current = await findSupportPoolCustomer(customerId, groupId);
+export async function readSupportPoolCustomer(customerId: string, groupId?: number, signal?: AbortSignal): Promise<SupportBindingPoolItem> {
+  const current = await findSupportPoolCustomer(customerId, groupId, signal);
+  signal?.throwIfAborted();
   if (!current) throw new Error("SUPPORT_RECOVERY_FACTS_UNAVAILABLE");
   return current;
 }

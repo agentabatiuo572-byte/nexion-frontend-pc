@@ -66,16 +66,20 @@ export function LegalTab({ ctx, writes, canWrite, canPublish, nonce, focus, onHe
   const [unread, setUnread] = useState<string | null>(null);
   const editorSwitch = useRef<EditorSwitch | null>(null);
   const requestSequence = useRef(0);
+  const pageRead = useRef<AbortController | null>(null);
+  const lastNonce = useRef(nonce);
   const target = `legal:${locale}:${jurisdiction}`;
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (readback = false) => {
     const sequence = ++requestSequence.current;
+    pageRead.current?.abort();
+    pageRead.current = readback ? null : new AbortController();
     setError(null);
     setRows([]);
     setViewing(null);
     setBusy(true);
     try {
-      const value = await fetchLegalTermsAdmin(locale, jurisdiction);
+      const value = await fetchLegalTermsAdmin(locale, jurisdiction, pageRead.current?.signal);
       if (sequence === requestSequence.current) {
         setRows(value);
         setReadAt(businessClock(Date.now()));
@@ -88,8 +92,9 @@ export function LegalTab({ ctx, writes, canWrite, canPublish, nonce, focus, onHe
     }
   }, [locale, jurisdiction]);
   useEffect(() => {
-    void refresh();
-    return () => { requestSequence.current += 1; };
+    void refresh(nonce !== lastNonce.current);
+    lastNonce.current = nonce;
+    return () => { requestSequence.current += 1; pageRead.current?.abort(); };
   }, [refresh, nonce]);
   useEffect(() => { onHead("legal", { readAt, busy, disabled: !scopeReady || !!editing, refresh: () => void refresh() }); }, [onHead, readAt, busy, scopeReady, editing, refresh]);
 
@@ -153,7 +158,7 @@ export function LegalTab({ ctx, writes, canWrite, canPublish, nonce, focus, onHe
 
   const readLatest = (version?: string) => {
     setUnread(null);
-    void refresh().then((value) => {
+    void refresh(true).then((value) => {
       if (!version) return;
       if (value) setLatest(value.find((row) => row.version === version) ?? null);
       else setUnread(version);

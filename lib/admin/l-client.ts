@@ -491,44 +491,47 @@ function l2FunnelQuery(input: L2FunnelQuery = {}) {
   return query;
 }
 
-export async function fetchL2FunnelDrilldown(input: L2FunnelQuery = {}): Promise<Record<string, unknown>> {
+export async function fetchL2FunnelDrilldown(input: L2FunnelQuery = {}, signal?: AbortSignal): Promise<Record<string, unknown>> {
   const query = l2FunnelQuery(input);
-  return normalizeL2Trial(await apiRequest<unknown>(`/funnel/drilldown?${query.toString()}`));
+  return normalizeL2Trial(await apiRequest<unknown>(`/funnel/drilldown?${query.toString()}`, { signal }));
 }
 
 export async function fetchL2RetentionMatrix(
   input: L2FunnelQuery,
   windows: readonly string[],
+  signal?: AbortSignal,
 ): Promise<Record<string, unknown>> {
   const query = new URLSearchParams({ window: windows.join(",") });
   if (input.cohort?.trim()) query.set("cohortRange", input.cohort.trim());
   if (input.phase) query.set("phase", input.phase);
   if (input.locale?.trim()) query.set("locale", input.locale.trim());
   if (input.ref?.trim()) query.set("ref", input.ref.trim());
-  return apiRequest<Record<string, unknown>>(`/retention/cohort-matrix?${query.toString()}`);
+  return apiRequest<Record<string, unknown>>(`/retention/cohort-matrix?${query.toString()}`, { signal });
 }
 
 export async function fetchL2RetentionCurve(
   cohort: string,
   input: L2FunnelQuery = {},
+  signal?: AbortSignal,
 ): Promise<Record<string, unknown>> {
   const query = new URLSearchParams({ cohort });
   if (input.phase) query.set("phase", input.phase);
   if (input.locale?.trim()) query.set("locale", input.locale.trim());
   if (input.ref?.trim()) query.set("ref", input.ref.trim());
-  return apiRequest<Record<string, unknown>>(`/retention/curve?${query.toString()}`);
+  return apiRequest<Record<string, unknown>>(`/retention/curve?${query.toString()}`, { signal });
 }
 
 export async function fetchL2Cross(
   metric: "cvr" | "retention" | "trial",
   input: L2FunnelQuery = {},
+  signal?: AbortSignal,
 ): Promise<Record<string, unknown>> {
   const query = new URLSearchParams({ dim1: "ref", dim2: "locale", metric });
   if (input.cohort?.trim()) query.set("cohort", input.cohort.trim());
   if (input.phase) query.set("phase", input.phase);
   if (input.locale?.trim()) query.set("locale", input.locale.trim());
   if (input.ref?.trim()) query.set("ref", input.ref.trim());
-  return apiRequest<Record<string, unknown>>(`/funnel/cross?${query.toString()}`);
+  return apiRequest<Record<string, unknown>>(`/funnel/cross?${query.toString()}`, { signal });
 }
 
 const MODULE_OVERVIEW_PATH: Record<LModuleCode, string> = {
@@ -558,11 +561,11 @@ function l6Query(input: L6BehaviorQuery = {}) {
   });
 }
 
-export async function fetchL6Behavior(input: L6BehaviorQuery = {}): Promise<Record<string, unknown>> {
+export async function fetchL6Behavior(input: L6BehaviorQuery = {}, signal?: AbortSignal): Promise<Record<string, unknown>> {
   const query = l6Query(input);
   const [behaviorResult, catalogResult] = await Promise.allSettled([
-    apiRequest<unknown>(`/behavior?${query.toString()}`),
-    apiRequest<unknown>("/behavior/page-catalog"),
+    apiRequest<unknown>(`/behavior?${query.toString()}`, { signal }),
+    apiRequest<unknown>("/behavior/page-catalog", { signal }),
   ]);
   const results = [behaviorResult, catalogResult];
   const failures = results
@@ -648,31 +651,32 @@ function l1Query(input: L1KpiQuery = {}) {
   return query;
 }
 
-export async function fetchL1Kpi(input: L1KpiQuery = {}): Promise<Record<string, unknown>> {
-  return apiRequest<unknown>(`/kpi?${l1Query(input).toString()}`).then(rec);
+export async function fetchL1Kpi(input: L1KpiQuery = {}, signal?: AbortSignal): Promise<Record<string, unknown>> {
+  return apiRequest<unknown>(`/kpi?${l1Query(input).toString()}`, { signal }).then(rec);
 }
 
-export async function fetchL1KpiDrilldown(kpiId: number, input: L1KpiQuery & { bucketKey?: string } = {}): Promise<Record<string, unknown>> {
+export async function fetchL1KpiDrilldown(kpiId: number, input: L1KpiQuery & { bucketKey?: string } = {}, signal?: AbortSignal): Promise<Record<string, unknown>> {
   const query = l1Query(input);
   if (input.bucketKey) query.set("bucketKey", input.bucketKey);
-  return apiRequest<unknown>(`/kpi/${encodeURIComponent(String(kpiId))}/drilldown?${query.toString()}`).then(rec);
+  return apiRequest<unknown>(`/kpi/${encodeURIComponent(String(kpiId))}/drilldown?${query.toString()}`, { signal }).then(rec);
 }
 
-export async function fetchL1KpiTrend(kpiId: number, input: L1KpiQuery = {}): Promise<Record<string, unknown>> {
+export async function fetchL1KpiTrend(kpiId: number, input: L1KpiQuery = {}, signal?: AbortSignal): Promise<Record<string, unknown>> {
   const query = l1Query(input);
   query.set("kpiId", String(kpiId));
-  return apiRequest<unknown>(`/kpi/trend?${query.toString()}`).then(rec);
+  return apiRequest<unknown>(`/kpi/trend?${query.toString()}`, { signal }).then(rec);
 }
 
 export async function fetchLBiOverview(
   moduleCode: LModuleCode,
   l3Query?: L3FinanceQuery,
   l4Query?: L4OperationsQuery,
+  signal?: AbortSignal,
 ): Promise<LBiData> {
-  if (moduleCode === "L6") return { l6: await fetchL6Behavior() };
-  if (moduleCode === "L3") return fetchL3FinanceOverview(l3Query);
-  if (moduleCode === "L4") return fetchL4OperationsOverview(l4Query);
-  const raw = await apiRequest<unknown>(MODULE_OVERVIEW_PATH[moduleCode]);
+  if (moduleCode === "L6") return { l6: await fetchL6Behavior({}, signal) };
+  if (moduleCode === "L3") return fetchL3FinanceOverview(l3Query, signal);
+  if (moduleCode === "L4") return fetchL4OperationsOverview(l4Query, signal);
+  const raw = await apiRequest<unknown>(MODULE_OVERVIEW_PATH[moduleCode], { signal });
   const key = moduleCode.toLowerCase() as Lowercase<LModuleCode>;
   if (moduleCode === "L1") return { l1: rec(raw), currentPhase: rec(rec(raw).currentPhase) };
   if (moduleCode === "L5") return { [key]: normalizeL5(raw) } as LBiData;
@@ -680,16 +684,16 @@ export async function fetchLBiOverview(
   return { [key]: rec(raw) } as LBiData;
 }
 
-export async function fetchL4OperationsOverview(query?: L4OperationsQuery): Promise<LBiData> {
+export async function fetchL4OperationsOverview(query?: L4OperationsQuery, signal?: AbortSignal): Promise<LBiData> {
   const active = query ?? { period: "week" as const, phase: "ALL" as const };
   const params = new URLSearchParams({ period: active.period, phase: active.phase });
   if (active.period === "custom" && active.from) params.set("from", active.from);
   if (active.period === "custom" && active.to) params.set("to", active.to);
-  const raw = await apiRequest<unknown>(`/operations/overview?${params.toString()}`);
+  const raw = await apiRequest<unknown>(`/operations/overview?${params.toString()}`, { signal });
   return { l4: rec(raw) };
 }
 
-async function fetchL3FinanceOverview(query?: L3FinanceQuery): Promise<LBiData> {
+async function fetchL3FinanceOverview(query?: L3FinanceQuery, signal?: AbortSignal): Promise<LBiData> {
   const active = query ?? { period: "month" as const };
   const params = new URLSearchParams({ period: active.period });
   if (active.period === "custom" && active.from) params.set("from", active.from);
@@ -697,10 +701,10 @@ async function fetchL3FinanceOverview(query?: L3FinanceQuery): Promise<LBiData> 
   const redemptionParams = new URLSearchParams(params);
   if (active.cohort?.trim()) redemptionParams.set("cohort", active.cohort.trim());
   const [overviewRaw, revenueRaw, redemptionRaw, treasurySnapshotRaw] = await Promise.all([
-    apiRequest<unknown>("/finance/overview"),
-    apiRequest<unknown>(`/finance/revenue?${params.toString()}`),
-    apiRequest<unknown>(`/finance/redemption?${redemptionParams.toString()}`),
-    apiRequest<unknown>("/finance/treasury-snapshot"),
+    apiRequest<unknown>("/finance/overview", { signal }),
+    apiRequest<unknown>(`/finance/revenue?${params.toString()}`, { signal }),
+    apiRequest<unknown>(`/finance/redemption?${redemptionParams.toString()}`, { signal }),
+    apiRequest<unknown>("/finance/treasury-snapshot", { signal }),
   ]);
   const treasuryFacts = assertL3TreasurySnapshot(treasurySnapshotRaw);
   const checked = assertL3FinanceContract({
