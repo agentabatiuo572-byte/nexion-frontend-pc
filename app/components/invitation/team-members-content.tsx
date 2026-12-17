@@ -1310,7 +1310,7 @@ export function TeamMembersContent({
                                   leadPaid={sortBy === "TEAM_PAID_COUNT"}
                                   leadAmount={sortBy === "TEAM_AMOUNT_USDT"}
                                   teamWindow={teamWindow}
-                                  growth={growthEnabled ? teamGrowthView(row, teamWindow) : undefined}
+                                  growth={teamGrowthView(row, teamWindow)}
                                   leadRecentCount={sortBy === "RECENT_TEAM_COUNT"}
                                   leadRecentPaid={sortBy === "RECENT_TEAM_PAID_COUNT"}
                                 />

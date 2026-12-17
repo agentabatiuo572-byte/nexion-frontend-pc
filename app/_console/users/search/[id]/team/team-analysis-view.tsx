@@ -645,7 +645,7 @@ function ActiveTeamAnalysisView({
           <TeamAnalysisOverview
             data={analysisReady}
             selectedLayer={selectedLayer}
-            showGrowth={members.growthEnabled}
+            showGrowth
             teamWindow={members.teamWindow}
             growth={model.growth}
             onTeamWindowChange={members.changeTeamWindow}

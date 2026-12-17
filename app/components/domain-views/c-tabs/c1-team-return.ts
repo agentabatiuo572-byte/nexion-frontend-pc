@@ -2,16 +2,34 @@ import { drawerReturn, drawerSourceUrl, startDrawerTrip } from "@/lib/nav/team-d
 import { INVITEE_PAGE_SIZES } from "@/lib/admin/invitees-client";
 import { c1KeywordUrlValue, CUSTOMER_FILTER_URL_MARKER, readMaskedCustomerPhone } from "@/lib/admin/customer-phone";
 import { isTeamWindow, TEAM_SORTS, type TeamRelation } from "@/lib/admin/team-statistics";
-import type { TeamMembersViewState } from "@/app/components/invitation/invitees-drawer";
+import type { InviteesSubject, TeamMembersViewState } from "@/app/components/invitation/invitees-drawer";
 
 export type TeamResume = {
   root: string;
   trigger: TeamRelation;
+  recent?: true;
   view: TeamMembersViewState;
   qPhone?: true;
   analysisEntry?: true;
   focus?: { member: string; column: "member" | "inviter" };
 };
+
+export type TeamDrawerEntry = { subject: InviteesSubject; relation: TeamRelation; initialViewState?: TeamMembersViewState; resume?: TeamResume };
+
+// 回焦认打开抽屉的入口，不随之后在名单里增删注册日期筛选而改变。
+function fromRecent(entry: TeamDrawerEntry) {
+  return entry.resume?.recent === true || !!entry.initialViewState?.registeredWithin;
+}
+
+export function teamResume(entry: TeamDrawerEntry, view: TeamMembersViewState): TeamResume {
+  return { root: entry.subject.targetId, trigger: entry.relation, recent: fromRecent(entry) || undefined, view };
+}
+
+export function teamTriggerElement(entry: TeamDrawerEntry) {
+  const find = (trigger: string) => document.querySelector<HTMLElement>(`[data-invite-trigger="${CSS.escape(`${entry.subject.targetId}:${trigger}`)}"]`);
+  if (fromRecent(entry)) return find(entry.relation === "DIRECT" ? "RECENT_DIRECT" : "RECENT_TOTAL") ?? find(entry.relation);
+  return find(entry.relation);
+}
 
 // 列表返回只核对版本，只有从名单出发才恢复抽屉。
 export type TeamReturn = { version?: string; resume?: TeamResume };
@@ -52,7 +70,7 @@ export function clearTeamReturn() {
 }
 
 export function validResume(resume: TeamResume, version?: string) {
-  if (!relation(resume?.trigger)) return false;
+  if (!relation(resume?.trigger) || (resume.recent !== undefined && (resume.recent !== true || resume.trigger === "INDIRECT"))) return false;
   const { view, focus } = resume;
   if (!relation(view?.relation) || !["ALL", "PAID", "UNPAID"].includes(view.paymentStatus)
       || typeof view.keyword !== "string" || typeof view.vRank !== "string" || (view.vRank && !/^V[0-8]$/.test(view.vRank))

@@ -5,7 +5,7 @@ import { DEFAULT_TEAM_WINDOW, TEAM_GROWTH_SUPPORTED, type TeamWindow } from "@/l
 
 export const TEAM_GROWTH_COLUMNS = ["recentTeamAmount", "recentDirectAmount", "recentDirectPaidCount"] as const;
 
-// 列键不随窗口、权限和能力变化。完整定义用于读取旧偏好，筛掉不可选列后再交给选择器。
+// 列键不随窗口变化。未开放的列保留在选择器里，不参与选择和记忆。
 export function teamGrowthColumns(window: TeamWindow = DEFAULT_TEAM_WINDOW, supported = TEAM_GROWTH_SUPPORTED): TableColumn[] {
   const prefix = window === "7d" ? "近 7 天" : "近 30 天";
   const labels = ["新增订单额", "直接新增订单额", "直接新付费人数"];
@@ -31,16 +31,19 @@ const previous = {
 export function useTeamTableColumns(table: keyof typeof previous, columns: readonly TableColumn[], temporaryVisible?: readonly string[]) {
   const adminId = useAdminAuth(state => state.session?.adminId);
   const key = (id: string) => `nexion-admin-table-columns-v1:${adminId}:${id}`;
-  const defaultHidden = columns.filter(c => c.extra).map(c => c.key);
+  // 四期未开放时沿用原表的偏好键。开放后才迁移并把新列加入隐藏项，不把没选过的新列当成已选。
+  const [storageId, ...older] = !TEAM_GROWTH_SUPPORTED && (table === "c1-users-v4" || table.startsWith("m1-"))
+    ? previous[table] : [table, ...previous[table]];
+  const defaultHidden = columns.filter(c => c.extra && !c.unavailable).map(c => c.key);
   useEffect(() => {
     if (!adminId) return;
     try {
-      if (localStorage.getItem(key(table)) !== null) return;
-      for (const old of previous[table]) {
+      if (localStorage.getItem(key(storageId)) !== null) return;
+      for (const old of older) {
         const saved: unknown = JSON.parse(localStorage.getItem(key(old)) ?? "null");
         if (table.startsWith("m1-") && saved && typeof saved === "object" && "preset" in saved && Array.isArray(saved.preset)) {
           // 组合存可见键，旧组合原样保留就不会选中新列；键的校验仍由 useTableColumns 做。
-          localStorage.setItem(key(table), JSON.stringify({ preset: saved.preset }));
+          localStorage.setItem(key(storageId), JSON.stringify({ preset: saved.preset }));
           break;
         }
         if (!Array.isArray(saved) || !saved.every(item => typeof item === "string")) continue;
@@ -48,7 +51,7 @@ export function useTeamTableColumns(table: keyof typeof previous, columns: reado
           : table === "c1-users-v4" ? defaultHidden.filter(id => id !== "device" && (id !== "registered" || old === "c1-users"))
           : defaultHidden.filter(id => id !== "funds" && id !== "login");
         const hidden = old === "c1-users" ? saved.filter(id => id === "device" || id === "advisor") : saved;
-        localStorage.setItem(key(table), JSON.stringify([...new Set([...hidden, ...added])]));
+        localStorage.setItem(key(storageId), JSON.stringify([...new Set([...hidden, ...added])]));
         break;
       }
     } catch {
@@ -56,17 +59,14 @@ export function useTeamTableColumns(table: keyof typeof previous, columns: reado
     }
     // 每账号、每张表只在读取偏好前迁移，权限变化不重写选择。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [adminId, table]);
-  const choices = useTableColumns(table, columns, temporaryVisible);
-  const available = (id: string) => TEAM_GROWTH_SUPPORTED || !TEAM_GROWTH_COLUMNS.some(key => key === id);
-  const all = choices.all.map(column => available(column.key) ? column : { ...column, unavailable: column.unavailable ?? "暂未开放" });
+  }, [adminId, storageId]);
+  const choices = useTableColumns(storageId, columns, temporaryVisible);
   return {
-    ...choices, all, isVisible: (id: string) => available(id) && choices.isVisible(id),
-    extraSelected: all.filter(column => column.extra && available(column.key) && choices.isVisible(column.key)).length,
+    ...choices,
     reset: () => {
       choices.reset();
       // 通用重置会移除键。明确记下新版默认值，避免下次打开又从旧版恢复。
-      try { if (adminId) localStorage.setItem(key(table), JSON.stringify(table.startsWith("m1-") ? { preset: [] } : defaultHidden)); } catch { /* 仅在本次生效 */ }
+      try { if (adminId) localStorage.setItem(key(storageId), JSON.stringify(table.startsWith("m1-") ? { preset: [] } : defaultHidden)); } catch { /* 仅在本次生效 */ }
     },
   };
 }

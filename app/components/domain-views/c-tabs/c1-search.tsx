@@ -21,7 +21,7 @@ import {
 } from "@/app/components/rd";
 import { INVITER_SCOPE_NOTE } from "@/app/components/invitation/invitation-view";
 import { InvitationCountsCell, invitationCountsHeaderExplain, invitationCountsView } from "@/app/components/invitation/invitation-counts-cell";
-import { InviteesDrawer, type InviteesSubject, type TeamMembersViewState } from "@/app/components/invitation/invitees-drawer";
+import { InviteesDrawer } from "@/app/components/invitation/invitees-drawer";
 import { recentMembersView } from "@/app/components/invitation/use-team-members";
 import {
   TEAM_FIRST_SEVEN_HEADER_TITLE, TEAM_INVITER_HEADER_TITLE,
@@ -33,8 +33,8 @@ import { inviterView } from "@/app/components/invitation/wiring";
 import { teamFreshness } from "@/lib/admin/team-display";
 import { TEAM_GROWTH_COLUMNS, teamGrowthColumns, useTeamTableColumns } from "@/app/components/invitation/team-columns";
 import { readTeamWindow } from "@/lib/admin/team-filter-url";
-import { listKeyword, rememberTeamReturn, readTeamReturn, clearTeamReturn, type TeamResume, type TeamReturn } from "./c1-team-return";
-import { DEFAULT_TEAM_WINDOW, TEAM_GROWTH_SUPPORTED, TEAM_SORTS, teamInvitationCounts, type TeamContext, type TeamDirection, type TeamRelation, type TeamSort, type TeamWindow } from "@/lib/admin/team-statistics";
+import { listKeyword, rememberTeamReturn, readTeamReturn, clearTeamReturn, teamResume, teamTriggerElement, type TeamDrawerEntry, type TeamResume, type TeamReturn } from "./c1-team-return";
+import { DEFAULT_TEAM_WINDOW, TEAM_GROWTH_SUPPORTED, TEAM_SORTS, teamInvitationCounts, type TeamContext, type TeamDirection, type TeamSort, type TeamWindow } from "@/lib/admin/team-statistics";
 import { teamReadFailure } from "@/lib/admin/team-members-client";
 import { AdvisorShortCell, BalanceCell, InviterIconCell, LoginCell, StatusLevelCell, TotalsCell, UnfinishedCell } from "./c1-user-cells";
 import { C1PresenceBar, type PresenceSummaryState } from "./c1-presence-bar";
@@ -400,7 +400,7 @@ function writeQueryParams(params: URLSearchParams, applied: Applied, page: numbe
   }
   if (applied.includeRobots) params.set("includeRobots", "true");
   else params.delete("includeRobots");
-  if (applied.teamWindow) params.set("teamWindow", applied.teamWindow);
+  if (applied.teamWindow && applied.teamWindow !== DEFAULT_TEAM_WINDOW) params.set("teamWindow", applied.teamWindow);
   else params.delete("teamWindow");
   if (applied.teamSort === "DEFAULT") {
     params.delete("teamSort");
@@ -582,7 +582,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   // 资金明细抽屉（boards 04）：从这一行「提现中」打开。
   const [fundsUser, setFundsUser] = useState<{ userKey: string; name: string; userNo: string } | null>(null);
   // 邀请名单抽屉：从这一行「团队」列的直接 / 间接 / 共 T 人按钮打开对应页签。
-  const [inviteesView, setInviteesView] = useState<{ subject: InviteesSubject; relation: TeamRelation; initialViewState?: TeamMembersViewState; resume?: TeamResume } | null>(null);
+  const [inviteesView, setInviteesView] = useState<TeamDrawerEntry | null>(null);
   const inviteesTrigger = useRef<HTMLButtonElement | null>(null);
   // 修改邀请人（boards 05a–05d）：从这一行「⋯」打开弹窗。
   const [inviterFor, setInviterFor] = useState<User360Profile | null>(null);
@@ -710,7 +710,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
 
   const currentTeam = (): TeamResume | null => {
     if (!inviteesView || !memberView.current) return null;
-    return { root: inviteesView.subject.targetId, trigger: inviteesView.relation, view: memberView.current };
+    return teamResume(inviteesView, memberView.current);
   };
 
   const restartTeam = () => {
@@ -2041,7 +2041,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
                         triggerKey={userNo || undefined}
                         activeSort={applied.teamSort}
                         teamWindow={activeTeamWindow}
-                        showGrowth={TEAM_GROWTH_SUPPORTED}
+                        showGrowth
                         onOpen={userNo ? (relation, trigger) => {
                           setTeamProblem(null);
                           inviteesTrigger.current = trigger;
@@ -2270,8 +2270,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       onTeamReadFailure={handleTeamFailure}
       returnFocus={() => {
         if (inviteesTrigger.current?.isConnected) return inviteesTrigger.current;
-        if (!inviteesView) return null;
-        return document.querySelector<HTMLElement>(`[data-invite-trigger="${CSS.escape(`${inviteesView.subject.targetId}:${inviteesView.relation}`)}"]`);
+        return inviteesView ? teamTriggerElement(inviteesView) : null;
       }}
       onClose={closeMembers}
     />

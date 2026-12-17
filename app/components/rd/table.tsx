@@ -304,11 +304,11 @@ function storageKey(adminId: number | undefined, tableId: string) {
 }
 
 function defaultHidden(columns: readonly TableColumn[]) {
-  return columns.filter((column) => column.extra && !column.locked).map((column) => column.key);
+  return columns.filter((column) => column.extra && !column.locked && !column.unavailable).map((column) => column.key);
 }
 
 function presetHidden(columns: readonly TableColumn[], visible: readonly string[]) {
-  return columns.filter(column => !column.locked && !visible.includes(column.key)).map(column => column.key);
+  return columns.filter(column => !column.locked && !column.unavailable && !visible.includes(column.key)).map(column => column.key);
 }
 
 function readSelection(key: string, columns: readonly TableColumn[]) {
@@ -319,7 +319,8 @@ function readSelection(key: string, columns: readonly TableColumn[]) {
     const keys = preset ?? saved;
     const known = new Set(columns.filter(column => !column.locked).map(column => column.key));
     if (Array.isArray(keys) && keys.every(item => typeof item === "string" && known.has(item))) {
-      return { hidden: preset ? presetHidden(columns, keys) : keys, custom: !preset };
+      const hidden = preset ? presetHidden(columns, keys) : keys.filter(key => !columns.some(column => column.key === key && column.unavailable));
+      return { hidden, custom: !preset };
     }
   } catch { /* 没有可用的本地记忆。 */ }
   return { hidden: defaultHidden(columns), custom: false };
