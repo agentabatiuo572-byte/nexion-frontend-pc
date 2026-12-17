@@ -1,7 +1,7 @@
 "use client";
 
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import type { StateTone } from "@/app/components/rd";
+import { adminIdentityFullText, type StateTone } from "@/app/components/rd";
 import { H6_REJECT_REASONS, type H6Batch, type H6BatchState, type H6Claim, type H6Rewards } from "@/lib/admin/h6-contract";
 import { fmtNum } from "@/lib/format";
 
@@ -224,19 +224,22 @@ export function formatClaimRewards(rewards: H6Rewards): string {
 
 /** 提交与批准次行文字。自动驳回写「提交 {提交人} · 未批准」，人工驳回保留「驳回 {人}」。 */
 export function formatBatchActors(batch: H6Batch): string {
-  const maker = batch.maker ?? `管理员 #${batch.makerId}`;
+  const maker = adminIdentityFullText(batch.makerIdentity, batch.maker ?? `管理员 #${batch.makerId}`);
+  const checker = batch.checkerIdentity
+    ? adminIdentityFullText(batch.checkerIdentity)
+    : batch.checker ?? null;
   if (batch.state === "REJECTED") {
     const isAutoReject = batch.checkResult !== null
       && (H6_REJECT_REASONS as readonly string[]).includes(batch.checkResult);
     if (isAutoReject) return `提交 ${maker} · 未批准`;
-    if (batch.checker) return `提交 ${maker} · 驳回 ${batch.checker}`;
+    if (checker) return `提交 ${maker} · 驳回 ${checker}`;
     if (batch.checkerId) return `提交 ${maker} · 驳回 #${batch.checkerId}`;
     return `提交 ${maker} · 未批准`;
   }
   if (batch.state === "PENDING" || batch.state === "WITHDRAWN") {
     return `提交 ${maker} · 未批准`;
   }
-  if (batch.checker) return `提交 ${maker} · 批准 ${batch.checker}`;
+  if (checker) return `提交 ${maker} · 批准 ${checker}`;
   if (batch.checkerId) return `提交 ${maker} · 批准 #${batch.checkerId}`;
   return `提交 ${maker} · 未批准`;
 }

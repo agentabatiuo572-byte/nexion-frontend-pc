@@ -9,7 +9,7 @@ import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-mess
 import { isRetryExpired, RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
 import { assignPlacement, checkPlacement, readPlacements, rememberPlacement, pendingPlacement, forgetPlacement, PlacementError, type PlacementIntent, type PlacementPage, type PlacementStatus } from "@/lib/admin/f3-placements-client";
 import { CircleDashed, Eye, Users } from "lucide-react";
-import { Button, Cell, Explain, Pager, Panel, Fact, Facts, FilterBar, FilterField, Input, IrreversibleTag, Modal, Notice, Select, StatusTag, Table, TableMessage, Td, Th, Tr, ListTime } from "@/app/components/rd";
+import { AdminIdentityCell, Button, Cell, Explain, Pager, Panel, Fact, Facts, FilterBar, FilterField, Input, IrreversibleTag, Modal, Notice, Select, StatusTag, Table, TableMessage, Td, Th, Tr, ListTime } from "@/app/components/rd";
 
 const stamp = () => { const s = useAdminAuth.getState(); return adminShellSessionKey(s.session, s.authEpoch); };
 
@@ -148,7 +148,7 @@ export function F3Placements() {
             <Td>{legTag(row.leg)}</Td>
             <Td>{row.assignmentSource === "AUTO" ? "自动" : row.assignmentSource === "MANUAL" ? "人工" : "—"}</Td>
             <Td><Cell num main={<ListTime value={row.assignedAtIso ?? row.assignedAt} />} /></Td>
-            <Td>{row.assignedBy || "—"}</Td>
+            <Td><AdminIdentityCell identity={row.assignedByIdentity} fallback={row.assignedBy || "—"} /></Td>
             <Td data-fit="">{row.leg ? <span className="f3-weak">已分组</span> : canWrite ? <span className="f3-row-actions">{(["A", "B"] as const).map(leg => <Button key={leg} size="sm" disabled={busy || !!pending} onClick={() => selectIntent({ownerUserId: data.ownerUserId, memberUserId: row.memberUserId, leg})}>分到 {leg} 组</Button>)}</span> : <span className="f3-weak">只读</span>}</Td>
           </Tr>)}
           {data.records.length === 0 && <TableMessage columns={6}>没有符合条件的成员。</TableMessage>}

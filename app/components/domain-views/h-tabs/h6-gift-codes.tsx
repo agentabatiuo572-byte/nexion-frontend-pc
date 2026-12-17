@@ -1221,7 +1221,7 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
                                 full
                                 main={<span className="h6-main-strong">{batch.batchId}</span>}
                                 sub={
-                                  <span className="h6-sub-ellipsis" title={actorsText} aria-label={actorsText}>
+                                  <span className="h6-sub-ellipsis rd-cell-clip" title={actorsText} aria-label={actorsText}>
                                     {actorsText}
                                   </span>
                                 }

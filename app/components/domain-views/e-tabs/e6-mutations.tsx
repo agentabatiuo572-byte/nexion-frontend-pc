@@ -22,7 +22,7 @@ import type { E2YieldComparison } from "@/lib/admin/e2-client";
 import { activateE5Device, deactivateE5Device, fetchE5Devices, setE5UserDevicesPaused } from "@/lib/admin/e5-client";
 import { savePhoneRisk, fetchPhoneRisk, fetchPhoneRiskReceipt, type PhoneRiskReceipt, type PhoneRiskOverview, type PhoneRiskUpdate } from "@/lib/admin/phone-risk-client";
 import { canInvestigateECommand, discoverECommand, investigateECommand, eCommandSettled, type ECommandEvidence, type ECommandInvestigation } from "@/lib/admin/e-command-investigation";
-import { Button, Explain, Notice, Fold, ReleaseModal, StatusTag, Fact } from "@/app/components/rd";
+import { adminIdentityFullText, Button, Explain, Notice, Fold, ReleaseModal, StatusTag, Fact } from "@/app/components/rd";
 import { CommandClosureModal, CommandOutcomeLine, commandOutcomeSummary, PROPOSAL_END, RECOVERY_LINE, RecoveryPanel, SettledLine, closureOpen, eReadError, recoveryTitle, type CommandOutcome, type RecoveryItem } from "./e-command-check";
 import { useRecoveryDraftDiscard } from "../recovery-draft-discard";
 import { SETTLED_REJECTED, businessCodeOf } from "../recovery-panel";
@@ -522,7 +522,7 @@ export function E6PendingNotice({ section, calibrationTicket, matchingCalibratio
   const items: RecoveryItem[] = [
     ...(remoteTicket ? [{ key: `waiting:${remoteTicket.id}`, object: remoteTicket.action,
       createdAt: Number.isFinite(remoteSubmittedAt) ? remoteSubmittedAt : undefined, tag: <StatusTag tone="warn">待审批</StatusTag>,
-      line: `${remoteTicket.mine ? "" : `提交人 ${remoteTicket.operator}。`}${remoteChanges}。${RECOVERY_LINE.pending}`,
+      line: `${remoteTicket.mine ? "" : `提交人 ${adminIdentityFullText(remoteTicket.operatorIdentity, remoteTicket.operator)}。`}${remoteChanges}。${RECOVERY_LINE.pending}`,
       detail: <p>审批单 {remoteTicket.id}。</p> }] : []),
     ...(section === "phones" ? m.devicePending.map(r => ({ key: r.commandKey, object: r.label, createdAt: r.createdAt, tag: <StatusTag tone="warn">待核对</StatusTag>,
       line: "原操作在设备管理，到那里查询和处理。", actions: <Link className="rd-link" href="/devices/ops">设备管理</Link>,

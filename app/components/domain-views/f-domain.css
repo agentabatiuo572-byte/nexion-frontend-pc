@@ -595,9 +595,9 @@ html:not([data-theme="dark"]) .fdom .team-fund-confirm .alertbar.warn .ico {
 .f3-page .f3-dates-note { margin: 8px 0 0; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }
 .f3-page .f3-dates { table-layout: fixed; }
 .f3-page .f3-blocked { table-layout: fixed; }
-.f3-page .f3-blocked th:nth-child(1) { width: 18%; }
-.f3-page .f3-blocked th:nth-child(2) { width: 18%; }
-.f3-page .f3-blocked th:nth-child(4) { width: 22%; }
+.f3-page .f3-blocked th:nth-child(1) { width: 16%; }
+.f3-page .f3-blocked th:nth-child(2) { width: 16%; }
+.f3-page .f3-blocked th:nth-child(4) { width: 34%; }
 
 /* 结算设置的值：值一行、方向一行 */
 .f3-page .f3-cfg { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
@@ -615,6 +615,14 @@ html:not([data-theme="dark"]) .fdom .team-fund-confirm .alertbar.warn .ico {
 .f3-page .f3-members-legs { display: inline-flex; align-items: center; gap: 8px; font-size: var(--rd-text-aux); }
 .f3-page .f3-members-busy, .f3-page .f3-members-empty { margin: 0; color: var(--rd-text-3); font-size: var(--rd-text-body); }
 .f3-page .f3-member-table { table-layout: fixed; }
+.f3-page .f3-member-table th:nth-child(1) { width: 13%; }
+.f3-page .f3-member-table th:nth-child(2) { width: 9%; }
+.f3-page .f3-member-table th:nth-child(3) { width: 10%; }
+.f3-page .f3-member-table th:nth-child(4) { width: 15%; }
+.f3-page .f3-member-table th:nth-child(5) { width: 41%; }
+.f3-page .f3-member-table th:nth-child(6) { width: 12%; }
+.f3-page .f3-approver-sub { display: inline-flex; align-items: baseline; gap: 4px; max-width: 100%; min-width: 0; }
+.f3-page .f3-approver-sub > span:first-child { flex: none; }
 .f3-page .f3-row-actions { display: inline-flex; gap: 8px; white-space: nowrap; }
 .f3-page .f3-members-pager { display: flex; align-items: center; justify-content: flex-end; gap: 12px; color: var(--rd-text-2); font-size: var(--rd-text-aux); }
 .f3-page .f3-leg, .rd-modal .f3-leg { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: var(--rd-radius-tag); font-size: var(--rd-text-aux); font-weight: var(--rd-weight-medium); white-space: nowrap; }
