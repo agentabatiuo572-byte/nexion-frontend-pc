@@ -1158,7 +1158,7 @@ type QueueRead = { page: WithdrawalPage; byStatus: Map<string, WithdrawalPage>; 
 
 /** 接口的 status 只收一个值。看整组时按状态分别取到当前页为止，合并排序后切出这一页，总数相加。 */
 async function fetchQueue(query: D2Query, customer: CustomerListQuery, supportAdminId: SupportAdminIdFilter | undefined,
-  refunded: () => Promise<WithdrawalPage>, signal?: AbortSignal): Promise<QueueRead> {
+  refundedSupportsConflict: () => Promise<boolean>, signal?: AbortSignal): Promise<QueueRead> {
   const filters = { ...filtersOf(query), ...customer, userId: query.userId || customer.userId };
   const statuses = query.status ? [query.status] : query.group === "all" ? [] : groupStatuses(query.group);
   if (statuses.length <= 1) {
@@ -1184,8 +1184,7 @@ async function fetchQueue(query: D2Query, customer: CustomerListQuery, supportAd
     signal?.throwIfAborted();
     // D2: B239 普通状态组没有行时，读取已退款组确认投影；探测读取失败交给列表错误处理。
     // 已退款组成功读到空页时，可读范围内没有可并入的冲突单。
-    const capability = supportsLateConflict(parts) || (!merged.length
-      && supportsLateConflict([await refunded()]));
+    const capability = supportsLateConflict(parts) || (!merged.length && await refundedSupportsConflict());
     if (capability) {
       conflicts = await readPart({ lateConflictNeedsReview: true });
       parts.push(conflicts);
@@ -1485,6 +1484,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const loadedSubmission = useRef<{ query: D2Query; advisor?: SupportAdminIdFilter; customer: CustomerListQuery } | null>(null);
   const countSeq = useRef(0);
   const countKey = useRef<string | null>(null);
+  const refundProjection = useRef(false);
   const listRead = usePageRead(), countRead = usePageRead(), detailRead = usePageRead();
   const gateSeq = useRef(0);
   const j1 = useJ1DutyAlerts(!scoped && withdrawGate === null);
@@ -1578,6 +1578,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     const key = JSON.stringify([session?.adminId, scope, next.group, next.status, !!customer, ...criteria]);
     const count = mode !== "query" || key !== countKey.current;
     countKey.current = key;
+    if (count) refundProjection.current = false;
     const readback = mode === "readback";
     const signal = listRead.start(readback);
     const countSignal = count ? countRead.start(readback) : signal;
@@ -1605,7 +1606,10 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     setWritesEnabled(false);
     // 共享的队列读取由统计这一轮持有，翻页不应中断仍在使用它的统计。
     const share = count && next.group === "todo" && !next.status && !criteria.some(Boolean);
-    const queue = fetchQueue(next, customer, advisor, refunded, share ? countSignal : signal);
+    // 这一轮已证实有冲突投影时，空队列翻页也无需再读一份 REFUNDED 数量。
+    // 空页不能证明后端能力，不记成“不支持”。
+    const refundedSupportsConflict = async () => refundProjection.current || supportsLateConflict([await refunded()]);
+    const queue = fetchQueue(next, customer, advisor, refundedSupportsConflict, share ? countSignal : signal);
     const counting = count ? loadCounts(refunded, countSignal, share ? queue : undefined) : undefined;
     try {
       const [{ page: nextRows }, nextD5] = await Promise.all([
@@ -1673,6 +1677,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       const conflicts = (await shared)?.conflicts ?? (supportsLateConflict(pages)
         ? await fetchD2Withdrawals({ lateConflictNeedsReview: true, pageNum: 1, pageSize: 1 }, signal) : null);
       if (seq !== countSeq.current) return;
+      refundProjection.current = supportsLateConflict([pages[ALL_STATUSES.indexOf("REFUNDED")]]);
       setStatusCounts(Object.fromEntries(ALL_STATUSES.map((status, index) => [status, pages[index].total])));
       setLateConflictCount(conflicts?.total ?? 0);
       setCountsFailed(false);
