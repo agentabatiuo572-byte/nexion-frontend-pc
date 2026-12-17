@@ -25,7 +25,7 @@ import { ServicePendingCount } from "@/app/components/shell/use-service-badges";
 import { adminShellSessionKey } from "@/lib/admin/shell-authorities";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { businessZone } from "@/lib/admin/business-time";
-import { ListTime, Button, BlockState, Cell, ColumnPicker, Drawer, Explain, Fact, Facts, FilterBar, FilterField, Fold, Input, ListBand, Modal, Notice, PageHeader, PageTabs, Panel, Select, Segments, StatusTag, Table, TableLoading, TableMessage, Th, Tr, Td, useTabIds, type ListBandItem, type TableColumn, type TableColumns } from "@/app/components/rd";
+import { AdminIdentityInline, adminIdentityFullText, ListTime, Button, BlockState, Cell, ColumnPicker, Drawer, Explain, Fact, Facts, FilterBar, FilterField, Fold, Input, ListBand, Modal, Notice, PageHeader, PageTabs, Panel, Select, Segments, StatusTag, Table, TableLoading, TableMessage, Th, Tr, Td, useTabIds, type ListBandItem, type TableColumn, type TableColumns } from "@/app/components/rd";
 import { canAccessResolvedPath, resolveVisibleDomains } from "@/lib/nav/console-nav";
 import { HDSelect, type HDOption } from "./hd-ui";
 import { M1PersonalWorkbench, SupportSeatRolesButton, maintenanceCommands } from "./m1-personal-workbench";
@@ -347,7 +347,7 @@ function AgentStatisticsDrawer({ subject, read, month, currency, drill, onClose,
 }) {
   const agent = subject?.agent, unit = nexGridBrandText(currency);
   const agentPeriod: PerfValue = read.status === "ready" ? read.amount : { state: "unavailable", reason: read.status === "error" ? read.detail : agentReadReason[read.status] };
-  return <Drawer open title="客服统计详情" sub={agent ? agent.displayName || `客服 ${agent.accountId}` : undefined} onClose={onClose} footer={<div className="m1-drawer-actions"><Button type="button" onClick={onClose}>返回统计列表</Button></div>}><Facts>
+  return <Drawer open title="客服统计详情" sub={agent ? <AdminIdentityInline identity={agent.displayNameIdentity} fallback={agent.displayName || `客服 ${agent.accountId}`} /> : undefined} onClose={onClose} footer={<div className="m1-drawer-actions"><Button type="button" onClick={onClose}>返回统计列表</Button></div>}><Facts>
     {agent ? <>
       <Fact k="当前组">{subject?.groupName || "待分组"}</Fact>
       <Fact k="账号"><StatusTag tone={agent.account.accountState === "ENABLED" ? "ok" : "done"}>{agent.account.accountState === "ENABLED" ? "已启用" : agent.account.accountState === "DISABLED" ? "已停用" : "未知"}</StatusTag></Fact>
@@ -468,7 +468,9 @@ export function AnalyticsTable({ data, currency, drill, openProfile, invitationP
       const customerCount = row.funds.customerCount !== undefined ? String(row.funds.customerCount) : row.current.firstConfirmed.confirmed !== null && row.current.firstNone.confirmed !== null && row.current.firstUnknown.confirmed !== null ? (BigInt(row.current.firstConfirmed.confirmed) + BigInt(row.current.firstNone.confirmed) + BigInt(row.current.firstUnknown.confirmed)).toString() : null;
       const group = data.scopeSummary.groups.find(g => g.groupId === row.account.groupId);
       const onlyAgent = (view: SupportAnalyticsView, extra: Partial<AnalyticsQueryState> = {}) => drill({ view, agentId: row.accountId, category: "BOUND", ...extra });
-      return <Tr key={row.accountId} selected={agentId === row.accountId}><Td><div className="sa-identity" title={`${row.displayName || "名称未同步"} · ${group?.name || (row.account.groupId === null ? "待分组" : "组名未同步")}`}><SupportAvatar name={row.displayName || "客服"} path={row.avatarRef ?? undefined} version={row.avatar?.version} /><div><Button variant="ghost" size="sm" title={row.displayName || "客服"} onClick={() => onlyAgent("CUSTOMERS")}>{row.displayName || "名称未同步"}</Button><span className="rd-note">{group?.name || (row.account.groupId === null ? "待分组" : "组名未同步")}{role(row) && ` · ${role(row)}`}</span></div></div></Td><Td align="right"><Numeric value={customerCount} label="当前绑定客户" onClick={() => onlyAgent("CUSTOMERS")} /></Td><Td align="right"><CountValue count={row.current.activity.active} coverage={[row.current.activity.status, row.current.activity.window.status]} label={activeHead} onClick={() => onlyAgent("ACTIVITY", { filter: "WINDOW_ACTIVE" })} /></Td><Td align="right">{assets ? <CountValue count={row.current.devices.held} label="当前持有设备" onClick={() => onlyAgent("DEVICES", { basis: "CURRENT_ASSET" })} /> : <PerfAmount value={perf.agents[row.accountId]} label="当前客户累计业绩额" onClick={() => onlyAgent("CUSTOMERS")} />}</Td><Td sticky="end" fit><Button size="sm" onClick={() => selectAgent(row)}>查看统计</Button></Td></Tr>;
+      const groupLabel = group?.name || (row.account.groupId === null ? "待分组" : "组名未同步");
+      const agentFull = adminIdentityFullText(row.displayNameIdentity, row.displayName || "名称未同步");
+      return <Tr key={row.accountId} selected={agentId === row.accountId}><Td><div className="sa-identity" title={`${agentFull} · ${groupLabel}`}><SupportAvatar name={row.displayName || "客服"} path={row.avatarRef ?? undefined} version={row.avatar?.version} />{row.displayNameIdentity ? <Cell full={!row.displayNameIdentity.alias} title={`${agentFull} · ${groupLabel}`} main={<Button variant="ghost" size="sm" title={agentFull} onClick={() => onlyAgent("CUSTOMERS")}><AdminIdentityInline identity={row.displayNameIdentity} fallback={row.displayName || "名称未同步"} clip wrap={false} showTitle={false} /></Button>} sub={`${groupLabel}${role(row) ? ` · ${role(row)}` : ""}`} /> : <div><Button variant="ghost" size="sm" title={row.displayName || "客服"} onClick={() => onlyAgent("CUSTOMERS")}>{row.displayName || "名称未同步"}</Button><span className="rd-note">{groupLabel}{role(row) && ` · ${role(row)}`}</span></div>}</div></Td><Td align="right"><Numeric value={customerCount} label="当前绑定客户" onClick={() => onlyAgent("CUSTOMERS")} /></Td><Td align="right"><CountValue count={row.current.activity.active} coverage={[row.current.activity.status, row.current.activity.window.status]} label={activeHead} onClick={() => onlyAgent("ACTIVITY", { filter: "WINDOW_ACTIVE" })} /></Td><Td align="right">{assets ? <CountValue count={row.current.devices.held} label="当前持有设备" onClick={() => onlyAgent("DEVICES", { basis: "CURRENT_ASSET" })} /> : <PerfAmount value={perf.agents[row.accountId]} label="当前客户累计业绩额" onClick={() => onlyAgent("CUSTOMERS")} />}</Td><Td sticky="end" fit><Button size="sm" onClick={() => selectAgent(row)}>查看统计</Button></Td></Tr>;
     })}</tbody></Table>
     {agentDrawer}
     </>;
@@ -490,7 +492,9 @@ export function AnalyticsTable({ data, currency, drill, openProfile, invitationP
       openInvitees({ relation, subject: { team, targetId: row.customerId, name: name(row), userNo: row.customerNo ?? m1CustomerCode(row.customerId),
         directCount: invView.direct, indirectCount: invView.indirect } }, trigger);
     });
-    return <Tr key={row.customerId} selected={selectedInviteesId === row.customerId}><Td><div className="sa-identity" title={`${name(row)} · ${m1CustomerCode(row.customerId)}`}><SupportAvatar name={name(row)} path={row.avatar ?? undefined} /><div><Button variant="ghost" size="sm" title={`${name(row)}：查看资料与记录`} onClick={() => openProfile(row.customerId)}>{name(row)}</Button><span className="rd-note"><span className="m-user-code">{m1CustomerCode(row.customerId)}</span>{personal ? "" : ` · ${row.owner.agentName || (row.category === "PENDING" ? "无专属客服" : "归属未知")}`}</span></div></div></Td>{showInviter && <Td><InviterCell view={inviterView(row.inviter)} /></Td>}{showInviteCounts && <Td align="right" className="m1-cust-td-invites"><InvitationCountsCell view={invView} subjectName={name(row)} triggerKey={row.customerId} onOpen={openMembers} /></Td>}<Td className="m1-cust-td-first">{row.first.state === "CONFIRMED" ? <><StatusTag tone="ok">有</StatusTag><span className="rd-note">{row.first.kind ? row.first.kind === "DEPOSIT" ? "充值" : "购机" : "来源未知"}</span></> : row.first.state === "NONE" ? <span className="rd-weak">无</span> : <span className="sa-nowrap" title="首充历史尚未同步">历史未同步</span>}</Td><Td align="right"><PerfAmount value={perf.customers[row.customerId]} label="累计业绩额" onClick={() => openProfile(row.customerId)} /></Td><Td><Cell main={<StatusTag tone={statusTone}>{status}</StatusTag>} sub={<><span className="sa-nowrap"><ListTime value={row.activity.lastEffectiveAt} /></span> · {row.activity.state === "ACTIVE" ? "本统计期活跃" : row.activity.state === "INACTIVE" ? "本统计期未活跃" : "活动未知"}</>} /></Td><Td sticky="end">{session && row.category === "BOUND" ? <Button size="sm" loading={checking} onClick={() => session.start(row)}>发起会话</Button> : <Button size="sm" onClick={() => openProfile(row.customerId)}>查看资料</Button>}</Td></Tr>;
+    const rowCode = m1CustomerCode(row.customerId);
+    const ownerFallback = row.owner.agentName || (row.category === "PENDING" ? "无专属客服" : "归属未知");
+    return <Tr key={row.customerId} selected={selectedInviteesId === row.customerId}><Td><div className="sa-identity" title={!personal && row.owner.agentIdentity ? `${name(row)} · ${rowCode} · ${adminIdentityFullText(row.owner.agentIdentity)}` : `${name(row)} · ${rowCode}`}><SupportAvatar name={name(row)} path={row.avatar ?? undefined} />{!personal && row.owner.agentIdentity ? <Cell full={!row.owner.agentIdentity.alias} title={`${name(row)} · ${rowCode} · ${adminIdentityFullText(row.owner.agentIdentity)}`} main={<Button variant="ghost" size="sm" title={`${name(row)}：查看资料与记录`} onClick={() => openProfile(row.customerId)}>{name(row)}</Button>} sub={<span className="m1-cust-owner-line"><span className="m-user-code">{rowCode}</span><span className="m1-cust-owner-sep">{"\u00a0·\u00a0"}</span><AdminIdentityInline identity={row.owner.agentIdentity} fallback={ownerFallback} clip wrap={false} showTitle={false} /></span>} /> : <div><Button variant="ghost" size="sm" title={`${name(row)}：查看资料与记录`} onClick={() => openProfile(row.customerId)}>{name(row)}</Button><span className="rd-note"><span className="m-user-code">{rowCode}</span>{personal ? "" : ` · ${ownerFallback}`}</span></div>}</div></Td>{showInviter && <Td><InviterCell view={inviterView(row.inviter)} /></Td>}{showInviteCounts && <Td align="right" className="m1-cust-td-invites"><InvitationCountsCell view={invView} subjectName={name(row)} triggerKey={row.customerId} onOpen={openMembers} /></Td>}<Td className="m1-cust-td-first">{row.first.state === "CONFIRMED" ? <><StatusTag tone="ok">有</StatusTag><span className="rd-note">{row.first.kind ? row.first.kind === "DEPOSIT" ? "充值" : "购机" : "来源未知"}</span></> : row.first.state === "NONE" ? <span className="rd-weak">无</span> : <span className="sa-nowrap" title="首充历史尚未同步">历史未同步</span>}</Td><Td align="right"><PerfAmount value={perf.customers[row.customerId]} label="累计业绩额" onClick={() => openProfile(row.customerId)} /></Td><Td><Cell main={<StatusTag tone={statusTone}>{status}</StatusTag>} sub={<><span className="sa-nowrap"><ListTime value={row.activity.lastEffectiveAt} /></span> · {row.activity.state === "ACTIVE" ? "本统计期活跃" : row.activity.state === "INACTIVE" ? "本统计期未活跃" : "活动未知"}</>} /></Td><Td sticky="end">{session && row.category === "BOUND" ? <Button size="sm" loading={checking} onClick={() => session.start(row)}>发起会话</Button> : <Button size="sm" onClick={() => openProfile(row.customerId)}>查看资料</Button>}</Td></Tr>;
   })}</tbody></Table>;
 }
 
@@ -1008,16 +1012,37 @@ function CustomerStatisticsTable({
           return (
             <Tr key={row.customerId} inert={loading} selected={selectedInviteesId === row.customerId}>
               <Td sticky="start" className="m1-cust-c-customer">
-                <div className="sa-identity" title={`${rowName} · ${m1CustomerCode(row.customerId)}`}>
-                  <SupportAvatar name={rowName} path={row.avatar ?? undefined} />
-                  <div>
-                    <Button variant="ghost" size="sm" title={`${rowName}：查看资料与记录`} onClick={() => openProfile(row.customerId)}>{rowName}</Button>
-                    <span className="rd-note">
-                      <span className="m-user-code">{m1CustomerCode(row.customerId)}</span>
-                      {personal ? "" : ` · ${row.owner.agentName || (row.category === "PENDING" ? "无专属客服" : "归属未知")}`}
-                    </span>
-                  </div>
-                </div>
+                {(() => {
+                  const rowCode = m1CustomerCode(row.customerId);
+                  const ownerFallback = row.owner.agentName || (row.category === "PENDING" ? "无专属客服" : "归属未知");
+                  return (
+                    <div className="sa-identity" title={!personal && row.owner.agentIdentity ? `${rowName} · ${rowCode} · ${adminIdentityFullText(row.owner.agentIdentity)}` : `${rowName} · ${rowCode}`}>
+                      <SupportAvatar name={rowName} path={row.avatar ?? undefined} />
+                      {!personal && row.owner.agentIdentity ? (
+                        <Cell
+                          full={!row.owner.agentIdentity.alias}
+                          title={`${rowName} · ${rowCode} · ${adminIdentityFullText(row.owner.agentIdentity)}`}
+                          main={<Button variant="ghost" size="sm" title={`${rowName}：查看资料与记录`} onClick={() => openProfile(row.customerId)}>{rowName}</Button>}
+                          sub={
+                            <span className="m1-cust-owner-line">
+                              <span className="m-user-code">{rowCode}</span>
+                              <span className="m1-cust-owner-sep">{"\u00a0·\u00a0"}</span>
+                              <AdminIdentityInline identity={row.owner.agentIdentity} fallback={ownerFallback} clip wrap={false} showTitle={false} />
+                            </span>
+                          }
+                        />
+                      ) : (
+                        <div>
+                          <Button variant="ghost" size="sm" title={`${rowName}：查看资料与记录`} onClick={() => openProfile(row.customerId)}>{rowName}</Button>
+                          <span className="rd-note">
+                            <span className="m-user-code">{rowCode}</span>
+                            {personal ? "" : ` · ${ownerFallback}`}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
               </Td>
               {showInviter && <Td className="m1-cust-c-inviter"><InviterCell view={inviterView(row.inviter)} /></Td>}
               {showInviteCounts && (
@@ -1132,7 +1157,7 @@ function clockText(value: string | null): string {
 function SessionBusyDialog({ customer, hold, onRead, onClose }: { customer: string; hold: SupportSessionHold; onRead?: () => void; onClose: () => void }) {
   const holder = hold.holder!, role = SUPPORT_SESSION_ROLE_LABEL[holder.role];
   return <Modal title="暂时不能发起会话" onClose={onClose} footer={<>{onRead && <Button onClick={onRead}>查看会话记录</Button>}<Button variant="primary" onClick={onClose}>知道了</Button></>}>
-    <Facts><Fact k="客户">{customer}</Fact><Fact k="当前接待人">{holder.name} · {role}</Fact><Fact k="接待人最后发消息">{hold.lastSentAt ? dateText(hold.lastSentAt) : "—"}</Fact><Fact k="预计结束接待">{hold.autoEndAt ? `${dateText(hold.autoEndAt)}（${businessZone().label}）` : "—"}</Fact></Facts>
+    <Facts><Fact k="客户">{customer}</Fact><Fact k="当前接待人"><AdminIdentityInline identity={holder.nameIdentity} fallback={holder.name} /> · {role}</Fact><Fact k="接待人最后发消息">{hold.lastSentAt ? dateText(hold.lastSentAt) : "—"}</Fact><Fact k="预计结束接待">{hold.autoEndAt ? `${dateText(hold.autoEndAt)}（${businessZone().label}）` : "—"}</Fact></Facts>
     <p>接待结束后才能发起会话，现在可以先看会话记录。</p><Fold inset title="接待规则" summary={hold.endMinutes === null ? "期限未读取" : `接待人 ${hold.endMinutes} 分钟不发消息就结束`}><p>客户发消息不延长接待；接待结束不会结束对话、不换专属客服，也不清除待回复。</p></Fold>
   </Modal>;
 }
@@ -2099,7 +2124,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       {inviteReview && reviewMyCard && <Button size="sm" onClick={reviewMyCard}>{inviteSaved ? "查看邀请码" : "核对邀请码原操作"}</Button>}
       {(avatarReview || avatarPreparationUnknown) && (reviewMyCard
         ? <Button size="sm" className="avatar-control-button" onClick={reviewMyCard}>{avatarSaved ? "核对头像保存结果" : "核对头像原操作"}</Button>
-        : <SelfAvatarEditor name={operatorName} ctx={ctx} onChanged={() => setRecoveryRevision(n => n + 1)} />)}
+        : <SelfAvatarEditor name={adminIdentityFullText(authSession?.operatorIdentity, operatorName)} ctx={ctx} onChanged={() => setRecoveryRevision(n => n + 1)} />)}
       {unresolvedBulk && <Button size="sm" onClick={() => setBulkRecovery(true)}>核对群发原操作</Button>}
       {unresolvedPayments.map(row => <Button size="sm" key={row.commandKey} onClick={() => setProfileId(row.userId)}>{unresolvedPayments.length > 1 ? `核对支付安全原操作 · 用户 ${row.userId}` : "核对支付安全原操作"}</Button>)}
     </>}>{hasUnknown && "原内容和理由已保留；超过 24 小时只能查询，不能再重试。"}</Notice>;

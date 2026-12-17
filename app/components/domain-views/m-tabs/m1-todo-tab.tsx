@@ -9,6 +9,7 @@ import { operatorNicknameText } from "@/lib/admin/brand-copy";
 import { isOverviewTodoEntry, readTodoLocation, SUPPORT_TODO_PATH, todoListHref, type TodoListLocation } from "@/lib/admin/support-todo-route";
 import { overviewEntryState, useOverviewEntry } from "@/lib/nav/use-overview-entry";
 import { isSupportHomeM1Entry } from "@/lib/nav/support-home";
+import { adminIdentityFullText } from "@/app/components/rd";
 import { inviterView } from "@/app/components/invitation/wiring";
 import { allAgents } from "./m1-customer-transfer";
 import { m1CustomerCode } from "./m1-customer-code";
@@ -195,7 +196,7 @@ export function M1TodoTab({ adminId, mode, groups, revision, conversationSnapsho
     : mode === "ALL" ? { kind: "all" } : { kind: "managed", groups: Array.isArray(groups) ? groups.length : null };
   const chips = [
     ...(query.groupId ? [{ key: "group", label: "负责组：" + (groupName ?? "组名未同步"), onRemove: () => change({ groupId: "", agentId: "" }) }] : []),
-    ...(query.agentId ? [{ key: "agent", label: "客服：" + (agentName ?? "账号 " + query.agentId), onRemove: () => change({ agentId: "" }) }] : []),
+    ...(query.agentId ? [{ key: "agent", label: "客服：" + adminIdentityFullText(selectedAgent?.nameIdentity, agentName ?? "账号 " + query.agentId), onRemove: () => change({ agentId: "" }) }] : []),
     ...(query.keyword ? [{ key: "keyword", label: "关键词：" + query.keyword, onRemove: () => { setKeyword(""); change({ keyword: "" }); } }] : []),
   ];
   const read: TodoListRead = result?.query === query ? result.read : { state: "loading" };

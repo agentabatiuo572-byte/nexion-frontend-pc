@@ -3,7 +3,7 @@
  * 客服工作台「导出记录」页签：导出列表、详情抽屉、下载失败后重新获取、提交导出结果未知的待确认。读写都走 PerfExportPorts。
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ListTime, BlockState, Button, Cell, Decision, Drawer, Fact, Facts, Fold, Notice, Pager, Panel, StatusTag, Steps, Table, Td, Th, Tr } from "@/app/components/rd";
+import { AdminIdentityInline, ListTime, BlockState, Button, Cell, Decision, Drawer, Fact, Facts, Fold, Notice, Pager, Panel, StatusTag, Steps, Table, Td, Th, Tr } from "@/app/components/rd";
 import { RecoveryPanel, SettledLine, TechInfo, recoveryTitle, type RecoveryItem } from "@/app/components/domain-views/recovery-panel";
 import { RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
 import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
@@ -360,8 +360,8 @@ function TaskDrawer({ task, zone, rows, refreshing, conflict, downloadFailed, on
         <Fact k="提交时间">{formatBusinessTimeCompact(task.requestedAt, "—")}（{zone}）</Fact>
         <Fact k="范围、月份和行数">—</Fact>
       </> : <>
-        {(!task.mine || task.hasRequesterName) && <Fact k="提交人">{task.requester}</Fact>}
-        {(task.decidedBy || task.decidedAt) && <Fact k={task.state === "REJECTED" ? "谁驳回的" : "谁批的"}>{[task.decidedBy, task.decidedAt].filter(Boolean).join(" · ")}</Fact>}
+        {(!task.mine || task.hasRequesterName) && <Fact k="提交人"><AdminIdentityInline identity={task.requesterIdentity} fallback={task.requester} />{task.requesterIdentity && task.requesterRole ? ` · ${task.requesterRole}` : null}</Fact>}
+        {(task.decidedBy || task.decidedAt) && <Fact k={task.state === "REJECTED" ? "谁驳回的" : "谁批的"}>{task.decidedBy ? <AdminIdentityInline identity={task.reviewerIdentity} fallback={task.decidedBy} /> : null}{task.decidedBy && task.decidedAt ? " · " : null}{task.decidedAt}</Fact>}
         {decided && task.state !== "REJECTED" && task.state !== "WITHDRAWN" ? <Fact k="批准理由">{task.decisionReason ?? "—"}</Fact> : null}
         {task.state === "REJECTED" && <Fact k="驳回理由">{task.decisionReason ?? "—"}</Fact>}
         {/* 旧后端撤回时把理由写进同一个 decision_reason；看不到他人理由的精简视图给空，写「—」。 */}
