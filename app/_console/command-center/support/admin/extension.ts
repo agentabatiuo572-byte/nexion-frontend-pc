@@ -1,14 +1,14 @@
 import { createElement, useMemo, type ReactNode } from "react";
 import { businessDay } from "@/lib/admin/business-time";
 import { supportGroupClient } from "@/lib/admin/support-group-client";
-import { missingHomeData } from "@/lib/admin/support-home-client";
+import { supportAnalyticsClient } from "@/lib/admin/support-analytics-client";
 import { fmtNum } from "@/lib/format";
 import { supportHomeLeaderboardHref, supportHomeSessionHref } from "@/lib/nav/support-home";
 import { adminSupportPendingRows, type PendingFailure, type PendingRow } from "../../pending";
 import type { Block } from "../../use-block";
 import type { SupportHomeContext } from "../home-context";
 import type { SupportBlockStatus } from "../types";
-import { useSupportBindings } from "../use-support-bindings";
+import { useHomeFeatureRead, useSupportBindings } from "../use-support-bindings";
 import { useSupportInbox } from "../use-support-inbox";
 import { useHomeAsOf, useSupportHomeScope, useSupportRead, type SupportHomeScope } from "../use-support-read";
 import { AdminSupportCard } from "./admin-support-card";
@@ -87,6 +87,9 @@ export function useAdminHomeExtension(home: SupportHomeContext): AdminHomeExtens
   if (directoryKey) cardReads.push(source(directory));
   if (groupKey) cardReads.push(source(groups));
   if (peopleKey) cardReads.push(source(people));
+  const coverage = useHomeFeatureRead(scope, "B315", key, supportAnalyticsClient.platformCoverage);
+  const coverageAsOf = useHomeAsOf(coverage.data?.asOf);
+  if (key && coverage.status !== "unavailable") cardReads.push(source(coverage));
   const { current, daily, asOf, items, bindings } = useSupportBindings(scope, home.replace);
   if (key && current.status !== "unavailable") cardReads.push(source(current), source(daily));
   const card = key && createElement(AdminSupportCard, {
@@ -103,7 +106,8 @@ export function useAdminHomeExtension(home: SupportHomeContext): AdminHomeExtens
         errorDetail: people.errorDetail, onRetry: people.onRetry, retrying: people.retrying,
       },
     } : null,
-    coverage: { status: missingHomeData("B315") },
+    coverage: { status: coverage.status, asOf: coverageAsOf && `当前 · ${coverageAsOf}`, counts: coverage.data?.counts,
+      errorDetail: coverage.errorDetail, onRetry: coverage.onRetry, retrying: coverage.retrying },
     sources: { status: current.status, asOf: asOf && `当前 · ${asOf}`, items,
       errorDetail: current.errorDetail, onRetry: current.onRetry, retrying: current.retrying },
     bindings, bindingsPublishedAt: bindings.publishedAt,

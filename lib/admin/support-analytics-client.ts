@@ -139,10 +139,21 @@ function financial(value: unknown) {
     return { currency: enumeration(p.currency, CURRENCIES), deposits: money(p.deposits), purchases: money(p.purchases), purchaseRefunds: money(p.purchaseRefunds), net: netMoney(p.net) };
   }), x => x.currency), firstSources: unique(array(r.firstSources, firstSourceMoney), x => x.currency) };
 }
-function scopeSummary(value: unknown) {
-  const r = object(value, "mode total bound pending anomaly status current financial restrictedSummary personnel groups performanceAttribution");
+export function parsePlatformCoverage(scope: Record<string, unknown>) {
+  if (scope.mode !== "ALL") throw new Error("SUPPORT_READ_SCOPE_INVALID");
+  if (scope.status !== "AVAILABLE") malformed("platformCoverage.status");
+  const row = object(scope.platformCoverage, "boundWithGroup boundWithoutGroup groupPool globalUnrouted abnormal");
+  const counts = {
+    boundWithGroup: integer(row.boundWithGroup), boundWithoutGroup: integer(row.boundWithoutGroup),
+    groupPool: integer(row.groupPool), globalUnrouted: integer(row.globalUnrouted), abnormal: integer(row.abnormal),
+  };
+  if (Object.values(counts).reduce((sum, count) => sum + count, 0) !== integer(scope.total)) malformed("platformCoverage.total");
+  return counts;
+}
+function scopeSummary(r: Record<string, unknown>, includePlatformCoverage: boolean) {
+  const platformCoverage = includePlatformCoverage ? parsePlatformCoverage(r) : undefined;
   const restricted = object(r.restrictedSummary, "customers firstCandidates");
-  return { mode: enumeration(r.mode, ["PERSONAL", "MANAGED", "ALL"]), total: nullableInteger(r.total), bound: nullableInteger(r.bound), pending: nullableInteger(r.pending), anomaly: nullableInteger(r.anomaly), status: enumeration(r.status, STATUS), current: current(r.current), financial: financial(r.financial), restrictedSummary: { customers: count(restricted.customers), firstCandidates: count(restricted.firstCandidates) }, personnel: personnel(r.personnel), groups: unique(array(r.groups, value => {
+  return { ...(platformCoverage && { platformCoverage }), mode: enumeration(r.mode, ["PERSONAL", "MANAGED", "ALL"]), total: nullableInteger(r.total), bound: nullableInteger(r.bound), pending: nullableInteger(r.pending), anomaly: nullableInteger(r.anomaly), status: enumeration(r.status, STATUS), current: current(r.current), financial: financial(r.financial), restrictedSummary: { customers: count(restricted.customers), firstCandidates: count(restricted.firstCandidates) }, personnel: personnel(r.personnel), groups: unique(array(r.groups, value => {
     const p = object(value, "groupId name total current period personnel");
     return { groupId: id(p.groupId), name: nullableText(p.name), total: nullableInteger(p.total), current: current(p.current), period: financial(p.period), personnel: personnel(p.personnel) };
   }), x => x.groupId) };
@@ -333,13 +344,14 @@ function groupPeriod(value: unknown, window: PerformanceWindow) {
   const first = performanceMeasured(object(counts.firstPayment, "value observed status reasons"), performanceInteger);
   return { ...totals, first };
 }
-function metadata(r: Record<string, unknown>, versioned = false) {
+function metadata(r: Record<string, unknown>, versioned = false, includePlatformCoverage = false) {
   const generation = versioned ? performanceGeneration(r) : "LEGACY";
   const source = generation === "READY" && r.performanceWindow != null ? performanceText(r.sourceVersion) : undefined;
   const window = source === undefined ? undefined : performanceWindow(r.performanceWindow);
   if (window && (window.sourceVersion !== source || window.basis !== r.basis || window.asOf !== r.asOf)) malformed("performanceWindow");
   const projection = (value: unknown) => window && value != null ? privatePerformance(value, source) : undefined;
-  const scopeRaw = object(r.scopeSummary, "mode total bound pending anomaly status current financial restrictedSummary personnel groups performanceAttribution");
+  const scopeRaw = object(r.scopeSummary, "mode total bound pending anomaly status current financial restrictedSummary personnel groups performanceAttribution"
+    + (includePlatformCoverage ? " platformCoverage" : ""));
   const firstCoverage = generation !== "LEGACY" && r.firstPaymentCoverage !== undefined ? (() => {
     const coverage = object(r.firstPaymentCoverage, "status reasonCodes");
     return { status: enumeration(coverage.status, ["COMPLETE", "PARTIAL", "UNKNOWN", "FAILED"]), reasons: array(coverage.reasonCodes, text) };
@@ -369,16 +381,16 @@ function metadata(r: Record<string, unknown>, versioned = false) {
   return { generation, performance, firstCoverage, basis: enumeration(r.basis, BASES), businessZone: enumeration(r.businessZone, ["Asia/Shanghai"]), asOf: instant(r.asOf), pageNum, pageSize, total, observedTotal, versionState, queryVersion, canContinue, recordsStatus,
     selectedCustomerCount: missingSelection ? null : integer(r.selectedCustomerCount),
     selectedCurrent: missingSelection ? null : current(r.selectedCurrent),
-    scopeSummary: scopeSummary(r.scopeSummary), funds: missingSelection ? null : selectedFunds(r.funds) };
+    scopeSummary: scopeSummary(scopeRaw, includePlatformCoverage), funds: missingSelection ? null : selectedFunds(r.funds) };
 }
-export function parseSupportAnalyticsResponse(value: unknown, expected: { mode?: "PERSONAL"; view: SupportAnalyticsView | SupportAnalyticsDetailView; basis: typeof BASES[number]; pageNum: number; pageSize: number; expectedVersion?: string; groupId?: string; agentId?: string; firstDependent?: boolean; firstFiltered?: boolean }, versioned = false, teamQuery?: SupportTeamQuery): SupportAnalyticsResponse {
+export function parseSupportAnalyticsResponse(value: unknown, expected: { mode?: "PERSONAL"; includePlatformCoverage?: "true"; view: SupportAnalyticsView | SupportAnalyticsDetailView; basis: typeof BASES[number]; pageNum: number; pageSize: number; expectedVersion?: string; groupId?: string; agentId?: string; firstDependent?: boolean; firstFiltered?: boolean }, versioned = false, teamQuery?: SupportTeamQuery): SupportAnalyticsResponse {
   const order = teamQuery?.opportunity;
   const extra = order === "PAYABLE_ONLY" ? " payableVersion payableAsOf" : order ? " opportunity" : "";
   const r = object(value, "view basis businessZone asOf pageNum pageSize total observedTotal versionState queryVersion canContinue recordsStatus selectedCustomerCount selectedCurrent scopeSummary funds records performanceWindow metricVersion generation sourceVersion firstPaymentCoverage detailSummary exportReadiness" + (teamQuery ? " teamStatus teamAsOf teamVersion teamLastUpdateFailed" : "") + extra);
   const team = teamQuery && parseTeamContext(r, teamQuery.expectedTeamVersion, teamQuery.growthCapability);
   const orderMeta = customerOrderMetadata(r, order, teamQuery?.expectedPayableVersion);
   if (order && order !== "PAYABLE_ONLY" && team?.mode !== "PUBLISHED") malformed("team.opportunity");
-  const view = enumeration(r.view, VIEWS), meta = metadata(r, versioned);
+  const view = enumeration(r.view, VIEWS), meta = metadata(r, versioned, expected.includePlatformCoverage === "true");
   if (expected.mode && meta.scopeSummary.mode !== expected.mode) throw new Error("SUPPORT_READ_SCOPE_INVALID");
   if ((order || teamQuery?.bindingSource) && meta.versionState === "READY" && meta.total === null) malformed("total");
   if (team && (view !== "CUSTOMERS" || meta.generation === "LEGACY"
@@ -475,6 +487,14 @@ export function parseSupportAnalyticsMonths(value: unknown): SupportAnalyticsMon
   return months;
 }
 export const supportAnalyticsClient = {
+  // B315 固定全平台范围，不接受客户列表的筛选条件，也不走业绩版本回退。
+  platformCoverage: (signal: AbortSignal) => {
+    const request = { view: "OVERVIEW", basis: "CURRENT_ASSET", includePlatformCoverage: "true" } as const;
+    return supportRequest(`/support-workbench/analytics?${new URLSearchParams(request)}`, value => {
+      const result = parseSupportAnalyticsResponse(value, { ...request, pageNum: 1, pageSize: 20 });
+      return { asOf: result.asOf, counts: result.scopeSummary.platformCoverage };
+    }, { signal });
+  },
   details: (options: Omit<SupportAnalyticsQuery, "view"> & { view: SupportAnalyticsDetailView }): Promise<SupportAnalyticsDetailResponse> => {
     const expected = query(options);
     return supportRequest(`/support-workbench/analytics?${expected.params}`, value => parseDetailResponse(value, expected, options.currency!), { signal: options.signal });
