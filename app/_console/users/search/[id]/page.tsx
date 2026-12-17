@@ -1242,9 +1242,9 @@ export default function UserDetailPage() {
     } catch (err) {
       if (active()) {
         if (handleProfileDenial(err)) return false;
-        if (visit.changing && loadedKey.current === readKey) {
+        if (supportScope && visit.changing && loadedKey.current === readKey) {
           setDetail(current => current && withDetailTeam(current, { mode: "ERROR" }));
-          (supportScope ? setReferralError : setError)(displayAdminReadError(err));
+          setReferralError(displayAdminReadError(err));
         } else {
           loadedKey.current = "";
           setDetail(null);
@@ -1902,10 +1902,7 @@ export default function UserDetailPage() {
     if (heading && scroller) scroller.scrollTop += heading.getBoundingClientRect().top - previousTop;
   }, [detail]);
 
-  const notice = error && detail && readAt !== null
-    ? { tone: "warn" as const, text: `以下是 ${businessStamp(readAt)}（${businessZone().label}）的数据，刷新失败。${error}` }
-    : writeResult?.key === readKey ? writeResult : null;
-  const writeResultNotice = notice && <div ref={writeResultRef}><Notice tone={notice.tone}>{notice.text}</Notice></div>;
+  const writeResultNotice = writeResult?.key === readKey && <div ref={writeResultRef}><Notice tone={writeResult.tone}>{writeResult.text}</Notice></div>;
   if (detailKey !== readKey || loading && !detail) {
     return (
       <RdPage>

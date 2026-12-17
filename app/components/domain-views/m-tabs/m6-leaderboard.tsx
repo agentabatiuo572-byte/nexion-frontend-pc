@@ -487,7 +487,7 @@ export function M6Leaderboard() {
   const reload = () => refreshBoard(false);
   useEffect(() => {
     // 切回后抽屉留着：榜单换了一版，或离开时打断了读取，就按这一版重读这位客服；不在这一页了才关。
-    if (currentResult && detail && (detail.version !== currentResult.data.viewVersion || !detail.data && !detail.error && detailAbort.current?.signal.aborted)) openDetail(detail.agentId);
+    if (currentResult && detail && (detail.version !== currentResult.data.viewVersion || !detail.error && detailAbort.current?.signal.aborted)) openDetail(detail.agentId);
   }, [currentResult]);
   const readFailed = !data && !denied && !!error;
   const rows = data?.rows.map(withPhoto) ?? [];
