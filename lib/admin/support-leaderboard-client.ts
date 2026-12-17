@@ -15,7 +15,7 @@ export const LEADERBOARD_RANGE_MAX_DAYS = 92;
 const RANGE_FIELDS = "leaderboardContract from to effectiveFrom effectiveTo excludedFirstPaymentCustomerCount";
 const PARAMETERS = "board month currency scope groupId keyword pageNum pageSize expectedVersion metricVersion leaderboardContract from to";
 const BASE = "/api/admin/content/support-workbench/leaderboard";
-export type LeaderboardQuery = { board: typeof BOARDS[number]; month?: string; currency?: "USDT" | "UVT"; scope: typeof SCOPES[number]; groupId?: string; keyword?: string; pageNum?: number; pageSize?: number; expectedVersion?: string; metricVersion?: typeof PERFORMANCE_VERSION; leaderboardContract?: typeof LEADERBOARD_RANGE_CONTRACT; from?: string; to?: string };
+export type LeaderboardQuery = { board: typeof BOARDS[number]; month?: string; currency?: "USDT" | "UVT"; scope: typeof SCOPES[number]; groupId?: string; keyword?: string; pageNum?: number; pageSize?: number; expectedVersion?: string; metricVersion?: typeof PERFORMANCE_VERSION; leaderboardContract?: typeof LEADERBOARD_RANGE_CONTRACT; from?: string; to?: string; includeFirstPaymentBreakdown?: true };
 export type LeaderboardScope = { scope: typeof SCOPES[number]; groups: { id: string; name: string }[] };
 function invalid(field: string): never { return supportContractMalformed(`leaderboard.${field}`); }
 function object(value: unknown, fields: string): Record<string, unknown> {
@@ -132,8 +132,21 @@ function leaderboardExtra(value: unknown, board: LeaderboardMetadata["board"], r
   return { newlyBound, withInflow, withWithdrawal, gapToPrevious: noPreviousReason ? null : gap };
 }
 export type LeaderboardExtra = NonNullable<ReturnType<typeof leaderboardExtra>>;
-function row(value: unknown, meta: LeaderboardMetadata): SupportBoardRow & { performance?: PerformanceTotals; extra?: LeaderboardExtra } {
-  const r = object(value, "agentId name agentAccount alias avatarUrl groupName qualification rank isTied rankMetricCoverage firstPayment customers amount movement canViewCustomers performance");
+export function parseFirstPaymentBreakdown(value: unknown, total: string | null) {
+  const r = object(value, "depositCount purchaseCount");
+  if (total === null) {
+    if (r.depositCount !== null || r.purchaseCount !== null) invalid("firstPaymentBreakdown");
+    return { depositCount: null, purchaseCount: null };
+  }
+  const depositCount = integer(r.depositCount), purchaseCount = integer(r.purchaseCount);
+  if (String(depositCount + purchaseCount) !== total) invalid("firstPaymentBreakdown");
+  return { depositCount, purchaseCount };
+}
+function row(value: unknown, meta: LeaderboardMetadata, breakdown = false): SupportBoardRow & {
+  performance?: PerformanceTotals; extra?: LeaderboardExtra; firstPaymentBreakdown?: ReturnType<typeof parseFirstPaymentBreakdown>;
+} {
+  const fields = "agentId name agentAccount alias avatarUrl groupName qualification rank isTied rankMetricCoverage firstPayment customers amount movement canViewCustomers performance";
+  const r = object(value, breakdown ? `${fields} firstPaymentBreakdown` : fields);
   const qualification = enumeration(r.qualification, ["ACTIVE", "DISABLED", "REMOVED", "HANDOVER_REQUIRED", "UNKNOWN"] as const);
   const projection = meta.generation === "READY" ? performanceTotals(r.performance) : undefined;
   if (projection && (meta.currency !== "USDT" || performanceObject(r.performance).month !== meta.referenceMonth)) invalid("performanceMonth");
@@ -169,10 +182,12 @@ function row(value: unknown, meta: LeaderboardMetadata): SupportBoardRow & { per
   const avatarUrl = r.avatarUrl === null ? undefined : text(r.avatarUrl);
   // B259：客服登录账号，后端上线前不带这个字段；带了就必须是非空字符串。
   const account = r.agentAccount === undefined || r.agentAccount === null ? undefined : text(r.agentAccount).trim() || invalid("agentAccount");
-  return { performance: projection, extra: projection ? leaderboardExtra(r.performance, meta.board, rank) : undefined, id: agentId, name, account, nameIdentity: adminIdentityFromParts(name, account ?? "", r.alias), groupName: text(r.groupName), avatarUrl, qualification, rank, isTied: tied, rankStatus: confirmed ? "confirmed" : main.coverage === "unavailable" ? "unavailable" : "provisional", amount, firstPayment, customers, movement, unavailableReason: confirmed ? undefined : "名次未确定", canViewCustomers: bool(r.canViewCustomers) };
+  const firstPaymentBreakdown = breakdown ? parseFirstPaymentBreakdown(r.firstPaymentBreakdown,
+    firstPayment.coverage === "complete" ? firstPayment.value : null) : undefined;
+  return { firstPaymentBreakdown, performance: projection, extra: projection ? leaderboardExtra(r.performance, meta.board, rank) : undefined, id: agentId, name, account, nameIdentity: adminIdentityFromParts(name, account ?? "", r.alias), groupName: text(r.groupName), avatarUrl, qualification, rank, isTied: tied, rankStatus: confirmed ? "confirmed" : main.coverage === "unavailable" ? "unavailable" : "provisional", amount, firstPayment, customers, movement, unavailableReason: confirmed ? undefined : "名次未确定", canViewCustomers: bool(r.canViewCustomers) };
 }
 export function leaderboardQueryString(input: LeaderboardQuery): string {
-  const q = object(input, PARAMETERS), params = new URLSearchParams();
+  const q = object(input, `${PARAMETERS} includeFirstPaymentBreakdown`), params = new URLSearchParams();
   params.set("board", enumeration(q.board, BOARDS)); params.set("scope", enumeration(q.scope, SCOPES));
   if (q.metricVersion !== undefined) params.set("metricVersion", enumeration(q.metricVersion, [PERFORMANCE_VERSION]));
   if (q.leaderboardContract !== undefined) params.set("leaderboardContract", enumeration(q.leaderboardContract, [LEADERBOARD_RANGE_CONTRACT]));
@@ -183,6 +198,10 @@ export function leaderboardQueryString(input: LeaderboardQuery): string {
     if (days < 1 || days > LEADERBOARD_RANGE_MAX_DAYS) invalid("range");
     params.set("from", q.from);
     params.set("to", q.to);
+  }
+  if (q.includeFirstPaymentBreakdown !== undefined) {
+    if (q.includeFirstPaymentBreakdown !== true || q.metricVersion !== PERFORMANCE_VERSION || (q.month === undefined && q.from === undefined)) invalid("firstPaymentBreakdown");
+    params.set("includeFirstPaymentBreakdown", "true");
   }
   if (q.currency !== undefined) params.set("currency", enumeration(q.currency, ["USDT", "UVT"] as const));
   if (q.groupId !== undefined) { if (q.scope === "all") invalid("allGroup"); params.set("groupId", id(q.groupId)); }
@@ -223,12 +242,13 @@ export function parseLeaderboardPage(value: unknown, q: LeaderboardQuery, dataSt
     }
   }
   const total = integer(r.total), ranked = integer(r.ranked), unranked = integer(r.unranked), matched = integer(r.matched), pageNum = integer(r.pageNum, 1), pageSize = integer(r.pageSize, 1, 100);
-  const rows = unique(array(r.rows, value => row(value, meta)), r => r.id), s = object(r.self, "row gap reason pageNum");
-  const self = { row: s.row === null ? null : row(s.row, meta), gap: decimal(s.gap), reason: reason(s.reason), pageNum: s.pageNum === null ? null : integer(s.pageNum, 1) };
+  const parseRow = (value: unknown) => row(value, meta, q.includeFirstPaymentBreakdown);
+  const rows = unique(array(r.rows, parseRow), r => r.id), s = object(r.self, "row gap reason pageNum");
+  const self = { row: s.row === null ? null : parseRow(s.row), gap: decimal(s.gap), reason: reason(s.reason), pageNum: s.pageNum === null ? null : integer(s.pageNum, 1) };
   if (meta.leaderboardContract && r.podium === undefined) invalid("podium");
   const podium = r.podium === undefined ? undefined : (() => {
     const p = object(r.podium, "total rows"), total = integer(p.total);
-    const winners = unique(array(p.rows, value => row(value, meta)), r => r.id);
+    const winners = unique(array(p.rows, parseRow), r => r.id);
     if (total > ranked || winners.length !== Math.min(total, 4) || meta.state !== "COMPLETE" && total !== 0
       || !meta.leaderboardContract && meta.state === "COMPLETE" && total < Math.min(ranked, 3)) invalid("podium");
     winners.forEach((winner, index) => {
@@ -259,7 +279,7 @@ export function parseLeaderboardPage(value: unknown, q: LeaderboardQuery, dataSt
 }
 export type LeaderboardPage = ReturnType<typeof parseLeaderboardPage>;
 export function parseLeaderboardDetail(value: unknown, q: LeaderboardQuery, agentId: string) {
-  const r = responseObject(value, META_FIELDS + " row"), meta = metadata(r, q); matches(meta, q); const detailRow = row(r.row, meta);
+  const r = responseObject(value, META_FIELDS + " row"), meta = metadata(r, q); matches(meta, q); const detailRow = row(r.row, meta, q.includeFirstPaymentBreakdown);
   if (detailRow.id !== id(agentId)) invalid("detailIdentity");
   if (detailRow.avatarUrl) publicLeaderboardAvatar(detailRow.avatarUrl, agentId, bindLeaderboardQuery(meta, q), meta.viewVersion);
   return { ...meta, row: detailRow };
@@ -319,6 +339,7 @@ export const supportLeaderboardClient = {
     try {
       response = await read(next);
     } catch (error) {
+      if (next.includeFirstPaymentBreakdown) throw error;
       if (next.leaderboardContract) {
         const unsupported = (cause: unknown) => cause instanceof SupportClientError && cause.status === 422 && cause.apiCode === 422 && cause.data == null
           && ["SUPPORT_LEADERBOARD_QUERY_INVALID", "SUPPORT_LEADERBOARD_CONTRACT_UNSUPPORTED", "SUPPORT_METRIC_VERSION_UNSUPPORTED"].includes(cause.backendMessage ?? "");
@@ -358,7 +379,7 @@ export const supportLeaderboardClient = {
       throw new LeaderboardUpgrading(accepted.leaderboardContract);
     }
     if (generation === "LEGACY") {
-      if (accepted.leaderboardContract) invalid("queryMismatch");
+      if (accepted.leaderboardContract || accepted.includeFirstPaymentBreakdown) invalid("queryMismatch");
       parseLeaderboardPage(response, legacy);
       return parseLeaderboardPage(await read(legacy), legacy);
     }

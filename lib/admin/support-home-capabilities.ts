@@ -10,7 +10,7 @@ export type CapabilityStatus = "supported" | "unsupported" | "failed";
 export type Capabilities = Readonly<Partial<Record<SupportHomeCapability, CapabilityStatus>>>;
 
 // 只在请求、校验和展示整条链都已接好后加入。后端声明并不授予读权。
-const wired: readonly SupportHomeCapability[] = ["B311", "B312", "B316", "B317"]; // B311 仅机会名单，设备列仍关闭。
+const wired: readonly SupportHomeCapability[] = ["B311", "B312", "B313", "B316", "B317"]; // B311 仅机会名单，设备列仍关闭。
 export function capabilityStatus(feature: SupportHomeCapability, signals?: Capabilities): CapabilityStatus {
   return wired.includes(feature) ? signals?.[feature] ?? "failed" : "unsupported";
 }
@@ -59,6 +59,10 @@ function readCapabilities(scope: Scope, retry = false): Promise<Capabilities> {
   });
   useReads.setState({ [scope]: { epoch, data, pending } });
   return pending;
+}
+
+export async function readFirstPaymentCapability() {
+  return capabilityStatus("B313", await readCapabilities("support"));
 }
 
 export async function readGrowthCapability(scope: Scope, retry = false) {

@@ -1,3 +1,4 @@
+import { parseFirstPaymentBreakdown } from "@/lib/admin/support-leaderboard-client";
 import { previewLeader } from "./growth-fixtures";
 import { previewPayableOrders, previewTeamLists } from "./opportunity-fixtures";
 import {
@@ -1085,10 +1086,13 @@ export function buildPersonalFixture(stateName: PersonalStateName): PersonalPrev
     leaderboardLink: { label: "查看业绩榜", href: "#leaderboard" },
   };
 
-  const makeBreakdown = (depositCount: number, purchaseCount: number) =>
-    isPre
-      ? ({ status: "unavailable", label: "充值 / 购机分项" } as const)
-      : ({ status: "ready", depositCount, purchaseCount } as const);
+  const firstPayments = (firstPaymentCount: number, depositCount: number, purchaseCount: number) => ({
+    firstPaymentCount,
+    firstPaymentBreakdown: isPre ? undefined : {
+      status: "ready" as const,
+      ...parseFirstPaymentBreakdown({ depositCount, purchaseCount }, String(firstPaymentCount)),
+    },
+  });
 
   const performanceByPeriod: PersonalExclusiveFixtureSlots["performanceByPeriod"] = isNewbie
     ? {
@@ -1098,8 +1102,7 @@ export function buildPersonalFixture(stateName: PersonalStateName): PersonalPrev
           depositCustomerCount: 0,
           withdrawUsdt: "0.00",
           withdrawCustomerCount: 0,
-          firstPaymentCount: 0,
-          firstPaymentBreakdown: isPre ? { status: "unavailable", label: "充值 / 购机分项" } : null,
+          ...firstPayments(0, 0, 0),
           newBoundCount: 0,
         },
         week: {
@@ -1108,8 +1111,7 @@ export function buildPersonalFixture(stateName: PersonalStateName): PersonalPrev
           depositCustomerCount: 0,
           withdrawUsdt: "0.00",
           withdrawCustomerCount: 0,
-          firstPaymentCount: 0,
-          firstPaymentBreakdown: isPre ? { status: "unavailable", label: "充值 / 购机分项" } : null,
+          ...firstPayments(0, 0, 0),
           newBoundCount: 0,
         },
         thisMonth: {
@@ -1118,8 +1120,7 @@ export function buildPersonalFixture(stateName: PersonalStateName): PersonalPrev
           depositCustomerCount: 0,
           withdrawUsdt: "0.00",
           withdrawCustomerCount: 0,
-          firstPaymentCount: 0,
-          firstPaymentBreakdown: isPre ? { status: "unavailable", label: "充值 / 购机分项" } : null,
+          ...firstPayments(0, 0, 0),
           newBoundCount: 0,
         },
         lastMonth: {
@@ -1128,8 +1129,7 @@ export function buildPersonalFixture(stateName: PersonalStateName): PersonalPrev
           depositCustomerCount: 0,
           withdrawUsdt: "0.00",
           withdrawCustomerCount: 0,
-          firstPaymentCount: 0,
-          firstPaymentBreakdown: isPre ? { status: "unavailable", label: "充值 / 购机分项" } : null,
+          ...firstPayments(0, 0, 0),
           newBoundCount: 0,
         },
       }
@@ -1140,8 +1140,7 @@ export function buildPersonalFixture(stateName: PersonalStateName): PersonalPrev
           depositCustomerCount: 5,
           withdrawUsdt: "1200.00",
           withdrawCustomerCount: 2,
-          firstPaymentCount: 1,
-          firstPaymentBreakdown: makeBreakdown(1, 0),
+          ...firstPayments(1, 1, 0),
           newBoundCount: 2,
         },
         week: isPerfNeg
@@ -1151,8 +1150,7 @@ export function buildPersonalFixture(stateName: PersonalStateName): PersonalPrev
               depositCustomerCount: 6,
               withdrawUsdt: "6430.40",
               withdrawCustomerCount: 5,
-              firstPaymentCount: 2,
-              firstPaymentBreakdown: makeBreakdown(1, 1),
+              ...firstPayments(2, 1, 1),
               newBoundCount: 6,
             }
           : {
@@ -1161,8 +1159,7 @@ export function buildPersonalFixture(stateName: PersonalStateName): PersonalPrev
               depositCustomerCount: 16,
               withdrawUsdt: "4759.75",
               withdrawCustomerCount: 7,
-              firstPaymentCount: 4,
-              firstPaymentBreakdown: makeBreakdown(2, 2),
+              ...firstPayments(4, 2, 2),
               newBoundCount: 8,
             },
         thisMonth: {
@@ -1171,8 +1168,7 @@ export function buildPersonalFixture(stateName: PersonalStateName): PersonalPrev
           depositCustomerCount: 38,
           withdrawUsdt: "13479.25",
           withdrawCustomerCount: 17,
-          firstPaymentCount: 12,
-          firstPaymentBreakdown: makeBreakdown(7, 5),
+          ...firstPayments(12, 7, 5),
           newBoundCount: 21,
         },
         lastMonth: {
@@ -1181,8 +1177,7 @@ export function buildPersonalFixture(stateName: PersonalStateName): PersonalPrev
           depositCustomerCount: 44,
           withdrawUsdt: "16889.50",
           withdrawCustomerCount: 21,
-          firstPaymentCount: 15,
-          firstPaymentBreakdown: makeBreakdown(9, 6),
+          ...firstPayments(15, 9, 6),
           newBoundCount: 29,
         },
       };
