@@ -605,7 +605,7 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
                 <Fact k="发起人">{makerNode}</Fact>
                 <Fact k="申请理由">{label(row.reason)}</Fact></Facts>;
               return <tr key={label(row.id)}>
-                <Td><Cell mono full={Boolean(!stale && row.makerIdentity && !row.makerIdentity.alias)} main={`#${label(row.id)}`} sub={proposalNote} title={proposalTitle} /></Td>
+                <Td><Cell mono full={Boolean(!stale && row.makerIdentity)} main={`#${label(row.id)}`} sub={proposalNote} title={proposalTitle} /></Td>
                 <Td><Cell main={MODE[String(row.mode)]} sub={`固定费 ${amount(row.feeUsdt)} USDT`} /></Td>
                 {/* 「状态」列不认识的状态写「未知」（TX-40）；共用默认值「状态未知」留给提示句。 */}
                 <Td><Cell main={<StatusTag tone={stateTone(row)}>{Object.hasOwn(STATE, stateOf(row)) ? feeApprovalStateLabel(stateOf(row)) : "未知"}</StatusTag>} sub={pending} /></Td>

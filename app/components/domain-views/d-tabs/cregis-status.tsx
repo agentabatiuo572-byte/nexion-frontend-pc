@@ -1873,7 +1873,7 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
                   ? <span className="d1-sub-maker"><span>发起人{"\u00a0"}</span><D1MakerInline identity={row.makerIdentity} name={row.makerName} fallback={text(row.makerId)} own={own} clip wrap={false} showTitle={false} /></span>
                   : makerLine;
                 return <tr key={String(row.id)}>
-                  <Td><Cell mono full={Boolean(row.makerIdentity && !row.makerIdentity.alias)} main={`#${text(row.id)}`} sub={makerSub} title={makerLine} /></Td>
+                  <Td><Cell mono full={Boolean(row.makerIdentity)} main={`#${text(row.id)}`} sub={makerSub} title={makerLine} /></Td>
                   <Td><Cell main={target} sub={closed ? `${TRC20_CLOSED}，不能复核通过` : stale ? "配置版本已变，请拒绝后重新申请" : undefined} /></Td>
                   <Td><Cell main={text(row.reason)} title={text(row.reason)} /></Td>
                   {canManage && <Td sticky="end" align="right">{own ? <span className="rd-note">等另一位管理员复核</span> : toD8(row.network ? "cregis-" + network : "cregis-payout")}</Td>}
