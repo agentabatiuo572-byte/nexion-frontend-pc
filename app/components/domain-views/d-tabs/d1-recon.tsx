@@ -425,7 +425,8 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
     const current = ++overviewSeq.current;
     setOverviewLoading(true); setOverviewError(""); setVietQrError("");
     syncPending();
-    const [nextOverview, nextVietQr] = await Promise.allSettled([fetchD1TopupOverview(overviewRead.start(readback)), loadD1VietQrOverview("inflight")]);
+    const signal = overviewRead.start(readback);
+    const [nextOverview, nextVietQr] = await Promise.allSettled([fetchD1TopupOverview(signal), loadD1VietQrOverview("inflight", 1, 20, undefined, signal)]);
     if (current !== overviewSeq.current) return;
     if (nextOverview.status === "fulfilled") setOverview(nextOverview.value);
     else { setOverview(null); setOverviewError(displayAdminReadError(nextOverview.reason)); }

@@ -3016,9 +3016,10 @@ export async function loadD1VietQrOverview(
   pageNum = 1,
   pageSize = 20,
   bankManualAuthEpoch?: number,
+  signal?: AbortSignal,
 ) {
   return normalizeD1VietQrOverview(await apiRequest<Record<string, unknown>>(
-    "finance", `/vietqr/overview${buildQuery({ view, pageNum, pageSize })}`, { bankManualAuthEpoch },
+    "finance", `/vietqr/overview${buildQuery({ view, pageNum, pageSize })}`, { bankManualAuthEpoch, signal },
   ));
 }
 

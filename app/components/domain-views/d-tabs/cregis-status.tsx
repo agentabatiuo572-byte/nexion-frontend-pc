@@ -891,6 +891,7 @@ export function CregisStatus({ active, ctx, advisors, onCount, onActivity, onAle
   const recordsOpened = useD1Opened(linkedSub === "records" || (active && sub === "records"));
   const dustOpened = useD1Opened(linkedSub === "dust" || (active && sub === "dust"));
   const settingsOpened = useD1Opened(linkedSub === "settings" || (active && sub === "settings"));
+  const fundsOpened = useD1Opened(linkedSub === "funds" || (active && sub === "funds"));
   const [extraAlerts, setExtraAlerts] = useState<ExceptionRow[]>([]);
   const [extraReviewCases, setExtraReviewCases] = useState<ExceptionRow[]>([]);
   const [reviewCasesExhausted, setReviewCasesExhausted] = useState(false);
@@ -921,6 +922,10 @@ export function CregisStatus({ active, ctx, advisors, onCount, onActivity, onAle
   const [autoReplayPolicy, setAutoReplayPolicy] = useState<Record<string, unknown> | null>(null);
   const needsAutoReplayPolicy = pending.some(record => needsCregisReplayTarget(record).autoForward);
   const [rejectedReviews, setRejectedReviews] = useState<ReturnType<typeof listD1RejectedReviewCommands>>([]);
+  // 原命令恢复、被拒重核和待复核入金可能直接打开处置抽屉，需先读退款占用等处置依据。
+  const exceptionsOpened = useD1Opened(linkedSub === "exceptions" || (active && sub === "exceptions")
+    || pending.length > 0 || rejectedReviews.length > 0 || !!data?.reviewCases?.length
+    || !!data?.heldDeposits.some(row => row.status === "REVIEW_HOLD" || row.status === "DUST_HOLD"));
   const syncPending = useCallback(() => {
     setPending(listD1PendingCommands().filter(command => command.path.startsWith("/cregis/")));
     setRejectedReviews(listD1RejectedReviewCommands());
@@ -1827,7 +1832,7 @@ export function CregisStatus({ active, ctx, advisors, onCount, onActivity, onAle
           </div>}
         </div>
       </Fold>}
-      {data && <CregisExceptionOperations key={childKey} canManage={canManage} openActionConfirm={openActionConfirm}
+      {exceptionsOpened && data && <CregisExceptionOperations key={childKey} canManage={canManage} openActionConfirm={openActionConfirm}
         recoveredChallenge={recoveredChallenge}
         onPendingChanged={syncPending}
         sources={availableClaimSources}
@@ -1916,7 +1921,7 @@ export function CregisStatus({ active, ctx, advisors, onCount, onActivity, onAle
       </Panel>
     </div>
     <div {...subIds.panel("funds")} hidden={sub !== "funds"} className="rd-tab-pane">
-      {data ? <>
+      {data ? fundsOpened && <>
         <CregisAutoForward key={`auto-${childKey}`} canManage={canManage} openActionConfirm={openActionConfirm} onChanged={syncPending} />
         <CregisFundsPreparation reloadKey={childKey} canManage={canManage} openActionConfirm={openActionConfirm} onChanged={syncPending} />
       </> : <BlockState state={loading ? "loading" : "error"} title={loading ? "正在加载…" : "收款状态读取失败，自动流程与人工准备先不显示"} onRetry={loading ? undefined : () => void refresh()} />}
