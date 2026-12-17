@@ -3,7 +3,7 @@ import { compareDecimal } from "./f1-rank-benefit";
 import { parseSupportId, supportObject, supportQuery, supportRequest } from "./m-support-client";
 import { teamReadFailure, type TeamMembersPage, type TeamMembersQuery } from "./team-members-client";
 import {
-  invalidTeamResponse as invalid, parseTeamGrowth, parseTeamNewMembers, parseTeamPublication, teamGrowthParams,
+  invalidTeamResponse as invalid, parseTeamGrowth, parseTeamNewMembers, parseTeamPublication,
   recentProjection, TEAM_WINDOWS, type TeamGrowth, type TeamNewMembers, type TeamPublication, type TeamStats, type TeamWindow,
 } from "./team-statistics";
 import { usersRequest } from "./user360-client";
@@ -116,7 +116,7 @@ function chain(value: unknown, root: string, target: AnalysisTarget): AnalysisCh
   }) };
 }
 
-export function parseAnalysis(value: unknown, target: AnalysisTarget, expectedTeamVersion?: string): TeamAnalysis {
+export function parseAnalysis(value: unknown, target: AnalysisTarget, expectedTeamVersion?: string, showGrowth = true): TeamAnalysis {
   const row = supportObject(value, "analysis");
   const { rootStatus, reason, layers } = row;
   const team = parseTeamPublication(row, expectedTeamVersion, true);
@@ -149,7 +149,7 @@ export function parseAnalysis(value: unknown, target: AnalysisTarget, expectedTe
   const total = checkedSum(group(supportObject(summary.total, "analysis.group")), levels);
   const firstSeven = checkedSum(breakdown(supportObject(summary.firstSeven, "analysis.group")), first);
   const beyondSeven = checkedSum(breakdown(supportObject(summary.beyondSeven, "analysis.group")), rest);
-  const growth = recentProjection(() => {
+  const growth = !showGrowth ? null : recentProjection(() => {
     if (!firstSeven.newMembers || !beyondSeven.newMembers || levels.some(layer => !layer.newMembers)) invalid();
     const growth = parseTeamGrowth(summary.growth, total, levels[0] ?? { count: 0, paidCount: 0, amountUsdt: "0" });
     for (const window of TEAM_WINDOWS) {
@@ -166,16 +166,18 @@ export function parseAnalysis(value: unknown, target: AnalysisTarget, expectedTe
   return { root, team, rootStatus, chain: lineage, layers: levels, summary: { maxDepth, total, firstSeven, beyondSeven, growth } };
 }
 
-export async function fetchTeamAnalysis(target: AnalysisTarget, expectedTeamVersion?: string, signal?: AbortSignal) {
+export async function fetchTeamAnalysis(target: AnalysisTarget, capability: "supported" | "failed", expectedTeamVersion?: string, signal?: AbortSignal) {
   const { targetId, scope } = target;
   if (expectedTeamVersion !== undefined && !expectedTeamVersion.trim()) invalid();
-  const search = supportQuery({ expectedTeamVersion, ...teamGrowthParams("supported") });
+  // 两个分析端点都要求显式选用此路由，否则连累计、分层和上级链也只返回 404。
+  // 信号失败时仍按原团队读权取分析，但剔除汇总和各层近期数，不据此推断能力。
+  const search = supportQuery({ expectedTeamVersion, includeTeamGrowth: "true" });
   const timeout = AbortSignal.timeout(30_000);
   const init = { signal: signal ? AbortSignal.any([signal, timeout]) : timeout };
   const data = scope === "support"
     ? await supportRequest(`/support-workbench/customers/${parseSupportId(targetId, "customerId")}/team-analysis${search}`, value => value, init)
     : await usersRequest<unknown>(`/profiles/${userCode(targetId)}/team-analysis${search}`, init);
-  return parseAnalysis(data, target, expectedTeamVersion);
+  return parseAnalysis(data, target, expectedTeamVersion, capability === "supported");
 }
 
 /** 只对照同一根、同版和同范围。PARTIAL 的 total 是已读数，不能拿来改汇总。 */

@@ -125,7 +125,7 @@ export function supportHomeTeamHref(state: SupportHomeState, reach: Reach, custo
 
 export type SupportHomeM1Entry =
   | { view: "customers"; filter?: SupportCustomerFilter; customerId?: string; assignmentSource?: "ADVISOR_CODE" | "INHERITED" | "ASSIGNED" | "MIGRATED";
-      opportunity?: SupportOpportunity; expectedTeamVersion?: string; expectedVersion?: string; preset?: "service" | "funds" | "team" | "devices" }
+      opportunity?: SupportOpportunity; expectedTeamVersion?: string; preset?: "service" | "funds" | "team" | "devices" }
   | { view: "todo"; filter?: TodoFilter; agentId?: string }
   | { view: "pool" | "team" | "my-data" };
 
@@ -161,10 +161,8 @@ export function supportHomeM1Href(state: SupportHomeState, reach: Reach, entry: 
     if (entry.opportunity) {
       if (!team && entry.opportunity !== "pendingPayment") return null;
       params.set("opportunity", entry.opportunity);
-      if (entry.opportunity === "growth7d") {
-        if (entry.expectedTeamVersion) params.set("expectedTeamVersion", entry.expectedTeamVersion);
-        if (!personal && entry.expectedVersion) params.set("expectedVersion", entry.expectedVersion);
-      }
+      // 查询版本包含每页条数，首页摘录和完整表只能共用团队发布版本。
+      if (entry.opportunity === "growth7d" && entry.expectedTeamVersion) params.set("expectedTeamVersion", entry.expectedTeamVersion);
     }
     const preset = entry.opportunity ? "team" : entry.preset;
     if (preset === "devices" || (preset === "team" && team)) params.set("preset", preset);

@@ -73,9 +73,10 @@ import { teamFreshness } from "@/lib/admin/team-display";
 import { readTeamWindow } from "@/lib/admin/team-filter-url";
 import { teamTriggerElement } from "../c-tabs/c1-team-return";
 import { teamReadFailure } from "@/lib/admin/team-members-client";
-import { readGrowthCapability, type CapabilityStatus } from "@/lib/admin/support-home-capabilities";
+import { useCapabilities } from "@/lib/admin/support-home-capabilities";
+import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { DEFAULT_TEAM_WINDOW, TEAM_GROWTH_SORTS, teamInvitationCounts, type TeamContext, type TeamRelation, type TeamSort, type TeamWindow } from "@/lib/admin/team-statistics";
-import { readTeamOrder, teamForbidden, useM1Team, useMissingCustomerNotice, type M1Invitees, type TeamFailure } from "./m1-team";
+import { effectiveTeamOrder, readTeamOrder, teamForbidden, useM1Team, useMissingCustomerNotice, type M1Invitees, type TeamFailure } from "./m1-team";
 import { claimDrawerSource, forgetDrawerSource } from "@/lib/nav/team-drawer-trip";
 
 
@@ -1299,7 +1300,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
   const [scopeRetry, setScopeRetry] = useState(0), [queryState, setQueryState] = useState(initialAnalyticsQuery("PERSONAL"));
   const [data, setData] = useState<SupportAnalyticsResponse | null>(null), [error, setError] = useState("");
   const [loading, setLoading] = useState(false), [retry, setRetry] = useState(0), [cancelled, setCancelled] = useState(false);
-  const loadedCustomers = useRef<AnalyticsQueryState | null>(null);
+  const loadedCustomers = useRef<{ query: AnalyticsQueryState; sort?: TeamSort } | null>(null);
   const [pendingPager, setPendingPager] = useState<ReturnType<typeof paginationFor>>(null);
   const pager = data ? paginationFor(data) : pendingPager?.view === queryState.view ? pendingPager : null;
   const restoreExports = useRef(searchParams.get("view") === "exports");
@@ -1308,12 +1309,18 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
   const lastDataView = useRef<SupportAnalyticsView>("OVERVIEW");
   const [profileId, setProfileId] = useState<string | null>(null);
   const [invitationProjection, setInvitationProjection] = useState<boolean>();
-  const [capability, setCapability] = useState<CapabilityStatus>();
   const authorized = canReadSupportTeam(authSession);
-  const retryCapability = () => refreshScope(false, true);
-  const personalTeam = useM1Team("personal", authSession?.adminId, authorized, ctx.toast, capability, retryCapability);
-  const teamList = useM1Team("analytics", authSession?.adminId, authorized, ctx.toast, capability, retryCapability);
+  const capabilities = useCapabilities("support", authorized && !noStatisticsMode, scopeRetry);
+  const personalTeam = useM1Team("personal", authSession?.adminId, authorized, ctx.toast, capabilities);
+  const teamList = useM1Team("analytics", authSession?.adminId, authorized, ctx.toast, capabilities);
   const { growthEnabled, growthCapability } = teamList;
+  const customerQuery = effectiveTeamOrder(queryState, growthEnabled);
+  const deferredSort = customerQuery.teamSort !== queryState.teamSort;
+  const waitingForOpportunity = !!queryState.opportunity && teamList.opportunityPending;
+  const opportunityError = queryState.opportunity && teamList.opportunityError;
+  const customerGrowth = queryState.view === "CUSTOMERS" && growthEnabled;
+  const dropGrowth = !teamList.allowed || growthCapability === "unsupported";
+  const clearGrowth = queryState.view === "CUSTOMERS" && dropGrowth && (!!queryState.teamWindow || deferredSort);
   const growthNote = growthCapability === "unsupported" ? TEAM_GROWTH_UNSUPPORTED_TABLE_NOTE
     : growthCapability === "failed" || data?.view === "CUSTOMERS" && data.records.some(row => row.teamStats?.growth === null) ? GROWTH_FAILED_REASON : undefined;
   const { inviteesView, setInviteesView } = teamList;
@@ -1398,12 +1405,12 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     { key: "indirectTeam", label: "间接邀请付费人数和订单额", extra: true, group: "团队" },
     { key: "firstSevenTeam", label: "第 1–7 层人数和订单额", extra: true, group: "团队" },
     { key: "selfPayment", label: "本人付费订单额", extra: true, group: "团队" },
-    ...teamGrowthColumns(queryState.teamWindow, growthCapability),
+    ...teamGrowthColumns(queryState.teamWindow, growthCapability, customerTeam),
     { key: "perf", label: "累计业绩额", locked: "核心业绩列不能关" },
     { key: "first", label: "首充", locked: "首充状态不能关" },
     { key: "status", label: "服务状态 / 最近活动", locked: "服务状态列不能关" },
     { key: "actions", label: "操作", locked: "操作列不能关" },
-  ], [isPersonal, custShowInviter, custShowInviteCounts, isCustomerTeamLegacy, queryState.teamWindow, growthCapability]);
+  ], [isPersonal, custShowInviter, custShowInviteCounts, isCustomerTeamLegacy, queryState.teamWindow, growthCapability, customerTeam]);
   const { columns: customerColumns, controls: customerPresets } = useM1CustomerColumns(
     "m1-analytics-customers-v2", customerColumnDefs, isCustomerTeamShell && custShowInviteCounts, teamControlsDisabled,
     fromOverview && searchParams.get("view") === "customers" ? searchParams.get("preset") : null);
@@ -1507,7 +1514,6 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     setPendingPager(null);
     const controller = new AbortController(); scopeControllerRef.current = controller; entryStatistics.current = null; if (!targetedRefresh.current) setScope(null); targetedRefresh.current = false; setScopeError(""); setScopeDenied(false); setData(null); setProfileId(null);
     const params = new URLSearchParams(window.location.search);
-    const growthRead = authorized ? readGrowthCapability("support", controller.signal) : undefined;
     const entryMonth = params.get("month") ?? analyticsBusinessMonth();
     const early = opening && !scopeRetry && !window.location.search && !managementReturnQuery.current && readModes?.includes("ALL")
       && opening.adminId === adminId && opening.epoch === useAdminAuth.getState().authEpoch ? opening : undefined;
@@ -1543,10 +1549,9 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
         query = analyticsWireQuery(initialAnalyticsQuery("ALL"), []);
         next = await analytics.query({ ...query, signal: controller.signal });
       }
-      return { next, agentId, query, growth: await growthRead };
-    })().then(({ next, agentId, query, growth }) => {
+      return { next, agentId, query };
+    })().then(({ next, agentId, query }) => {
       if (controller.signal.aborted) return;
-      setCapability(growth);
       entryStatistics.current = { query: JSON.stringify(query), data: next, period };
       const remembered = managementReturnQuery.current;
       managementReturnQuery.current = null;
@@ -1563,13 +1568,12 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       const freshEntry = !remembered && isSupportHomeM1Entry(params);
       const analyticsEntry = ["my-data", "customers", "data"].includes(params.get("view") ?? "");
       if (freshEntry) {
-        if (params.get("opportunity") === "growth7d" && growth === "supported") {
+        if (params.get("opportunity") === "growth7d") {
           const list = params.get("view") === "customers" ? teamList : personalTeam;
-          const version = params.get("expectedTeamVersion")?.trim(), queryVersion = params.get("expectedVersion");
+          const version = params.get("expectedTeamVersion")?.trim();
           if (list.allowed && version) {
             list.version.current = version;
             list.known.current = true;
-            if (queryVersion && /^saq-v1:[0-9a-f]{64}$/.test(queryVersion)) list.returnedQuery.current = queryVersion;
           }
         }
         setKeyword("");
@@ -1625,7 +1629,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
         if (option) restored.sortKey = option.value;
         restored.direction = (option || !sortKey && restored.view !== "CUSTOMERS") && (direction === "ASC" || direction === "DESC") ? direction : undefined;
       }
-      const recent = restored.view === "CUSTOMERS" && teamList.allowed && growth === "supported";
+      const recent = restored.view === "CUSTOMERS" && !dropGrowth;
       const order = readTeamOrder(remembered ? new URLSearchParams({
         teamSort: remembered.teamSort ?? "", teamDirection: remembered.teamDirection ?? "ASC", teamWindow: remembered.teamWindow ?? "",
         opportunity: remembered.opportunity === "FASTEST_GROWTH" ? "growth7d" : "",
@@ -1695,10 +1699,8 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       }
       if (!personal && restored.basis !== "PERIOD_EVENT") entryCalendar.current = null;
       setScope(next); setQueryState(restored);
-    }).catch(async cause => {
-      const growth = await growthRead;
+    }).catch(cause => {
       if (controller.signal.aborted || isSupportSessionExpired(cause)) return;
-      setCapability(growth);
       period?.controller.abort();
       setScope(null);
       // 兼任的本人名单独立读取，不依赖负责组的客户统计可用。
@@ -1762,10 +1764,16 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       return;
     }
     if (queryState.basis === "PERIOD_EVENT" && !statisticsCalendar?.some(month => month.month === queryState.month)) return;
+    if (clearGrowth) {
+      if (deferredSort) teamList.returnedQuery.current = undefined;
+      setQueryState(deferredSort ? changeAnalyticsQuery(customerQuery, {}) : customerQuery);
+      return;
+    }
     const current = ++generation.current, controller = new AbortController(); controllerRef.current = controller;
     // 提示中的刷新只递增 retry。条件或页码改变后不能沿用之前的行。
-    if (loadedCustomers.current !== queryState) setData(null);
+    if (loadedCustomers.current?.query !== queryState || loadedCustomers.current?.sort !== customerQuery.teamSort) setData(null);
     setProfileId(null); setError(""); setLoading(true); setCancelled(false);
+    if (waitingForOpportunity) return () => controller.abort();
     let bootstrapPage = false;
     (async () => {
       const query = analyticsWireQuery(queryState, statisticsCalendar ?? []);
@@ -1784,11 +1792,22 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       }
       // 范围探测永远走原接口，不能充当带团队统计的客户表结果。
       if (query.view === "CUSTOMERS") {
-        if (queryState.opportunity && teamList.opportunityError) throw new AnalyticsEntryError(teamList.opportunityError);
+        if (opportunityError) throw new AnalyticsEntryError(opportunityError);
         const read = (pageNum: number, expectedVersion?: string, expectedTeamVersion?: string) =>
           analytics.teamCustomers({ ...query, pageNum, expectedVersion, signal: controller.signal },
-            teamList.allowed ? { teamSort: queryState.teamSort, teamDirection: queryState.teamDirection, teamWindow: queryState.teamWindow, growthCapability,
+            teamList.allowed ? { teamSort: customerQuery.teamSort, teamDirection: customerQuery.teamDirection, teamWindow: customerQuery.teamWindow, growthCapability,
               opportunity: queryState.opportunity, expectedTeamVersion } : {}, scope?.generation);
+        // 近期排序也参与查询签名。临时的默认顺序不能借用原签名，续页用它自己的第一页取版。
+        if (deferredSort) {
+          const first = await read(1, undefined, teamList.version.current);
+          controller.signal.throwIfAborted();
+          if (queryState.pageNum === 1) return first;
+          if (!first.queryVersion || !first.canContinue || first.team?.mode !== "PUBLISHED") {
+            bootstrapPage = true;
+            return first;
+          }
+          return read(queryState.pageNum, first.queryVersion, first.team.teamVersion);
+        }
         const version = query.expectedVersion ?? teamList.returnedQuery.current;
         if (queryState.pageNum === 1 || version && teamList.known.current) {
           return read(queryState.pageNum, version, teamList.version.current);
@@ -1807,10 +1826,13 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
           setLastCustomerTeam(next.team);
           setFreshNow(Date.now());
         }
-        if (next.team.mode !== "PUBLISHED" && queryState.teamSort) {
-          teamList.reset();
+        const lostTeam = next.team.mode === "NO_ACCESS" && teamList.allowed;
+        if (lostTeam && teamList.version.current) announcePermissionDenied({ silent: true });
+        if (lostTeam || next.team.mode !== "PUBLISHED" && queryState.teamSort) {
+          teamList.reset(lostTeam);
           setData(null); setPendingPager(null);
-          setQueryState(previous => changeAnalyticsQuery(previous, { teamSort: undefined, teamDirection: undefined }));
+          setQueryState(previous => changeAnalyticsQuery(previous, { teamSort: undefined, teamDirection: undefined,
+            teamWindow: lostTeam ? undefined : previous.teamWindow }));
           return;
         }
         teamList.accept(next.team, id => {
@@ -1836,11 +1858,11 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       if (next.total !== null && next.queryVersion) {
         const last = Math.max(1, Math.ceil(next.total / next.pageSize));
         if (queryState.pageNum > last) {
-          setQueryState({ ...queryState, pageNum: last, expectedVersion: last > 1 ? next.queryVersion : undefined });
+          setQueryState({ ...queryState, pageNum: last, expectedVersion: last > 1 && !deferredSort ? next.queryVersion : undefined });
           return;
         }
       }
-      loadedCustomers.current = next.view === "CUSTOMERS" ? queryState : null;
+      loadedCustomers.current = next.view === "CUSTOMERS" ? { query: queryState, sort: customerQuery.teamSort } : null;
       setPendingPager(null);
       setData(next);
     }).catch(cause => {
@@ -1850,7 +1872,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       if (queryState.view === "CUSTOMERS" && cause instanceof SupportClientError) {
         const failure = teamReadFailure(cause);
         if (failure.kind === "changed" && !teamList.changing.current) return onTeamFailure(failure);
-        if (failure.code === "TEAM_SORT_INVALID" && queryState.teamSort) return change({ teamSort: undefined, teamDirection: undefined });
+        if (failure.code === "TEAM_SORT_INVALID" && customerQuery.teamSort) return change({ teamSort: undefined, teamDirection: undefined });
         if (analyticsResponseStatus(cause) === 409 && (failure.code === "SUPPORT_ANALYTICS_QUERY_CHANGED" || failure.code === "SUPPORT_ANALYTICS_VERSION_UNVERIFIABLE")
           && (queryState.expectedVersion || teamList.returnedQuery.current || teamList.version.current || queryState.pageNum > 1)) {
           teamList.restart(false);
@@ -1862,17 +1884,19 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
         if (failure.kind === "out-of-scope") {
           teamList.reset();
           setLastCustomerTeam(null);
-          return;
         }
       } else if (cause instanceof SupportClientError && (cause.status === 409 || cause.apiCode === 409)) {
         setEventsOpen(false); setFundMetric(null); setProfileId(null);
         if (queryState.expectedVersion) setQueryState(previous => changeAnalyticsQuery(previous, {}));
       }
       // 已经进来以后查看权限被收回：和首次读取一样显示无权限，不说成加载失败（ST-38）。
-      if (cause instanceof SupportClientError && analyticsResponseStatus(cause) === 403) { setScope(null); setScopeDenied(true); }
+      if (cause instanceof SupportClientError && analyticsResponseStatus(cause) === 403) {
+        setError(""); setScope(null); setScopeDenied(true);
+        announcePermissionDenied({ silent: true });
+      }
     }).finally(() => { if (!controller.signal.aborted && current === generation.current) setLoading(false); });
     return () => { controller.abort(); generation.current++; };
-  }, [showStatistics, waitingForGroup, queryState, retry, scope?.scopeSummary.mode, scope?.generation, statisticsCalendar, growthCapability, teamList.opportunityError]);
+  }, [showStatistics, waitingForGroup, queryState, retry, scope?.scopeSummary.mode, scope?.generation, statisticsCalendar, customerGrowth, clearGrowth, waitingForOpportunity, opportunityError]);
   useEffect(() => {
     const origin = personalPeriod?.performance;
     const period = origin?.period?.totals;
@@ -1922,7 +1946,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     }
     const basis = scope?.generation !== "LEGACY" && changes.basis === undefined
       ? changes.view === "OVERVIEW" ? "PERIOD_EVENT" : changes.view === "AGENTS" ? "CURRENT_CUSTOMER_HISTORY" : undefined : undefined;
-    if (changes.view === "CUSTOMERS" && growthEnabled) changes = { teamWindow: DEFAULT_TEAM_WINDOW, ...changes };
+    if (changes.view === "CUSTOMERS" && !dropGrowth) changes = { teamWindow: DEFAULT_TEAM_WINDOW, ...changes };
     setQueryState(previous => changeAnalyticsQuery(previous, basis ? { ...changes, basis } : changes));
   };
   const selectGroup = (value: string) => {
@@ -2019,8 +2043,8 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     forgetDrawerSource();
     controllerRef.current?.abort(); generation.current++; setData(null); setProfileId(null);
     setPendingPager(paginationFor(data));
-    // Paging keeps the signed query; all other edits use the reset reducer.
-    setQueryState(next);
+    // 默认顺序的签名不写进保留了近期排序的网址。
+    setQueryState(deferredSort ? { ...next, expectedVersion: undefined } : next);
   }
   const currentTab: M1Tab = section === "exports" ? "exports" : isPersonal
     ? section === "stats" ? "my-data" : "my-customers"
@@ -2364,7 +2388,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
           />
         )}
         <CustomerSortControls
-          query={queryState}
+          query={customerQuery}
           currency={currency}
           personal={isPersonal}
           perfSortShown={perfSortShown}
@@ -2506,7 +2530,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
           error={error}
           cancelled={cancelled}
           personal={isPersonal}
-          query={queryState}
+          query={customerQuery}
           perf={perf}
           team={customerTeam}
           teamFresh={customerTeamFresh}

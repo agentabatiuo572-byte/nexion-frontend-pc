@@ -146,12 +146,11 @@ export function useTeamAnalysis(target: AnalysisTarget, initialViewState: TeamMe
     return profile;
   }, reject);
   const analysis = useRead<TeamAnalysis>(active, async signal => {
-    const capability = await readGrowthCapability(scope, signal);
+    const capability = await readGrowthCapability(scope);
     signal.throwIfAborted();
     setGrowthCapability(capability);
     if (capability === "unsupported") return null;
-    if (capability === "failed") throw new Error("TEAM_GROWTH_READ_FAILED");
-    const data = await fetchTeamAnalysis(target, expectedVersion(), signal);
+    const data = await fetchTeamAnalysis(target, capability, expectedVersion(), signal);
     signal.throwIfAborted();
     const page = members.data;
     const firstPublication = page?.team.mode === "NO_STATS" && data.team.mode === "PUBLISHED";
@@ -200,6 +199,7 @@ export function useTeamAnalysis(target: AnalysisTarget, initialViewState: TeamMe
   const refresh = () => {
     if (busy) return;
     setUpdatedView(undefined);
+    if (growthCapability === "failed") void readGrowthCapability(scope, true);
     identity.retry();
     if (team?.mode === "PUBLISHED") {
       analysis.retry();

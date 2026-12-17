@@ -150,7 +150,7 @@ export async function readGrowthLeaders(scope: HomeCustomerScope, signal: AbortS
     checkHomeOverview(scope, overview);
     if (team?.mode !== "PUBLISHED" || !customers.available || customers.records.length !== Math.min(5, customers.total)
       || customers.records.some(row => row.robot || row.agentAdminId !== scope.adminId)) supportContractMalformed("home.personalGrowth");
-    return { team, total: customers.total, queryVersion: undefined,
+    return { team, total: customers.total,
       rows: customers.records.map(row => project(row, personalRow(row, true, businessListTime))) };
   }
   const result = await supportPerformanceAnalyticsClient.teamCustomers({ ...page, view: "CUSTOMERS", category: "BOUND",
@@ -160,7 +160,7 @@ export async function readGrowthLeaders(scope: HomeCustomerScope, signal: AbortS
     || result.records.some(row => row.category !== "BOUND" || scope.groupId !== undefined && row.owner.groupId !== String(scope.groupId))) {
     supportContractMalformed("home.managedGrowth");
   }
-  return { team: result.team, total: result.total, queryVersion: result.queryVersion ?? undefined,
+  return { team: result.team, total: result.total,
     rows: result.records.map(row => project(row, managedRow(row, true, businessListTime))) };
 }
 

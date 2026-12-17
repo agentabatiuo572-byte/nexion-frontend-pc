@@ -2,7 +2,6 @@
 
 import { missingHomeData, readHomeDevices, readHomeOverview, readHomeWithdrawing } from "@/lib/admin/support-home-client";
 import { ADMIN_ERROR_MESSAGES } from "@/lib/admin/error-messages";
-import { capabilityStatus } from "@/lib/admin/support-home-capabilities";
 import { supportHomeHref, supportHomeM1Href, supportHomeTeamHref, type SupportOpportunity } from "@/lib/nav/support-home";
 import { readGrowthLeaders } from "./use-support-customers";
 import type { SupportCustomerIdentity, SupportBindingsChartProps, SupportCustomerNetworkProps, SupportNetworkStatItem, SupportOpportunitiesProps, SupportOpportunityTabItem } from "./types";
@@ -66,7 +65,7 @@ export function useSupportNetwork(scope: SupportHomeScope) {
 export function useSupportOpportunities(scope: SupportHomeScope, onTabChange: (tab: SupportOpportunity) => void,
   onOpen: (customer: SupportCustomerIdentity) => void, agentAccounts?: ReadonlyMap<string, string>): SupportOpportunitiesProps | null {
   const { customers, state, capabilities, reach } = scope;
-  const capability = capabilities.data && capabilityStatus("B316", capabilities.data);
+  const capability = capabilities.growth;
   const selected = customers && scope.team && state.opportunity === "growth7d";
   const leaders = useSupportRead(selected && capability === "supported" ? scope.key : null, scope.refreshKey,
     signal => readHomeFirstPage(() => readGrowthLeaders(customers!, signal), signal));
@@ -86,7 +85,7 @@ export function useSupportOpportunities(scope: SupportHomeScope, onTabChange: (t
     .map(item => ({ ...item, count: item.key === "growth7d" ? data?.total : undefined, unavailable: statuses[item.key] === "unavailable" }));
   const activeTab = tabs.find(item => item.key === scope.state.opportunity)?.key ?? tabs[0].key;
   const all = data && scope.m1 && supportHomeM1Href(state, reach, { view: "customers", opportunity: "growth7d",
-    expectedTeamVersion: data.team.teamVersion, expectedVersion: data.queryVersion });
+    expectedTeamVersion: data.team.teamVersion });
   return { tabs, activeTab, status: "ready", tabStatus: statuses[activeTab], showAdvisorColumn: scope.state.mode === "MANAGED",
     asOf, viewAll: all ? { label: "查看全部", href: all } : undefined,
     onRetry: capability === "failed" ? capabilities.onRetry : leaders.onRetry,

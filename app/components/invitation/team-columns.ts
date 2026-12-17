@@ -2,13 +2,14 @@ import { useEffect } from "react";
 import { useTableColumns, type TableColumn } from "@/app/components/rd";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import type { CapabilityStatus } from "@/lib/admin/support-home-capabilities";
-import { DEFAULT_TEAM_WINDOW, type TeamWindow } from "@/lib/admin/team-statistics";
+import { DEFAULT_TEAM_WINDOW, type TeamContext, type TeamWindow } from "@/lib/admin/team-statistics";
 
 export const TEAM_GROWTH_COLUMNS = ["recentTeamAmount", "recentDirectAmount", "recentDirectPaidCount"] as const;
 
 // 列键不随窗口变化。未开放的列保留在选择器里，不参与选择和记忆；未开放时不带具体窗口名（F2 / ST-20）。
-export function teamGrowthColumns(window: TeamWindow = DEFAULT_TEAM_WINDOW, capability?: CapabilityStatus): TableColumn[] {
-  const supported = capability === "supported";
+export function teamGrowthColumns(window: TeamWindow = DEFAULT_TEAM_WINDOW, capability?: CapabilityStatus, team?: TeamContext): TableColumn[] {
+  // 二期行已显示、同版增长尚在补读时，不能把未请求的值当作「暂未开放」。
+  const supported = capability === "supported" && (team?.mode !== "PUBLISHED" || team.growthCapability === "supported");
   const unavailable = capability === "unsupported" ? "暂未开放" : capability === "failed" ? "读取失败" : "正在加载…";
   const prefix = window === "7d" ? "近 7 天" : "近 30 天";
   const labels = ["新增订单额", "直接新增订单额", "直接新付费人数"];

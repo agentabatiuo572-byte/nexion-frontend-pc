@@ -123,7 +123,8 @@ export function parseTeamPublication(row: Row, expected?: string, memberPage = f
 export function parseTeamContext(row: Row, expected?: string, growthCapability?: CapabilityStatus): TeamContext {
   const keys = ["teamVersion", "teamAsOf", "teamStatus", "teamLastUpdateFailed"];
   if (!keys.some(key => Object.hasOwn(row, key))) {
-    if (growthCapability === "supported" || expected) invalidTeamResponse();
+    // 没有增长请求时，后端撤权会整块省略团队元数据（即使传了上次版本）。
+    if (growthCapability === "supported") invalidTeamResponse();
     return { mode: "NO_ACCESS" };
   }
   const publication = parseTeamPublication(row, expected);

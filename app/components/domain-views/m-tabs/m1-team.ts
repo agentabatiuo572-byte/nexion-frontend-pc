@@ -7,8 +7,8 @@ import { ADMIN_ERROR_MESSAGES } from "@/lib/admin/error-messages";
 import { TEAM_GROWTH_UNSUPPORTED_TABLE_NOTE } from "@/app/components/invitation/team-cells";
 import { teamReadFailure } from "@/lib/admin/team-members-client";
 import { readTeamWindow } from "@/lib/admin/team-filter-url";
-import type { CapabilityStatus } from "@/lib/admin/support-home-capabilities";
-import { teamSorts, type TeamContext } from "@/lib/admin/team-statistics";
+import type { useCapabilities } from "@/lib/admin/support-home-capabilities";
+import { DEFAULT_TEAM_WINDOW, teamSorts, type TeamContext } from "@/lib/admin/team-statistics";
 import { businessStamp } from "@/lib/admin/business-time";
 import { CUSTOMER_FILTER_NOT_RETAINED, CUSTOMER_FILTER_URL_MARKER } from "@/lib/admin/customer-phone";
 import { listKeyword, safeResume, teamResume, validResume, type TeamDrawerEntry, type TeamResume as Resume } from "../c-tabs/c1-team-return";
@@ -38,12 +38,19 @@ function sourceKeyword(value: unknown) {
   return typeof value === "string" && listKeyword(value, false) !== CUSTOMER_FILTER_URL_MARKER ? value : "";
 }
 
-export function readTeamOrder(params: URLSearchParams, source: Source, growthEnabled: boolean): SupportTeamOrder {
-  const teamWindow = growthEnabled ? readTeamWindow(params) : undefined;
+// 已应用的窗口、排序留在网址里。实际请求和表上的排序标记只用当前可用的条件。
+export function effectiveTeamOrder<T extends SupportTeamOrder>(order: T, enabled: boolean): T {
+  if (enabled) return order.teamWindow ? order : { ...order, teamWindow: DEFAULT_TEAM_WINDOW };
+  const recent = order.teamSort && !teamSorts(false).includes(order.teamSort);
+  return { ...order, teamWindow: undefined, ...(recent ? { teamSort: undefined, teamDirection: undefined } : {}) };
+}
+
+export function readTeamOrder(params: URLSearchParams, source: Source, keepGrowth: boolean): SupportTeamOrder {
+  const teamWindow = keepGrowth ? readTeamWindow(params) : undefined;
   if (params.getAll("opportunity").length === 1 && params.get("opportunity") === "growth7d") {
     return { opportunity: "FASTEST_GROWTH", teamWindow };
   }
-  const teamSort = teamSorts(growthEnabled).find(sort => sort === params.get("teamSort"));
+  const teamSort = teamSorts(keepGrowth).find(sort => sort === params.get("teamSort"));
   const teamDirection = params.get("teamDirection");
   if (!teamSort || teamSort === "DEFAULT" || source === "analytics" && teamSort === "TEAM_COUNT"
     || params.getAll("teamSort").length !== 1 || params.getAll("teamDirection").length > 1
@@ -71,7 +78,7 @@ function readReturn(key: string, source: Source, adminId: number): ReturnState |
 
 // 每张表各自持有一次查看的版本。去完整档案或团队分析时只保存返回坐标，不保存客户行和金额。
 export function useM1Team(source: Source, adminId: number | undefined, authorized: boolean, toast: MCtx["toast"],
-  capability: CapabilityStatus | undefined, retryCapability: () => void) {
+  { growth: capability, onRetry: retryCapability, retrying }: ReturnType<typeof useCapabilities>) {
   const key = "nexion-m1-team-return:" + source;
   const [inviteesView, setInviteesView] = useState<M1Invitees | null>(null);
   const [updated, setUpdated] = useState<string>();
@@ -88,7 +95,8 @@ export function useM1Team(source: Source, adminId: number | undefined, authorize
   // 固定查询失去资格或能力时保留条件，绝不能把普通客户列表冒充机会名单。
   const opportunityError = !allowed ? ADMIN_ERROR_MESSAGES.SUPPORT_TEAM_READ_FORBIDDEN
     : capability === "unsupported" ? TEAM_GROWTH_UNSUPPORTED_TABLE_NOTE
-    : capability !== "supported" ? ADMIN_ERROR_MESSAGES.TEAM_GROWTH_READ_FAILED : undefined;
+    : capability === "failed" ? ADMIN_ERROR_MESSAGES.TEAM_GROWTH_READ_FAILED : undefined;
+  const opportunityPending = allowed && (!capability || retrying);
 
   // 两张表都会在初次读取时写回网址；仅更换已应用查询时解除这条历史的绑定。
   function replaceQuery(url: URL, keyword = "") {
@@ -202,7 +210,7 @@ export function useM1Team(source: Source, adminId: number | undefined, authorize
     onClose: close,
   };
   const dismissUpdated = () => setUpdated(undefined);
-  return { allowed, opportunityError, retryCapability, growthCapability: allowed ? capability : undefined, growthEnabled: allowed && capability === "supported", version, known, returnedQuery, returnedKeyword, replaceQuery, changing, updated, dismissUpdated, inviteesView, setInviteesView, drawer, remember, restore, reset, restart, accept };
+  return { allowed, opportunityError, opportunityPending, retryCapability, growthCapability: allowed ? capability : undefined, growthEnabled: allowed && capability === "supported", version, known, returnedQuery, returnedKeyword, replaceQuery, changing, updated, dismissUpdated, inviteesView, setInviteesView, drawer, remember, restore, reset, restart, accept };
 }
 
 export type TeamFailure = ReturnType<typeof teamReadFailure>;
