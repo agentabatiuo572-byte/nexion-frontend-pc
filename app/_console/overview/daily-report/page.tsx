@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Button, Notice } from "@/app/components/rd";
+import { AdminIdentityInline, Button, Notice } from "@/app/components/rd";
 import { fetchA2ReasonPolicy, visibleReasonLength } from "@/lib/admin/a2-client";
 import { businessStamp } from "@/lib/admin/business-time";
 import {
@@ -73,8 +73,8 @@ function PendingCommandNotice({ record, session, zone, allowed, submitting, onRe
   return <PendingBar
     title={title} text={blocked ?? description} opId={record.commandKey} retrying={submitting}
     retryBlocked={blocked} expired={isRetryExpired(record) ? expiry : undefined}
-    meta={`${record.actor.name} ${record.actor.account} · ${when} 提交${snapshot
-      ? ` · ${snapshot.days.length} 天，截至 ${snapshot.asOfClock}，${snapshot.remarks.length ? "含活动备注" : "无活动备注"}` : ""} · 记在这个浏览器标签页，关掉${isExport ? "确认框" : "抽屉"}、刷新页面都还在`}
+    meta={<><AdminIdentityInline identity={record.actor.nameIdentity} fallback={`${record.actor.name} ${record.actor.account}`} />{` · ${when} 提交${snapshot
+      ? ` · ${snapshot.days.length} 天，截至 ${snapshot.asOfClock}，${snapshot.remarks.length ? "含活动备注" : "无活动备注"}` : ""} · 记在这个浏览器标签页，关掉${isExport ? "确认框" : "抽屉"}、刷新页面都还在`}</>}
     onRetry={onRetry}
   />;
 }

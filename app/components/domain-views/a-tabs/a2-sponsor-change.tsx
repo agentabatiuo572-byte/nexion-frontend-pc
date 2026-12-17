@@ -5,14 +5,13 @@
  * 快照里有专属客服那一块就画（超管），没有就不画（非超管，B166 权限裁剪）；不按角色判断。
  * 已批准画执行结果；批准时情况变了被系统驳回，写驳回原因（staleReasons）。
  */
-import type { ReactNode } from "react";
-import { Fact, Facts, Fold, Notice } from "@/app/components/rd";
+import { Fragment, type ReactNode } from "react";
+import { AdminIdentityInline, Change, Fact, Facts, Fold, Notice } from "@/app/components/rd";
 import type { A2OperationRow } from "@/lib/admin/a2-client";
 import { SPONSOR_OP, SPONSOR_STALE, type SponsorTicketSnapshot } from "@/lib/admin/c1-sponsor-contract";
 import {
   advisorSummary, partiesSummary, SponsorAdvisorSplit, SponsorConsequences, SponsorCountNote, SponsorKeyRows, SponsorParties, SponsorResultBlock, SponsorUndoFact, Who,
 } from "../c-tabs/c1-sponsor-review";
-import { Change } from "@/app/components/rd";
 
 export const isSponsorTicket = (ticket: { operationCode?: string | null }) => ticket.operationCode === SPONSOR_OP;
 
@@ -23,10 +22,30 @@ export function sponsorJudgmentRows(ticket: A2OperationRow) {
   const { preview } = snapshot;
   const plan = preview.advisor;
   const rebind = plan?.targetState === "AVAILABLE" && plan.target && (plan.rebindTotal ?? 0) > 0;
-  const from = plan ? [...new Set(plan.changes.map((change) => change.fromAgentName ?? "待分配"))].join("、") : "";
+  const from: ReactNode = (() => {
+    if (!plan) return "";
+    if (!plan.changes.some((change) => change.fromAgentIdentity)) {
+      return [...new Set(plan.changes.map((change) => change.fromAgentName ?? "待分配"))].join("、");
+    }
+    const seen = new Set<string>();
+    const items: ReactNode[] = [];
+    for (const change of plan.changes) {
+      const fallback = change.fromAgentName ?? "待分配";
+      const key = change.fromAgentAdminId !== null ? `id:${change.fromAgentAdminId}` : `name:${fallback}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      items.push(
+        <Fragment key={key}>
+          {items.length > 0 && "、"}
+          <AdminIdentityInline identity={change.fromAgentIdentity} fallback={fallback} />
+        </Fragment>,
+      );
+    }
+    return items;
+  })();
   return [
     { label: "前后值", value: <Change from={preview.oldSponsor ? <Who party={preview.oldSponsor} /> : "无邀请人"} to={<Who party={preview.newSponsor} />} /> },
-    ...(rebind ? [{ label: "专属客服", value: <><Change from={from} to={plan!.target!.name} /> 换 {plan!.rebindTotal} 人</> }] : []),
+    ...(rebind ? [{ label: "专属客服", value: <><Change from={from} to={<AdminIdentityInline identity={plan!.target!.nameIdentity} fallback={plan!.target!.name} />} /> 换 {plan!.rebindTotal} 人</> }] : []),
   ];
 }
 
