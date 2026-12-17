@@ -305,13 +305,17 @@
 .k4-contrib .k4-withdraw-assets th:first-child, .k4-contrib .k4-withdraw-assets td:first-child { width: 128px; }
 .k4-user-link { padding: 0; border: 0; background: none; font: inherit; cursor: pointer; }
 .k4-change { display: inline-flex; align-items: baseline; gap: 2px; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.k4-overrides { table-layout: auto; }
-.k4-overrides th:nth-child(1), .k4-overrides td:nth-child(1) { width: 116px; }
+.k4-overrides { table-layout: fixed; }
+.k4-overrides th:nth-child(1), .k4-overrides td:nth-child(1) { width: 128px; }
 .k4-overrides th:nth-child(2), .k4-overrides td:nth-child(2) { width: 132px; }
-.k4-overrides th:nth-child(3), .k4-overrides td:nth-child(3) { min-width: 140px; }
-.k4-overrides th:nth-child(4), .k4-overrides td:nth-child(4) { min-width: 172px; }
+.k4-overrides th:nth-child(4), .k4-overrides td:nth-child(4) { width: 172px; }
 .k4-overrides th:nth-child(5), .k4-overrides td:nth-child(5) { width: 96px; }
 .k4-overrides th:nth-child(6), .k4-overrides td:nth-child(6) { width: 136px; }
+.k4-overrides:has(.rd-aid-cell, .rd-aid-line) { table-layout: auto; }
+.k4-overrides:has(.rd-aid-cell, .rd-aid-line) th:nth-child(1), .k4-overrides:has(.rd-aid-cell, .rd-aid-line) td:nth-child(1) { width: 116px; }
+.k4-overrides:has(.rd-aid-cell, .rd-aid-line) th:nth-child(2), .k4-overrides:has(.rd-aid-cell, .rd-aid-line) td:nth-child(2) { width: 168px; min-width: 168px; }
+.k4-overrides:has(.rd-aid-cell, .rd-aid-line) th:nth-child(3), .k4-overrides:has(.rd-aid-cell, .rd-aid-line) td:nth-child(3) { min-width: 140px; }
+.k4-overrides:has(.rd-aid-cell, .rd-aid-line) th:nth-child(4), .k4-overrides:has(.rd-aid-cell, .rd-aid-line) td:nth-child(4) { width: auto; min-width: 172px; }
 .k4-alerts { table-layout: fixed; }
 .k4-alerts th:nth-child(2), .k4-alerts td:nth-child(2) { width: 96px; }
 .k4-alerts th:nth-child(3), .k4-alerts td:nth-child(3) { width: 200px; }
@@ -329,12 +333,15 @@
   .k4-contrib th:nth-child(1), .k4-contrib td:nth-child(1) { width: 112px; }
   .k4-contrib th:nth-child(2), .k4-contrib td:nth-child(2) { width: 92px; }
   .k4-contrib th:nth-child(3), .k4-contrib td:nth-child(3) { width: 132px; }
-  .k4-overrides th:nth-child(1), .k4-overrides td:nth-child(1) { width: 108px; }
+  .k4-overrides th:nth-child(1), .k4-overrides td:nth-child(1) { width: 112px; }
   .k4-overrides th:nth-child(2), .k4-overrides td:nth-child(2) { width: 112px; }
-  .k4-overrides th:nth-child(3), .k4-overrides td:nth-child(3) { min-width: 120px; }
-  .k4-overrides th:nth-child(4), .k4-overrides td:nth-child(4) { min-width: 140px; }
+  .k4-overrides th:nth-child(4), .k4-overrides td:nth-child(4) { width: 140px; }
   .k4-overrides th:nth-child(5), .k4-overrides td:nth-child(5) { width: 88px; }
   .k4-overrides th:nth-child(6), .k4-overrides td:nth-child(6) { width: 124px; }
+  .k4-overrides:has(.rd-aid-cell, .rd-aid-line) th:nth-child(1), .k4-overrides:has(.rd-aid-cell, .rd-aid-line) td:nth-child(1) { width: 108px; }
+  .k4-overrides:has(.rd-aid-cell, .rd-aid-line) th:nth-child(2), .k4-overrides:has(.rd-aid-cell, .rd-aid-line) td:nth-child(2) { min-width: 168px; }
+  .k4-overrides:has(.rd-aid-cell, .rd-aid-line) th:nth-child(3), .k4-overrides:has(.rd-aid-cell, .rd-aid-line) td:nth-child(3) { min-width: 120px; }
+  .k4-overrides:has(.rd-aid-cell, .rd-aid-line) th:nth-child(4), .k4-overrides:has(.rd-aid-cell, .rd-aid-line) td:nth-child(4) { width: auto; min-width: 140px; }
   .k4-alerts th:nth-child(2), .k4-alerts td:nth-child(2) { width: 76px; }
   .k4-alerts th:nth-child(3), .k4-alerts td:nth-child(3) { width: 164px; }
   .k4-alerts th:nth-child(4), .k4-alerts td:nth-child(4) { width: 112px; }
@@ -372,3 +379,5 @@
 .k4-overrides .k4-change { flex-wrap: nowrap; }
 /* 「人工放行」读最新金额没读到：原因留在这一行按钮下面（OP-82），读取失败用红（VS-107）。 */
 .k1-release-failed { display: block; max-width: 280px; margin: 4px 0 0 auto; text-align: right; white-space: normal; color: var(--rd-danger); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
+/* IP 允许名单：有身份数据时备注格收至 200px（已有悬停全文），1440 长名加长备注不横向滚动。 */
+.k1-whitelist:has(.rd-aid-cell) td:nth-child(2) .rd-cell { max-width: 200px; }
