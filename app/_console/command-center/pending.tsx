@@ -35,7 +35,7 @@ export type AdminSupportPendingInput = {
   unassignedOverdue?:
     | { status: "ready"; count: number; href?: string; sub?: string }
     | { status: "unknown"; reason?: string; onRetry: () => void; retrying?: boolean };
-  /** 严重超时未回复：0 不出；unknown 写「严重超时未回复 —」和重试；B317 前写明「在待回复里」。 */
+  /** 严重超时未回复：0 不出；unknown 写「严重超时未回复 —」和重试；直达严重超时筛选（无权限或暂未开放时不给链接、在 sub 写明原因）。 */
   severeOverdue?:
     | { status: "ready"; count: number; href?: string; sub?: string; inWaitingReplyFallback?: boolean }
     | { status: "unknown"; reason?: string; onRetry: () => void; retrying?: boolean };
