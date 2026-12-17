@@ -1352,6 +1352,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const isTeamPublished = activeTeam?.mode === "PUBLISHED" || teamUnresolved;
   const isTeamNoStats = activeTeam?.mode === "NO_STATS";
   const showTeamExtra = showInviteCounts && isTeamPublished;
+  const teamColumnMode = isTeamPublished || isTeamNoStats;
   const teamFresh = activeTeam ? teamFreshness(activeTeam, freshNow) : null;
   useEffect(() => {
     if (activeTeam?.mode !== "PUBLISHED") return;
@@ -1370,10 +1371,9 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     { key: "user", label: "用户", locked: "第一列不能关" },
     { key: "status", label: "状态 · 等级", locked: "状态和等级不能关" },
     ...(showInviter ? [{ key: "inviter", label: "邀请人", locked: "邀请人不能关" }] : []),
-    // 「团队」列收进「显示更多列」，默认不显示（为 1440 放下专属客服的三段名字）；旧后端的「邀请人数」照旧不能关。
-    ...(showInviteCounts ? [isTeamPublished || isTeamNoStats
-      ? { key: "inviteCounts", label: "团队", extra: true, group: showTeamExtra ? "团队" : undefined }
-      : { key: "inviteCounts", label: "邀请人数", locked: "邀请人数不能关" }] : []),
+    // 「团队」列收进「显示更多列」，默认不显示（为 1440 放下专属客服的三段名字）。和其他团队列一样一直留在列定义里（CP-85），
+    // 没有团队资格时只在列选择里拿掉；旧后端的「邀请人数」照旧固定显示。
+    { key: "inviteCounts", label: teamColumnMode ? "团队" : "邀请人数", extra: true, group: showTeamExtra ? "团队" : undefined },
     { key: "teamAmount", label: "团队订单额", extra: true, group: "团队" },
     { key: "directTeam", label: "直接邀请付费人数和订单额", extra: true, group: "团队" },
     { key: "indirectTeam", label: "间接邀请付费人数和订单额", extra: true, group: "团队" },
@@ -1411,7 +1411,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     || (applied.teamSort === "DIRECT_PAID_COUNT" && !directTeamVisible)
     || (applied.teamSort === "RECENT_TEAM_AMOUNT_USDT" && !recentTeamAmountVisible)
   );
-  const inviteCountsVisible = showInviteCounts && (columns.isVisible("inviteCounts") || teamSortOnTeamColumn);
+  const inviteCountsVisible = showInviteCounts && (!teamColumnMode || columns.isVisible("inviteCounts") || teamSortOnTeamColumn);
   const teamExtraCount = Number(teamAmountVisible) + Number(directTeamVisible) + Number(indirectTeamVisible)
     + Number(firstSevenTeamVisible) + Number(selfPaymentVisible)
     + Number(recentTeamAmountVisible) + Number(recentDirectAmountVisible) + Number(recentDirectPaidVisible);
@@ -1425,8 +1425,11 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   // 回包没带的列不进列选择（选了也看不到）；偏好键照旧保留。
   const pickerColumns = {
     ...columns,
-    all: columns.all.filter(column =>
+    isVisible: (key: string) => (key === "inviteCounts" && !teamColumnMode) || columns.isVisible(key),
+    all: columns.all.map(column => column.key === "inviteCounts" && !teamColumnMode
+      ? { ...column, extra: false, locked: "邀请人数不能关" } : column).filter(column =>
       (!EXTRA_TEAM_COLS.includes(column.key as (typeof EXTRA_TEAM_COLS)[number]) || showTeamExtra)
+      && (column.key !== "inviteCounts" || showInviteCounts)
       && (column.key !== "advisor" || advisorData)
       && (column.key !== "totals" || showFunds)
       && (column.key !== "device" || showDevice)
@@ -1696,6 +1699,8 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
         <>带<span className="tm-hint-u">下划线</span>的人数可点开名单，其余团队数和金额只显示 · 时间为{businessZone().label}{!TEAM_GROWTH_SUPPORTED && ` · ${TEAM_GROWTH_UNSUPPORTED_TABLE_NOTE}`}</>
       ) : inviteCountsVisible && isTeamNoStats ? (
         <>新注册的在前 · 带<span className="tm-hint-u">下划线</span>的人数可点开名单 · 时间为{businessZone().label}</>
+      ) : showTeamExtra ? (
+        `${applied.teamSort === "DEFAULT" ? "新注册的在前 · " : ""}${teamExtraCount > 0 && teamFresh?.text ? `${teamFresh.text} · ` : ""}时间为${businessZone().label}${!TEAM_GROWTH_SUPPORTED ? ` · ${TEAM_GROWTH_UNSUPPORTED_TABLE_NOTE}` : ""}`
       ) : `新注册的在前 · 时间为${businessZone().label}`}
       explain={tableExplain}
       actions={(
