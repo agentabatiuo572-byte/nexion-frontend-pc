@@ -357,7 +357,7 @@ function D1Workspace({ ctx }: { ctx: DCtx }) {
         <p>下面几条是 USDT 充值没入账或入账后出了异常的状态，原因写在「收款记录」和「异常处理」的列表和详情里。</p>
         <dl>{USDT_HOLD_STATES.map(([name, text]) => <div key={name}><dt>{name}：</dt><dd>{text}</dd></div>)}</dl></section>}
       meta={<span className="rd-toolbar">
-        {readAt !== null && <span title="打开和点「刷新」时加载，不自动刷新。">{`${businessClock(readAt)} 加载（${businessZone().label}）`}</span>}
+        {readAt !== null && <span title="打开、切回这页和点「刷新」时加载，不自动刷新。">{`${businessClock(readAt)} 加载（${businessZone().label}）`}</span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={refreshing} onClick={() => setReloadTick(value => value + 1)}>刷新</Button></span>}
       readOnly={scope ? scopeReadOnlyText(scope) : canWriteAny ? undefined : `你只能查看；修改需要「${permName("finance_d1_reconcile")}」等权限`} />
     {/* 处理摘要和跨区提醒都是要处理的事，客服视图不显示（B215）。 */}
