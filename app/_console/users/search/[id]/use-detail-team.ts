@@ -10,6 +10,11 @@ import type { CapabilityStatus } from "@/lib/admin/support-home-capabilities";
 import { memberHref, inviterHref, useTeamMembers } from "@/app/components/invitation/use-team-members";
 import type { createTeamVisit } from "./detail-team-visit";
 
+// 多个详情可能同时挂载，工单锚点和团队定位只找当前可见的档案。
+export function detailSection(selector: string) {
+  return [...document.querySelectorAll<HTMLElement>(".ud-page")].find(page => page.getClientRects().length)?.querySelector<HTMLElement>(selector) ?? null;
+}
+
 export function useDetailTeam({
   visit, route, projection, selected, pending, identity, userKey, userNo, nickname, support, scoped, growthCapability, onFailure,
 }: {
@@ -45,7 +50,7 @@ export function useDetailTeam({
   const source = visit.analysisSource(members.view, route);
   useEffect(() => {
     if (visit.focus !== "analysis" || !selected || pending || !projection || updating) return;
-    const block = document.getElementById("hub-referral");
+    const block = detailSection("#hub-referral");
     if (!block) return;
     visit.focus = undefined;
     prioritizeExplicitPageScroll(block);

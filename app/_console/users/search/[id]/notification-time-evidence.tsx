@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Clock3 } from "lucide-react";
 import { OperationConfirmModal } from "@/app/components/domain-views/design-kit";
 import { TechInfo } from "@/app/components/domain-views/recovery-panel";
@@ -39,7 +39,7 @@ export function pendingCorrections(actorKey: string, userKeys: readonly string[]
 }
 const outcomeUnknown = (cause: unknown) => cause instanceof UsersOutcomeUnknownError || cause instanceof UsersRequestError && cause.code === "IDEMPOTENCY_RESULT_UNKNOWN";
 
-export function NotificationTimeEvidenceDrawer({ userKey, notificationId, actorKey, canCorrect = false, writeBlockedReason, onWriteBusy, onCorrected, onPendingChange, onClose }: {
+export function NotificationTimeEvidenceDrawer({ userKey, notificationId, actorKey, canCorrect = false, writeBlockedReason: profileBlock, onWriteBusy, onCorrected, onPendingChange, onClose }: {
   userKey: string; notificationId: number; actorKey?: string; canCorrect?: boolean; writeBlockedReason?: string; onWriteBusy?: (busy: boolean) => void; onCorrected?: () => void; onPendingChange?: () => void; onClose: () => void;
 }) {
   const [data, setData] = useState<NotificationTimeEvidence | null>(null);
@@ -56,24 +56,26 @@ export function NotificationTimeEvidenceDrawer({ userKey, notificationId, actorK
     return actor === actorKey && id === notificationId;
   });
   const slot = saved?.fingerprint ?? JSON.stringify([actorKey, userKey, notificationId]);
-  const generation = useRef(0);
+  const [reading, setReading] = useState(true);
+  const writeBlockedReason = profileBlock ?? (reading ? "正在加载关联证据…" : error || !data ? "关联证据加载失败" : undefined);
   const busy = useRef(false);
   const refreshPending = () => { setPending(corrections.list().find(command => command.fingerprint === slot) ?? null); onPendingChange?.(); };
   useEffect(() => { setNotice(null); setPending(corrections.list().find(command => command.fingerprint === slot) ?? null); }, [slot]);
-  useEffect(() => {
-    generation.current += 1;
+  useLayoutEffect(() => {
     const controller = new AbortController();
-    let active = true;
-    setData(null); setError(""); setConfirmation(null);
+    setReading(true); setError(""); setConfirmation(null); setReleasing(false);
     fetchNotificationTimeEvidence(userKey, notificationId, controller.signal)
       .then(result => {
-        if (!active) return;
+        if (controller.signal.aborted) return;
         if (result.notificationId !== notificationId) throw new Error("通知证据编号不匹配，请重试");
         setData(result);
       })
       // 读证据失败用读取的说法（OP-84、TX-14），不用提交类的「先刷新确认是否已生效」。
-      .catch(cause => { if (active) setError(displayAdminReadError(cause)); });
-    return () => { active = false; generation.current += 1; controller.abort(); };
+      .catch(cause => {
+        if (controller.signal.aborted) return;
+        setData(null); setError(displayAdminReadError(cause));
+      }).finally(() => { if (!controller.signal.aborted) setReading(false); });
+    return () => controller.abort();
   }, [userKey, notificationId, actorKey, canCorrect, attempt]);
   const submit = async (reason: string) => {
     if (!canCorrect || !actorKey || busy.current || writeBlockedReason) return;
@@ -97,18 +99,16 @@ export function NotificationTimeEvidenceDrawer({ userKey, notificationId, actorK
     busy.current = true;
     onWriteBusy?.(true);
     setSubmitting(true);
-    const ownedGeneration = generation.current;
+    // 抽屉按用户、授权和通知编号挂载。隐藏只取消证据读取，不能丢失已经发出的校正结果。
     const reread = () => { setConfirmation(null); setData(null); setAttempt(value => value + 1); };
     try {
       await correctNotificationTime(userKey, command.preview, command.reason, command.commandKey);
-      if (ownedGeneration !== generation.current) return;
       corrections.forget(slot);
       refreshPending();
       setNotice({ tone: "ok", text: "已按投递事实校正通知时间，已读状态保持不变。" });
       reread();
       onCorrected?.();
     } catch (cause) {
-      if (ownedGeneration !== generation.current) return;
       const refusal = isExplicitRejection(cause) ? cause as { status: number; reasonCode?: string; backendMessage?: string } : undefined;
       const settled = !!refusal && cause instanceof UsersRequestError && SETTLED_CODES.includes(cause.code ?? "");
       if (outcomeUnknown(cause)) { reread(); return; }
@@ -139,6 +139,7 @@ export function NotificationTimeEvidenceDrawer({ userKey, notificationId, actorK
     }
   };
   const release = () => {
+    if (writeBlockedReason) return;
     corrections.forget(slot);
     refreshPending();
     setReleasing(false);
@@ -158,7 +159,7 @@ export function NotificationTimeEvidenceDrawer({ userKey, notificationId, actorK
     {pending && canCorrect && actorKey && <Notice tone="warn" title="原校正结果未知"
       action={<>
         <Button size="sm" loading={submitting} disabledReason={expired ? EXPIRED_TEXT : writeBlockedReason} onClick={() => void submit(pending.reason)}>按原操作重试</Button>
-        {isExplicitRejection(pending.rejection) && <Button size="sm" disabled={submitting} onClick={() => setReleasing(true)}>核实后解除</Button>}
+        {isExplicitRejection(pending.rejection) && <Button size="sm" disabled={submitting} disabledReason={writeBlockedReason} onClick={() => setReleasing(true)}>核实后解除</Button>}
       </>}>
       {expired ? `${EXPIRED_TEXT}。` : "按原操作重试会用原证据和理由。"}原理由：{pending.reason}
       {!expired && writeBlockedReason && <p className="rd-toolbar-note">{writeBlockedReason}</p>}

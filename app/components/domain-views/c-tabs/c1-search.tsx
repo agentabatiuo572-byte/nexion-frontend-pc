@@ -33,6 +33,7 @@ import { inviterView } from "@/app/components/invitation/wiring";
 import { teamFreshness } from "@/lib/admin/team-display";
 import { TEAM_GROWTH_COLUMNS, teamGrowthColumns, useTeamTableColumns } from "@/app/components/invitation/team-columns";
 import { readTeamWindow } from "@/lib/admin/team-filter-url";
+import { userDetail } from "../page-modules";
 import { listKeyword, rememberTeamReturn, readTeamReturn, clearTeamReturn, teamResume, teamTriggerElement, type TeamDrawerEntry, type TeamResume, type TeamReturn } from "./c1-team-return";
 import { useCapabilities } from "@/lib/admin/support-home-capabilities";
 import { DEFAULT_TEAM_WINDOW, teamSorts, teamInvitationCounts, type TeamContext, type TeamDirection, type TeamSort, type TeamWindow } from "@/lib/admin/team-statistics";
@@ -1118,6 +1119,9 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const profileHref = (userNo: string, returnTo: string) =>
     `/users/search/${encodeURIComponent(userNo)}?returnTo=${encodeURIComponent(returnTo)}`;
   const shown = !lostAppliedPhone && !requiresQuery && !presenceWaiting && list?.key === listKey ? list.data : null;
+  // 列表出来后再下载用户详情的代码，点开时不用等。
+  const listShown = !!shown && canOpenDetail;
+  useEffect(() => { if (listShown) void userDetail.preload().catch(() => {}); }, [listShown]);
   const listReturnTo = safeReturnTo(new URLSearchParams(searchParams.toString()));
   const drawerRoot = inviteesView && shown?.records.find(row => row.userNo === inviteesView.subject.userNo);
   const blockedRoot = drawerRoot && (drawerRoot.robot || drawerRoot.status?.toUpperCase() === "DELETED"

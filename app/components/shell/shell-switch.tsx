@@ -2,7 +2,8 @@
 
 import { useEffect, type ReactNode } from "react";
 import { findByPath } from "@/lib/nav/console-nav";
-import { home, preloadPage } from "../domain-views/page-modules";
+import { detailTabType } from "@/lib/nav/page-tab-record";
+import { home, preloadPage, userDetail } from "../domain-views/page-modules";
 import { usePathname } from "next/navigation";
 import { ConsoleShell } from "./console-shell";
 
@@ -14,6 +15,7 @@ export function ShellSwitch({ children }: { children: ReactNode }) {
   // Direct navigation: start both chunks while the shell verifies the session.
   useEffect(() => {
     if (pathname === "/") return void home.preload().catch(() => {});
+    if (detailTabType(pathname) === "user") return void userDetail.preload().catch(() => {});
     const entry = findByPath(pathname);
     if (entry) preloadPage(entry.l2.id);
   }, [pathname]);
