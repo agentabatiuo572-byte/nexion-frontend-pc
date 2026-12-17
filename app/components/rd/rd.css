@@ -916,6 +916,13 @@ a.rd-todo-row:focus-visible { outline: 2px solid var(--rd-focus); outline-offset
 .rd-split[data-preview] > * + * { flex-basis: 300px; }
 .rd-split .rd-table[data-tight] .rd-cell { max-width: 200px; }
 @media (max-width: 1279px) { .rd-table[data-tight] .rd-cell { max-width: 200px; } }  /* 1024 也要放下 6 列：长单号这类第一列收窄，宽屏不收 */
+/* 后台账号身份格：没有花名时登录名完整显示（ST-04、PRD《A1 后台账号花名》4.1），紧凑表也不收窄；有花名的照上面收窄，由身份组件按顺序省略。 */
+.rd-split .rd-table[data-tight] .rd-aid-cell[data-no-alias] > .rd-cell,
+.rd-split .rd-table[data-tight] .rd-cell[data-full]:has(.rd-aid-line:not([data-has-alias])) { max-width: none; }
+@media (max-width: 1279px) {
+  .rd-table[data-tight] .rd-aid-cell[data-no-alias] > .rd-cell,
+  .rd-table[data-tight] .rd-cell[data-full]:has(.rd-aid-line:not([data-has-alias])) { max-width: none; }
+}
 .rd-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .rd-toolbar-note { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }
 .rd-toolbar-note[data-tone] { color: var(--tone); }  /* 操作行左边写现在为什么不能提交时，按这件事的状态上色（OP-126） */
