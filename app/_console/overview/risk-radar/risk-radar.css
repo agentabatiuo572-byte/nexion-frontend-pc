@@ -368,6 +368,9 @@
 .radarpage .b5-signals .rd-cell-main > .rd-tag { margin-right: var(--rd-space-2); vertical-align: middle; }
 .radarpage .b5-signal-fact { color: var(--rd-ink-2); }
 .radarpage .b5-handler { margin-left: var(--rd-space-2); color: var(--rd-ink-2); }
+.radarpage .b5-handling-main { display: flex; align-items: center; gap: var(--rd-space-2); width: max-content; min-width: 0; max-width: 100%; }
+.radarpage .b5-handling-main > .rd-tag { flex: none; margin-right: 0; }
+.radarpage .b5-handling-main > .b5-handler { margin-left: 0; min-width: 0; flex: 1 1 auto; }
 .radarpage .b5-inbox th:nth-child(2), .radarpage .b5-inbox td:nth-child(2) { width: 200px; }
 .radarpage .b5-inbox th:nth-child(3), .radarpage .b5-inbox td:nth-child(3) { width: 160px; }
 .radarpage .b5-inbox th:nth-child(4), .radarpage .b5-inbox td:nth-child(4) { width: 200px; }

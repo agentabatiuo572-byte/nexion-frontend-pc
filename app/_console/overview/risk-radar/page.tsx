@@ -14,6 +14,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, ArrowUpRight, BellRing, Eye, FileText, LockOpen, Lock, Power, RefreshCw, ShieldCheck, ShieldQuestion, SlidersHorizontal } from "lucide-react";
 import { useCanSeeHome } from "@/app/components/shell/console-menu";
 import {
+  AdminIdentityInline,
   ListTime,
   BlockState, Button, Change, Check, CheckGroup, Conclusion, ConflictBar, DiffField, Fact, Facts, Field, Input, Modal, Notice, NumberInput,
   PageHeader, PageTabs, Panel, RdPage, ReleaseModal, StatusTag, Textarea, useTabIds,
@@ -1233,7 +1234,14 @@ export default function RiskRadarPage() {
         );
         const subscriptionStale = subscriptionError && subscriptionReadAt;
         const subscriptionConflict = subscriptionDraftPreserved && !subscriptionOriginal && !subscriptionLoading && !subscriptionError;
-        const subscriberNow = session?.username && (subscriptionOriginal?.facts.subscriber ?? subscriber) === maskAuditActor(session.username) ? "你" : subscriberText(subscriptionOriginal?.facts.subscriber ?? subscriber, subscriptionOriginal ? subscriptionOriginal.facts.subscriberDisplayName : subscriberDisplayName);
+        const currentSubscriber = subscriptionOriginal?.facts.subscriber ?? subscriber;
+        const currentSubscriberDisplayName = subscriptionOriginal ? subscriptionOriginal.facts.subscriberDisplayName : subscriberDisplayName;
+        const currentSubscriberIdentity = subscriptionOriginal ? subscriptionOriginal.facts.subscriberIdentity : subscriberIdentity;
+        const subscriberNow = session?.username && currentSubscriber === maskAuditActor(session.username)
+          ? "你"
+          : currentSubscriber === "unassigned"
+            ? "无"
+            : <AdminIdentityInline identity={currentSubscriberIdentity} fallback={subscriberText(currentSubscriber, currentSubscriberDisplayName)} />;
         // 只有查看权限：订阅状态写成只读事实，不放灰掉的勾选、输入和保存（OP-124、OP-125）；要什么权限只在标签的问号里说一次。
         if (!canSubscribe && !subscriptionOriginal) return (
           <Modal title="告警订阅" icon={BellRing} onClose={() => setSubscriptionOpen(false)}

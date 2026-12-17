@@ -1,4 +1,5 @@
 import { Workbook } from "exceljs";
+import { adminIdentityFullText } from "@/app/components/rd/admin-identity";
 import { businessStamp } from "@/lib/admin/business-time";
 import type { DailyReportSnapshot, ExportReceipt, Metrics } from "@/lib/admin/daily-report-types";
 import { averageText, weekday } from "./model";
@@ -52,7 +53,8 @@ export async function generateDailyReportWorkbook(snapshot: DailyReportSnapshot,
   const width = groups.reduce((sum, group) => sum + (group.columns?.length ?? 1), 0);
   const asOf = `截至 ${asOfText.slice(5)}`;
   sheet.addRow([`经营日报 · ${from} 至 ${to}（${zoneLabel} · 含结束日）`]);
-  sheet.addRow([`截至 ${asOfText} · 导出人 ${receipt.operator.name} ${receipt.operator.account} · 导出编号 ${receipt.exportNo} · 登记时间 ${businessStamp(Date.parse(receipt.recordedAt), snapshot.timezone)}`]);
+  const exporter = adminIdentityFullText(receipt.operator.nameIdentity, `${receipt.operator.name} ${receipt.operator.account}`);
+  sheet.addRow([`截至 ${asOfText} · 导出人 ${exporter} · 导出编号 ${receipt.exportNo} · 登记时间 ${businessStamp(Date.parse(receipt.recordedAt), snapshot.timezone)}`]);
   sheet.mergeCells(1, 1, 1, width);
   sheet.mergeCells(2, 1, 2, width);
 
