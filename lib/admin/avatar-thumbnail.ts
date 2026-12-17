@@ -1,5 +1,3 @@
-import sharp from "sharp";
-
 /** Proxy-only option. Leave all backend scope and version parameters intact. */
 export function takeAvatarSize(url: URL) {
   const sizes = url.searchParams.getAll("size");
@@ -14,6 +12,8 @@ export async function avatarResponse(bytes: ArrayBuffer, mime: string, status: n
   const headers = { "Content-Type": mime, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
   if (size && status === 200) {
     try {
+      // Loaded here so a missing native binary costs the thumbnail, not every request through the proxies.
+      const { default: sharp } = await import("sharp");
       const image = sharp(Buffer.from(bytes), { limitInputPixels: 24_000_000 });
       const { width, height } = await image.metadata();
       if (width >= size && height >= size) {
@@ -23,7 +23,7 @@ export async function avatarResponse(bytes: ArrayBuffer, mime: string, status: n
         }
       }
     } catch {
-      // An unsupported or oversized image can still be displayed by the browser.
+      // The original is still displayable when it cannot be decoded, is too large, or sharp cannot load.
     }
   }
   return new Response(bytes, { status, headers });
