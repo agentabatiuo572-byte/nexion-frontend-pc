@@ -9,7 +9,7 @@
  * 告诉里面的旧 Modal 和 OperationConfirmModal 走新的 Radix 弹窗。
  * 抽屉和弹窗挂在这个节点里，不挂 body，域样式不丢（CP-13 的风险）。
  */
-import { createContext, useContext, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
 
 const RdSurfaceContext = createContext<{ container: HTMLElement | null } | null>(null);
 
@@ -17,10 +17,13 @@ export function useRdSurface() {
   return useContext(RdSurfaceContext);
 }
 
-export function RdPage({ children, className }: { children: ReactNode; className?: string }) {
+export function RdPage({ children, className, retainPortal }: { children: ReactNode; className?: string; retainPortal?: boolean }) {
   const [container, setContainer] = useState<HTMLElement | null>(null);
+  // Activity detaches refs without removing the page node. Switching the portal
+  // to body and back would remount the drawer and issue its reads twice.
+  const attach = useCallback((node: HTMLElement | null) => { if (node) setContainer(node); }, []);
   return (
-    <div ref={setContainer} className={className ? `dkpage rd-page ${className}` : "dkpage rd-page"}>
+    <div ref={retainPortal ? attach : setContainer} className={className ? `dkpage rd-page ${className}` : "dkpage rd-page"}>
       <RdSurfaceContext.Provider value={{ container }}>{children}</RdSurfaceContext.Provider>
     </div>
   );

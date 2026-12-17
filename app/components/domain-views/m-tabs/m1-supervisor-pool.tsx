@@ -7,6 +7,7 @@ import { operatorNicknameText } from "@/lib/admin/brand-copy";
 
 import { useEffect, useRef, useState } from "react";
 import { Users } from "lucide-react";
+import { m1MayKeep, m1Stale, useM1Resume, useM1SectionRead, type M1SectionRead } from "./m1-refresh";
 import { supportClient, isIndeterminateSupportError, type SupportAgentCandidate, type SupportBindingPoolItem, type SupportPoolReason } from "../../../../lib/admin/m-support-client";
 import { AdminIdentityInline, adminIdentityFullText, ListTime, Modal, Button, BatchBar, BlockState, Checkbox, Drawer, Explain, Facts, Fact, Field, FilterBar, FilterField, Fold, IconTip, Input, MoreMenu, Notice, Pager, Panel, Select, StatusTag, Table, Th, Tr, Td, Textarea } from "@/app/components/rd";
 import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
@@ -136,7 +137,7 @@ function errorText(error: unknown, reading = false): string {
   return "待分配服务暂时不可用，没有提交任何分配，请重试。";
 }
 
-export function M1SupervisorPool({ permission, initialGroupId, toast }: { permission: MSupportPermission; initialGroupId?: number; toast: MCtx["toast"] }) {
+export function M1SupervisorPool({ permission, initialGroupId, toast, scopeBlock, onRefreshingChange }: M1SectionRead & { permission: MSupportPermission; initialGroupId?: number; toast: MCtx["toast"] }) {
   const adminId = useAdminAuth((state) => state.session?.adminId);
   const authEpoch = useAdminAuth((state) => state.authEpoch);
   const hasWrite = useAdminAuth(state => Boolean(state.session?.authorities.includes("service_m1_write")));
@@ -176,7 +177,23 @@ export function M1SupervisorPool({ permission, initialGroupId, toast }: { permis
   const [pending, setPending] = useState<{ key: string; payload: Parameters<typeof supportClient.transfer>[0] } | null>(null);
   const selectAllRef = useRef<HTMLInputElement>(null);
   const assignmentInFlight = useRef(false);
+  const [scopeReading, setScopeReading] = useState(true);
+  const waitingScope = useRef(true);
+  const poolQuery = JSON.stringify([authEpoch, page, poolSize.pageSize, groupId, keyword, reasonFilter]);
+  const lastPool = useRef<{ query: string; at: string } | null>(null);
+  const restored = useRef<string>("");
+  useM1Resume(() => {
+    setScopeReading(true); setConfirm(false); setRandomCustomers(null); setRouteItem(null);
+    if (!pending) {
+      setAssignmentCustomers([]); setTarget(null);
+      // Cross-page selections need a fresh pool row before another assignment.
+      setStaleIds(new Set(selected.keys()));
+    }
+  });
   useEffect(() => {
+    const actor = `${adminId}|${authEpoch}`;
+    if (actor === restored.current) return;
+    restored.current = actor;
     setFailedReason(null);
     const record = poolCommands.list().find((row) => row.actorId === adminId);
     if (!record) { setPending(null); setSelected(new Map()); setTarget(null); return; }
@@ -189,46 +206,64 @@ export function M1SupervisorPool({ permission, initialGroupId, toast }: { permis
   useEffect(() => {
     if (permission === "agent") return;
     const controller = new AbortController();
-    setScope(null); setScopeError(""); setPool(null); setAgents(null); setRouteItem(null);
+    waitingScope.current = true;
+    setScopeReading(true); setScopeError(""); setRouteItem(null);
     Promise.all([supportClient.overview({ signal: controller.signal }), supportGroupClient.groups(controller.signal)])
       .then(([overview, groups]) => {
         if (controller.signal.aborted) return;
         if (overview.scope.mode === "PERSONAL") throw new Error("MANAGEMENT_SCOPE_REQUIRED");
+        waitingScope.current = false;
+        if (scope && (scope.mode !== overview.scope.mode || scope.groups.some(old => !groups.some(group => group.id === old.id)))) {
+          setPool(null); setAgents(null); setPoolDetail(null); setSelected(new Map()); setStaleIds(new Set());
+        }
         setScope({ mode: overview.scope.mode, groups });
-      }).catch(cause => { if (!controller.signal.aborted) setScopeError(errorText(cause, true)); });
+      }).catch(cause => {
+        if (controller.signal.aborted) return;
+        if (!m1MayKeep(cause)) { setScope(null); setPool(null); setPoolDetail(null); setSelected(new Map()); setAgents(null); }
+        setScopeError(errorText(cause, true));
+      }).finally(() => { if (!controller.signal.aborted) setScopeReading(false); });
     return () => controller.abort();
   }, [permission, adminId, authEpoch, scopeReload]);
 
   const readableScope = Boolean(scope && (scope.mode === "ALL" || scope.groups.length > 0) && (groupId === undefined || scope.groups.some(group => Number(group.id) === groupId)));
 
   useEffect(() => {
-    if (permission === "agent" || !readableScope) return;
+    if (permission === "agent" || !readableScope || waitingScope.current) return;
     const controller = new AbortController();
-    setLoading(true);
-    setPool(null);
+    setLoading(true); setError("");
+    if (lastPool.current?.query !== poolQuery) setPool(null);
     supportClient.bindingPool({ pageNum: page, pageSize: poolSize.pageSize, groupId, keyword: keyword || undefined, reason: reasonFilter || undefined, signal: controller.signal })
       .then((result) => {
         if (controller.signal.aborted) return;
+        const removed = lastPool.current?.query === poolQuery ? pool?.records.filter(row => !result.records.some(item => item.customerId === row.customerId)) : undefined;
+        lastPool.current = { query: poolQuery, at: new Date().toISOString() };
         setPool(result); setError("");
+        setPoolDetail(old => old && (result.records.find(row => row.customerId === old.customerId) ?? null));
         setSelected((prior) => {
           const next = new Map(prior);
+          removed?.forEach(row => next.delete(row.customerId));
           for (const item of result.records) if (next.has(item.customerId)) next.set(item.customerId, item);
           return next;
         });
         setStaleIds((prior) => {
           const next = new Set(prior);
+          removed?.forEach(row => next.delete(row.customerId));
           for (const item of result.records) next.delete(item.customerId);
           return next;
         });
-      }).catch((cause: unknown) => { if (!controller.signal.aborted) setError(errorText(cause, true)); })
+      }).catch((cause: unknown) => {
+        if (controller.signal.aborted) return;
+        if (!m1MayKeep(cause)) { setPool(null); setPoolDetail(null); setSelected(new Map()); setStaleIds(new Set()); }
+        setError(errorText(cause, true));
+      })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [page, poolSize.pageSize, keyword, reasonFilter, reload, permission, groupId, readableScope, scope, authEpoch]);
 
   useEffect(() => {
-    if (permission === "agent" || !readableScope) return;
+    if (permission === "agent" || !readableScope || waitingScope.current) return;
     const controller = new AbortController();
-    setAgentsLoading(true);
+    setAgentsLoading(true); setAgentsError("");
     setAgents(null);
     supportClient.agents({ pageNum: agentPage, pageSize: agentSize.pageSize, groupId, signal: controller.signal })
       .then((result) => { if (!controller.signal.aborted) { setAgents(result); setAgentsError(""); } })
@@ -238,7 +273,11 @@ export function M1SupervisorPool({ permission, initialGroupId, toast }: { permis
   }, [agentPage, agentSize.pageSize, agentsReload, permission, groupId, readableScope, scope, authEpoch]);
 
   useEffect(() => { window.dispatchEvent(new Event("m1-pending-changed")); }, [pending, confirm, routeItem, randomCustomers]);
-  const poolPager = usePagerSnapshot(pool && !error ? { total: pool.total, page: pool.pageNum, pageSize: pool.pageSize } : null, loading, authEpoch);
+  useM1SectionRead(scopeReading || readableScope && !scopeError && (loading || agentsLoading), onRefreshingChange);
+  const poolBlock = scopeBlock || scopeError || error || (scopeReading || loading || !pool ? "正在加载待分配客户…" : undefined);
+  const assignBlock = poolBlock || agentsError || (agentsLoading || !agents ? "正在加载专属客服…"
+    : hasPendingRandomAssignment(adminId ?? 0) ? "上次随机分配结果未知，不能另发分配。" : undefined);
+  const poolPager = usePagerSnapshot(pool ? { total: pool.total, page: pool.pageNum, pageSize: pool.pageSize } : null, loading, authEpoch);
   const agentPager = usePagerSnapshot(agents && !agentsError ? { total: agents.total, page: agents.pageNum, size: agents.pageSize } : null, agentsLoading, authEpoch);
   const records = pool?.records ?? [];
   const visibleSelected = records.filter((item) => selected.has(item.customerId)).length;
@@ -247,7 +286,7 @@ export function M1SupervisorPool({ permission, initialGroupId, toast }: { permis
   const candidates = (agents?.records ?? []).filter(isAssignable);
   const targetFresh = Boolean(target && candidates.some((agent) => agent.adminId === target.adminId && agent.version === target.version));
   const reasonOk = assignmentReason.trim().length >= 8 && assignmentReason.trim().length <= 200;
-  const canSubmit = !hasPendingRandomAssignment(adminId ?? 0) && hasWrite && permission !== "agent" && !loading && !agentsLoading && !error && !agentsError && Boolean(pool) && Boolean(agents) && targetFresh && assignmentCustomers.length > 0 && assignmentCustomers.length <= 100 && !assignmentCustomers.some(c => staleIds.has(c.customerId)) && reasonOk && !saving;
+  const canSubmit = !assignBlock && !hasPendingRandomAssignment(adminId ?? 0) && hasWrite && permission !== "agent" && !loading && !agentsLoading && !error && !agentsError && Boolean(pool) && Boolean(agents) && targetFresh && assignmentCustomers.length > 0 && assignmentCustomers.length <= 100 && !assignmentCustomers.some(c => staleIds.has(c.customerId)) && reasonOk && !saving;
 
   function toggle(item: SupportBindingPoolItem) {
     if (pending || saving) return;
@@ -272,7 +311,7 @@ export function M1SupervisorPool({ permission, initialGroupId, toast }: { permis
   }
 
   function openFor(item?: SupportBindingPoolItem) {
-    if (!hasWrite || hasPendingRandomAssignment(adminId ?? 0) || pending && item) return;
+    if (assignBlock || !hasWrite || hasPendingRandomAssignment(adminId ?? 0) || pending && item) return;
     if (!item && selected.size === 0) return;
     setAssignmentCustomers(item ? [item] : [...selected.values()]); setTarget(null); setAssignmentReason(failedReason ?? "新客户首次咨询分配"); setReasonLeft(false);
     setFailedReason(null);
@@ -333,7 +372,7 @@ export function M1SupervisorPool({ permission, initialGroupId, toast }: { permis
   }
 
   if (permission === "agent") return <Panel title="待分配"><BlockState state="empty" title="只有客服主管或超级管理员能查看待分配客户。" /></Panel>;
-  if (scopeError) return <Panel title="待分配"><BlockState state="error" title="分配范围加载失败" detail={scopeError} onRetry={() => setScopeReload(n => n + 1)} /></Panel>;
+  if (scopeError && !scope) return <Panel title="待分配"><BlockState state="error" title="分配范围加载失败" detail={scopeError} onRetry={() => setScopeReload(n => n + 1)} /></Panel>;
   if (!scope) return <Panel title="待分配"><BlockState state="loading" title="正在加载分配范围…" /></Panel>;
   if (pending) { const savedTarget = poolCommands.list().find(r => r.commandKey === pending.key)?.target; return <Panel className="m1-pool-pending" title="上次分配结果未知" icon={Users} tone="warn"><Notice tone="warn" action={<Button size="sm" disabled={saving} onClick={() => void checkPending()}>查询原操作</Button>}>有一次分配结果未知，先查询原操作，查到后才能继续。</Notice><Facts><Fact k="原目标专属客服"><AdminIdentityInline identity={savedTarget?.nameIdentity} fallback={savedTarget?.name || pending.payload.targetAgentAdminId} /></Fact><Fact k="原分配原因">{pending.payload.reason}</Fact><Fact k="原名单">{pending.payload.customers.length} 位</Fact></Facts><Fold title="原名单与命令" summary="保留原对象与版本"><p data-mono>{pending.key}</p><Table label="原分配名单"><thead><Tr><Th>客户</Th><Th>原版本</Th></Tr></thead><tbody>{pending.payload.customers.map(c => <Tr key={c.id}><Td>{m1CustomerCode(c.id)}</Td><Td>{c.expectedVersion}</Td></Tr>)}</tbody></Table></Fold>{error && <Notice tone="danger">{error}</Notice>}</Panel>; }
   if (!readableScope) return <Panel title="待分配"><BlockState state="empty" title={groupId === undefined ? "当前没有可管理的客服组，请先在组管理中建立或接管组。" : "所选组不在当前授权范围，请重新选择。"} />{groupId !== undefined && <div className="m1-pool-back"><Button size="sm" disabled={Boolean(pending)} onClick={() => setGroupId(undefined)}>返回授权范围</Button></div>}</Panel>;
@@ -350,10 +389,13 @@ export function M1SupervisorPool({ permission, initialGroupId, toast }: { permis
         <FilterField label="客户" grow><Input aria-label="搜索客户名称或编码" value={keywordInput} onChange={event => setKeywordInput(event.target.value)} placeholder="客户名称或编码" /></FilterField>
         <FilterField label="入池原因"><Select aria-label="筛选入池原因" value={reasonFilter} onChange={value => { setPage(1); setReasonFilter(value as SupportPoolReason | ""); }} options={[{ value: "", label: "全部入池原因" }, ...Object.entries(POOL_REASONS).map(([value, label]) => ({ value, label }))]} /></FilterField>
       </FilterBar>
-      {error && <BlockState state="error" title="待分配客户加载失败" detail={error} onRetry={pending ? undefined : () => setReload((n) => n + 1)} />}
+      {scopeError && <Notice tone="warn" title={pool && lastPool.current ? m1Stale(lastPool.current.at) : undefined} action={<Button size="sm" onClick={() => setScopeReload(n => n + 1)}>重试</Button>}>{scopeError}</Notice>}
+      {agentsError && !confirm && <Notice tone="warn" action={<Button size="sm" onClick={() => setAgentsReload(n => n + 1)}>重试</Button>}>专属客服列表不可用。</Notice>}
+      {error && pool && lastPool.current && <Notice tone="warn" title={m1Stale(lastPool.current.at)} action={<Button size="sm" onClick={() => setReload(n => n + 1)}>重试</Button>}>{error}</Notice>}
+      {error && !pool && <BlockState state="error" title="待分配客户加载失败" detail={error} onRetry={pending ? undefined : () => setReload((n) => n + 1)} />}
       {pending && <Notice tone="warn" action={<Button type="button" size="sm" onClick={() => setConfirm(true)}>继续确认上次分配</Button>}>上次分配结果未知，原客户范围已锁定。</Notice>}
-      {loading && <BlockState state="loading" title="正在加载待分配客户…" />}
-      {!loading && pool && !error && <>
+      {loading && !pool && <BlockState state="loading" title="正在加载待分配客户…" />}
+      {pool && <>
         {records.length === 0 ? <BlockState state="empty" title={keyword || reasonFilter || groupId !== undefined ? "当前筛选下没有待分配客户，可调整或清除筛选。" : "当前没有待分配客户。"} /> : <Table label="待分配客户" className="m1-pool-table"><colgroup><col /><col /><col /><col /><col /><col /></colgroup><thead><Tr><Th control><Checkbox checked={wholePageSelected} indeterminate={visibleSelected > 0 && !wholePageSelected} disabled={!hasWrite || hasPendingRandomAssignment(adminId ?? 0)} onChange={toggleVisible} aria-label="选择或取消当前页客户" /></Th><Th>客户</Th><Th>入池原因</Th><Th>等待起点</Th><Th>客户留言</Th><Th sticky="end">操作</Th></Tr></thead><tbody>{records.map(item => <Tr key={item.customerId} selected={selected.has(item.customerId)}>
           <Td><Checkbox checked={selected.has(item.customerId)} disabled={!hasWrite || hasPendingRandomAssignment(adminId ?? 0)} onChange={() => toggle(item)} aria-label={`选择客户 ${item.customerNo || item.customerId}`} /></Td>
           {/* 昵称和用户编码两行是同一个入口，点开入池详情；悬停和键盘聚焦看手机号（同 customer-cell 的用户格）。没有昵称时编码只写一次。 */}
@@ -373,9 +415,9 @@ export function M1SupervisorPool({ permission, initialGroupId, toast }: { permis
           <Td><span title={POOL_REASONS[item.reason]}>{POOL_REASONS[item.reason]}</span><span className="rd-note">{item.autoEligible == null ? "自动资格未知" : item.autoEligible ? "可自动重试" : "需主管处理"}</span></Td>
           <Td><span className="sa-nowrap"><ListTime value={item.waitingSince || item.enteredAt} /></span><span className="rd-note">{item.waitingSince ? "客户留言后等待" : "进入待分配池"}</span></Td>
           <Td>{item.pendingMessageCount == null ? "—" : item.pendingMessageCount ? `${item.pendingMessageCount} 条未回复` : <span className="rd-weak">无</span>}<span className="rd-note" title={item.lastMessagePreview || undefined} data-user-content>{item.lastMessagePreview || ""}</span></Td>
-          <Td sticky="end"><div className="m1-row-actions">{hasWrite && <Button size="sm" onClick={() => openFor(item)}>分配此客户</Button>}<MoreMenu label="客户池更多操作" items={[{ key: "detail", label: "入池详情", onSelect: () => setPoolDetail(item) }, ...(scope.mode === "ALL" && isSuper && hasWrite ? [{ key: "route", label: "调整组范围", disabledReason: item.routeState === "UNKNOWN" ? "这位客户的分组没读到，暂时不能调整" : undefined, onSelect: () => setRouteItem(item) }] : [])]} /></div></Td>
+          <Td sticky="end"><div className="m1-row-actions">{hasWrite && <Button size="sm" disabledReason={assignBlock} onClick={() => openFor(item)}>分配此客户</Button>}<MoreMenu label="客户池更多操作" items={[{ key: "detail", label: "入池详情", onSelect: () => setPoolDetail(item) }, ...(scope.mode === "ALL" && isSuper && hasWrite ? [{ key: "route", label: "调整组范围", disabledReason: poolBlock || (item.routeState === "UNKNOWN" ? "这位客户的分组没读到，暂时不能调整" : undefined), onSelect: () => { if (!poolBlock) setRouteItem(item); } }] : [])]} /></div></Td>
         </Tr>)}</tbody></Table>}
-        {selected.size > 0 && hasWrite && <BatchBar summary={`已选择 ${selected.size} 位`} hint="跨页与搜索保留选择，换组清除；一次最多 100 位。"><Button disabled={selected.size > 100 || staleIds.size > 0} onClick={() => openFor()}>批量分配已选 {selected.size} 位</Button><Button variant="ghost" onClick={() => { setSelected(new Map()); setStaleIds(new Set()); }}>清空选择</Button><Button disabled={selected.size > 100 || staleIds.size > 0 || hasPendingRandomAssignment(adminId ?? 0)} onClick={() => setRandomCustomers([...selected.values()])}>预览已选客户随机分配</Button></BatchBar>}
+        {selected.size > 0 && hasWrite && <BatchBar summary={`已选择 ${selected.size} 位`} hint="跨页与搜索保留选择，换组清除；一次最多 100 位。"><Button disabledReason={assignBlock} disabled={selected.size > 100 || staleIds.size > 0} onClick={() => openFor()}>批量分配已选 {selected.size} 位</Button><Button variant="ghost" onClick={() => { setSelected(new Map()); setStaleIds(new Set()); }}>清空选择</Button><Button disabledReason={poolBlock} disabled={selected.size > 100 || staleIds.size > 0 || hasPendingRandomAssignment(adminId ?? 0)} onClick={() => { if (!poolBlock) setRandomCustomers([...selected.values()]); }}>预览已选客户随机分配</Button></BatchBar>}
       </>}
       {poolPager && <Pager label="待分配客户" {...poolPager} sizes={poolSize.sizes} loading={loading || Boolean(pending)}
           onPage={setPage} onPageSize={poolSize.onPageSize} />}
@@ -383,7 +425,7 @@ export function M1SupervisorPool({ permission, initialGroupId, toast }: { permis
     {poolDetail && <Drawer open title="入池详情" sub={operatorNicknameText(poolDetail.displayName || "") || poolDetail.customerNo || poolDetail.customerId} onClose={() => setPoolDetail(null)} footer={<div className="m1-drawer-actions"><Button onClick={() => setPoolDetail(null)}>返回</Button>{poolDetail.pendingMessageCount ? <Button onClick={() => { window.location.href = `/service/sessions?customerId=${encodeURIComponent(poolDetail.customerId)}`; }}>查看会话记录</Button> : null}{hasWrite && <Button variant="primary" onClick={() => { const item = poolDetail; setPoolDetail(null); openFor(item); }}>分配此客户</Button>}</div>}>
       <Facts><Fact k="用户编码"><span data-mono="">{m1CustomerCode(poolDetail.customerId)}</span></Fact><Fact k="手机号"><CustomerPhone row={poolDetail} /></Fact><Fact k="入池原因">{POOL_REASONS[poolDetail.reason]}</Fact><Fact k="自动分配资格">{poolDetail.autoEligible == null ? "未知" : poolDetail.autoEligible ? "当前可自动重试" : "需主管处理"}</Fact><Fact k="已尝试">{poolDetail.attempts == null ? "—" : `${poolDetail.attempts} 次`}</Fact><Fact k="最近尝试">{poolDetail.lastAttemptAt ? `${formatBusinessTimeCompact(poolDetail.lastAttemptAt, "时间待核验")}（北京时间）` : <span className="rd-weak">无</span>}</Fact><Fact k="最近尝试状态">{{ ASSIGNED: "已分配", WAITING_CANDIDATE: "等待合格候选，将按规则重试", PAUSED: "已暂停，需核对分配模式", NONE: "历史记录需明确处理" }[poolDetail.autoAttemptState || ""] || "未知"}</Fact><Fact k="最近结果">{{ NO_CANDIDATE: "无合格候选", ASSIGNED: "已成功分配", SUPERVISOR_MODE: "当前由主管处理" }[poolDetail.lastOutcome || ""] || (poolDetail.lastOutcome ? "需刷新资料后核对" : <span className="rd-weak">无</span>)}</Fact><Fact k="客户留言">{poolDetail.lastMessagePreview ? <span data-user-content>{poolDetail.lastMessagePreview}</span> : <span className="rd-weak">无</span>}</Fact></Facts><Fold title="技术信息" summary="客户、路由与池版本"><Facts><Fact k="系统编号">{poolDetail.customerId}</Fact><Fact k="池版本">{poolDetail.version}</Fact><Fact k="路由版本">{poolDetail.routeVersion ?? "—"}</Fact></Facts></Fold>
     </Drawer>}
-    {randomCustomers&&<SupportRandomAssignment customers={randomCustomers} onClose={()=>setRandomCustomers(null)} onDone={()=>{setSelected(new Map());setReload(n=>n+1);window.dispatchEvent(new Event("support-todo-changed"));}}/>}
+    {randomCustomers&&<SupportRandomAssignment customers={randomCustomers} canWrite={hasWrite} writeBlock={poolBlock} onClose={()=>setRandomCustomers(null)} onDone={()=>{setSelected(new Map());setReload(n=>n+1);window.dispatchEvent(new Event("support-todo-changed"));}}/>}
     {routeItem && scope.mode === "ALL" && isSuper && <PoolRouteModal item={routeItem} groups={scope.groups} onClose={() => setRouteItem(null)} onDone={applied => {
       setRouteItem(null); setPool(null); setSelected(new Map()); setTarget(null); setReload(n => n + 1);
       if (applied) toast("原组范围调整已生效。", "success");

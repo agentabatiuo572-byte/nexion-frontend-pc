@@ -13,7 +13,8 @@ import { operatorNicknameText } from "@/lib/admin/brand-copy";
 import { isOverviewTodoEntry, readTodoLocation, SUPPORT_TODO_PATH, todoListHref, type TodoListLocation } from "@/lib/admin/support-todo-route";
 import { overviewEntryState, useOverviewEntry } from "@/lib/nav/use-overview-entry";
 import { isSupportHomeM1Entry } from "@/lib/nav/support-home";
-import { adminIdentityFullText } from "@/app/components/rd";
+import { m1MayKeep, m1Stale, useM1SectionRead } from "./m1-refresh";
+import { Button, Notice, adminIdentityFullText } from "@/app/components/rd";
 import { inviterView } from "@/app/components/invitation/wiring";
 import { allAgents } from "./m1-customer-transfer";
 import { m1CustomerCode } from "./m1-customer-code";
@@ -57,7 +58,8 @@ function initialQuery(keywordKey: string, params: URLSearchParams, fromOverview:
   return { ...readTodoLocation(params), keyword };
 }
 
-export function M1TodoTab({ adminId, mode, groups, revision, conversationSnapshot, access, configLink, checkingId, holdError, scopeNotice, onStart, onOpenSessions, onDismissHold, onQueryChanged, renderProfile }: {
+export function M1TodoTab({ onRefreshingChange, adminId, mode, groups, revision, conversationSnapshot, access, configLink, checkingId, holdError, scopeNotice, onStart, onOpenSessions, onDismissHold, onQueryChanged, renderProfile }: {
+  onRefreshingChange: (reading: boolean) => void;
   adminId: number;
   mode: "ALL" | "MANAGED";
   groups: TodoOptions;
@@ -72,7 +74,7 @@ export function M1TodoTab({ adminId, mode, groups, revision, conversationSnapsho
   onOpenSessions: (target: TodoSessionTarget) => void;
   onDismissHold: () => void;
   onQueryChanged: () => void;
-  renderProfile: (customerId: string) => ReactNode;
+  renderProfile: (customerId: string, writeBlock?: string) => ReactNode;
 }) {
   const keywordKey = "nexion-m1-todo-keyword:" + adminId;
   const searchParams = useSearchParams();
@@ -97,6 +99,9 @@ export function M1TodoTab({ adminId, mode, groups, revision, conversationSnapsho
   const [keyword, setKeyword] = useState(query.keyword);
   const [result, setResult] = useState<{ query: Query; read: TodoListRead }>();
   const [querying, setQuerying] = useState(true);
+  const [directoryReading, setDirectoryReading] = useState(false);
+  const [staleError, setStaleError] = useState("");
+  useM1SectionRead(querying || directoryReading, onRefreshingChange);
   const [retry, setRetry] = useState(0);
   const [profileId, setProfileId] = useState<string | null>(null);
   const [agentDirectory, setAgentDirectory] = useState<{ groupId: string; options: TodoOptions }>();
@@ -135,20 +140,21 @@ export function M1TodoTab({ adminId, mode, groups, revision, conversationSnapsho
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    setAgentDirectory(undefined);
+    setDirectoryReading(true);
     void allAgents(query.groupId ? Number(query.groupId) : undefined, signal)
       .then(rows => {
         if (!signal.aborted) setAgentDirectory({ groupId: query.groupId, options: rows.map(row => ({ value: String(row.adminId), label: row.name, nameIdentity: row.nameIdentity })) });
       })
       .catch(cause => {
         if (!signal.aborted && !isSupportSessionExpired(cause)) setAgentDirectory({ groupId: query.groupId, options: { unavailable: displayAdminReadError(cause) } });
-      });
+      }).finally(() => { if (!signal.aborted) setDirectoryReading(false); });
     return () => controller.abort();
   }, [query.groupId, revision]);
 
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
+    setStaleError("");
     if (gate && gate !== "supported") {
       setQuerying(gate === "loading");
       setResult({ query, read: gate === "loading" ? { state: "loading" }
@@ -194,6 +200,8 @@ export function M1TodoTab({ adminId, mode, groups, revision, conversationSnapsho
         return;
       }
       const detail = supportContractReadError(cause) ?? displayAdminReadError(cause);
+      if (result?.query === query && result.read.state === "ready" && m1MayKeep(cause)) { setStaleError(detail); return; }
+      setProfileId(null);
       setResult({ query, read: { state: status === 403 ? "denied" : status === 404 ? "missing" : "error", detail } });
     }).finally(() => {
       if (!signal.aborted) setQuerying(false);
@@ -242,6 +250,7 @@ export function M1TodoTab({ adminId, mode, groups, revision, conversationSnapsho
   const selectProfile = (customerId: string | null) => { onQueryChanged(); setProfileId(customerId); };
 
   return <>
+    {staleError && read.state === "ready" && <Notice tone="warn" title={m1Stale(read.evaluatedAt)} action={<Button size="sm" onClick={() => setRetry(n => n + 1)}>重试</Button>}>{staleError}</Notice>}
     <M1TodoPanel scope={scope} read={read} filter={query.reason} showSevere={canSevere && (capability === "supported" || severe)} onFilter={reason => change({ reason })}
       keyword={keyword} onKeyword={setKeyword} onSubmit={() => change({ keyword: keyword.trim() })} draftChanged={keyword.trim() !== query.keyword} appliedKeyword={query.keyword}
       groupValue={query.groupId} groupOptions={groups} onGroup={groupId => change({ groupId, agentId: "" })}
@@ -251,13 +260,13 @@ export function M1TodoTab({ adminId, mode, groups, revision, conversationSnapsho
       querying={querying || read.state === "loading" || (gate === "failed" && capabilities.retrying)} keptTotal={keptTotal}
       onRetry={gate === "failed" ? capabilities.onRetry : () => setRetry(n => n + 1)} configLink={configLink} noGroups={noGroups}
       page={query.page} pageSize={query.pageSize} onPage={page => apply({ ...query, page })} onPageSize={pageSize => change({ pageSize })}
-      access={access} checkingId={checkingId} selectedId={profileId}
+      access={access} startBlocked={!!staleError} checkingId={checkingId} selectedId={profileId}
       onStart={row => onStart(toTarget(row), false)} onRead={row => onOpenSessions(toTarget(row))} onProfile={row => selectProfile(row.customerId)}
       notice={scopeNotice ? <TodoHoldNotice message={scopeNotice.text} onDismiss={scopeNotice.dismiss} /> : holdNotice(false)} />
-    {profileRow && <TodoProfileDrawer row={profileRow} access={access} checking={checkingId === profileRow.customerId} refreshing={querying}
+    {profileRow && <TodoProfileDrawer row={profileRow} access={access} checking={checkingId === profileRow.customerId} refreshing={querying || !!staleError}
       nav={{ hasPrev: profileIndex > 0, hasNext: profileIndex < rows.length - 1, onPrev: () => selectProfile(rows[profileIndex - 1]?.customerId ?? profileId), onNext: () => selectProfile(rows[profileIndex + 1]?.customerId ?? profileId) }}
       holdNotice={holdNotice(true)} onStart={() => onStart(toTarget(profileRow), true)} onRead={() => onOpenSessions(toTarget(profileRow))} onClose={() => selectProfile(null)}>
-      {renderProfile(profileRow.customerId)}
+      {renderProfile(profileRow.customerId, querying ? "正在加载…" : staleError || undefined)}
     </TodoProfileDrawer>}
   </>;
 }

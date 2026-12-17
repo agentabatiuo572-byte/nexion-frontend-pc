@@ -67,15 +67,19 @@ export function PaymentSecurityBlock({ port, userLabel, reloadKey = 0, canReleas
   const refreshButton = useRef<HTMLButtonElement>(null);
   /** 在「刷新」上按下后这次重读失败或变成无权限：「刷新」跟着摘掉，焦点交给这一块的失败卡（ST-56）。 */
   const handBack = useRef(false);
-  const load = useCallback(async () => {
+  const displayRead = useRef<AbortController | null>(null);
+  const load = useCallback(async (readback = false) => {
     const id = ++generation.current;
+    displayRead.current?.abort();
+    const controller = !readback && port.surface === "support" ? new AbortController() : null;
+    displayRead.current = controller;
     const identity = `${port.key}:${owner}:${epoch}`;
     // 同条件重读：上次的事实和这一组的开合都留着，写「正在重新加载」，解除先不能点；读到新结果再换（ST-32，BUG-746 F09）。
     // 失败卡在重读期间留着写「重试中…」，结果回来再换：先清掉错误会卸下失败卡，焦点掉到页面上（BUG-710）。
     if (shownFor.current !== identity) setSummary(null);
     setLoading(true); setPending(!!pendingPaymentRelease(owner, port.userId));
     try {
-      const next = await port.summary();
+      const next = await port.summary(controller?.signal);
       if (id === generation.current) { setSummary(next); setError(""); setDenied(false); shownFor.current = identity; }
     } catch (failure) {
       if (id === generation.current) {
@@ -95,9 +99,9 @@ export function PaymentSecurityBlock({ port, userLabel, reloadKey = 0, canReleas
   }, [port, owner, epoch]);
   useEffect(() => {
     if (owner) void load();
-    const refresh = () => { void load(); };
+    const refresh = () => { void load(true); };
     window.addEventListener("nexion-payment-security-updated", refresh);
-    return () => { generation.current++; window.removeEventListener("nexion-payment-security-updated", refresh); };
+    return () => { generation.current++; displayRead.current?.abort(); window.removeEventListener("nexion-payment-security-updated", refresh); };
   }, [load, owner, reloadKey]);
   const record = summary?.record;
   /** 同条件重读在途：上次的摘要还在。 */

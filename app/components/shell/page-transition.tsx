@@ -19,6 +19,7 @@ const RETAINED_ROUTES = new Map<string, Record<string, string>>([
   ["/platform/audit", { domain: "platform", module: "audit" }],
   ["/finance/withdrawals", {}],
   ["/finance/recon", { domain: "finance", module: "recon" }],
+  ["/service/overview", { domain: "service", module: "overview" }],
   ["/service/sessions", { domain: "service", module: "sessions" }],
   ["/service/leaderboard", {}],
   ["/devices/orders", { domain: "devices", module: "orders" }],

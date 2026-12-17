@@ -189,6 +189,10 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
   const actionConfirmRunRef = useRef<MActionConfirmReq | null>(null);
   const confirmCommands = useRef(new WeakMap<MActionConfirmReq, string>());
   const [cf, setCf] = useState<ConfirmReq | null>(null);
+  useLayoutEffect(() => {
+    if (tab !== "M1" || actionConfirmRunRef.current) return;
+    setActionConfirm(null); setReplayBlockedConfirm(null); setCf(null);
+  }, [tab]);
   const [mData, setMData] = useState<MContentData | null>(null);
   const [operationNotice, setOperationNotice] = useState(lastOperationNotice);
   const [scopeNotice, setScopeNotice] = useState(lastScopeNotice);
@@ -212,7 +216,7 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
     return () => controller.abort();
   }, [supervisesSupport, authEpoch]);
   useSupportInboxAlerts(mData?.conversationsAvailable ? mData.conversations : null, session?.adminId ?? 0,
-    supervisesSupport, alertMinutes ?? null, undefined, tab === "M3" ? mData?.inbox ?? null : undefined);
+    supervisesSupport, alertMinutes ?? null, undefined, tab === "M3" || tab === "M1" ? mData?.inbox ?? null : undefined);
   const [mLoading, setMLoading] = useState(true);
   const [mError, setMError] = useState<string | null>(null);
   const [uiParams, setUiParams] = useState<Record<string, string>>({});
@@ -250,7 +254,7 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
       ...preserveVerifiedSupportAgentsDuringReload(previous, next),
       // Parallel sections may finish before inbox. Preserve only a pending
       // same-session read, never a failed or denied one.
-      ...(tab === "M3" && previous?.conversationsAvailable && !next.conversationsAvailable && !next.conversationsFailure
+      ...((tab === "M3" || tab === "M1") && previous?.conversationsAvailable && !next.conversationsAvailable && !next.conversationsFailure
         ? { conversations: previous.conversations, inbox: previous.inbox, conversationsAvailable: true } : {}),
       ...liveReads.conversations?.result,
       ...liveReads.roster?.result,
@@ -292,13 +296,14 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
     if (tab !== "M1" && !(tab === "M3" && source === "roster")) return;
     if (auth.authEpoch !== authEpoch || !auth.session?.authorities.includes(permission)) return;
     const reads = m1LiveReads.current;
+    const signal = pageReads.current?.signal;
     const read = reads[source] ?? (reads[source] = {});
     if (read.pending) return read.pending;
     setLiveSourceRefreshing(previous => ({ ...previous, [source]: true }));
     const conversationGeneration = source === "conversations" ? mLoadCoordinator.current.beginConversationSnapshot() : undefined;
     const completeRead = async () => {
       try {
-        const result = source === "conversations" ? await readMContentConversations({ bounded: true, query: inboxQuery(tab, auth.session?.adminId) }) : await readMContentRoster(true);
+        const result = source === "conversations" ? await readMContentConversations({ bounded: true, query: inboxQuery(tab, auth.session?.adminId), signal }) : await readMContentRoster(true);
         if (reads !== m1LiveReads.current || useAdminAuth.getState().authEpoch !== authEpoch) return;
         if (conversationGeneration && !mLoadCoordinator.current.isConversationSnapshotCurrent(conversationGeneration)) return;
         read.result = result;
@@ -341,9 +346,12 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
   const entryStream = useRef<AbortSignal | null>(null);
   useEffect(() => {
     void reloadMContent();
-    // 只在本次进入 M3 后的第一次连接核对中复用详情，重连、撤权或主动重读不复用。
-    entryStream.current = tab === "M3" ? mLoadCoordinator.current.conversationStreamSignal : null;
-    return () => pageReads.current?.abort();
+    // 只在本次进入后的第一次连接核对中复用，重连、撤权或主动重读不复用。
+    entryStream.current = tab === "M3" || tab === "M1" ? mLoadCoordinator.current.conversationStreamSignal : null;
+    return () => {
+      pageReads.current?.abort();
+      if (tab === "M1") m1LiveReads.current = {};
+    };
   }, [authEpoch, reloadMContent, tab]);
 
   const invalidateScope = useCallback((conversationNo?: string, customerId?: string, notice?: SupportScopeNotice, changedAssignmentKey?: string,
@@ -1111,11 +1119,11 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
         />
       )}
       {cf && <KConfirmModal req={cf} onClose={() => setCf(null)} />}
-      {safeMData && <SessionDock snapshotRevision={conversationSnapshotRevision} key={JSON.stringify([authEpoch, session?.adminId, mergedParams[DOCK_LAST_KEY], tab === "M3"])} ctx={ctx} hidden={tab === "M3"} onScopeInvalidated={invalidateScope} />}
+      {safeMData && <SessionDock refreshing={tab === "M1" && (mLoading || !!mError || !!liveSourceRefreshing.conversations)} snapshotRevision={conversationSnapshotRevision} key={JSON.stringify([authEpoch, session?.adminId, mergedParams[DOCK_LAST_KEY], tab === "M3"])} ctx={ctx} hidden={tab === "M3"} onScopeInvalidated={invalidateScope} />}
       {toastNode}
     </>
   );
-  return tab === "M3" || tab === "M1" || tab === "M4" || tab === "M5" ? <RdPage className={tab === "M4" ? "mdom m4-page" : tab === "M5" ? "mdom m5-page" : "mdom"}>{page}</RdPage> : <div className="dkpage mdom">{page}</div>;
+  return tab === "M3" || tab === "M1" || tab === "M4" || tab === "M5" ? <RdPage retainPortal={tab === "M1"} className={tab === "M4" ? "mdom m4-page" : tab === "M5" ? "mdom m5-page" : "mdom"}>{page}</RdPage> : <div className="dkpage mdom">{page}</div>;
 }
 
 /* ============ MP2 持续接待 dock —— 切页不挂断(M3 自身是全屏对话台,故 M3 不显)============ */
@@ -1623,7 +1631,7 @@ const DOCK_NOT_YOURS_SENT = "消息没有发出：这位客户已不归你接待
 /** 403/404 只说明现在不能接待，不一定是转走。 */
 const DOCK_NO_ACCESS_SENT = "消息没有发出：你已不能接待这位客户，原文已清除。";
 
-function SessionDock({ ctx, hidden, onScopeInvalidated, snapshotRevision }: { snapshotRevision: number; ctx: MCtx; hidden: boolean; onScopeInvalidated: MCtx["invalidateScope"] }) {
+function SessionDock({ ctx, hidden, onScopeInvalidated, snapshotRevision, refreshing }: { refreshing: boolean; snapshotRevision: number; ctx: MCtx; hidden: boolean; onScopeInvalidated: MCtx["invalidateScope"] }) {
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState("");
@@ -1673,6 +1681,7 @@ function SessionDock({ ctx, hidden, onScopeInvalidated, snapshotRevision }: { sn
   useEffect(() => {
     if (hidden || !open || !owned || !conv?.customerId || conv.holder !== undefined) return;
     const controller = new AbortController();
+    setCheckedHold(null);
     supportClient.sessionHold(conv.customerId, controller.signal).then(hold => {
       if (!controller.signal.aborted) setCheckedHold({ revision: snapshotRevision, other: hold.state === "OTHER" });
     }).catch(cause => { if (!controller.signal.aborted) setSendError(displayAdminError(cause)); });
@@ -1680,7 +1689,7 @@ function SessionDock({ ctx, hidden, onScopeInvalidated, snapshotRevision }: { sn
   }, [hidden, open, owned, conv?.customerId, conv?.holder, snapshotRevision, detailRetry]);
   const heldByOther = conv?.holder === undefined ? checkedHold?.revision === snapshotRevision && checkedHold.other : Boolean(conv.holder && conv.holder.adminId !== currentAdminId);
   const holderKnown = conv?.holder !== undefined || checkedHold?.revision === snapshotRevision;
-  const canWrite = holderKnown && !heldByOther && Boolean(assignmentId) && canWriteM3 && Boolean(supportReadModes?.includes("PERSONAL")) && conversationsAvailable && owned && conv?.detailReady === true && conv.writeState?.canReply !== false;
+  const canWrite = !refreshing && holderKnown && !heldByOther && Boolean(assignmentId) && canWriteM3 && Boolean(supportReadModes?.includes("PERSONAL")) && conversationsAvailable && owned && conv?.detailReady === true && conv.writeState?.canReply !== false;
   const dockSlot = `dock|${currentAdminId}|${lastId}`;
   const draftKey = currentAdminId && conv?.customerId && assignmentId ? dockDraftKey(currentAdminId, conv.customerId, conv.id, assignmentId) : "";
   const newSendBlocked = !!currentAdminId && !!conv?.customerId && blocksNewSend(pendingSendCustomers(currentAdminId, convos), conv.customerId);

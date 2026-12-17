@@ -38,7 +38,7 @@ export function availableSupportRoster(ctx: MCtx) {
 export function M1LiveService({ ctx, sessionsReachable, alertMinutes = ctx.unboundAlertMinutes ?? 5 }: { ctx: MCtx; sessionsReachable: boolean; alertMinutes?: number }) {
   const [now, setNow] = useState(() => Date.now());
   const [rosterOpen, setRosterOpen] = useState(false);
-  useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 30000); return () => window.clearInterval(timer); }, []);
+  useEffect(() => { setNow(Date.now()); const timer = window.setInterval(() => setNow(Date.now()), 30000); return () => window.clearInterval(timer); }, []);
   const conversationsReady = ctx.pget("I.session.conversationsAvailable") === "1";
   const conversationsFailure = ctx.pget("I.session.conversationsFailure");
   const conversationsDenied = !conversationsReady && conversationsFailure === "permission";
@@ -91,6 +91,9 @@ export function M1LiveService({ ctx, sessionsReachable, alertMinutes = ctx.unbou
     if (keyboardRetryRef.current?.source === source) keyboardRetryRef.current = null;
   };
 
+  useLayoutEffect(() => () => {
+    clearSource("roster"); clearSource("conversations");
+  }, []);
   useLayoutEffect(() => {
     const prev = prevStateRef.current;
     prevStateRef.current = {
