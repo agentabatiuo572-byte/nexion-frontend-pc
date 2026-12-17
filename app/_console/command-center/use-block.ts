@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { displayAdminReadError } from "@/lib/admin/error-messages";
+import { runOverviewRead } from "@/lib/admin/overview-read-scheduling";
 import { announcePermissionDenied, isPermissionDenied } from "@/lib/admin/operation-confirm-error";
 
 export type Block<T> = { data: T | null; error: string | null; denied?: boolean; loading: boolean; readAt: number | null; reload: () => void };
@@ -19,7 +20,7 @@ export function useBlock<T>(load: () => Promise<T>, enabled: boolean, refreshKey
     if (!enabled) return;
     const id = ++latest.current;
     setState((current) => ({ ...current, error: null, loading: true }));
-    load().then(
+    const read = () => load().then(
       (data) => { if (id === latest.current) setState({ data, error: null, loading: false, readAt: Date.now() }); },
       (cause: unknown) => {
         if (id !== latest.current) return;
@@ -30,6 +31,7 @@ export function useBlock<T>(load: () => Promise<T>, enabled: boolean, refreshKey
         setState({ data: null, error: denied && hideOnDenied ? null : displayAdminReadError(cause), denied, loading: false, readAt: null });
       },
     );
+    runOverviewRead(load, () => { if (id === latest.current) void read(); });
   }, [enabled, hideOnDenied, load]);
   useEffect(() => {
     if (!enabled) {

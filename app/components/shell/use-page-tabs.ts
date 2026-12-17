@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { useRouter } from "next/navigation";
+import { limitOverviewReads } from "@/lib/admin/overview-read-scheduling";
 import { LayoutGrid } from "lucide-react";
 import { canAccessResolvedPath, CONSOLE_NAV, findByPath, type NavDomain } from "@/lib/nav/console-nav";
 import { pageNavigation, requestPageDeparture, requestPageRefresh } from "@/lib/nav/leave-navigation";
@@ -208,6 +209,9 @@ export function usePageTabs({
   useLayoutEffect(() => {
     if (warmC1) router.prefetch("/users/search");
   }, [adminId, pathname, router, warmC1]);
+  useLayoutEffect(() => {
+    if (warmC1 && pathname === "/") return limitOverviewReads();
+  }, [adminId, pathname, warmC1]);
 
   useLayoutEffect(() => {
     const onAddress = () => sync.current();

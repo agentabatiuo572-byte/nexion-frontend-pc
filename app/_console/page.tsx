@@ -51,6 +51,7 @@ import { availableGates, FlowFold, FundFold, FunnelFold, HomeRiskLink, KpiFold, 
 import { riskSummaryRow, type PendingFailure, type PendingRow } from "./command-center/pending";
 import { fundLevel, statusSentence } from "./command-center/status";
 import { useBlock, type Block } from "./command-center/use-block";
+import { registerOverviewBlocks } from "@/lib/admin/overview-read-scheduling";
 import { SupportExtraOpsSlot } from "./command-center/support/cards-section";
 import { useSupportHomeContext, type SupportHomeContext } from "./command-center/support/home-context";
 import { useAdminHomeExtension, type AdminHomeExtension } from "./command-center/support/admin/extension";
@@ -69,6 +70,13 @@ const countOrphaned = async () => (await fetchD2Withdrawals({ status: TX_ORPHANE
 /** 提现审核页「系统处理中」分组的状态（d2-withdrawals.tsx STATUS_GROUPS），那页也是一个状态一个请求，数一致。 */
 const SYSTEM_PROCESSING = ["SUBMITTED", "EXTENDED_HOLD", "REVIEW_PASSED", "PROCESSING", "SENT"];
 const countSystemProcessing = async () => (await Promise.all(SYSTEM_PROCESSING.map((status) => fetchD2Withdrawals({ status, pageNum: 1, pageSize: 1 })))).reduce((sum, page) => sum + page.total, 0);
+
+// Support policies, notifications and polling keep their own independent lifecycles.
+registerOverviewBlocks([
+  fetchB2Reserve, fetchB2LiquidityHistory, fetchB0Business, fetchHomeYesterday, fetchB0Devices,
+  fetchB0ExchangeQueue, fetchB0ReferralPending, fetchB0PromotionUnfulfilled, fetchD1TopupOverview,
+  fetchB0Redemption, fetchB0Kpis, fetchA2Overview, countReviewPending, countSystemProcessing, countOrphaned,
+]);
 
 /** 接口给的角色，认不出写「其他」，不丢这一条（B0-H06）。 */
 function approvalOwner(row: A2OperationRow): PendingRow["owner"] {
