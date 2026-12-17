@@ -9,11 +9,12 @@ import { supportClient, type SupportCustomer } from "@/lib/admin/m-support-clien
 import { supportContractMalformed } from "@/lib/admin/m-support-read-contract";
 import { supportPerformanceAnalyticsClient, type SupportAnalyticsCustomer } from "@/lib/admin/support-analytics-client";
 import { fundReasonText, type SupportListFunds } from "@/lib/admin/support-funds";
-import { checkHomeAnalytics, checkHomeOverview, homeGrowth7d, missingHomeData, type HomeCustomerScope } from "@/lib/admin/support-home-client";
+import { checkHomeAnalytics, checkHomeOverview, homeGrowth7d, homeOpportunityStats, type HomeCustomerScope } from "@/lib/admin/support-home-client";
+import type { FixedOrder } from "@/lib/admin/support-opportunities";
 import { teamStatsView } from "@/lib/admin/team-display";
 import type { TeamRow } from "@/lib/admin/team-statistics";
 import { supportHomeM1Href } from "@/lib/nav/support-home";
-import type { SupportCustomerCombo, SupportCustomerComboOption, SupportCustomerIdentity, SupportCustomerListPreviewProps,
+import type { SupportAgentIdentity, SupportCustomerCombo, SupportCustomerComboOption, SupportCustomerIdentity, SupportCustomerListPreviewProps,
   SupportCustomerPreviewRow, SupportMaintenanceStatus, SupportTodoReason } from "./types";
 import { customerSession, readHomeFirstPage, useHomeAsOf, useHomeTeamAsOf, useSupportRead, type SupportHomeScope } from "./use-support-read";
 
@@ -131,41 +132,32 @@ async function readPreview(scope: HomeCustomerScope, team: boolean, signal: Abor
 }
 
 // 固定名单由服务端从完整客户范围选取，不能用首页预览行做二次筛选。
-export async function readGrowthLeaders(scope: HomeCustomerScope, signal: AbortSignal) {
+export async function readTeamLeaders(scope: HomeCustomerScope, opportunity: Exclude<FixedOrder, "PAYABLE_ONLY">, signal: AbortSignal) {
   const page = { pageNum: 1, pageSize: 5, filter: "ALL" as const, signal };
-  const order = { opportunity: "FASTEST_GROWTH", growthCapability: "supported" } as const;
+  const order = { opportunity, growthCapability: opportunity === "FASTEST_GROWTH" ? "supported" as const : undefined };
   function project(row: SupportCustomer | SupportAnalyticsCustomer, preview: SupportCustomerPreviewRow) {
-    if (!row.teamStats?.growth) supportContractMalformed("home.growth7d");
-    const { direct, indirect, total, payment } = teamStatsView(row.teamStats);
+    if (!row.teamStats) supportContractMalformed("home.opportunity");
     return { customer: preview.customer, advisor: preview.advisor, advisorId: preview.advisorId,
       lastLoginAt: preview.lastLoginAt ?? null, lastLoginReason: preview.lastLoginReason,
-      teamDirect: direct.count.value, teamIndirect: indirect.count.value, teamTotalCount: total.count.value,
-      teamPaidCount: total.paidCount.value, teamPaidReason: total.paidCount.reason,
-      teamOrderAmountUsdt: total.amountUsdt.value, teamAmountReason: total.amountUsdt.reason,
-      selfPaid: payment?.status === "UNKNOWN" ? null : payment?.status === "PAID",
-      selfPaidUnavailableReason: payment?.reason ?? undefined, ...homeGrowth7d(row.teamStats.growth) };
+      ...homeOpportunityStats(row.teamStats), growth: row.teamStats.growth && homeGrowth7d(row.teamStats.growth) };
   }
   if (scope.mode === "PERSONAL") {
     const { overview, team, customers } = await supportClient.teamCustomers({ ...page, includeFunds: false }, order);
     checkHomeOverview(scope, overview);
-    if (team?.mode !== "PUBLISHED" || !customers.available || customers.records.length !== Math.min(5, customers.total)
-      || customers.records.some(row => row.robot || row.agentAdminId !== scope.adminId)) supportContractMalformed("home.personalGrowth");
+    if (team?.mode !== "PUBLISHED" || !customers.available) supportContractMalformed("home.personalOpportunity");
     return { team, total: customers.total,
       rows: customers.records.map(row => project(row, personalRow(row, true, businessListTime))) };
   }
   const result = await supportPerformanceAnalyticsClient.teamCustomers({ ...page, view: "CUSTOMERS", category: "BOUND",
     groupId: scope.groupId, basis: "CURRENT_ASSET", currency: "USDT" }, order);
   checkHomeAnalytics(scope, result);
-  if (result.view !== "CUSTOMERS" || result.team?.mode !== "PUBLISHED" || !result.records.length && result.total !== 0
-    || result.records.some(row => row.category !== "BOUND" || scope.groupId !== undefined && row.owner.groupId !== String(scope.groupId))) {
-    supportContractMalformed("home.managedGrowth");
-  }
+  if (result.view !== "CUSTOMERS" || result.team?.mode !== "PUBLISHED") supportContractMalformed("home.managedOpportunity");
   return { team: result.team, total: result.total,
     rows: result.records.map(row => project(row, managedRow(row, true, businessListTime))) };
 }
 
 export function useSupportCustomers(scope: SupportHomeScope, onOpen: (customer: SupportCustomerIdentity) => void, listTime?: ListTime,
-  agentAccounts?: ReadonlyMap<string, string>): SupportCustomerListPreviewProps | null {
+  advisors?: ReadonlyMap<string, SupportAgentIdentity>): SupportCustomerListPreviewProps | null {
   const { customers, key, refreshKey, state, reach } = scope;
   const enabled = scope.m1 && customers !== null;
   const preview = useSupportRead(enabled ? key : null, refreshKey, signal =>
@@ -184,7 +176,7 @@ export function useSupportCustomers(scope: SupportHomeScope, onOpen: (customer: 
   const combos: SupportCustomerComboOption[] = [{ key: "service", label: "服务" }];
   if (personal) combos.push({ key: "funds", label: "资金" });
   if (scope.team && data?.team?.mode !== "NO_ACCESS") combos.push({ key: "team", label: "裂变" });
-  combos.push({ key: "devices", label: "设备", unavailable: missingHomeData("B311") === "unavailable" });
+  combos.push({ key: "devices", label: "设备", unavailable: true });
   const activeCombo = combos.find(item => !item.unavailable && selection?.preference === preference && item.key === selection.combo)?.key
     ?? (personal ? "funds" : "service");
   const onComboChange = (combo: SupportCustomerCombo) => {
@@ -199,7 +191,7 @@ export function useSupportCustomers(scope: SupportHomeScope, onOpen: (customer: 
     asOf: activeCombo === "team" && teamAsOf ? [asOf, teamAsOf].filter(Boolean).join(" · ") : asOf, combos, activeCombo, onComboChange,
     rows: data?.rows.map(row => {
       // 分析回包的 owner 只有姓名，登录账号从已读的负责组名册补（ST-04 名字后跟完整账号）。
-      const account = row.advisor && row.advisorId ? agentAccounts?.get(row.advisorId) : undefined;
+      const account = row.advisor && row.advisorId ? advisors?.get(row.advisorId)?.account : undefined;
       return { ...row, advisor: account ? { ...row.advisor!, account } : row.advisor,
         onOpenQuickView: () => onOpen(row.customer), sessionAction: customerSession(scope, row.customer.customerId, "联系") };
     }) ?? [],

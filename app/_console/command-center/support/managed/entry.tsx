@@ -101,9 +101,10 @@ function ManagedBlocks({ home, managed, profileLoading }: ManagedProps) {
     service.inboxRetry?.();
   }, memberIds, businessListTime);
   const drawer = useDrawerProps(scope, quick);
-  const agentAccounts = new Map(roster.data?.agents.flatMap(agent => agent.agentAccount ? [[String(agent.adminId), agent.agentAccount] as const] : []));
-  const customers = useSupportCustomers(scope, quick.openQuickView, businessListTime, agentAccounts);
-  const opportunities = useSupportOpportunities(scope, opportunity => home.replace({ opportunity }), quick.openQuickView, agentAccounts);
+  const advisors = new Map(roster.data?.agents.map(agent => [String(agent.adminId),
+    { name: agent.name, account: agent.agentAccount, alias: agent.nameIdentity?.alias }] as const));
+  const customers = useSupportCustomers(scope, quick.openQuickView, businessListTime, advisors);
+  const opportunities = useSupportOpportunities(scope, opportunity => home.replace({ opportunity }), quick.openQuickView, advisors);
   const service = useManagedService(home, scope, roster, memberIds, quick.openQuickView);
   const loading = profileLoading || service.loading || quick.loading || performance?.loading
     || network?.retrying || network?.devices.retrying || customers?.retrying || opportunities?.retrying;

@@ -1,4 +1,5 @@
 import { previewLeader } from "./growth-fixtures";
+import { previewPayableOrders, previewTeamLists } from "./opportunity-fixtures";
 import {
   formatWaitMinutes,
   type SupportActionSpec,
@@ -456,45 +457,6 @@ function makeTeamRows(sessionLabel?: string, hasTeam = true): SupportOpportunity
   ];
 }
 
-function makePendingOrderRows(sessionLabel?: string): SupportOpportunityPendingOrderRow[] {
-  const act = (code: string) =>
-    sessionLabel ? { label: sessionLabel, href: `#session-${code}` } : undefined;
-  return [
-    {
-      customer: { customerId: "1068890", name: "Pham Thu Ha", code: "U01068890", avatarTone: 1 },
-      productName: "X1 Pro 算力机",
-      amountUsdt: "1200.00",
-      orderedAgo: "2 小时前",
-      otherOrderCount: 1,
-      sessionAction: act("U01068890"),
-    },
-    {
-      customer: { customerId: "1049920", name: "周子轩", code: "U01049920", avatarTone: 4 },
-      productName: "X1 Mini 算力机",
-      amountUsdt: "600.00",
-      orderedAgo: "5 小时前",
-      otherOrderCount: 0,
-      sessionAction: act("U01049920"),
-    },
-    {
-      customer: { customerId: "1069021", name: "Bui Duc Long", code: "U01069021", avatarTone: 3 },
-      productName: "X1 Pro 算力机",
-      amountUsdt: "1200.00",
-      orderedAgo: "18 小时前",
-      otherOrderCount: 0,
-      sessionAction: act("U01069021"),
-    },
-    {
-      customer: { customerId: "1044318", name: "孙雨桐", code: "U01044318", avatarTone: 2 },
-      productName: "X1 Mini 算力机",
-      amountUsdt: "600.00",
-      orderedAgo: "2 天前",
-      otherOrderCount: 2,
-      sessionAction: act("U01044318"),
-    },
-  ];
-}
-
 function makeGrowthRows(sessionLabel?: string, hasTeam = true): SupportOpportunityGrowthRow[] {
   const act = (code: string) =>
     sessionLabel ? { label: sessionLabel, href: `#session-${code}` } : undefined;
@@ -663,11 +625,6 @@ function makeQuickViewData(mode: "full" | "partial" | "gaps", hasTeam: boolean):
           statusLabel: "已完成",
           statusTone: "ok",
           orderedAt: "2026-12-02 20:31",
-        },
-        pendingPayment: {
-          skuName: "X1 Mini 算力机",
-          amountUsdt: "600.00",
-          orderedAgo: "2 小时前下单",
         },
       },
     },
@@ -1039,8 +996,8 @@ export function buildPersonalFixture(stateName: PersonalStateName): PersonalPrev
       ? "paidNoInvites"
       : "teamPaid";
 
-  const teamRows = isNewbie ? [] : makeTeamRows(sessionLabel, hasTeamRead);
-  const pendingRows = isNewbie ? [] : makePendingOrderRows(sessionLabel);
+  const lists = previewTeamLists(isNewbie || !hasTeamRead || isPre ? [] : makeTeamRows(sessionLabel, hasTeamRead), stateName === "fission-empty");
+  const pendingPayment = previewPayableOrders("PERSONAL", isNewbie || isPre ? 0 : 4, sessionLabel);
   const growthRows = isNewbie || !hasTeamRead || isPre ? [] : makeGrowthRows(sessionLabel, hasTeamRead);
 
   const oppEmptyTitle =
@@ -1056,9 +1013,9 @@ export function buildPersonalFixture(stateName: PersonalStateName): PersonalPrev
     asOf: "截至 14:10",
     tabs: visibleTabs,
     activeTab: initialOppTab,
-    teamRows: stateName === "fission-empty" ? [] : teamRows,
-    pendingOrderTotal: isNewbie ? 0 : 4,
-    pendingOrderRows: pendingRows,
+    teamRows: stateName === "fission-empty" ? [] : lists.teamPaid,
+    pendingOrderTotal: pendingPayment.total,
+    pendingOrderRows: pendingPayment.rows,
     growthRows,
     viewAll: hasM1 && !isPre ? { label: "查看全部", href: "#opp-all" } : undefined,
     emptyTitle: oppEmptyTitle,
@@ -1458,10 +1415,8 @@ export function buildPersonalFixture(stateName: PersonalStateName): PersonalPrev
     customers,
     opportunities,
     opportunitiesByTab: {
-      teamPaid: teamRows,
-      teamUnpaid: teamRows,
-      paidNoInvites: stateName === "fission-empty" ? [] : teamRows.slice(0, 3),
-      pendingPayment: { total: isNewbie ? 0 : 4, rows: pendingRows },
+      ...lists,
+      pendingPayment,
       growth7d: growthRows,
     },
     waitLane,

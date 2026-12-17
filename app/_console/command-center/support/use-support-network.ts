@@ -1,10 +1,12 @@
 "use client";
 
-import { missingHomeData, readHomeDevices, readHomeOverview, readHomeWithdrawing } from "@/lib/admin/support-home-client";
+import { capabilityStatus } from "@/lib/admin/support-home-capabilities";
+import { fixedOrderKeys, fixedOrders } from "@/lib/admin/support-opportunities";
+import { homePayableFields, missingHomeData, readHomeDevices, readHomeOverview, readHomePayableOrders, readHomeWithdrawing } from "@/lib/admin/support-home-client";
 import { ADMIN_ERROR_MESSAGES } from "@/lib/admin/error-messages";
 import { supportHomeHref, supportHomeM1Href, supportHomeTeamHref, type SupportOpportunity } from "@/lib/nav/support-home";
-import { readGrowthLeaders } from "./use-support-customers";
-import type { SupportCustomerIdentity, SupportBindingsChartProps, SupportCustomerNetworkProps, SupportNetworkStatItem, SupportOpportunitiesProps, SupportOpportunityTabItem } from "./types";
+import { homeCustomer, readTeamLeaders } from "./use-support-customers";
+import type { SupportAgentIdentity, SupportCustomerIdentity, SupportBindingsChartProps, SupportCustomerNetworkProps, SupportNetworkStatItem, SupportOpportunitiesProps } from "./types";
 import { customerSession, readHomeFirstPage, useHomeAsOf, useHomeTeamAsOf, useSupportRead, type SupportHomeScope } from "./use-support-read";
 
 export function useSupportNetwork(scope: SupportHomeScope) {
@@ -63,47 +65,57 @@ export function useSupportNetwork(scope: SupportHomeScope) {
 
 /** 名单全量筛选、排序、分页只能由服务端做；未交付时不发普通客户查询冒充机会名单。 */
 export function useSupportOpportunities(scope: SupportHomeScope, onTabChange: (tab: SupportOpportunity) => void,
-  onOpen: (customer: SupportCustomerIdentity) => void, agentAccounts?: ReadonlyMap<string, string>): SupportOpportunitiesProps | null {
+  onOpen: (customer: SupportCustomerIdentity) => void, advisors?: ReadonlyMap<string, SupportAgentIdentity>): SupportOpportunitiesProps | null {
   const { customers, state, capabilities, reach } = scope;
-  const capability = capabilities.growth;
-  const selected = customers && scope.team && state.opportunity === "growth7d";
-  const leaders = useSupportRead(selected && capability === "supported" ? scope.key : null, scope.refreshKey,
-    signal => readHomeFirstPage(() => readGrowthLeaders(customers!, signal), signal));
-  const data = selected && capability === "supported" ? leaders.data : undefined;
-  const asOf = useHomeTeamAsOf(data?.team);
+  const visible = fixedOrderKeys.filter(order => scope.team || order === "PAYABLE_ONLY");
+  const order = visible.find(item => fixedOrders[item].key === state.opportunity) ?? visible[0];
+  const { key: activeTab, feature } = fixedOrders[order];
+  const capability = capabilities.data && capabilityStatus(feature, capabilities.data);
+  const key = customers && capability === "supported" ? `${scope.key}|${order}` : null;
+  const teamOrder = order === "PAYABLE_ONLY" ? undefined : order;
+  const leaders = useSupportRead(teamOrder ? key : null, scope.refreshKey,
+    signal => readHomeFirstPage(() => readTeamLeaders(customers!, teamOrder!, signal), signal));
+  const payable = useSupportRead(teamOrder ? null : key, scope.refreshKey,
+    signal => readHomeFirstPage(() => readHomePayableOrders(customers!, signal), signal));
+  const teamAsOf = useHomeTeamAsOf(leaders.data?.team);
+  const payableAsOf = useHomeAsOf(payable.data?.evaluatedAt);
   if (!customers) return null;
-  const team = missingHomeData("B311"), order = missingHomeData("B312");
-  const growth = !capability ? "loading" : capability === "supported" ? data?.total === 0 ? "empty" : leaders.status
-    : missingHomeData("B316", capabilities.data);
-  const statuses = { teamPaid: team, teamUnpaid: team, paidNoInvites: team, pendingPayment: order, growth7d: growth } as const;
-  const items: SupportOpportunityTabItem[] = [
-    { key: "teamPaid", label: "带团队最好" }, { key: "teamUnpaid", label: "团队待转化" },
-    { key: "paidNoInvites", label: "付费未邀请" }, { key: "pendingPayment", label: "待付款订单" },
-    { key: "growth7d", label: "近 7 天团队增长最快" },
-  ];
-  const tabs = items.filter(item => scope.team || item.key === "pendingPayment")
-    .map(item => ({ ...item, count: item.key === "growth7d" ? data?.total : undefined, unavailable: statuses[item.key] === "unavailable" }));
-  const activeTab = tabs.find(item => item.key === scope.state.opportunity)?.key ?? tabs[0].key;
-  const all = data && scope.m1 && supportHomeM1Href(state, reach, { view: "customers", opportunity: "growth7d",
-    expectedTeamVersion: data.team.teamVersion });
-  return { tabs, activeTab, status: "ready", tabStatus: statuses[activeTab], showAdvisorColumn: scope.state.mode === "MANAGED",
-    asOf, viewAll: all ? { label: "查看全部", href: all } : undefined,
-    onRetry: capability === "failed" ? capabilities.onRetry : leaders.onRetry,
-    retrying: !!selected && (capabilities.retrying || leaders.retrying),
-    errorDetail: capability === "failed" ? ADMIN_ERROR_MESSAGES.TEAM_GROWTH_READ_FAILED : leaders.errorDetail,
-    growthRows: data?.rows.map(row => {
-      const id = row.customer.customerId;
-      const href = supportHomeTeamHref(state, reach, id);
-      const teamHref = href ? `${href}&expectedTeamVersion=${encodeURIComponent(data.team.teamVersion)}` : undefined;
-      const members = (count: number | null, query: string) => teamHref && count !== null && count > 0 ? `${teamHref}&${query}` : undefined;
-      const account = row.advisorId ? agentAccounts?.get(row.advisorId) : undefined;
-      return { ...row, advisor: row.advisor && account ? { ...row.advisor, account } : row.advisor,
-        onOpenQuickView: () => onOpen(row.customer), sessionAction: customerSession(scope, id, "联系"),
-        teamAction: teamHref ? { label: "团队", href: teamHref, variant: "ghost" } : undefined,
-        teamDirectHref: members(row.teamDirect, "relation=DIRECT"), teamIndirectHref: members(row.teamIndirect, "relation=INDIRECT"),
-        teamTotalHref: members(row.teamTotalCount, "relation=ALL"),
-        newMembersHref: members(row.newMembers7d, "relation=ALL&registeredWithin=7d") };
-    }),
+  const read = teamOrder ? leaders : payable;
+  const rows = leaders.data?.rows ?? payable.data?.records;
+  const tabStatus = !capability ? "loading" : capability !== "supported" ? missingHomeData(feature, capabilities.data)
+    : rows?.length === 0 ? "empty" : read.status;
+  const tabs = visible.map(item => {
+    const { key, label, feature } = fixedOrders[item];
+    return { key, label, count: item === order ? read.data?.total : undefined,
+      unavailable: capabilityStatus(feature, capabilities.data) === "unsupported" };
+  });
+  const version = leaders.data?.team.teamVersion;
+  const all = read.data && scope.m1 && supportHomeM1Href(state, reach, { view: "customers", opportunity: activeTab, expectedTeamVersion: version });
+  const actions = (customer: SupportCustomerIdentity) => ({ customer, onOpenQuickView: () => onOpen(customer),
+    sessionAction: customerSession(scope, customer.customerId, "联系") });
+  const teamRows = leaders.data?.rows.map(row => {
+    const href = supportHomeTeamHref(state, reach, row.customer.customerId);
+    const teamHref = href && version ? `${href}&expectedTeamVersion=${encodeURIComponent(version)}` : undefined;
+    const members = (count: number | null, query: string) => teamHref && count !== null && count > 0 ? `${teamHref}&${query}` : undefined;
+    return { ...row, ...actions(row.customer), advisor: row.advisorId ? advisors?.get(row.advisorId) ?? row.advisor : row.advisor,
+      teamAction: teamHref ? { label: "团队", href: teamHref, variant: "ghost" as const } : undefined,
+      teamDirectHref: members(row.teamDirect, "relation=DIRECT"), teamIndirectHref: members(row.teamIndirect, "relation=INDIRECT"),
+      teamTotalHref: members(row.teamTotalCount, "relation=ALL"),
+      newMembersHref: row.growth ? members(row.growth.newMembers7d, "relation=ALL&registeredWithin=7d") : undefined };
+  });
+  const orders = payable.data;
+  return { tabs, activeTab, status: "ready", tabStatus, showAdvisorColumn: scope.state.mode === "MANAGED",
+    asOf: teamOrder ? teamAsOf : payableAsOf, viewAll: all ? { label: "查看全部", href: all } : undefined,
+    onRetry: capability === "failed" ? capabilities.onRetry : read.onRetry,
+    retrying: capabilities.retrying || read.retrying,
+    errorDetail: capability !== "failed" ? read.errorDetail : feature === "B316"
+      ? ADMIN_ERROR_MESSAGES.TEAM_GROWTH_READ_FAILED : ADMIN_ERROR_MESSAGES.SUPPORT_CONTRACT_MALFORMED,
+    emptyTitle: activeTab === "paidNoInvites" ? "还没有付费未邀请的客户" : activeTab === "teamPaid" ? "还没有带团队的客户" : undefined,
+    teamRows, growthRows: order === "FASTEST_GROWTH" ? teamRows?.map(row => ({ ...row, ...row.growth! })) : undefined,
+    pendingOrderTotal: orders?.total,
+    pendingOrderRows: orders?.records.map(row => ({ ...actions(homeCustomer(row.customerId, row.nickname, null, row.customerNo)),
+      advisor: advisors?.get(String(row.agentAdminId)) ?? (row.agentName ? { name: row.agentName } : null),
+      ...homePayableFields(row, orders.evaluatedAt) })),
     scopeNote: scope.state.mode === "MANAGED" ? "范围是负责组的已绑定客户" : undefined,
     onTabChange: tab => { if (tabs.some(item => item.key === tab)) onTabChange(tab); } };
 }

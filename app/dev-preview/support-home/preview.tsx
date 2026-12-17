@@ -13,6 +13,7 @@ import { Button, PageHeader, RdPage } from "@/app/components/rd";
 import { Sidebar } from "@/app/components/shell/sidebar";
 import { TopBar } from "@/app/components/shell/topbar";
 import { CONSOLE_NAV } from "@/lib/nav/console-nav";
+import { previewQuickView } from "./opportunity-fixtures";
 import {
   SupportCardsSection,
   SupportConclusionBanner,
@@ -157,10 +158,8 @@ function PersonalPreviewSample({ stateName }: { stateName: PersonalStateName }) 
     setDrawerOpen(true);
   };
 
-  const quickViewData: SupportQuickViewData = useMemo(() => {
-    if (!drawerCustomer) return fixture.quickView.data;
-    return { ...fixture.quickView.data, customer: drawerCustomer };
-  }, [drawerCustomer, fixture.quickView.data]);
+  const quickViewData: SupportQuickViewData = previewQuickView("PERSONAL", fixture.quickView.data, drawerCustomer,
+    fixture.opportunitiesByTab.pendingPayment.rows, fixture.opportunities.tabStatus !== "unavailable");
 
   const activeBanner =
     fixture.banner &&
@@ -281,9 +280,7 @@ function PersonalPreviewSample({ stateName }: { stateName: PersonalStateName }) 
   const activeOppTabMeta = fixture.opportunities.tabs.find((t) => t.key === oppTab);
   const resolvedOppTabStatus = activeOppTabMeta?.unavailable
     ? ("unavailable" as const)
-    : oppTab === "paidNoInvites" && oppTeamRows.length === 0
-      ? ("empty" as const)
-      : fixture.opportunities.tabStatus;
+    : activeOppTabMeta?.count === 0 ? ("empty" as const) : ("ready" as const);
 
   const baseTodo = fixture.exclusive.todo;
   const filteredTodoRows = fixture.exclusive.todoRowsByFilter[todoFilter].map((row) => ({
@@ -479,10 +476,8 @@ function ManagedPreviewSample({ stateName }: { stateName: ManagedStateName }) {
     setDrawerOpen(true);
   };
 
-  const quickViewData: SupportQuickViewData = useMemo(() => {
-    if (!drawerCustomer) return fixture.quickView.data;
-    return { ...fixture.quickView.data, customer: drawerCustomer };
-  }, [drawerCustomer, fixture.quickView.data]);
+  const quickViewData: SupportQuickViewData = previewQuickView("MANAGED", fixture.quickView.data, drawerCustomer,
+    fixture.opportunitiesByTab.pendingPayment.rows, fixture.opportunities.tabStatus !== "unavailable");
 
   const activeDays = range === "30d" ? fixture.bindingsDays30d : fixture.bindingsDays7d;
   const networkProps = {

@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { formatBusinessTimeCompact, parseBusinessTime } from "@/lib/admin/business-time";
 import { ORDER_STATE_GROUPS, stateLabel } from "@/lib/admin/e4-order-display";
-import { displayAdminReadError, supportContractReadError } from "@/lib/admin/error-messages";
+import { ADMIN_ERROR_MESSAGES, displayAdminReadError, supportContractReadError } from "@/lib/admin/error-messages";
 import { isSupportFundDenial, parseSupportCount, supportClient, supportCustomerNotFound, type SupportCustomerDetail } from "@/lib/admin/m-support-client";
 import { parseSupportGroup, supportEnhancements } from "@/lib/admin/m-support-enhancements";
 import { supportContractMalformed } from "@/lib/admin/m-support-read-contract";
@@ -11,7 +11,10 @@ import { INTERFACE_LANGUAGES } from "@/lib/admin/platform-experience-client";
 import { ASSIGNMENT_SOURCE_LABELS, SUPPORT_ASSIGNMENT_SOURCES } from "@/lib/admin/support-advisor-contract";
 import { parseSupportCustomerStatistics } from "@/lib/admin/support-analytics-client";
 import { fundReasonText, type SupportFundSummary } from "@/lib/admin/support-funds";
+import { capabilityStatus } from "@/lib/admin/support-home-capabilities";
+import { readHomePayableMarker } from "@/lib/admin/support-home-client";
 import { teamStatsView } from "@/lib/admin/team-display";
+import { teamReadFailure } from "@/lib/admin/team-members-client";
 import { fetchSupportCustomerFullProfile, fetchTeamProfile, type User360Detail } from "@/lib/admin/user360-client";
 import type { DetailTeam } from "@/lib/admin/user360-team";
 import { supportHomeProfileHref, supportHomeTeamHref } from "@/lib/nav/support-home";
@@ -86,7 +89,7 @@ function funds(summary: SupportFundSummary | null): SupportQuickViewFundsData {
     withdrawingReason, note: "单位 USDT · 本人当前绑定客户才显示" };
 }
 
-// 已下单并不证明还能付款，B312 前不出 pendingPayment。
+// 已下单并不证明还能付款。最近一单和可付款标记来自两个独立读口。
 function orders({ orders, commerce }: User360Detail, listTime?: ListTime): SupportQuickViewOrdersData {
   if (commerce?.sourceStatus !== "READY" || !Array.isArray(orders?.records)) throw new Error("订单加载失败，其他行照常");
   if (!orders.records.length) return { recentOrder: null };
@@ -132,6 +135,14 @@ export function useSupportQuickView(scope: SupportHomeScope, onCustomerLost?: (i
     const profile = await readHomeFirstPage(() => fetchTeamProfile(id!, true, undefined, signal), signal);
     return { profile, team: profile.detailTeam };
   });
+  const { capabilities } = scope;
+  const payable = capabilities.data && capabilityStatus("B312", capabilities.data);
+  const marker = useSupportRead(payable === "supported" ? key : null, scope.refreshKey, signal =>
+    readHomeFirstPage(() => readHomePayableMarker(scope.customers!, id!, signal), signal));
+  const payableMarker: SupportQuickViewSection<boolean> | undefined = payable === "unsupported" ? undefined
+    : payable === "failed" ? { status: "error", errorDetail: ADMIN_ERROR_MESSAGES.SUPPORT_CONTRACT_MALFORMED,
+      onRetry: capabilities.onRetry, retrying: capabilities.retrying }
+    : section(marker, result => result.hasPayableOrder);
   const row = detail.data;
   const profile = full.data?.profile;
   const team = full.data?.team;
@@ -140,7 +151,7 @@ export function useSupportQuickView(scope: SupportHomeScope, onCustomerLost?: (i
       : memberIds && !memberIds.has(row.agentAdminId))));
   const owned = !lost && scope.personal && row?.refreshKey === scope.refreshKey && row.agentAdminId === scope.adminId && row.assignmentId;
   const summary = useSupportRead(owned ? `${key}|${owned}` : null, scope.refreshKey, signal => supportEnhancements.fundSummary(id!, signal));
-  const out = lost || isSupportFundDenial(summary.cause);
+  const out = lost || isSupportFundDenial(summary.cause) || teamReadFailure(marker.cause).kind === "out-of-scope";
   const teamAsOf = useHomeTeamAsOf(team && "publication" in team && team.mode !== "RELATION_ERROR" ? team.publication : undefined);
   const asOf = useHomeAsOf(row?.evaluatedAt);
   const statisticsAsOf = useHomeAsOf(row?.performance?.statistics?.window.asOf);
@@ -153,11 +164,11 @@ export function useSupportQuickView(scope: SupportHomeScope, onCustomerLost?: (i
     if (!id) return;
     const invalidate = (event: Event) => {
       const changed = (event as CustomEvent<{ customerId?: string }>).detail?.customerId;
-      if (!changed || changed === id) { detail.onRetry(); full.onRetry(); }
+      if (!changed || changed === id) { detail.onRetry(); full.onRetry(); marker.onRetry(); }
     };
     window.addEventListener("support-scope-invalidated", invalidate);
     return () => window.removeEventListener("support-scope-invalidated", invalidate);
-  }, [id, detail.onRetry, full.onRetry]);
+  }, [id, detail.onRetry, full.onRetry, marker.onRetry]);
   const profileHref = id && supportHomeProfileHref(scope.state, scope.reach, id);
   const canTeam = scope.team && team?.mode !== "NO_ACCESS" && team?.mode !== "OUT_OF_SCOPE";
   const teamHref = id && canTeam && supportHomeTeamHref(scope.state, scope.reach, id);
@@ -176,7 +187,9 @@ export function useSupportQuickView(scope: SupportHomeScope, onCustomerLost?: (i
       }),
       ownership: profileSection(detail, "service", ownership), firstPayment: profileSection(detail, "statistics", data => firstPayment(data, listTime)),
       devices: profileSection(detail, "devices", devices),
-      orders: section(full, result => orders(result.profile, listTime)), funds: owned ? section(summary, funds) : undefined,
+      orders: section(full, result => ({ ...orders(result.profile, listTime),
+        pendingPayment: payableMarker?.data === true ? {} : undefined })), payableMarker,
+      funds: owned ? section(summary, funds) : undefined,
       fundsHiddenNote: scope.state.mode === "MANAGED" && row && row.agentAdminId !== scope.adminId ? "资金只对你本人当前绑定的客户显示" : undefined,
       team: !canTeam ? undefined : team?.mode === "PENDING" ? { status: "pending" } : section(full, result => teamData(result.team)),
     },
@@ -186,6 +199,6 @@ export function useSupportQuickView(scope: SupportHomeScope, onCustomerLost?: (i
   };
   return { quickView, openQuickView, outNotice: notice ? { onDismiss: () => setNotice(false) } : null,
     asOf, statisticsAsOf, fundsAsOf, teamAsOf, profileReadAt: full.readAt, teamMode: team?.mode,
-    profileGroups: row?.profile, loading: detail.retrying || full.retrying || summary.retrying,
+    profileGroups: row?.profile, loading: detail.retrying || full.retrying || summary.retrying || marker.retrying,
     fundFields: owned ? summary.data?.currencies.find(item => item.currency === "USDT") : undefined };
 }
