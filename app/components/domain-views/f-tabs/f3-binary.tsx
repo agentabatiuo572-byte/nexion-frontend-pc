@@ -25,7 +25,7 @@ import {
 } from "@/app/components/rd";
 import type { LucideIcon } from "lucide-react";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
-import { useDataListPager } from "../design-kit";
+import { multiFieldIssues, useDataListPager } from "../design-kit";
 import { F3_AUTO_SETTLE_KEY, f3PayoutControlAuthority, f3PauseState, f3SpilloverState, isF3PayoutControlKey, validF3Threshold } from "@/lib/admin/f3-policy";
 import { F3_GV_RESET_PARAM_KEY, type F3Settlement } from "@/lib/admin/f1-client";
 import { fetchBusinessCalendar } from "@/lib/admin/business-calendar-client";
@@ -283,25 +283,34 @@ export function F3Binary({ ctx }: { ctx: FViewCtx }) {
           heading: `${SETTLE_APPROVER}批准后执行`,
           completionCopy: "批准前不记账、不发钱；申请登记了不等于已经发放。",
         }),
-        renderForm: (value, change, locked) => <div className="f3-settle-form">
-          <Facts>
-            <Fact k="发给谁">只给填的这一位邀请人、这一个结算日结算（1 人）</Fact>
-            <Fact k="发多少">批准时按当时的两组订单额、门槛、比例和每期上限算；提交时算不出来</Fact>
-            <Fact k="钱从哪出">记成这位邀请人的团队平衡奖励，冷却期满才能提现；计入平台应付款，批准时按这笔实际金额查兑付覆盖率，<span className="f3-nowrap">低于红线就拦下</span></Fact>
-            <Fact k="每期上限">每日上限 {capText ?? "—"}，{PERIOD_TEXT[periodEff]?.cap ?? "按结算周期算天数"}；这一天已记账的先扣掉，用完就拦下不发</Fact>
-            <Fact k="全平台封顶">和自动结算共用这一期的额度，超出时按比例缩减</Fact>
-            <Fact k="已经结算过">查回原记录，不重复发，也不按新设置重算</Fact>
-          </Facts>
-          <Field id="ownerUserId" label="邀请人用户编号" required>
-            <Input id="ownerUserId" name="ownerUserId" inputMode="numeric" autoComplete="off" disabled={locked} readOnly={!!draft} required value={value.ownerUserId ?? ""}
-              onChange={(event) => change({ ...value, ownerUserId: event.target.value })} />
-          </Field>
-          <Field id="settlementDate" label="结算日" required
-            help={`按${zone}已经结束的一天；不是周期结算日的，批准时会被拦下`}>
-            <Input id="settlementDate" name="settlementDate" placeholder="YYYY-MM-DD" autoComplete="off" disabled={locked} readOnly={!!draft} required value={value.settlementDate ?? ""}
-              onChange={(event) => change({ ...value, settlementDate: event.target.value })} />
-          </Field>
-        </div>,
+        renderForm: (value, change, locked, _approval, shown, check) => {
+          const issues = multiFieldIssues({ kind: "multi-field", fields: [...fields] }, value);
+          const errorOf = (key: string, emptyText: string) => {
+            const issue = check.shows(key) ? issues[key] : undefined;
+            if (issue) shown(issue);
+            return issue ?? check.empty(key, emptyText);
+          };
+          return <div className="f3-settle-form">
+            <Facts>
+              <Fact k="发给谁">只给填的这一位邀请人、这一个结算日结算（1 人）</Fact>
+              <Fact k="发多少">批准时按当时的两组订单额、门槛、比例和每期上限算；提交时算不出来</Fact>
+              <Fact k="钱从哪出">记成这位邀请人的团队平衡奖励，冷却期满才能提现；计入平台应付款，批准时按这笔实际金额查兑付覆盖率，<span className="f3-nowrap">低于红线就拦下</span></Fact>
+              <Fact k="每期上限">每日上限 {capText ?? "—"}，{PERIOD_TEXT[periodEff]?.cap ?? "按结算周期算天数"}；这一天已记账的先扣掉，用完就拦下不发</Fact>
+              <Fact k="全平台封顶">和自动结算共用这一期的额度，超出时按比例缩减</Fact>
+              <Fact k="已经结算过">查回原记录，不重复发，也不按新设置重算</Fact>
+            </Facts>
+            <Field id={check.id("ownerUserId")} label="邀请人用户编号" required error={errorOf("ownerUserId", "请填写邀请人用户编号")}>
+              {(control) => <Input {...control} name="ownerUserId" inputMode="numeric" autoComplete="off" disabled={locked} readOnly={!!draft} required value={value.ownerUserId ?? ""}
+                onChange={(event) => change({ ...value, ownerUserId: event.target.value })} />}
+            </Field>
+            <Field id={check.id("settlementDate")} label="结算日" required
+              help={`按${zone}已经结束的一天；不是周期结算日的，批准时会被拦下`}
+              error={errorOf("settlementDate", "请填写结算日")}>
+              {(control) => <Input {...control} name="settlementDate" placeholder="YYYY-MM-DD" autoComplete="off" disabled={locked} readOnly={!!draft} required value={value.settlementDate ?? ""}
+                onChange={(event) => change({ ...value, settlementDate: event.target.value })} />}
+            </Field>
+          </div>;
+        },
       },
       run: async (reason, value) => {
         const ownerUserId = Number(value?.ownerUserId);

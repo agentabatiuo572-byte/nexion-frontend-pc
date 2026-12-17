@@ -913,12 +913,15 @@ function multiFieldShownError(spec: MultiFieldSpec, key: string, issues: Record<
 }
 
 /** 每个字段自己填得对不对，字段下和 missingBusinessFields 用同一句，确认框按这句认出它已亮在字段下（DT-12）。跨字段的 feedback 已报错时不再报范围，同一件事只写一处（VS-105）。 */
-function multiFieldIssues(spec: MultiFieldSpec, state: BusinessFormValue): Record<string, string> {
+export function multiFieldIssues(spec: MultiFieldSpec, state: BusinessFormValue): Record<string, string> {
   const issues: Record<string, string> = {};
   const feedback = spec.feedback?.(state);
   spec.fields.filter((f) => businessFieldVisible(f, state)).forEach((f) => {
     const raw = (state[f.key] ?? "").trim();
-    if (raw && f.minLength != null && raw.length < f.minLength) issues[f.key] = `${f.label}至少 ${f.minLength} 位`;
+    if (raw && f.validate) {
+      const message = f.validate(raw, state);
+      if (message) issues[f.key] = message;
+    } else if (raw && f.minLength != null && raw.length < f.minLength) issues[f.key] = `${f.label}至少 ${f.minLength} 位`;
     else if (raw && f.maxLength != null && raw.length > f.maxLength) issues[f.key] = `${f.label}最多 ${f.maxLength} 位`;
     else if (raw && f.pattern) {
       try {
@@ -997,7 +1000,7 @@ export type BusinessFormSpec =
   // 通用多字段配置:一个「调整」按钮 → 一个弹窗里编辑 N 个带标签的值(各值独立 backend-replaceable,
   // 配合 EOp "param-multi" + McSpec.paramKeys 把每字段写到自己的 param key)。
   // ascending=true 时校验 number 字段严格递增(如 分段月界 早末<中末<总月数)。
-  | { kind: "multi-field"; title?: string; hint?: string; /** 跨字段校验。传 field 时写在那一项下面，不传写在表单最后。 */ feedback?: (value: BusinessFormValue) => { message: string; invalid: boolean; field?: string; /** 写在那一项下，不等失焦或点提交（App 可见文字含中文）。 */ live?: boolean }; amplifies?: (value: BusinessFormValue) => boolean; ascending?: boolean; /** 传函数时由调用方判断是否有改动。 */ requireAnyChange?: boolean | ((value: BusinessFormValue) => boolean); /** 没改动时按钮提示里写的话（OP-18）；不传写「至少一个字段须发生变化」。 */ unchangedMessage?: string; reasonMax?: number; onFieldChange?: (key: string, next: BusinessFormValue) => BusinessFormValue; fields: { key: string; label: string; current?: string; placeholder?: string; inputKind?: "number" | "text" | "select" | "multi-select" | "date" | "datetime-local" | "asset-upload" | "checkbox"; options?: string[]; mustChoose?: boolean; /** 二选一、三选一的 select：改版页面画成分段，选项常显，不收进下拉。 */ segments?: boolean; optionLabels?: Record<string, string>; /** 仅普通下拉支持，分段控件不支持。禁用的选项照常列出但置灰，原因写进 optionLabels。 */ disabledOptions?: string[]; /** 单选下拉改成搜索选择（CP-58），选项超过一屏时用；只在 RdPage 里生效，占位用 placeholder，empty 是没有匹配时的话。 */ searchSelect?: { empty: string }; searchable?: boolean; showDiff?: boolean; required?: boolean; requiredWhenAddedTo?: string; visibleWhen?: BusinessFieldCondition; hiddenWhen?: BusinessFieldCondition; min?: number; max?: number; step?: number; minLength?: number; maxLength?: number; pattern?: string; patternMessage?: string; help?: string; /** 这一项是什么、怎么填：收进字段名旁的提示图标（DP-06），只在 RdPage 里显示。 */ explain?: ReactNode; warning?: (value: BusinessFormValue) => string | undefined; uploadPurpose?: "vietqr-receipt"; uploadDomain?: string; uploadUsage?: string; uploadOperator?: string; uploadTarget?: H4UploadTarget; accept?: string; wide?: boolean; warnAbove?: number; warnText?: string }[] }
+  | { kind: "multi-field"; title?: string; hint?: string; /** 跨字段校验。传 field 时写在那一项下面，不传写在表单最后。 */ feedback?: (value: BusinessFormValue) => { message: string; invalid: boolean; field?: string; /** 写在那一项下，不等失焦或点提交（App 可见文字含中文）。 */ live?: boolean }; amplifies?: (value: BusinessFormValue) => boolean; ascending?: boolean; /** 传函数时由调用方判断是否有改动。 */ requireAnyChange?: boolean | ((value: BusinessFormValue) => boolean); /** 没改动时按钮提示里写的话（OP-18）；不传写「至少一个字段须发生变化」。 */ unchangedMessage?: string; reasonMax?: number; onFieldChange?: (key: string, next: BusinessFormValue) => BusinessFormValue; fields: { key: string; label: string; current?: string; placeholder?: string; inputKind?: "number" | "text" | "select" | "multi-select" | "date" | "datetime-local" | "asset-upload" | "checkbox"; options?: string[]; mustChoose?: boolean; /** 二选一、三选一的 select：改版页面画成分段，选项常显，不收进下拉。 */ segments?: boolean; optionLabels?: Record<string, string>; /** 仅普通下拉支持，分段控件不支持。禁用的选项照常列出但置灰，原因写进 optionLabels。 */ disabledOptions?: string[]; /** 单选下拉改成搜索选择（CP-58），选项超过一屏时用；只在 RdPage 里生效，占位用 placeholder，empty 是没有匹配时的话。 */ searchSelect?: { empty: string }; searchable?: boolean; showDiff?: boolean; required?: boolean; requiredWhenAddedTo?: string; visibleWhen?: BusinessFieldCondition; hiddenWhen?: BusinessFieldCondition; min?: number; max?: number; step?: number; minLength?: number; maxLength?: number; pattern?: string; patternMessage?: string; /** 自定义单字段校验（比通用范围/正则优先），返回错误句即阻止提交，字段下和按钮共用同一句（DT-12）。 */ validate?: (value: string, state: BusinessFormValue) => string | undefined; help?: string; /** 这一项是什么、怎么填：收进字段名旁的提示图标（DP-06），只在 RdPage 里显示。 */ explain?: ReactNode; warning?: (value: BusinessFormValue) => string | undefined; uploadPurpose?: "vietqr-receipt"; uploadDomain?: string; uploadUsage?: string; uploadOperator?: string; uploadTarget?: H4UploadTarget; accept?: string; wide?: boolean; warnAbove?: number; warnText?: string }[] }
   | { kind: "weekly-task-edit"; subject?: string; currentCond?: string; currentReward?: string; currentStatus?: string; statusOptions?: string[]; currentCompletionType?: string; currentCompletionEvent?: string; completionTypeOptions?: string[] }
   | { kind: "monthly-task-edit"; subject?: string; currentTheme?: string; currentAge?: string; currentReward?: string; currentGoals?: string; currentStatus?: string; statusOptions?: string[] }
   | { kind: "voucher-config"; subject?: string; applicableSkuOptions?: string[]; applicableSkuLabels?: Record<string, string>; currentName?: string; currentType?: string; typeLocked?: boolean; currentAmountUSD?: string; currentPercent?: string; currentMinPurchaseUSD?: string; currentMaxDiscountUSD?: string; currentIssuanceLimit?: string; currentApplicableSkus?: string; currentAudience?: string; currentStartDate?: string; currentEndDate?: string; currentClaimSurfaces?: string; currentPopupEnabled?: string; currentPopupCadenceEnabled?: string; currentPopupDelayMs?: string; currentPopupCooldownHours?: string; currentPopupMaxPerSession?: string; currentStackWithTrial?: string; currentStackWithOthers?: string; currentSplittable?: string; currentStatus?: string }
@@ -1842,7 +1845,8 @@ function missingBusinessFields(spec: BusinessFormSpec | undefined, state: Busine
     const isVisible = (field: (typeof spec.fields)[number]) => businessFieldVisible(field, state);
     // 跨字段校验已对这一项报错（比如「请选择商品」「请填写名称」）时不再另列字段名，同一件事只说一次（VS-105）。
     spec.fields.filter((f) => isVisible(f) && f.required !== false && !(feedback?.invalid && feedback.message && feedback.field === f.key)).forEach((f) => needs(f.key, f.label));
-    missing.push(...Object.values(multiFieldIssues(spec, state)));
+    const issues = multiFieldIssues(spec, state);
+    missing.push(...Object.values(issues));
     spec.fields.filter((f) => f.requiredWhenAddedTo).forEach((f) => {
       const target = spec.fields.find((candidate) => candidate.key === f.requiredWhenAddedTo);
       if (!target) return;
@@ -1862,9 +1866,10 @@ function missingBusinessFields(spec: BusinessFormSpec | undefined, state: Busine
           normalize(field, state[field.key]) !== normalize(field, field.current));
       if (!changed) missing.push(spec.unchangedMessage ?? NO_CHANGE_MISSING);
     }
-    const nums = spec.fields.filter((f) => isVisible(f) && f.inputKind === "number").map((f) => ({ f, n: Number(state[f.key]) }));
+    const nums = spec.fields.filter((f) => isVisible(f) && f.inputKind === "number").map((f) => ({ f, raw: (state[f.key] ?? "").trim(), n: Number(state[f.key]) }));
     const hasInvalidNumber = nums.some(({ n }) => !Number.isFinite(n));
-    if (hasInvalidNumber) missing.push("数值字段须为有效数字");
+    const hasUnreportedInvalidNumber = nums.some(({ f, raw, n }) => raw !== "" && !Number.isFinite(n) && !issues[f.key] && !(feedback?.invalid && (!feedback.field || feedback.field === f.key)));
+    if (hasUnreportedInvalidNumber) missing.push("数值字段须为有效数字");
     if (!hasInvalidNumber && spec.ascending) {
       for (let i = 1; i < nums.length; i++) {
         if (nums[i].n <= nums[i - 1].n) { missing.push(`${nums[i].f.label} 须大于 ${nums[i - 1].f.label}`); break; }
@@ -2963,10 +2968,13 @@ export function BusinessFormBlock({ spec, value, attempted = false, onChange, on
 
   if (spec.kind === "disclosure-jurisdiction") {
     const codeError = spec.mode === "create" && (attempted || leftFields.code) && !DISCLOSURE_JURISDICTION_CODE.test((value.code ?? "").trim().toUpperCase()) ? DISCLOSURE_JURISDICTION_CODE_HELP : undefined;
+    const nameError = (attempted || leftFields.name)
+      ? (!(value.name ?? "").trim() ? "请填写适用范围名称" : appVisibleTextError(value.name, "名称"))
+      : undefined;
     return (
       <div className={surface ? "rd-business-form" : "field"} data-business-form="disclosure-jurisdiction">
         <div className={surface ? "rd-form-grid" : "grid g-2"} data-cols={surface ? "2" : undefined} data-dense={surface ? "" : undefined} style={surface ? undefined : { gap: 10 }}>
-          <RdField label="适用范围代码" required={spec.mode === "create"} help={surface ? "创建后不能修改" : undefined} error={codeError}>
+          <RdField label="适用范围代码" required={spec.mode === "create"} help={surface && !codeError ? "创建后不能修改" : undefined} error={codeError}>
             {(control) => <input
               {...control}
               className={surface ? "rd-input" : "fld"}
@@ -2979,8 +2987,8 @@ export function BusinessFormBlock({ spec, value, attempted = false, onChange, on
               onBlur={() => setLeftFields((current) => ({ ...current, code: true }))}
             />}
           </RdField>
-          {surface ? <RdField label="适用范围名称" required help={APP_VISIBLE_TEXT_HINT} error={appVisibleTextError(value.name, "名称")}>
-            {(control) => <RdInput {...control} value={value.name ?? ""} onChange={(e) => set("name", e.target.value)} placeholder="State Bank of Vietnam" />}
+          {surface ? <RdField label="适用范围名称" required help={nameError ? undefined : APP_VISIBLE_TEXT_HINT} error={nameError}>
+            {(control) => <RdInput {...control} value={value.name ?? ""} onChange={(e) => set("name", e.target.value)} onBlur={() => setLeftFields((current) => ({ ...current, name: true }))} placeholder="State Bank of Vietnam" />}
           </RdField> : input("name", <>适用范围名称<span className="rd-form-required" aria-hidden="true">*</span></>, "State Bank of Vietnam")}
         </div>
         {!surface && <div className="rd-form-help" style={{ marginTop: 8 }}>适用范围名称：{APP_VISIBLE_TEXT_HINT}。代码创建后不能修改。</div>}
@@ -4303,13 +4311,16 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
     // 不指向某一项的跨字段错误写在整组下面，时机和 BusinessFormBlock 一样。
     formFeedback?.invalid && !formFeedback.field && (attempted || businessLeft.form) ? formFeedback.message : undefined,
   ] : blockForm?.kind === "disclosure-jurisdiction" ? [
-    appVisibleTextError(businessValue.name, "适用范围名称"),
-    blockForm.mode === "create" && (attempted || businessLeft.fields.code) ? DISCLOSURE_JURISDICTION_CODE_HELP : undefined,
+    (attempted || businessLeft.fields.name) ? (!(businessValue.name ?? "").trim() ? "适用范围名称" : appVisibleTextError(businessValue.name, "适用范围名称")) : undefined,
+    blockForm.mode === "create" && (attempted || businessLeft.fields.code) && !DISCLOSURE_JURISDICTION_CODE.test((businessValue.code ?? "").trim().toUpperCase()) ? DISCLOSURE_JURISDICTION_CODE_HELP : undefined,
+    blockForm.mode === "create" && (attempted || businessLeft.fields.code) && !(businessValue.code ?? "").trim() ? "适用范围代码" : undefined,
   ] : []).filter((message): message is string => !!message);
   const uploadingFieldLabels = blockForm?.kind === "multi-field"
     ? multiFieldShownFields(blockForm, businessValue).filter((f) => f.inputKind === "asset-upload" && uploadStates[f.key] === "uploading").map((f) => businessFieldName(f.label))
     : [];
-  const unchangedMessage = activeBusinessForm?.kind === "multi-field" && activeBusinessForm.requireAnyChange ? activeBusinessForm.unchangedMessage ?? NO_CHANGE_MISSING : undefined;
+  const unchangedMessage = activeBusinessForm?.kind === "multi-field" && activeBusinessForm.requireAnyChange
+    ? activeBusinessForm.unchangedMessage ?? NO_CHANGE_MISSING
+    : activeBusinessForm?.kind === "disclosure-jurisdiction" && activeBusinessForm.mode === "edit" ? "名称没有改动" : undefined;
   // 点过提交后理由下面「请检查以下内容」只列框里别处没写的。自己画的表单不列：哪一句画在哪里只有页面知道，没交回的原文留在按钮提示。
   // 没改动不算填错，只写在按钮提示里（OP-18、VS-103）；正在上传的图片不在清单里再催一遍缺项（DT-12）。
   const listedMissing = surface && inlineApproval?.renderForm ? [] : businessMissing.filter((message) => !shownInForm.includes(message) && !uploadingFieldLabels.includes(message) && !(surface && message === unchangedMessage));
@@ -4333,12 +4344,12 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
   const showReasonError = !reasonOk && !retryApproval && !readConflict && !editConflict && (!surface || attempted || reasonLeft);
   const showEditError = !surface || attempted || editLeft;
   const reasonShort = visibleLength < reasonMin ? `还差 ${reasonMin - visibleLength} 字` : reasonExtra ?? `操作理由不能超过 ${reasonMax} 字。`;
-  // 改值这一项字段下现在亮着的错误（OP-15、VS-103：填错时错误顶替范围那一行）。
+  // 改值这一项字段下现在亮着的错误（OP-15、VS-103：填错时错误顶替范围那一行；没改动不算填错，只在按钮说明，liveValidate 入口除外）。
   const editFieldError = !spec || retryApproval ? undefined
     : editReview?.kind === "error" && editReview.rejected ? editReview.message
-    : (showEditError || (spec.liveValidate && !!newVal.trim())) && sameAsCurrent ? (spec.sameMessage ?? "新值和当前值一样，改了才能保存。")
+    : spec.liveValidate && sameAsCurrent ? (spec.sameMessage ?? "新值和当前值一样，改了才能保存。")
     : (showEditError || (spec.liveValidate && !!newVal.trim())) && editIssue ? editIssue
-    : showEditError && !editValueOk && kind === "number" && (newVal || numberBad) ? `${editNumberError(spec)}。`
+    : showEditError && !editValueOk && !sameAsCurrent && kind === "number" && (newVal || numberBad) ? `${editNumberError(spec)}。`
     : (attempted || (spec.liveValidate && editLeft)) && !editValueOk && !newVal.trim() && !numberBad ? (spec.emptyMessage ?? `填写${spec.label ?? "新值"}。`)
     : undefined;
   // 框里已经亮着的条件，按钮提示不再写一遍，同一个原因只说一处（DT-12）：改值和理由的字段错误、业务表单的字段错误、点过提交后理由下面「请检查以下内容」那一行。
@@ -4759,7 +4770,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
                 disabled={formLocked} isDisabled={(o) => !!spec.disabledOptions?.includes(o)} onChange={setNewVal} />
             ) : <>
               {kind === "number" ? (
-                <RdNumberInput {...control} key={emptyChosen ? "empty" : "value"} aria-label="目标新值" unit={spec.unit} min={spec.min} max={spec.max} step={spec.inputStep ?? spec.step} value={newVal} disabled={formLocked || emptyChosen} aria-invalid={showEditError && !editValueOk && (!!newVal || numberBad) ? true : undefined} onChange={(e) => setNewVal(e.target.value)} onInput={(e) => setNumberBad(e.currentTarget.validity.badInput)} onBlur={() => setEditLeft(true)} />
+                <RdNumberInput {...control} key={emptyChosen ? "empty" : "value"} aria-label="目标新值" unit={spec.unit} min={spec.min} max={spec.max} step={spec.inputStep ?? spec.step} value={newVal} disabled={formLocked || emptyChosen} onChange={(e) => setNewVal(e.target.value)} onInput={(e) => setNumberBad(e.currentTarget.validity.badInput)} onBlur={() => setEditLeft(true)} />
               ) : (
                 <input {...control} className="rd-input" aria-label={spec.label ?? "目标新值"} type="text" disabled={formLocked} value={newVal} onChange={(e) => changeReviewedValue(e.target.value)} onBlur={() => setEditLeft(true)} placeholder={spec.placeholder ?? "输入新值"} />
               )}
@@ -4813,7 +4824,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
             <div className="tiny" style={{ marginTop: 7, color: "var(--warning)" }}>{editNumberError(spec)}。</div>
           )}
           {surface && attempted && !editValueOk && !newVal.trim() && !numberBad && <div className="tiny" style={{ marginTop: 7, color: "var(--warning)" }}>填写{spec.label ?? "新值"}。</div>}
-          {surface && showEditError && sameAsCurrent && <div className="tiny" style={{ marginTop: 7, color: "var(--warning)" }}>新值和当前值一样，改了才能保存。</div>}
+          {surface && spec.liveValidate && showEditError && sameAsCurrent && <div className="tiny" style={{ marginTop: 7, color: "var(--warning)" }}>{spec.sameMessage ?? "新值和当前值一样，改了才能保存。"}</div>}
           {surface && spec.hint && <div className="rd-form-help">{spec.hint}</div>}
           {surface && spec.preview && editValueOk && <div className="rd-confirm-preview">{spec.preview(newVal)}</div>}
           {!compareEdit && (newVal || emptyChosen) && spec.current && !sameAsCurrent && (!surface || editValueOk) && (

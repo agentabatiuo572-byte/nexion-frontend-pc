@@ -6,7 +6,7 @@ import { formatF4AmbassadorBucketTitle } from "@/lib/admin/f4-ambassador-display
 import type { F4AmbassadorPolicy, F4AmbassadorPolicyUpdate } from "@/lib/admin/f1-client";
 import { isF1OutcomeUncertainError } from "@/lib/admin/f1-stable-write";
 import { isA2OutcomeUncertainError } from "@/lib/admin/a2-client";
-import type { BusinessFormSpec, BusinessFormValue } from "../design-kit";
+import { multiFieldIssues, type BusinessFormSpec, type BusinessFormValue } from "../design-kit";
 import { decimalText, moneyText } from "./f4-shared";
 import type { FViewCtx, McSpec } from "./types";
 import type { F4ConfirmationSnapshot } from "@/lib/admin/f4-approval";
@@ -110,28 +110,38 @@ export function f4PolicyConfirmation(ctx: FViewCtx, policy: F4AmbassadorPolicy, 
           </div>,
         };
       },
-      renderForm: (values, change, locked) => {
-        const input = (field: Field) => <Input id={`f4-policy-${field.key}`} name={field.key}
+      renderForm: (values, change, locked, _approval, shown, check) => {
+        const issues = multiFieldIssues({ kind: "multi-field", fields: allFields }, values);
+        const errorOf = (field: Field) => {
+          const issue = check.shows(field.key) ? issues[field.key] : undefined;
+          if (issue) shown(issue);
+          return issue ?? check.empty(field.key);
+        };
+        const input = (field: Field, control: { id: string; "aria-describedby"?: string; "aria-invalid"?: true }) => <Input {...control} name={field.key}
           aria-label={field.label} type={field.inputKind ?? "text"} min={field.min} max={field.max}
           step={field.inputKind === "number" ? "any" : undefined} maxLength={field.maxLength}
           title={field.inputKind !== "number" ? values[field.key] : undefined}
           value={values[field.key] ?? ""} disabled={locked} required
           onChange={(event) => change({ ...values, [field.key]: event.target.value })} />;
+        const mainErrors = mainFields.map(errorOf);
         return <div className="f4-policy-form">
           {conflictNotice(values)}
           <div className="f4-policy-main">
-            <Field id={`f4-policy-${mainFields[0].key}`} label="规则版本" explain="3–64 位，可用字母、数字、点、横线和下划线。">{input(mainFields[0])}</Field>
-            <Field id={`f4-policy-${mainFields[1].key}`} label="默认预算（USDT）" explain="100–10,000 USDT，要落在某一类的预算范围里。">{input(mainFields[1])}</Field>
+            <Field id={check.id(mainFields[0].key)} label="规则版本" explain="3–64 位，可用字母、数字、点、横线和下划线。" error={mainErrors[0]}>{(control) => input(mainFields[0], control)}</Field>
+            <Field id={check.id(mainFields[1].key)} label="默认预算（USDT）" explain="100–10,000 USDT，要落在某一类的预算范围里。" error={mainErrors[1]}>{(control) => input(mainFields[1], control)}</Field>
           </div>
-          {bucketRows.map(({ bucket, name, fields }) => <Fold key={bucket.id} inset title={name} summary={`${moneyText(values[`${bucket.id}.min`] ?? "")}–${moneyText(values[`${bucket.id}.max`] ?? "")} USDT`}>
-            <fieldset className="f4-policy-bucket" aria-label={`${name}（${bucket.id}）`}>
-            <Field id={`f4-policy-${fields[0].key}`} label="名称" hint="≤ 80 字">{input(fields[0])}</Field>
-            <Field id={`f4-policy-${fields[2].key}`} label="显示范围" hint="≤ 80 字">{input(fields[2])}</Field>
-            <Field id={`f4-policy-${fields[3].key}`} label="最低预算（USDT）">{input(fields[3])}</Field>
-            <Field id={`f4-policy-${fields[4].key}`} label="最高预算（USDT）">{input(fields[4])}</Field>
-            <div className="f4-policy-rule"><Field id={`f4-policy-${fields[1].key}`} label="申请条件" hint="≤ 500 字">{input(fields[1])}</Field></div>
-            </fieldset>
-          </Fold>)}
+          {bucketRows.map(({ bucket, name, fields }) => {
+            const bucketErrors = fields.map(errorOf);
+            return <Fold key={bucket.id} inset alert={bucketErrors.some(Boolean)} title={name} summary={`${moneyText(values[`${bucket.id}.min`] ?? "")}–${moneyText(values[`${bucket.id}.max`] ?? "")} USDT`}>
+              <fieldset className="f4-policy-bucket" aria-label={`${name}（${bucket.id}）`}>
+              <Field id={check.id(fields[0].key)} label="名称" hint="≤ 80 字" error={bucketErrors[0]}>{(control) => input(fields[0], control)}</Field>
+              <Field id={check.id(fields[2].key)} label="显示范围" hint="≤ 80 字" error={bucketErrors[2]}>{(control) => input(fields[2], control)}</Field>
+              <Field id={check.id(fields[3].key)} label="最低预算（USDT）" error={bucketErrors[3]}>{(control) => input(fields[3], control)}</Field>
+              <Field id={check.id(fields[4].key)} label="最高预算（USDT）" error={bucketErrors[4]}>{(control) => input(fields[4], control)}</Field>
+              <div className="f4-policy-rule"><Field id={check.id(fields[1].key)} label="申请条件" hint="≤ 500 字" error={bucketErrors[1]}>{(control) => input(fields[1], control)}</Field></div>
+              </fieldset>
+            </Fold>;
+          })}
         </div>;
       },
     },

@@ -1078,7 +1078,13 @@ export default function DualLedgerPage() {
     const redBad = value.redlinePct?.trim() && (!Number.isFinite(red) || red < 80 || red > 150 || !oneDecimal(value.redlinePct)) ? "红线要填 80–150，最多一位小数。" : undefined;
     const healthyBad = value.healthyPct?.trim() && (!Number.isFinite(healthy) || healthy < 100 || healthy > 200 || !oneDecimal(value.healthyPct)) ? "健康线要填 100–200，最多一位小数。" : undefined;
     const order = !redBad && !healthyBad && Number.isFinite(red) && Number.isFinite(healthy) && healthy <= red ? "健康线要高于红线。" : undefined;
-    return { red, healthy, redBad, healthyBad, healthyError: healthyBad ?? order };
+    return { red, healthy, redBad, healthyBad, order, healthyError: healthyBad ?? order };
+  };
+  // 红线值本身合格时才判定调低放宽，避免输入「.5」「1」这类非法值闪出审批提示（OP-15、VS-103）。
+  const isValidRedlineLowering = (value: BusinessFormValue) => {
+    if (!thresholdBaseline) return false;
+    const { red, redBad } = thresholdErrors(value);
+    return Number.isFinite(red) && !redBad && round2(red) < thresholdBaseline.redlinePct;
   };
   const thresholdForm = (value: BusinessFormValue, onChange: (value: BusinessFormValue) => void, locked: boolean, approval: boolean, shown: (message: string) => void, check: OwnFormField) => {
     if (!thresholdBaseline) return null;
@@ -1154,7 +1160,7 @@ export default function DualLedgerPage() {
       statedBrief={
         mc.kind === "threshold"
           ? (value: BusinessFormValue) => ({
-              impact: value.redlinePct?.trim() && round2(Number(value.redlinePct)) < (thresholdBaseline?.redlinePct ?? 0)
+              impact: isValidRedlineLowering(value)
                 ? "降低红线会放宽资金检查，要另一位超级管理员在「操作记录与审批」批准，自己不能批。"
                 : "提交后立即按新线判断之后的提现放行、放宽类调整和告警，已有储备、应付款和提现不会重算。",
               check: "核对前后值。提交时会核对打开这个框时的阈值版本，别人先改过会被拒，关掉重开就能看到最新值。",
@@ -1221,7 +1227,7 @@ export default function DualLedgerPage() {
         expired: !!pendingApproval && pendingApproval.expiresAt <= Date.now(),
         expiredRequestRecovery: pendingApproval && pendingApproval.expiresAt <= Date.now() ? "query" : undefined,
         disabledReason: !canConfigureThresholds ? "当前账号缺少设置兑付覆盖率阈值的权限。" : undefined,
-        resolve: (value) => pendingApproval || value.redlinePct?.trim() && round2(Number(value.redlinePct)) < thresholdBaseline.redlinePct ? {
+        resolve: (value) => pendingApproval || isValidRedlineLowering(value) ? {
           coverageCheckCopy: "提交和批准时都按拟调整的红线校验覆盖率。",
           completionCopy: pendingApproval ? `提交时红线是 ${fmtConfigPct(thresholdBaseline.redlinePct)}；批没批以查询原审批单为准。` : `另一位超级管理员批准前，红线仍是 ${fmtConfigPct(thresholdBaseline.redlinePct)}。`,
           disabledReason: !pendingApproval && thresholdBaseline.thresholdVersion === null ? "暂未取得当前阈值版本，请刷新后重试。" : undefined,
@@ -1237,12 +1243,12 @@ export default function DualLedgerPage() {
               hint: "红线可设 80%–150%，健康线可设 100%–200%，健康线须高于红线。",
               requireAnyChange: true,
               feedback: (value) => {
-                const { redBad, healthyError } = thresholdErrors(value);
-                return { message: redBad ?? healthyError ?? "", invalid: !!(redBad ?? healthyError), field: redBad ? "redlinePct" : "healthyPct" };
+                const { order } = thresholdErrors(value);
+                return { message: order ?? "", invalid: !!order, field: "healthyPct" };
               },
               fields: [
-                { key: "redlinePct", label: "红线 (%)", current: String(mc.baseline.redlinePct), inputKind: "number", min: 80, max: 150, step: 0.1, required: true, showDiff: true },
-                { key: "healthyPct", label: "健康线 (%)", current: String(mc.baseline.healthyPct), inputKind: "number", min: 100, max: 200, step: 0.1, required: true, showDiff: true },
+                { key: "redlinePct", label: "红线 (%)", current: String(mc.baseline.redlinePct), inputKind: "number", min: 80, max: 150, step: 0.1, required: true, showDiff: true, validate: (_raw, value) => thresholdErrors(value).redBad },
+                { key: "healthyPct", label: "健康线 (%)", current: String(mc.baseline.healthyPct), inputKind: "number", min: 100, max: 200, step: 0.1, required: true, showDiff: true, validate: (_raw, value) => thresholdErrors(value).healthyBad },
               ],
             }
           : mc.kind === "injection"
