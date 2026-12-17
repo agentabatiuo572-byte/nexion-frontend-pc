@@ -69,6 +69,9 @@ export function TableScroll({ label, rowFocus, children }: { label: string; rowF
       const max = box.scrollWidth - box.clientWidth;
       box.toggleAttribute("data-more-start", box.scrollLeft > 1);
       box.toggleAttribute("data-more-end", box.scrollLeft < max - 1);
+      const style = getComputedStyle(box);
+      const viewW = box.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      if (viewW > 0) box.style.setProperty("--rd-table-view-w", `${viewW}px`);
     };
     update();
     box.addEventListener("scroll", update, { passive: true });

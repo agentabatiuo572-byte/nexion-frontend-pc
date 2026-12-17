@@ -479,7 +479,9 @@ main:has(.rd-page) { scrollbar-gutter: stable; }  /* 给滚动条留位，内容
 .rd-cell[data-num] .rd-cell-main, .rd-cell[data-num] .rd-cell-sub { font-variant-numeric: tabular-nums; }
 .rd-skeleton { display: block; height: 12px; border-radius: var(--rd-radius-control); background: var(--rd-panel-inner); animation: rd-pulse 1.4s ease-in-out infinite; }
 @keyframes rd-pulse { 50% { opacity: .5; } }
-.rd-table-message { padding: 32px 20px; text-align: center; color: var(--rd-text-2); }
+.rd-table td:has(> .rd-table-message) { overflow: visible; }
+.rd-table-message { position: sticky; left: 0; box-sizing: border-box; width: min(100%, var(--rd-table-view-w, 100%)); padding: 32px 20px; text-align: center; color: var(--rd-text-2); white-space: normal; }
+.rd-panel[data-flush] > .rd-table-scroll .rd-table-message { left: var(--rd-panel-pad-x); width: min(100%, calc(var(--rd-table-view-w, 100%) - 2 * var(--rd-panel-pad-x))); }
 
 /* 列选择 */
 .rd-col-pop { display: flex; flex-direction: column; width: 320px; max-width: calc(100vw - 24px); max-height: var(--radix-popover-content-available-height, calc(100vh - 24px)); padding: 14px 16px; }

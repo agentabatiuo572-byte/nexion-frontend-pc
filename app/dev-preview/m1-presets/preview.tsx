@@ -57,7 +57,7 @@ const COLUMN_LABEL: Readonly<Record<string, string>> = {
   onlineDevices: "在网设备",
 };
 
-/** 场景 1：当前两张 M1 表（「我的客户」、管理「客户」）——只有团队可选列，服务/资金做不出差别会自动不出现。 */
+/** 场景 1：设备暂未开放（后端明确不支持时）——只有团队可选列，服务/资金做不出差别会自动不出现。 */
 const FISSION_ONLY_CANDIDATES: readonly CustomerPresetOption[] = [
   { key: "service", label: "服务", columns: [] },
   { key: "funds", label: "资金", columns: [] },
@@ -67,10 +67,7 @@ const FISSION_ONLY_CANDIDATES: readonly CustomerPresetOption[] = [
     columns: ["teamAmount", "directTeam", "indirectTeam", "firstSevenTeam", "selfPayment"],
     title: "开启团队裂变 5 个可选列",
   },
-  {
-    ...devicePreset(previewDeviceCapability(true)),
-    title: "设备可选列（持有设备、在网）等待后端 B311 交付后开放",
-  },
+  devicePreset(previewDeviceCapability(true)),
 ];
 
 /** 场景 2：未来扩展更多可选列后的多组合样本（4 个组合各有差别）。 */
@@ -389,10 +386,10 @@ export function M1PresetsPreview() {
                 sub="仅切换表的可选列，不解锁固定列；无差别的组合自动不出现"
               >
                 <div className="m1pv-preset-grid">
-                  {/* 态 1：只有裂变 */}
+                  {/* 态 1：设备暂未开放 */}
                   <div className="m1pv-case">
                     <div className="m1pv-case-hd">
-                      <b>1. 只有裂变（当前 M1 两张表真实态）</b>
+                      <b>1. 设备暂未开放（后端明确不支持时）</b>
                       <span>服务 / 资金无可选列差别，自动不出现</span>
                     </div>
                     <div className="m1pv-toolbar">

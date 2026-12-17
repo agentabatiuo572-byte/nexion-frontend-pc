@@ -1,9 +1,108 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, Clock3, Loader2, RefreshCw } from "lucide-react";
 import { fmtNum } from "@/lib/format";
 import { formatWaitMinutes } from "./primitives";
 import type { SupportWaitLaneProps, SupportWaitMark } from "./types";
+
+const LABEL_MIN_GAP_PX = 8;
+
+interface WaitLaneLabelLayout {
+  split: boolean;
+  marks: number[];
+}
+
+function WaitLaneLabels({ max, marks }: { max: number; marks: readonly SupportWaitMark[] }) {
+  const boxRef = useRef<HTMLDivElement>(null);
+  const startRef = useRef<HTMLSpanElement>(null);
+  const endRef = useRef<HTMLSpanElement>(null);
+  const markRefs = useRef<(HTMLSpanElement | null)[]>([]);
+  const [layout, setLayout] = useState<WaitLaneLabelLayout>({ split: false, marks: [] });
+
+  const markSig = marks.map((m) => `${m.minutes}:${m.label}`).join("|");
+
+  useEffect(() => {
+    const box = boxRef.current;
+    if (!box) return;
+
+    const compute = () => {
+      const trackW = box.clientWidth;
+      if (trackW <= 0) return;
+
+      const startW = startRef.current?.offsetWidth ?? 0;
+      const endW = endRef.current?.offsetWidth ?? 0;
+
+      const items = marks.map((mark, idx) => {
+        const w = markRefs.current[idx]?.offsetWidth ?? 0;
+        const x = Math.min(1, mark.minutes / max) * trackW;
+        const left = Math.max(0, Math.min(trackW - w, x - w / 2));
+        return { left, w };
+      });
+
+      for (let i = 1; i < items.length; i += 1) {
+        const prev = items[i - 1];
+        const curr = items[i];
+        const overlap = prev.left + prev.w + LABEL_MIN_GAP_PX - curr.left;
+        if (overlap > 0) {
+          const shiftLeft = Math.min(prev.left, overlap / 2);
+          prev.left -= shiftLeft;
+          curr.left = Math.min(trackW - curr.w, curr.left + (overlap - shiftLeft));
+          if (prev.left + prev.w + LABEL_MIN_GAP_PX > curr.left) {
+            prev.left = Math.max(0, curr.left - LABEL_MIN_GAP_PX - prev.w);
+          }
+        }
+      }
+
+      const collidesEnds = items.some(
+        (item) =>
+          item.left < startW + LABEL_MIN_GAP_PX ||
+          item.left + item.w > trackW - endW - LABEL_MIN_GAP_PX,
+      );
+
+      const nextMarks = items.map((item) => Math.round(item.left * 10) / 10);
+      setLayout((prev) =>
+        prev.split === collidesEnds &&
+        prev.marks.length === nextMarks.length &&
+        prev.marks.every((v, i) => v === nextMarks[i])
+          ? prev
+          : { split: collidesEnds, marks: nextMarks },
+      );
+    };
+
+    compute();
+    const observer = new ResizeObserver(compute);
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [max, markSig]);
+
+  return (
+    <div ref={boxRef} className="sh-lane-lb" data-split={layout.split ? "" : undefined} aria-hidden>
+      <span ref={startRef} className="sh-lane-end" style={{ left: "0%", transform: "none" }}>
+        0
+      </span>
+      {marks.map((mark, idx) => {
+        const pct = Math.min(100, (mark.minutes / max) * 100);
+        const pos = layout.marks[idx];
+        return (
+          <span
+            key={`${mark.minutes}-${mark.label}`}
+            ref={(el) => {
+              markRefs.current[idx] = el;
+            }}
+            className="sh-lane-mkl"
+            style={pos !== undefined ? { left: `${pos}px`, transform: "none" } : { left: `${pct}%` }}
+          >
+            {mark.label}
+          </span>
+        );
+      })}
+      <span ref={endRef} className="sh-lane-end" style={{ left: "100%", transform: "translateX(-100%)" }}>
+        {max} 分
+      </span>
+    </div>
+  );
+}
 
 /**
  * ST-70 / PRD §3.3：刻度至少 30 分，且动态包住最高阈值线并留出余量，
@@ -238,21 +337,7 @@ export function SupportWaitLane({
             <span>位</span>
           </div>
         )}
-        {!mini && (
-          <div className="sh-lane-lb" aria-hidden>
-            <span style={{ left: "0%", transform: "none" }}>0</span>
-            {sortedMarks.map((mark) => (
-              <span
-                key={`${mark.minutes}-${mark.label}`}
-                className="sh-lane-mkl"
-                style={{ left: `${Math.min(100, (mark.minutes / max) * 100)}%` }}
-              >
-                {mark.label}
-              </span>
-            ))}
-            <span style={{ left: "100%", transform: "translateX(-100%)" }}>{max} 分</span>
-          </div>
-        )}
+        {!mini && <WaitLaneLabels max={max} marks={sortedMarks} />}
       </div>
     </div>
   );
