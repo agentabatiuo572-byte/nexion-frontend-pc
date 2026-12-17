@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { gzip } from "node:zlib";
 import { promisify } from "node:util";
 import { ADMIN_TOKEN_COOKIE, requirePasswordChangeCleared } from "@/lib/admin/require-password-change-cleared";
+import { avatarResponse, takeAvatarSize } from "@/lib/admin/avatar-thumbnail";
 import { boundedUpload } from "@/lib/admin/support-image-proxy";
 import { paymentPasswordSupportRoute } from "@/lib/admin/payment-password-routes";
 import { EXPECTED_ADMIN_ID_HEADER } from "@/lib/admin/support-self-contract";
@@ -110,6 +111,8 @@ async function proxy(request: Request, context: RouteContext) {
   if (!token) return jsonError(401, "ADMIN_AUTH_REQUIRED");
 
   const sourceUrl = new URL(request.url);
+  const size = avatarContent ? takeAvatarSize(sourceUrl) : undefined;
+  if (size === null) return jsonError(422, "AVATAR_COMMAND_INVALID");
   const headers = new Headers({ Authorization: `Bearer ${token}` });
   const contentType = request.headers.get("Content-Type");
   const idempotencyKey = request.headers.get(IDEMPOTENCY_KEY_HEADER);
@@ -210,7 +213,7 @@ async function proxy(request: Request, context: RouteContext) {
         if (!(path[0]==="support-workbench" && !publicLeaderboardAvatar?["image/jpeg","image/png","image/webp"]:["image/jpeg","image/png"]).includes(upstreamType.split(";")[0].toLowerCase())) return jsonError(502, "CONTENT_ATTACHMENT_TYPE_INVALID");
         const bytes = await boundedUpload(upstream, limit);
         if (!bytes || !bytes.byteLength) return jsonError(502, "CONTENT_ATTACHMENT_EMPTY");
-        return new Response(bytes, { status: upstream.status, headers: { "Content-Type": upstreamType, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
+        return avatarResponse(bytes, upstreamType, upstream.status, size);
       }
       const reader = upstream.body.getReader();
       let first = await reader.read();

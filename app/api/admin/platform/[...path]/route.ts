@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { gzip } from "node:zlib";
 import { promisify } from "node:util";
 import { ADMIN_TOKEN_COOKIE, requirePasswordChangeCleared } from "@/lib/admin/require-password-change-cleared";
+import { avatarResponse, takeAvatarSize } from "@/lib/admin/avatar-thumbnail";
 import { boundedUpload } from "@/lib/admin/support-image-proxy";
 import { avatarProxyRoute, avatarGender, avatarKey, selfAvatarSaveInput } from "@/lib/admin/account-avatar-contract";
 import { EXPECTED_ADMIN_ID_HEADER } from "@/lib/admin/support-self-contract";
@@ -222,7 +223,8 @@ async function proxy(request: Request, context: RouteContext) {
   }
 
   const sourceUrl = new URL(request.url);
-  if (avatarRoute && sourceUrl.search) return jsonError(422, "AVATAR_COMMAND_INVALID");
+  const size = avatarRoute?.read ? takeAvatarSize(sourceUrl) : undefined;
+  if (size === null || (avatarRoute && sourceUrl.search)) return jsonError(422, "AVATAR_COMMAND_INVALID");
   const targetUrl = `${BACKEND_BASE_URL}${targetPath}${sourceUrl.search}`;
   const headers = new Headers({
     Authorization: `Bearer ${token}`,
@@ -296,7 +298,7 @@ async function proxy(request: Request, context: RouteContext) {
       if (!mime || !["image/jpeg", "image/png"].includes(mime)) return jsonError(502, "PLATFORM_AVATAR_TYPE_INVALID");
       const body = await boundedUpload(upstream, maxBytes);
       if (!body || !body.byteLength) return jsonError(502, "PLATFORM_AVATAR_CONTENT_INVALID");
-      return new Response(body, { status: upstream.status, headers: { "Content-Type": mime, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
+      return avatarResponse(body, mime, upstream.status, size);
     }
     const responseHeaders = new Headers({
       "Content-Type": upstream.headers.get("Content-Type") || "application/json",
