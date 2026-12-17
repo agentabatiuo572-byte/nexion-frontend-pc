@@ -18,7 +18,17 @@ function teamRow(order: FixedOrder, row: SupportOpportunityTeamRow, index: numbe
   const parsed = parseTeamRow({ teamStatus: "READY", teamStats: { total, direct, indirect, payment,
     maxDepth: total.count ? 2 : undefined, firstSeven: total, beyondSeven: empty, levels: [direct, indirect, ...Array(5).fill(empty)] } });
   checkOpportunityRow(order, parsed);
-  return { ...row, ...homeOpportunityStats(parsed.teamStats!) };
+  const stats = homeOpportunityStats(parsed.teamStats!);
+  const teamHref = row.teamAction?.href;
+  const memberHref = (count: number | null, query: string) =>
+    teamHref && count !== null && count > 0 ? `${teamHref}?${query}` : undefined;
+  return {
+    ...row,
+    ...stats,
+    teamDirectHref: row.teamDirectHref ?? memberHref(stats.teamDirect, "relation=DIRECT"),
+    teamIndirectHref: row.teamIndirectHref ?? memberHref(stats.teamIndirect, "relation=INDIRECT"),
+    teamTotalHref: row.teamTotalHref ?? memberHref(stats.teamTotalCount, "relation=ALL"),
+  };
 }
 
 export function previewTeamLists(rows: SupportOpportunityTeamRow[], emptyPaid = false) {
@@ -63,10 +73,12 @@ export function previewQuickView(mode: Mode, base: SupportQuickViewData, custome
   orders: readonly SupportOpportunityPendingOrderRow[], supported: boolean): SupportQuickViewData {
   const result = { ...base, customer: customer ?? base.customer };
   if (!supported || !base.orders?.data) return result;
+  if (base.payableMarker?.status === "error") return result;
   const customerId = Number(result.customer.customerId);
   const payable = orders.find(row => row.customer.customerId === result.customer.customerId);
   const marker = parseHomePayableMarker({ mode, customerId, evaluatedAt, hasPayableOrder: !!payable }, mode, customerId);
   const recentOrder = payable ? { skuName: payable.productName, amountUsdt: payable.amountUsdt, statusLabel: stateLabel("placed"),
     statusTone: "progress" as const, orderedAt: businessListTime(typeof payable.orderedAgo === "string" ? payable.orderedAgo : payable.orderedAgo.iso) } : base.orders.data.recentOrder;
-  return { ...result, orders: { ...base.orders, data: { ...base.orders.data, recentOrder, pendingPayment: marker.hasPayableOrder ? {} : undefined } } };
+  return { ...result, payableMarker: { status: "ready", data: marker.hasPayableOrder },
+    orders: { ...base.orders, data: { ...base.orders.data, recentOrder, pendingPayment: marker.hasPayableOrder ? {} : undefined } } };
 }

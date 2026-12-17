@@ -110,7 +110,6 @@ export function useSupportOpportunities(scope: SupportHomeScope, onTabChange: (t
     retrying: capabilities.retrying || read.retrying,
     errorDetail: capability !== "failed" ? read.errorDetail : feature === "B316"
       ? ADMIN_ERROR_MESSAGES.TEAM_GROWTH_READ_FAILED : ADMIN_ERROR_MESSAGES.SUPPORT_CONTRACT_MALFORMED,
-    emptyTitle: activeTab === "paidNoInvites" ? "还没有付费未邀请的客户" : activeTab === "teamPaid" ? "还没有带团队的客户" : undefined,
     teamRows, growthRows: order === "FASTEST_GROWTH" ? teamRows?.map(row => ({ ...row, ...row.growth! })) : undefined,
     pendingOrderTotal: orders?.total,
     pendingOrderRows: orders?.records.map(row => ({ ...actions(homeCustomer(row.customerId, row.nickname, null, row.customerNo)),

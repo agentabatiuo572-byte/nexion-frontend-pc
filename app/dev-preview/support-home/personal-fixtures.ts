@@ -628,6 +628,12 @@ function makeQuickViewData(mode: "full" | "partial" | "gaps", hasTeam: boolean):
         },
       },
     },
+    payableMarker: partial
+      ? {
+          status: "error",
+          onRetry: () => {},
+        }
+      : undefined,
     team: hasTeam
       ? {
           status: "ready",
@@ -1000,13 +1006,6 @@ export function buildPersonalFixture(stateName: PersonalStateName): PersonalPrev
   const pendingPayment = previewPayableOrders("PERSONAL", isNewbie || isPre ? 0 : 4, sessionLabel);
   const growthRows = isNewbie || !hasTeamRead || isPre ? [] : makeGrowthRows(sessionLabel, hasTeamRead);
 
-  const oppEmptyTitle =
-    stateName === "fission-empty"
-      ? "还没有付费未邀请的客户"
-      : isNewbie
-        ? "还没有带团队的客户"
-        : "暂无符合条件的客户";
-
   const opportunities: SupportOpportunitiesProps = {
     status: isLoading ? "loading" : "ready",
     tabStatus: isPre ? "unavailable" : isNewbie || stateName === "fission-empty" ? "empty" : "ready",
@@ -1018,7 +1017,6 @@ export function buildPersonalFixture(stateName: PersonalStateName): PersonalPrev
     pendingOrderRows: pendingPayment.rows,
     growthRows,
     viewAll: hasM1 && !isPre ? { label: "查看全部", href: "#opp-all" } : undefined,
-    emptyTitle: oppEmptyTitle,
   };
 
   // 5. Wait Lane (shared axis rendered in Todo area)
