@@ -1047,13 +1047,13 @@ export function J2GeoBlock({ ctx }: { ctx: JCtx }) {
               <Input type="search" className="j2-filter-search" aria-label="在名单里找国家代码或名称" placeholder="找国家代码或名称" value={countryQuery} onChange={(event) => setCountryQuery(event.target.value)} />
             </div>
             <Table label="名单国家明细" className="j2-country-table">
-              <thead><tr><Th>国家或地区</Th><Th>状态</Th><Th align="right">近 24 小时拦截</Th><Th align="right">按账户国家 · 余额（USDT）</Th><Th>最近改动</Th><Th>理由</Th></tr></thead>
+              <thead><tr><Th sticky="start">国家或地区</Th><Th>状态</Th><Th align="right">近 24 小时拦截</Th><Th align="right">按账户国家 · 余额（USDT）</Th><Th>最近改动</Th><Th>理由</Th></tr></thead>
               <tbody>
                 {policyRows.length === 0
                   ? <TableMessage columns={6}>没有找到「{countryQuery.trim()}」</TableMessage>
                   : policyRows.map((row) => (
                     <Tr key={row.cc}>
-                      <Td><CountryLabel cc={row.cc} names={countryNames} /></Td>
+                      <Td sticky="start"><CountryLabel cc={row.cc} names={countryNames} /></Td>
                       <Td>{row.status === "blocked" ? <StatusTag tone="neutral" icon={Ban}>封锁</StatusTag> : <StatusTag tone="neutral" icon={ShieldMinus}>受限</StatusTag>}</Td>
                       <Td align="right"><span className="j2-num" data-zero={hitText(row.cc) === "0" || hitText(row.cc) === "—" ? "" : undefined}>{hitText(row.cc)}</span></Td>
                       <Td align="right"><Cell num main={`${count(row.activeUsers)} 位`} sub={(() => {
@@ -1173,13 +1173,13 @@ export function J2GeoBlock({ ctx }: { ctx: JCtx }) {
         ? <BlockState state="empty" compact title="还没有修改记录" detail="名单、入口规则、识别源改过之后在这里列出。" />
         : <>
           <Table label="最近修改" className="j2-change-table">
-            <thead><tr><Th>时间</Th><Th>操作者</Th><Th>改了什么</Th><Th>改动</Th><Th>理由</Th></tr></thead>
+            <thead><tr><Th sticky="start">时间</Th><Th>操作者</Th><Th>改了什么</Th><Th>改动</Th><Th>理由</Th></tr></thead>
             <tbody>
               {data.recentChanges.map((change, index) => {
                 const diff = auditChange(change, countryNames, edgeSourceLabels);
                 return (
                   <Tr key={`${change.createdAt}-${change.resourceId}-${index}`}>
-                    <Td><Cell num main={<ListTime value={change.createdAt} />} /></Td>
+                    <Td sticky="start"><Cell num main={<ListTime value={change.createdAt} />} /></Td>
                     <Td><AdminIdentityCell identity={change.operatorIdentity} fallback={change.operator || "—"} /></Td>
                     <Td>{auditObject(change, geoEndpoints, countryNames)}</Td>
                     <Td><Cell main={diff.main} title={diff.full} /></Td>

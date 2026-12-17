@@ -164,6 +164,14 @@ function chainText(chain: string): string {
   const parsed = parseChainAction(chain);
   return parsed ? `${parsed.actor} ${parsed.act}` : chain || "—";
 }
+function chainActionLabel(row: Pick<VersionRow, "chain" | "operatorIdentity">): string | undefined {
+  const parsed = parseChainAction(row.chain);
+  if (parsed) return parsed.act;
+  const trimmed = row.chain.trim();
+  if (!trimmed || !row.operatorIdentity) return undefined;
+  if (trimmed === row.operatorIdentity.account || trimmed === row.operatorIdentity.displayName) return undefined;
+  return trimmed;
+}
 function chainAfter(row: Pick<VersionRow, "chain" | "operatorIdentity">): ReactNode {
   const parsed = parseChainAction(row.chain);
   if (parsed) return <>{"\u00a0"}{parsed.act}</>;
@@ -1495,6 +1503,8 @@ export function I1CopyAb({ ctx, errorText }: { ctx: ICtx; errorText?: string | n
               const lack = missingLangs(textsOf(row)!).filter((label) => label !== "中文");
               const items = historyAction(row);
               const id = `${row.copyKey}:${row.v}`;
+              const timeNode = row.at ? <ListTime value={row.at} /> : row.ts || "—";
+              const actLabel = chainActionLabel(row);
               return (
                 <Tr key={id} selected={versionDetail === id} onOpen={() => setVersionDetail(id)}>
                   <Td sticky="start"><Cell main={copy?.desc || row.copyKey} sub={<span data-mono="">{row.copyKey}</span>} title={`${copy?.desc || row.copyKey} · ${row.copyKey}`} /></Td>
@@ -1502,7 +1512,7 @@ export function I1CopyAb({ ctx, errorText }: { ctx: ICtx; errorText?: string | n
                   <Td grow><Cell main={row.zh ? nexGridBrandText(row.zh) : <StatusTag tone="warn">中文缺失</StatusTag>} title={row.zh ? nexGridBrandText(row.zh) : undefined}
                     sub={lack.length ? <span className="i1-warn-text">缺{lack.join("、")}</span> : undefined} /></Td>
                   <Td><Cell main={positionName(row.copyPosition)} sub={moduleLabel(row.surface)} /></Td>
-                  <Td><AdminIdentityCell identity={row.operatorIdentity} after={chainAfter(row)} sub={row.at ? <ListTime value={row.at} /> : row.ts || "—"} fallback={<Cell main={chainText(row.chain)} sub={row.at ? <ListTime value={row.at} /> : row.ts || "—"} title={row.chain ? chainText(row.chain) : undefined} />} /></Td>
+                  <Td><AdminIdentityCell identity={row.operatorIdentity} sub={actLabel ? <>{actLabel} · {timeNode}</> : timeNode} fallback={<Cell main={chainText(row.chain)} sub={timeNode} title={row.chain ? chainText(row.chain) : undefined} />} /></Td>
                   <Td sticky="end" align="right" data-fit="">{items.length > 0 ? <MoreMenu label={`${row.copyKey} ${row.v} 的操作`} items={items} /> : <span className="i1-weak">—</span>}</Td>
                 </Tr>
               );

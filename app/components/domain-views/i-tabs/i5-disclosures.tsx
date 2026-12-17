@@ -776,12 +776,12 @@ function DisclosureTab({ ctx, errorText, writes, has, queueNonce, onHead }: { ct
 
     {queueFailed && <Notice tone="warn" title="待审批读取失败" action={<InlineRetry onRetry={() => void loadQueue()} />}>审批中的操作这里看不到，到「操作记录与审批」核对。</Notice>}
     {todoCount > 0 && <Panel title="草稿和待审批" sub={`时间为${businessZone().label}`} flush>
-        <Table label="草稿和待审批">
+        <Table label="草稿和待审批" className="i5-queue-table">
           <thead><tr><Th>内容</Th><Th>状态</Th><Th>变更 / 下一步</Th><Th align="right">操作</Th></tr></thead>
           <tbody>
             {queue.map((row) => (
               <Tr key={row.id}>
-                <Td><Cell full={Boolean(row.operatorIdentity && !row.operatorIdentity.alias)} main={queueTitle(row.action)} sub={<AdminIdentityInline identity={row.operatorIdentity} fallback={<>{row.operator} · {listTime(row.rawTs)}</>} clip wrap={false} after={<>{"\u00a0·\u00a0"}{listTime(row.rawTs)}</>} showTitle={false} />} title={row.operatorIdentity ? (row.reason ? `${adminIdentityFullText(row.operatorIdentity, row.operator)} · ${row.reason}` : adminIdentityFullText(row.operatorIdentity, row.operator)) : row.reason} /></Td>
+                <Td><Cell full={Boolean(row.operatorIdentity)} main={queueTitle(row.action)} sub={<AdminIdentityInline identity={row.operatorIdentity} fallback={<>{row.operator} · {listTime(row.rawTs)}</>} clip wrap={false} after={<>{"\u00a0·\u00a0"}{listTime(row.rawTs)}</>} showTitle={false} />} title={row.operatorIdentity ? (row.reason ? `${adminIdentityFullText(row.operatorIdentity, row.operator)} · ${row.reason}` : adminIdentityFullText(row.operatorIdentity, row.operator)) : row.reason} /></Td>
                 <Td><StatusTag tone="warn" explain="已提交，还没批准。批准前用户看到的内容不变。">待审批</StatusTag></Td>
                 <Td><Change from={row.before} to={row.after} /></Td>
                 <Td align="right"><span className="rd-row-actions">{publishReview(row) && <Button size="sm" onClick={() => setReviewId(row.id)}>看改动</Button>}{auditReachable ? <Link className="rd-link" href={`${auditHref}&object=${encodeURIComponent(row.obj)}`} prefetch={false}>查看审批</Link> : !publishReview(row) && "—"}</span></Td>

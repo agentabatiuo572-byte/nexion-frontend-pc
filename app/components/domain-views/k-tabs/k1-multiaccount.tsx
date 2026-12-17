@@ -2199,16 +2199,16 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
 
               <Panel id={nav.anchor("whitelist")} title="IP 允许名单" explain="名单内的网段不再按 IP 检测，设备和支付工具照常；已有的组不会自动解除。新增、重新启用或延长有效期时检查兑付覆盖率，低于红线或读不到时不能保存；移除不查。" flush
                 actions={canWrite && <Button size="sm" onClick={addWl}>+ 添加允许名单</Button>}>
-                <Table label="IP 允许名单">
-                  <thead><tr><Th>IP / 网段</Th><Th>备注</Th><Th>添加人</Th><Th>失效时间</Th><Th align="right">操作</Th></tr></thead>
+                <Table label="IP 允许名单" className="k1-whitelist">
+                  <thead><tr><Th sticky="start">IP / 网段</Th><Th>备注</Th><Th>添加人</Th><Th>失效时间</Th><Th sticky="end" align="right">操作</Th></tr></thead>
                   <tbody>
                     {whitelist.map((w) => (
                       <Tr key={w.cidr}>
-                        <Td><Cell mono main={w.cidr} /></Td>
+                        <Td sticky="start"><Cell mono main={w.cidr} /></Td>
                         <Td><Cell main={w.note} title={w.note} /></Td>
                         <Td><AdminIdentityCell identity={w.operatorIdentity} fallback={<Cell main={w.operator} />} /></Td>
                         <Td><Cell num main={w.expireText} /></Td>
-                        <Td align="right">{canWrite && <Button size="sm" disabledReason={blockedBy("cidr", w.cidr)} onClick={() => rmWl(w.cidr)}>移除</Button>}</Td>
+                        <Td sticky="end" align="right">{canWrite && <Button size="sm" disabledReason={blockedBy("cidr", w.cidr)} onClick={() => rmWl(w.cidr)}>移除</Button>}</Td>
                       </Tr>
                     ))}
                     {!whitelist.length && <TableMessage columns={5} role="status">暂无允许名单</TableMessage>}
