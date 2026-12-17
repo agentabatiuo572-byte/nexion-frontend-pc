@@ -4,3 +4,6 @@
 .c7-applications-actions { display: inline-flex; gap: var(--rd-space-2); justify-content: flex-end; }
 /* 有结果未知待核对时，修改按钮停用的原因在标题行常显一次（OP-93 第 2 条、OP-126）。 */
 .c7-applications-locked { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-warn); }
+/* 已处理行第二行：处理时间 · 处理人（花名身份按单行裁切，不折成第三行）。 */
+.c7-applications-sub { display: inline-flex; align-items: baseline; min-width: 0; max-width: 100%; }
+.c7-applications-time { flex: none; white-space: pre; }

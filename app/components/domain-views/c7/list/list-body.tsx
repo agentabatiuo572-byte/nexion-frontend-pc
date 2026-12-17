@@ -12,6 +12,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { CircleCheck, Inbox, PhoneOff, Plus, RefreshCw, TriangleAlert } from "lucide-react";
 import { businessZone } from "@/lib/admin/business-time";
 import {
+  AdminIdentityCell, adminIdentityFullText,
   BatchBar, BlockState, Button, Cell, Checkbox, Conclusion, FilterBar, FilterField, Input, ListTime, MoreMenu, Notice, Pager, Panel,
   Select, StatusTag, Table, TableLoading, Td, Th, Tr, type MoreMenuItem,
 } from "@/app/components/rd";
@@ -317,7 +318,11 @@ export function C7ListBody({ reloadKey, onLoaded, onDenied, onReturnTo, pendingS
     applied.status && { key: "status", label: `状态：${STATUS_LABEL[applied.status]}`, onRemove: () => applyField("status", "") },
     applied.tag && { key: "tag", label: `用途标签：${TAG_LABEL[applied.tag]}`, onRemove: () => applyField("tag", "") },
     applied.rank && { key: "rank", label: `${TEXT.rank}：${applied.rank}`, onRemove: () => applyField("rank", "") },
-    applied.supportAgentId && { key: "agent", label: `${TEXT.agent}：${appliedAgent?.name ?? TEXT.agentUnknown}`, labelIdentity: appliedAgent?.nameIdentity, onRemove: () => applyField("supportAgentId", "") },
+    applied.supportAgentId && {
+      key: "agent",
+      label: `${TEXT.agent}：${appliedAgent ? adminIdentityFullText(appliedAgent.nameIdentity, appliedAgent.name) : TEXT.agentUnknown}`,
+      onRemove: () => applyField("supportAgentId", ""),
+    },
   ].filter((chip): chip is { key: string; label: string; onRemove: () => void } => !!chip);
   const filtered = chips.length > 0;
   const unapplied = !sameFilters({ ...draft, keyword: draft.keyword.trim() }, { ...applied, keyword: applied.keyword.trim() });
@@ -432,7 +437,7 @@ export function C7ListBody({ reloadKey, onLoaded, onDenied, onReturnTo, pendingS
                   <Td align="right"><Cell num main={<Money value={row.usdt} unit="USDT" strong />} sub={<Money value={row.uvt} unit="UVT" />} /></Td>
                   <Td align="right"><span className={row.deviceCount === 0 ? "c7l-zero" : undefined}>{fmtNum(row.deviceCount)}</span> <span className="c7l-unit">台</span></Td>
                   <Td><Cell main={`直推 ${fmtNum(row.directCount)}`} sub={row.sponsor ? `上级 ${row.sponsor.nickname}` : TEXT.noSponsor} title={row.sponsor ? `上级 ${row.sponsor.nickname}（${row.sponsor.userNo}）` : undefined} /></Td>
-                  <Td>{row.supportAgent.name}</Td>
+                  <Td><AdminIdentityCell identity={row.supportAgent.nameIdentity} fallback={row.supportAgent.name} /></Td>
                   <Td><ListTime value={row.registeredAt} /></Td>
                   <Td sticky="end">
                     <span className="c7l-ops" title={lockedReason}>
@@ -475,7 +480,7 @@ export function C7ListBody({ reloadKey, onLoaded, onDenied, onReturnTo, pendingS
             </FilterField>
             <FilterField label={TEXT.agent}>
               <Select aria-label={TEXT.agent} value={draft.supportAgentId} onChange={(value) => setDraft({ ...draft, supportAgentId: value })}
-                options={[{ value: "", label: TEXT.allAgents }, ...(options?.supportAgents ?? []).map((agent) => ({ value: String(agent.id), label: agent.name, labelIdentity: agent.nameIdentity }))]} />
+                options={[{ value: "", label: TEXT.allAgents }, ...(options?.supportAgents ?? []).map((agent) => ({ value: String(agent.id), label: adminIdentityFullText(agent.nameIdentity, agent.name) }))]} />
             </FilterField>
           </>}
           moreCount={moreCount}

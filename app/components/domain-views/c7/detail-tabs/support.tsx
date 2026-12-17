@@ -8,7 +8,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Button, Change, Field, Panel, Select } from "@/app/components/rd";
+import { AdminIdentityInline, adminIdentityFullText, Button, Change, Field, Panel, Select } from "@/app/components/rd";
 import { fetchRobotOptions, robotReceiptScope, type RobotDetail } from "@/lib/admin/robots-api";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { toast } from "@/lib/store/ui";
@@ -80,7 +80,7 @@ export function C7SupportTab() {
       <dl className="c7-support-facts" data-factrow="">
         <div>
           <dt>{T.current}</dt>
-          <dd>{detail.supportAgent.name}</dd>
+          <dd><AdminIdentityInline identity={detail.supportAgent.nameIdentity} fallback={detail.supportAgent.name} /></dd>
         </div>
         <div>
           <dt>{T.conversation}</dt>
@@ -147,7 +147,7 @@ function SupportAgentConfirm({ detail, writeBlocked, reload, recovery, returnFoc
   const list = agents && agents !== "error" ? agents : [];
   // 现在的客服已停用、不在名单里时照样列出来，下拉才显示得出现在的值。
   const options = (list.some((agent) => agent.id === current.id) ? list : [current, ...list])
-    .map((agent) => ({ value: String(agent.id), label: agent.name, labelIdentity: agent.nameIdentity }));
+    .map((agent) => ({ value: String(agent.id), label: adminIdentityFullText(agent.nameIdentity, agent.name) }));
   const next = list.find((agent) => String(agent.id) === picked);
   const same = picked === String(current.id);
   const blockedReason = writeBlocked ?? (agents === null ? T.waitAgents : agents === "error" ? T.agentsMissing : same || !next ? T.sameAgent : undefined);
@@ -156,7 +156,15 @@ function SupportAgentConfirm({ detail, writeBlocked, reload, recovery, returnFoc
     <C7Confirm adjust title={T.confirmTitle(detail.nickname)} impact={T.impact}
       facts={[
         { label: T.robot, value: <C7RobotName nickname={detail.nickname} userNo={detail.userNo} /> },
-        { label: T.agent, value: next && !same ? <Change from={current.name} to={next.name} /> : current.name },
+        {
+          label: T.agent,
+          value: next && !same
+            ? <Change
+                from={<AdminIdentityInline identity={current.nameIdentity} fallback={current.name} />}
+                to={<AdminIdentityInline identity={next.nameIdentity} fallback={next.name} />}
+              />
+            : <AdminIdentityInline identity={current.nameIdentity} fallback={current.name} />,
+        },
       ]}
       confirmLabel={T.confirm} blockedReason={blockedReason} phase={command.phase} error={command.error}
       initialNote={initialNote} returnFocus={returnFocus} onCancel={onClose}

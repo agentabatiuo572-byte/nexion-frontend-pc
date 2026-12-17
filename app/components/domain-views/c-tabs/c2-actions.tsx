@@ -12,6 +12,7 @@ import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, Ban, CheckCircle2, Copy, Eye, Inbox, Info, ListChecks, LogOut, RefreshCw, SearchCheck, ShieldCheck, Snowflake, User, UserRound } from "lucide-react";
 import {
+  AdminIdentityCell, AdminIdentityInline, adminIdentityFullText,
   ListTime,
   BlockState, Button, Cell, Change, Conclusion, Decision, Drawer, Explain, Fact, Facts, FilterBar, FilterField, Fold, IconButton,
   Field, InlineMeter, InlineRetry, Input, JudgmentPoints, Modal, MoreMenu, Notice, PageHeader, PageTabs, Pager, Panel, ReleaseModal,
@@ -1175,7 +1176,7 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
       facts: <Facts>
         <Fact k="查看编号"><span data-mono>{sessionNo}</span></Fact>
         <Fact k="用户"><CustomerText row={row} /></Fact>
-        <Fact k="查看人">{text(row.operator)}</Fact>
+        <Fact k="查看人"><AdminIdentityInline identity={row.operatorIdentity} fallback={text(row.operator)} /></Fact>
         <Fact k="剩余时间">{left === null ? "—" : `${left} 分钟`}</Fact>
       </Facts>,
       detail: fromMirror ? "确认后这次查看立即结束并关闭窗口，之后不能再看。" : "确认后这次查看立即结束，之后不能再看。",
@@ -1455,7 +1456,7 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
     } else if (record.kind === "impStart") {
       const active = fresh.impersonations?.find(isActiveImpersonation);
       notePending(record.fingerprint, active
-        ? `查到：这个用户现在有进行中的只读视图 ${text(active.sessionNo)}，查看人 ${text(active.operator)}。这证明不了原操作的结果，原记录继续保留。`
+        ? `查到：这个用户现在有进行中的只读视图 ${text(active.sessionNo)}，查看人 ${adminIdentityFullText(active.operatorIdentity, text(active.operator))}。这证明不了原操作的结果，原记录继续保留。`
         : "查到：这个用户现在没有进行中的只读视图。这证明不了原操作的结果，原记录继续保留。");
     } else {
       notePending(record.fingerprint, `查到：这个账户现在是「${formatAccountStatus(fresh.account.status).label}」，发出时是「${formatAccountStatus(record.fromStatus).label}」。状态可能是别人改的，原记录继续保留。`);
@@ -1736,7 +1737,7 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
                         <Td grow><CustomerCell row={account} /></Td>
                         {frozenView ? <>
                           <Td><Cell main={freezeSourceText(account.freezeSource)} sub={freezeReasonText(account)} title={freezeReasonText(account)} /></Td>
-                          <Td data-fit=""><Cell num main={<ListTime value={account.frozenAt} />} sub={text(account.freezeOperator)} /></Td>
+                          <Td data-fit=""><Cell num full={Boolean(account.freezeOperatorIdentity && !account.freezeOperatorIdentity.alias)} title={account.freezeOperatorIdentity ? adminIdentityFullText(account.freezeOperatorIdentity) : undefined} main={<ListTime value={account.frozenAt} />} sub={<AdminIdentityInline identity={account.freezeOperatorIdentity} fallback={text(account.freezeOperator)} clip wrap={false} showTitle={false} />} /></Td>
                           <Td align="right">{stuck > 0 ? <StatusTag tone="warn">{`${stuck.toLocaleString("en-US")} 笔`}</StatusTag> : <Cell num main="0 笔" />}</Td>
                         </> : <Td><AccountStatusTag status={account.status} table /></Td>}
                         <Td data-fit=""><Cell num main={<ListTime value={account.registeredAt} />} /></Td>
@@ -1802,7 +1803,7 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
                     return (
                       <Tr key={no} selected={trace?.sessionNo === no} aria-label={`查看记录 ${no}`} onOpen={() => setTrace(row)}>
                         <Td><Cell main={<span data-mono>{no}</span>} sub={<ListTime value={row.createdAt} />} /></Td>
-                        <Td><Cell main={<>{text(row.operator)} → <span data-mono>{text(row.userNo)}</span></>} /></Td>
+                        <Td><AdminIdentityCell identity={row.operatorIdentity} sub={<>→ <span data-mono>{text(row.userNo)}</span></>} fallback={<Cell main={<>{text(row.operator)} → <span data-mono>{text(row.userNo)}</span></>} />} /></Td>
                         <Td><StatusTag tone={status.tone}>{statusCell(status.label)}</StatusTag></Td>
                         <Td>{active ? <InlineMeter value={ttl > 0 ? left / ttl : 0} text={`${left} 分钟`} tone="progress" /> : <span className="rd-weak">—</span>}</Td>
                         <Td grow><Cell main={text(row.reason)} title={text(row.reason)} /></Td>
@@ -1852,7 +1853,7 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
                         <Td><StatusTag tone={!active ? "done" : upper(entry.kind) === "BLOCK" ? "danger" : "neutral"} icon={upper(entry.kind) === "BLOCK" ? Ban : ShieldCheck}>{listKindText(entry.kind)}</StatusTag></Td>
                         <Td><StatusTag tone={status.tone} icon={status.icon}>{status.label}</StatusTag></Td>
                         <Td><Cell num main={active ? (entry.expiresAt ? <ListTime value={entry.expiresAt} /> : "长期") : <span className="rd-weak">{entry.expiresAt ? <ListTime value={entry.expiresAt} /> : "长期"}</span>} /></Td>
-                        <Td grow><Cell main={text(entry.reason)} sub={<>{text(entry.createdBy)} · <ListTime value={entry.createdAt} /></>} title={text(entry.reason)} /></Td>
+                        <Td grow><Cell main={text(entry.reason)} sub={<><AdminIdentityInline identity={entry.createdByIdentity} fallback={text(entry.createdBy)} /> · <ListTime value={entry.createdAt} /></>} title={entry.createdByIdentity ? `${text(entry.reason)}\n${adminIdentityFullText(entry.createdByIdentity)}` : text(entry.reason)} /></Td>
                         {canManageLists && <Td sticky="end">{active && <Button size="sm" disabled={busy && opening !== `listRemove|${id}`} loading={opening === `listRemove|${id}`} disabledReason={listBlock(`list|${id}`)} onClick={() => void confirmRemoveList(entry)}>移出名单</Button>}</Td>}
                       </Tr>
                     );
@@ -1941,7 +1942,7 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
             <Facts>
               <Fact k="来源单号">{fact?.freezeSourceRef ? <span data-mono>{text(fact.freezeSourceRef)}</span> : "—"}</Fact>
               <Fact k="原因">{freezeReasonText(fact)}</Fact>
-              <Fact k="操作者">{text(fact?.freezeOperator)}</Fact>
+              <Fact k="操作者"><AdminIdentityInline identity={fact?.freezeOperatorIdentity} fallback={text(fact?.freezeOperator)} /></Fact>
               <Fact k="冻结时间">{timeText(fact?.frozenAt)}</Fact>
             </Facts>
           </Panel>
@@ -1998,11 +1999,11 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
       {traceRow && <>
         <Facts>
           <Fact k="用户编码"><span data-mono>{text(traceRow.userNo)}</span></Fact>
-          <Fact k="查看人">{text(traceRow.operator)}</Fact>
+          <Fact k="查看人"><AdminIdentityInline identity={traceRow.operatorIdentity} fallback={text(traceRow.operator)} /></Fact>
           <Fact k="原因">{text(traceRow.reason)}</Fact>
           <Fact k="开始时间">{timeText(traceRow.createdAt)}</Fact>
           <Fact k="到期时间">{timeText(traceRow.expiresAt)}</Fact>
-          <Fact k="结束人">{text(traceRow.endedBy)}</Fact>
+          <Fact k="结束人"><AdminIdentityInline identity={traceRow.endedByIdentity} fallback={text(traceRow.endedBy)} /></Fact>
           <Fact k="结束原因">{text(traceRow.endReason)}</Fact>
         </Facts>
         <p className="rd-weak">具体看了哪些页面，可在{canReadAudit ? <>「<Link className="rd-link" href="/platform/audit" prefetch={false}>操作记录与审批</Link>」</> : "「操作记录与审批」"}查询。</p>
