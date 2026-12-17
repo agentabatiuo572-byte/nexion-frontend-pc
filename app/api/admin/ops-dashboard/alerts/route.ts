@@ -1,3 +1,5 @@
+import { cookies } from "next/headers";
+import { requirePasswordChangeCleared } from "@/lib/admin/require-password-change-cleared";
 import { GET as emergency } from "@/app/api/admin/emergency/[...path]/route";
 import { GET as users } from "@/app/api/admin/users/[...path]/route";
 
@@ -10,7 +12,9 @@ const sources = {
   c2: [users, "account-actions/alerts"],
 } as const;
 
-export function GET(request: Request) {
+export async function GET(request: Request) {
+  const passwordChangeBlocked = requirePasswordChangeCleared(await cookies());
+  if (passwordChangeBlocked) return passwordChangeBlocked;
   if (request.method !== "GET") return new Response(null, { status: 405 });
   const url = new URL(request.url);
   const keys = [...new Set(url.searchParams.get("sources")?.split(","))];
