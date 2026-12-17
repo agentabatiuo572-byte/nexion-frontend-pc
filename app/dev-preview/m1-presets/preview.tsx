@@ -21,6 +21,8 @@ import {
 import { Sidebar } from "@/app/components/shell/sidebar";
 import { TopBar } from "@/app/components/shell/topbar";
 import { CONSOLE_NAV } from "@/lib/nav/console-nav";
+import { devicePreset } from "@/app/components/domain-views/m-tabs/m1-customer-columns";
+import { previewDeviceCapability } from "../support-home/customer-device-fixtures";
 import {
   CustomerPresets,
   type CustomerPresetActive,
@@ -66,10 +68,7 @@ const FISSION_ONLY_CANDIDATES: readonly CustomerPresetOption[] = [
     title: "开启团队裂变 5 个可选列",
   },
   {
-    key: "devices",
-    label: "设备",
-    columns: ["heldDevices", "onlineDevices"],
-    unavailable: true,
+    ...devicePreset(previewDeviceCapability(true)),
     title: "设备可选列（持有设备、在网）等待后端 B311 交付后开放",
   },
 ];
@@ -83,7 +82,7 @@ const MULTI_PRESETS: readonly CustomerPresetOption[] = [
     label: "裂变",
     columns: ["teamAmount", "directTeam", "indirectTeam", "firstSevenTeam", "selfPayment"],
   },
-  { key: "devices", label: "设备", columns: ["heldDevices", "onlineDevices"] },
+  devicePreset(previewDeviceCapability(false)),
 ];
 
 /** 场景 3：自定义（手动增减列）的候选组合。 */
@@ -107,10 +106,7 @@ const DEVICES_UNAVAILABLE_PRESETS: readonly CustomerPresetOption[] = [
     columns: ["teamAmount", "directTeam", "indirectTeam", "firstSevenTeam", "selfPayment"],
   },
   {
-    key: "devices",
-    label: "设备",
-    columns: ["heldDevices", "onlineDevices"],
-    unavailable: true,
+    ...devicePreset(previewDeviceCapability(true)),
     title: "设备列等待后端 B311 交付后开放",
   },
 ];

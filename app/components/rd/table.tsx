@@ -337,10 +337,10 @@ export function useTableColumns(tableId: string, columns: readonly TableColumn[]
   const adminId = useAdminAuth((state) => state.session?.adminId);
   const key = storageKey(adminId, tableId);
   const [{ hidden, custom }, setSelection] = useState(() => ({ hidden: defaultHidden(columns), custom: false }));
-  // columns 由调用方每次新建，这里只在账号或表格变化时重读。
+  // 列定义每次渲染都可能重建；入口组合是稳定的列键数组，等能力确认后才可能生效。
   useEffect(() => setSelection(temporaryVisible
     ? { hidden: presetHidden(columns, temporaryVisible), custom: false }
-    : readSelection(key, columns)), [key]);
+    : readSelection(key, columns)), [key, temporaryVisible]);
   const save = useCallback((next: string[], preset?: readonly string[]) => {
     setSelection({ hidden: next, custom: !preset });
     try {

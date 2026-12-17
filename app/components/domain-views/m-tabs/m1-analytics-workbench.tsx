@@ -19,6 +19,7 @@ import { PERFORMANCE_EXPORT_DETAIL, PERFORMANCE_EXPORT_SUMMARY, sameCoveredPerfo
 import { isSupportScopeDenial, isSupportSessionExpired, SupportClientError, supportClient, supportCustomerNotFound, SUPPORT_SESSION_ROLE_LABEL, type SupportSessionHold, type SupportTeamOrder } from "@/lib/admin/m-support-client";
 import { formatBusinessTimeCompact, parseBusinessTime } from "@/lib/admin/business-time";
 import { todoListHref, todoSessionsHref } from "@/lib/admin/support-todo-route";
+import { useCustomerDeviceRead } from "@/lib/admin/use-customer-device-read";
 import { useCanSeeHome } from "@/app/components/shell/console-menu";
 import { fixedOrderFor, fixedOrders } from "@/lib/admin/support-opportunities";
 import { bindingSourceLabels, isBindingSource, type BindingSource } from "@/lib/admin/support-binding-sources";
@@ -31,7 +32,7 @@ import { AdminIdentityInline, adminIdentityFullText, ListTime, Button, BlockStat
 import { canAccessResolvedPath, resolveVisibleDomains } from "@/lib/nav/console-nav";
 import { HDSelect, type HDOption } from "./hd-ui";
 import { M1PersonalWorkbench, SupportSeatRolesButton, maintenanceCommands } from "./m1-personal-workbench";
-import { useM1CustomerColumns } from "./m1-customer-columns";
+import { deviceCell, deviceColumns, useM1CustomerColumns, visibleDeviceColumns } from "./m1-customer-columns";
 import { teamGrowthColumns } from "@/app/components/invitation/team-columns";
 import { M1StatisticDetails, fundAmount, fundLabels, type FundMetric, type StatisticSource } from "./m1-statistic-details";
 import { M1LiveService } from "./m1-live-service";
@@ -782,7 +783,8 @@ function CustomerStatisticsTable({
   const recentTeamAmountVisible = isTeamShell && showInviteCounts && columns.isVisible("recentTeamAmount");
   const recentDirectAmountVisible = isTeamShell && showInviteCounts && columns.isVisible("recentDirectAmount");
   const recentDirectPaidVisible = isTeamShell && showInviteCounts && columns.isVisible("recentDirectPaidCount");
-  const extraCount = [
+  const visibleDevices = visibleDeviceColumns(columns);
+  const extraCount = visibleDevices.length + [
     teamAmountVisible, directTeamVisible, indirectTeamVisible, firstSevenTeamVisible, selfPaymentVisible,
     recentTeamAmountVisible, recentDirectAmountVisible, recentDirectPaidVisible,
   ].filter(Boolean).length;
@@ -925,6 +927,7 @@ function CustomerStatisticsTable({
               <TeamTh align="right" main={`${activeWinLabel} 直接新付费人数`} sub={<span className="m1-th-lock"><Lock size={11} aria-hidden /><span>第 1 层</span></span>} />
             </Th>
           )}
+          {visibleDevices.map(column => <Th key={column.key} align="right" className="m1-cust-c-team-num">{column.label}</Th>)}
           <Th
             align="right"
             className="m1-cust-c-perf"
@@ -1142,6 +1145,7 @@ function CustomerStatisticsTable({
               {recentTeamAmountVisible && <Td align="right" className="m1-cust-c-team-num"><TeamRecentAmountListCell row={teamRow} group="total" teamWindow={activeTeamWindow} lead={query.teamSort === "RECENT_TEAM_AMOUNT_USDT"} /></Td>}
               {recentDirectAmountVisible && <Td align="right" className="m1-cust-c-team-num"><TeamRecentAmountListCell row={teamRow} group="direct" teamWindow={activeTeamWindow} /></Td>}
               {recentDirectPaidVisible && <Td align="right" className="m1-cust-c-team-num"><TeamRecentDirectPaidListCell row={teamRow} teamWindow={activeTeamWindow} /></Td>}
+              {visibleDevices.map(column => <Td key={column.key} align="right" className="m1-cust-c-team-num">{deviceCell(column.key, row.deviceCounts)}</Td>)}
               <Td align="right" className="m1-cust-c-perf">
                 {isCurrentAsset ? (
                   <TeamDash reason="按当前设备口径不统计历史累计业绩额，切回「按现在的客户」或「按发生时归属」可看。" />
@@ -1381,6 +1385,9 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
   const isCustomerTeamLegacy = customerTeam?.mode === "LEGACY";
   const teamUnresolved = teamList.allowed && customerTeam === undefined;
   const isCustomerTeamShell = isCustomerTeamPublished || teamUnresolved;
+  const deviceRead = useCustomerDeviceRead();
+  const canRemoveDevices = deviceRead.requested && !!error && !opportunityError;
+  const columnsDisabled = cancelled || (!canRemoveDevices && (teamUnresolved || loading || !!error));
   const teamControlsDisabled = !isCustomerTeamPublished || loading || !!error || cancelled;
   const canOpenInvitees = teamList.allowed && (isCustomerStatistics
     ? !!customerTeam && !isCustomerTeamNoAccess && !error && !cancelled
@@ -1451,14 +1458,18 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
     { key: "firstSevenTeam", label: "第 1–7 层人数和订单额", extra: true, group: "团队" },
     { key: "selfPayment", label: "本人付费订单额", extra: true, group: "团队" },
     ...teamGrowthColumns(queryState.teamWindow, growthCapability, customerTeam),
+    ...(!isPersonal ? deviceColumns : []),
     { key: "perf", label: "累计业绩额", locked: "核心业绩列不能关" },
     { key: "first", label: "首充", locked: "首充状态不能关" },
     { key: "status", label: "服务状态 / 最近活动", locked: "服务状态列不能关" },
     { key: "actions", label: "操作", locked: "操作列不能关" },
   ], [isPersonal, custShowInviter, custShowInviteCounts, isCustomerTeamLegacy, queryState.teamWindow, growthCapability, customerTeam]);
-  const { columns: customerColumns, controls: customerPresets } = useM1CustomerColumns(
-    "m1-analytics-customers-v2", customerColumnDefs, isCustomerTeamShell && custShowInviteCounts, teamControlsDisabled,
+  const { columns: customerColumns, controls: customerPresets, columnsReady } = useM1CustomerColumns(
+    "m1-analytics-customers-v3", customerColumnDefs, isCustomerTeamShell && custShowInviteCounts, teamList.deviceCapability, columnsDisabled,
     fromOverview && searchParams.get("view") === "customers" ? searchParams.get("preset") : null);
+  const waitingForColumns = isCustomerStatistics && !columnsReady;
+  const includeDeviceCounts = isCustomerStatistics && visibleDeviceColumns(customerColumns).length > 0;
+  const deviceReadKey = deviceRead.keyFor(includeDeviceCounts);
   useEffect(() => {
     if (!isCustomerStatistics || !isCustomerTeamPublished) return;
     const id = window.setInterval(() => setFreshNow(Date.now()), 15_000);
@@ -1842,7 +1853,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
     // 提示中的刷新只递增 retry。条件或页码改变后不能沿用之前的行。
     if (loadedCustomers.current?.query !== queryState || loadedCustomers.current?.sort !== customerQuery.teamSort) setData(null);
     setProfileId(null); setError(""); setLoading(true); setCancelled(false);
-    if (waitingForOpportunity) return () => controller.abort();
+    if (waitingForColumns || waitingForOpportunity) return () => controller.abort();
     let bootstrapPage = false;
     (async () => {
       const query = analyticsWireQuery(queryState, statisticsCalendar ?? []);
@@ -1862,11 +1873,12 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
       // 范围探测永远走原接口，不能充当带团队统计的客户表结果。
       if (query.view === "CUSTOMERS") {
         if (opportunityError) throw new AnalyticsEntryError(opportunityError);
+        deviceRead.start(includeDeviceCounts);
         const read = (pageNum: number, expectedVersion?: string, expectedTeamVersion?: string) =>
           analytics.teamCustomers({ ...query, pageNum, expectedVersion, signal: controller.signal },
             { ...(teamList.allowed && { teamSort: customerQuery.teamSort, teamDirection: customerQuery.teamDirection,
                 teamWindow: customerQuery.teamWindow, growthCapability, expectedTeamVersion }),
-              bindingSource: queryState.bindingSource, opportunity: queryState.opportunity, expectedPayableVersion: payable && (pageNum > 1 || expectedVersion) ? teamList.payableVersion.current : undefined }, scope?.generation);
+              includeDeviceCounts, bindingSource: queryState.bindingSource, opportunity: queryState.opportunity, expectedPayableVersion: payable && (pageNum > 1 || expectedVersion) ? teamList.payableVersion.current : undefined }, scope?.generation);
         // 近期排序也参与查询签名。临时的默认顺序不能借用原签名，续页用它自己的第一页取版。
         if (deferredSort) {
           const first = await read(1, undefined, teamList.version.current);
@@ -1936,6 +1948,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
           return;
         }
       }
+      if (next.view === "CUSTOMERS") deviceRead.complete();
       loadedCustomers.current = next.view === "CUSTOMERS" ? { query: queryState, sort: customerQuery.teamSort } : null;
       setPendingPager(null);
       setData(next);
@@ -1974,7 +1987,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
       }
     }).finally(() => { if (!controller.signal.aborted && current === generation.current) setLoading(false); });
     return () => { controller.abort(); generation.current++; };
-  }, [showStatistics, waitingForGroup, queryState, retry, scope?.scopeSummary.mode, scope?.generation, statisticsCalendar, customerGrowth, clearGrowth, waitingForOpportunity, opportunityError]);
+  }, [showStatistics, waitingForGroup, queryState, retry, scope?.scopeSummary.mode, scope?.generation, statisticsCalendar, customerGrowth, waitingForColumns, deviceReadKey, clearGrowth, waitingForOpportunity, opportunityError]);
   useEffect(() => {
     const origin = personalPeriod?.performance;
     const period = origin?.period?.totals;
@@ -2487,7 +2500,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
           onChange={change}
         />
         {!isPersonal && customerPresets}
-        {isCustomerTeamShell && (
+        {(isCustomerTeamShell || !isPersonal && teamList.deviceCapability === "supported") && (
           <ColumnPicker
             columns={customerColumns}
             title="显示更多列"
@@ -2495,7 +2508,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
             groupHints={{ 团队: "只显示，不能点" }}
             groupNotes={{ 团队: "累计 USDT，不随月份、统计规则、币种变" }}
             showLockedAsNote
-            disabled={teamControlsDisabled}
+            disabled={columnsDisabled && !(loading && deviceRead.adding && custRecords)}
           />
         )}
       </> : undefined}
