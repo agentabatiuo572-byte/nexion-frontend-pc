@@ -1382,7 +1382,7 @@ function lifecycleOwnerText(owner?: string) {
 /** 放行需等本次开关读回；提交时服务端仍照常核对。 */
 function approveGateText(gate: "open" | "closed" | "unknown" | null, d5: D5Params | null) {
   if (gate === null) return "正在刷新列表";
-  if (gate === "unknown") return "提现开关状态暂时读不到。";
+  if (gate === "unknown") return "提现开关状态暂时读不到，点页头「刷新」重读后再放行。";
   if (gate === "closed") return "提现已关停，现在放行不会生效。到「紧急停用开关」恢复提现后再放行。";
   if (d5 && d5.coverageRatio < d5.redlinePct) return `兑付覆盖率 ${fmtPct(d5.coverageRatio)}，低于红线 ${fmtConfigPct(d5.redlinePct)}，现在不能放行。到「资金储备与应付款」补足储备后再放行。`;
   return undefined;
@@ -1943,7 +1943,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   /** 覆盖率和开关排在勾选项前面（OP-42）。低于红线、已关停时入口已禁用，到这里的都是能放行的。 */
   const coverageFacts = () => <>
     {d5Ref.current && <Fact k="兑付覆盖率">{fmtPct(d5Ref.current.coverageRatio)}，红线 {fmtConfigPct(d5Ref.current.redlinePct)}</Fact>}
-    {gateRef.current === "unknown" && <Fact k="提现开关">读不到，提交时系统会再查，已关停时不会放行</Fact>}
+    {gateRef.current === "unknown" && <Fact k="提现开关">读不到，重读成功前不能放行</Fact>}
   </>;
 
   /** 这次失败后刷新读到的阻断：框留着，理由留着，但不能按旧依据再点一次（OP-127、OP-128）。 */
@@ -3297,7 +3297,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
         {!scoped && (canOpenParams
           ? <Link className="d2-rule-pill" href="/finance/params" prefetch={false} title="按「提现规则」现在的设置；已提交的提现按提交时的时限。">{rulePillContent}<ChevronRight size={14} aria-hidden /></Link>
           : <span className="d2-rule-pill" title={canReadD5 ? "按「提现规则」现在的设置；已提交的提现按提交时的时限。" : "你没有「提现规则」的查看权限，不能放行。"}>{rulePillContent}</span>)}
-        {readAt && <span title="打开和点「刷新」时加载，不自动刷新。">{`${readAt} 加载（${businessZone().label}）`}</span>}
+        {readAt && <span title="打开、切回和点「刷新」时加载，停在这一页时不自动刷新。">{`${readAt} 加载（${businessZone().label}）`}</span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading || (!scoped && withdrawGate === null)} onClick={() => void refresh(false)}>刷新</Button>
       </span>}
       readOnly={scope ? scopeReadOnlyText(scope) : canWriteAny ? undefined : `你只能查看；审核需要「${permName("finance_d2_withdrawal_approve")}」等权限`} />
@@ -3307,7 +3307,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       action={reach("/emergency/kill-switch", "emergency_j1_read") ? <Link className="rd-link" href="/emergency/kill-switch">去紧急停用开关 →</Link> : undefined}>
       用户现在不能提交新提现；放行会被系统拒绝，单子和钱都不动。拒绝、延迟、冻结、解冻和退款照常可用。
     </Notice>}
-    {!scoped && withdrawGate === "unknown" && <Notice tone="warn">提现开关状态暂时读不到。放行时系统会再查，已关停时不会放行。</Notice>}
+    {!scoped && withdrawGate === "unknown" && <Notice tone="warn" action={<Button size="sm" onClick={() => void loadGate()}>重试</Button>}>提现开关状态暂时读不到，放行已暂停。拒绝、延迟、冻结、解冻和退款照常可用。</Notice>}
     {coverageBelow && d5 && hasAuthority(ACTION_AUTHORITY.APPROVE) && <Notice tone="danger" title="兑付覆盖率低于红线，放行已暂停"
       action={reach("/finance/pool", "finance_d3_read") ? <Link className="rd-link" href="/finance/pool">去资金储备与应付款 →</Link> : undefined}>
       现在 {fmtPct(d5.coverageRatio)}，红线 {fmtConfigPct(d5.redlinePct)}。补足储备后再放行。拒绝、延迟、冻结、解冻和退款照常可用。
