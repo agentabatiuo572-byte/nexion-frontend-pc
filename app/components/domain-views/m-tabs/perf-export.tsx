@@ -10,7 +10,7 @@ import { useAdminAuth } from "@/lib/store/admin-auth";
 import { RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
 import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Button, Decision, Explain, Fact, Facts, Field, Fold, InlineRetry, Modal, Notice, Select, StatusTag, CheckGroup } from "@/app/components/rd";
+import { AdminIdentityInline, Button, Decision, Explain, Fact, Facts, Field, Fold, InlineRetry, Modal, Notice, Select, StatusTag, CheckGroup } from "@/app/components/rd";
 import { OperationConfirmModal } from "@/app/components/domain-views/design-kit";
 import { businessZone } from "@/lib/admin/business-time";
 import { EXPORT_LABEL, EXPORT_PARTIAL_RECEIPT, EXPORT_TASK_MASKING_CONFLICT, ExportOutcomeUnknownError, exportDownloadMessage, exportVisibleReceiptSummary, exportPreviousReceipt, exportReceiptSummary, exportStatus, type ExportColumns, type ExportDialogData, type ExportDownload, type ExportItem, type ExportSubmitted, type ExportType, type PerfExportPorts } from "./perf-view";
@@ -349,7 +349,7 @@ export function PerfExportDialog({ ports, exportBlocked, initialMonth, initialSc
         {!scopeEditable && <span><em>范围</em>{scopeLabel}</span>}
         <span><em>统计截至</em>{data.asOf === "—" ? "—" : `${data.asOf}（${zone}）`}</span>
         <span><em>币种</em>USDT，越南盾只作参考列</span>
-        <span><em>下载人</em>{data.downloader}</span>
+        <span><em>下载人</em><AdminIdentityInline identity={data.downloaderIdentity} fallback={data.downloader} /></span>
       </p>
       {!items.length && preview === "checking" && <p className="m1-export-loading" role="status">正在检查…</p>}
       {!items.length && preview === "failed" && <Notice tone="danger" action={<Button size="sm" onClick={() => recheck(selected)}>重试</Button>}>导出内容没加载出来。</Notice>}

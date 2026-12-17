@@ -155,7 +155,7 @@ export type ExportTaskState = "PENDING_GENERATION" | "PENDING_APPROVAL" | "APPRO
 export type ExportTask = {
   taskId: string; version: number; type: ExportType;
   /** 申请人姓名和已知角色，缺姓名时为原有回退显示。 */
-  requester: string; hasRequesterName: boolean; mine: boolean;
+  requester: string; requesterRole?: string; hasRequesterName: boolean; mine: boolean;
   requesterIdentity?: AdminIdentity | null;
   scope: string | null; month: string | null; asOf: string | null;
   rows: number | null; columns: ExportColumns;

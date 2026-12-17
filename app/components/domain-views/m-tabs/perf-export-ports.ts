@@ -276,7 +276,7 @@ function taskParser(operator: Operator) {
       : reasons.some(reason => reason === "EXPORT_SCOPE_CHANGED" || reason === "EXPORT_APPLICANT_INELIGIBLE") ? "SCOPE_LOST_BEFORE_GENERATE" : "GENERATE_FAILED";
     return {
       taskId: id(row.taskId), version: integer(row.version), type, mine,
-      requester, hasRequesterName: !!requesterName,
+      requester, requesterRole: requesterRole || undefined, hasRequesterName: !!requesterName,
       requesterIdentity: scopeLost ? undefined : requesterIdentity,
       scope: row.scope === null ? null : scopeTitle(row.scope), month: window?.month ?? null, asOf: window?.asOf ?? null,
       rows: nullableNumber(row.rowCount), columns: columns(row.columns, type),

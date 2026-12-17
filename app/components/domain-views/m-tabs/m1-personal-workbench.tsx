@@ -43,7 +43,7 @@ import { ROBOT_WRITE_BLOCKED, RobotAdminLink, RobotBadge, RobotNamed } from "../
 import { RecoveryPanel, recoveryTitle } from "../recovery-panel";
 import { PaymentSecurityBlock, type PaymentSecurityState } from "@/app/components/payment-security/payment-security-block";
 import { PaymentSecurityDetail, type PaymentSecurityFrame } from "@/app/components/payment-security/payment-security-card";
-import { ListTime, BlockState, Button, Cell, Change, Check, ColumnPicker, Conclusion, Drawer, Explain, Facts, Fact, Field, FilterBar, FilterField, Fold, Input, JudgmentPoints, ListBand, Modal, Notice, PageTabs, Panel, useTabIds, Pager, Select, StatusTag, Table, TableLoading, TableMessage, Th, Td, Tr, Textarea, Timeline, type StateTone } from "@/app/components/rd";
+import { AdminIdentityInline, adminIdentityFullText, ListTime, BlockState, Button, Cell, Change, Check, ColumnPicker, Conclusion, Drawer, Explain, Facts, Fact, Field, FilterBar, FilterField, Fold, Input, JudgmentPoints, ListBand, Modal, Notice, PageTabs, Panel, useTabIds, Pager, Select, StatusTag, Table, TableLoading, TableMessage, Th, Td, Tr, Textarea, Timeline, type StateTone } from "@/app/components/rd";
 import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
 import { paymentSecurityPorts } from "@/lib/admin/payment-password-client";
 import { COUNTS_FAILED_REASON, CountsFacts, InviterCell, InviterValue, useCountsRetryFocus, type CountsView } from "@/app/components/invitation/invitation-view";
@@ -236,6 +236,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
   const operatorName = useAdminAuth((state) => state.operator || state.session?.operator || state.session?.username || "");
   const canBulk = useAdminAuth(state => state.session?.role==="super"||state.session?.role==="superadmin"||Boolean(state.session?.authorities.includes("service_m3_write")));
   const selfAgent = (() => { try { return (JSON.parse(ctx.pget("I.support.agents")??"[]") as SupportAgentCandidate[]).find(a=>a.adminId===adminId); } catch { return undefined; } })();
+  const selfIdentity = selfAgent?.nameIdentity ?? session?.operatorIdentity;
   const [selfAvatarSnapshot, setSelfAvatarSnapshot] = useState<SelfAvatarSnapshot | null>(null);
   const [imRead, setImRead] = useState<{ sessionKey: string; state: SelfImState; onRetry?: () => void }>();
   const selfIm = imRead?.sessionKey === sessionKey ? imRead : undefined;
@@ -905,8 +906,8 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
   };
   // 本人一栏（头像、姓名、更换本人头像、我的 IM 工具和链接、我的邀请码）：专属客服在首页，主管兼客服在「我的客户」顶部，同一块（01 PG-15：本人设置不放页头）。
   const identity = <section className="m1-identity" aria-label="本人"><div className="m1-identity-line"><SupportAvatar name={(selfAgent?.name ?? operatorName) || "本人专属客服"} path={selfAvatarSnapshot ? selfAvatarSnapshot.assetId ? "/api/admin/platform/accounts/self/avatar/content" : undefined : selfAgent?.avatarAssetId && adminId ? advisorAvatarPath(adminId) : undefined} version={selfAvatarSnapshot?.avatarVersion ?? selfAgent?.avatarVersion ?? undefined} />
-      <strong>{(selfAgent?.name ?? operatorName) || "本人账号"}</strong><StatusTag tone="neutral" icon={Headset}>专属客服</StatusTag>
-      <SelfAvatarEditor name={selfAgent?.name ?? (operatorName || "本人账号")} ctx={ctx} onChanged={setSelfAvatarSnapshot} onSnapshot={setSelfAvatarSnapshot} onImRead={onImRead} />
+      <strong><AdminIdentityInline identity={selfIdentity} fallback={(selfAgent?.name ?? operatorName) || "本人账号"} /></strong><StatusTag tone="neutral" icon={Headset}>专属客服</StatusTag>
+      <SelfAvatarEditor name={adminIdentityFullText(selfIdentity, selfAgent?.name ?? (operatorName || "本人账号"))} ctx={ctx} onChanged={setSelfAvatarSnapshot} onSnapshot={setSelfAvatarSnapshot} onImRead={onImRead} />
     </div>
     <SelfImBar state={selfIm?.state ?? { status: "loading" }} role={permission === "agent" ? "agent" : "supervisor"} onCopy={copySelfIm} onRetry={selfIm?.onRetry} />
     <Fold title="我的邀请码" summary="生成、重置与分享" explain="注册时使用客服码建立专属客服绑定。重置会作废旧码，已有绑定保留。"><SelfInviteCodeBar key={sessionKey} toast={ctx.toast} /></Fold></section>;
@@ -1295,7 +1296,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
         ]} />
         <Fold title="客户信息" alert={drawerCounts?.kind === "failed"} summary={infoSummary}>
           <div className="m1-info-groups">
-            <section className="m1-info-group" aria-label="归属"><h4>归属</h4><Facts><Fact k="当前专属客服">{detail.agentName ?? "—"}</Fact><Fact k="用户编码"><span data-mono>{m1CustomerCode(detail.customerId)}</span></Fact>{drawerInviter && <Fact k="邀请人"><InviterValue view={drawerInviter} /></Fact>}</Facts></section>
+            <section className="m1-info-group" aria-label="归属"><h4>归属</h4><Facts><Fact k="当前专属客服"><AdminIdentityInline identity={detail.agentIdentity} fallback={detail.agentName ?? "—"} /></Fact><Fact k="用户编码"><span data-mono>{m1CustomerCode(detail.customerId)}</span></Fact>{drawerInviter && <Fact k="邀请人"><InviterValue view={drawerInviter} /></Fact>}</Facts></section>
             <section className="m1-info-group" aria-label="状态"><h4>状态</h4><Facts><Fact k="账户状态"><StatusTag tone={accountTone(detail)}>{labelForAccount(detail.accountState)}</StatusTag></Fact><Fact k="维护状态"><StatusTag tone={maintenanceTone(detail)}>{labelForMaintenance(detail)}</StatusTag></Fact></Facts></section>
             <section className="m1-info-group" aria-label="时间"><h4>时间（{businessZone().label}）</h4><Facts><Fact k="上次账户活动">{formatTime(detail.lastEffectiveAt)}</Fact><Fact k="下次维护">{formatTime(detail.nextMaintenanceAt)}</Fact></Facts></section>
             {/* 人数这一组：重读读到后焦点落在这里并读出「人数已更新」，仍失败落到「重试」（和用户详情、M3 同一做法）。 */}
@@ -1325,7 +1326,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
     {maintenanceAction && detail && <Modal title={maintenanceAction === "stop" ? "不再维护" : "恢复维护"} icon={ShieldCheck} sub={<StatusTag tone="progress" filled>立即生效</StatusTag>} busy={saving} onClose={() => setMaintenanceAction(null)} footer={<>{!maintenancePending && !maintenanceNeedsRefresh && !detailLoading && canMaintain && reasonOk && !saving && invitationWriteBlock && <p className="rd-toolbar-note">{invitationWriteBlock}</p>}<Button disabled={saving} onClick={() => setMaintenanceAction(null)}>取消</Button><Button variant="primary" disabled={saving} disabledReason={maintenancePending ? maintenanceLocked : maintenanceNeedsRefresh ? "请先刷新客户资料" : detailLoading ? "正在刷新客户资料" : !canMaintain ? "当前客户不再属于本人" : !reasonOk ? reasonRule.error || (reasonRule.ready ? reasonRule.hint(reason) : reasonLoading) : saving ? undefined : invitationWriteBlock} onClick={() => void saveMaintenance()}>{saving ? "提交中…" : maintenanceAction === "stop" ? "确认不再维护" : "确认恢复维护"}</Button></>}>
       <div className="m1-command-form">
       <p>{maintenanceAction === "stop" ? "仅停止主动跟进，客户归属、私聊与求助保持可用。" : "旧周期不恢复，不自动产生执行或成功。"}</p>
-      <Facts><Fact k="客户">{customerName(detail)} · <span data-mono>{m1CustomerCode(detail.customerId)}</span></Fact><Fact k="当前专属客服">{detail.agentName || "本人"}</Fact><Fact k="维护状态"><Change from={detail.maintenanceEnabled ? "主动维护" : "暂停主动维护"} to={maintenanceAction === "stop" ? "暂停主动维护" : "主动维护"} /></Fact></Facts>
+      <Facts><Fact k="客户">{customerName(detail)} · <span data-mono>{m1CustomerCode(detail.customerId)}</span></Fact><Fact k="当前专属客服"><AdminIdentityInline identity={detail.agentIdentity} fallback={detail.agentName || "本人"} /></Fact><Fact k="维护状态"><Change from={detail.maintenanceEnabled ? "主动维护" : "暂停主动维护"} to={maintenanceAction === "stop" ? "暂停主动维护" : "主动维护"} /></Fact></Facts>
       <Field label="操作理由" required hint={reasonRule.ready ? `至少 ${reasonRule.min} 字` : undefined} help={reasonError || reasonRule.ready ? undefined : reasonLoading} error={reasonError}>{control => <Textarea {...control} value={reason} disabled={saving || Boolean(maintenancePending)} count={reasonRule.ready ? `${visibleReasonLength(reason)}/${reasonRule.max}` : undefined} onBlur={() => setReasonLeft(true)} onChange={e => setReason(e.target.value)} />}</Field>
       {saveError && <Notice tone="danger">{saveError}</Notice>}{maintenanceNeedsRefresh && <Button disabled={saving || detailLoading} disabledReason={saving || detailLoading ? undefined : invitationWriteBlock} onClick={() => void reloadMaintenanceDetail()}>刷新客户资料</Button>}{maintenanceNeedsRefresh && !saving && !detailLoading && invitationWriteBlock && <p className="rd-toolbar-note">{invitationWriteBlock}</p>}{maintenanceBlocked && <Notice tone="warn">{maintenanceBlocked}</Notice>}
       </div>
