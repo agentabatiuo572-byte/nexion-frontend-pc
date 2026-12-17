@@ -572,7 +572,7 @@ export function PersonalTodoPanel({
                 ) : (
                   <span className="sh-cust-name">{customer.name}</span>
                 )}
-                <span className="sh-code" title={customer.code}>{customer.code}</span>
+                {customer.code !== customer.name && <span className="sh-code" title={customer.code}>{customer.code}</span>}
                 {preview && (
                   <span className="shp-trow-pv" data-user-content="" title={preview}>
                     {preview}

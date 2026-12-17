@@ -382,7 +382,7 @@ export function SupportCustomerListPreview({
                         ) : (
                           <span className="sh-cust-name" title={customer.name}>{customer.name}</span>
                         )}
-                        <span className="sh-code" title={customer.code}>{customer.code}</span>
+                        {customer.code !== customer.name && <span className="sh-code" title={customer.code}>{customer.code}</span>}
                       </div>
                     </div>
                   </td>

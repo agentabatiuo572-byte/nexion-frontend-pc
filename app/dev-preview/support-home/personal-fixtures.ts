@@ -396,11 +396,11 @@ function makeTeamRows(sessionLabel?: string, hasTeam = true): SupportOpportunity
   return [
     {
       customer: { customerId: "1071234", name: "Le Hoang Nam", code: "U01071234", avatarTone: 1 },
-      teamDirect: 12,
-      teamIndirect: 22,
-      teamPaidCount: 14,
-      teamTotalCount: 34,
-      teamOrderAmountUsdt: "8640.00",
+      teamDirect: 186,
+      teamIndirect: 12159,
+      teamPaidCount: 1023,
+      teamTotalCount: 12345,
+      teamOrderAmountUsdt: "386420.00",
       selfPaid: true,
       lastLoginAt: listTime("12-16 13:52"),
       sessionAction: act("U01071234"),
@@ -443,7 +443,7 @@ function makeTeamRows(sessionLabel?: string, hasTeam = true): SupportOpportunity
       teamAction: teamAct("U01049920"),
     },
     {
-      customer: { customerId: "1063345", name: "Do Quang Huy", code: "U01063345", avatarTone: 0 },
+      customer: { customerId: "1063345", name: "U01063345", code: "U01063345", avatarTone: 0 },
       teamDirect: 5,
       teamIndirect: 6,
       teamPaidCount: 5,
@@ -465,11 +465,12 @@ function makeGrowthRows(sessionLabel?: string, hasTeam = true): SupportOpportuni
   return [
     {
       customer: { customerId: "1071234", name: "Le Hoang Nam", code: "U01071234", avatarTone: 1 },
-      ...previewLeader(34, 14, "8640.00", 9, 5),
+      ...previewLeader(12345, 1023, "386420.00", 142, 38),
       selfPaid: true,
       newMembersHref: "#members-1071234",
       teamDirectHref: "#direct-1071234",
       teamIndirectHref: "#indirect-1071234",
+      teamTotalHref: "#total-1071234",
       lastLoginAt: listTime("12-16 13:52"),
       sessionAction: act("U01071234"),
       teamAction: teamAct("U01071234"),
@@ -487,11 +488,11 @@ function makeGrowthRows(sessionLabel?: string, hasTeam = true): SupportOpportuni
       teamAction: teamAct("U01058812"),
     },
     {
-      customer: { customerId: "1048273", name: "陈嘉怡", code: "U01048273", avatarTone: 0 },
+      customer: { customerId: "1069513", name: "U01069513", code: "U01069513", avatarTone: 0 },
       ...previewLeader(31, 9, "5120.00", null, 3),
       lastLoginAt: listTime("12-16 13:53"),
-      sessionAction: act("U01048273"),
-      teamAction: teamAct("U01048273"),
+      sessionAction: act("U01069513"),
+      teamAction: teamAct("U01069513"),
     },
   ];
 }

@@ -215,20 +215,28 @@ export function SupportQuickViewDrawer({
     ? [data.advisor.name, data.advisor.alias, data.advisor.account].filter(Boolean).join(" · ")
     : null;
 
+  const qvDisplayName = data ? (data.customer.name.trim() || data.customer.code.trim()) : "";
+  const qvSubText = data
+    ? [
+        data.customer.code.trim() && data.customer.code.trim() !== qvDisplayName ? data.customer.code.trim() : null,
+        "客户速览（只读）",
+        advisorText ? `专属客服 ${advisorText}` : null,
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : "";
+
   const titleNode = data ? (
     <span className="sh-qv-identity">
       <SupportAvatarBadge
-        name={data.customer.name}
+        name={qvDisplayName}
         toneIndex={data.customer.avatarTone ?? 0}
         size={48}
         avatarUrl={data.customer.avatarUrl}
       />
       <span className="sh-qv-who">
-        <span className="sh-qv-name">{data.customer.name}</span>
-        <span className="sh-qv-sub">
-          {data.customer.code} · 客户速览（只读）
-          {advisorText ? ` · 专属客服 ${advisorText}` : ""}
-        </span>
+        <span className="sh-qv-name">{qvDisplayName}</span>
+        <span className="sh-qv-sub">{qvSubText}</span>
       </span>
     </span>
   ) : (
