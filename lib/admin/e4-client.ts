@@ -271,9 +271,9 @@ function fromOrder(order: BackendOrder): E4Order {
   };
 }
 
-export async function fetchE4OrderPage(query: E4OrderQuery = {}): Promise<E4OrderPage> {
+export async function fetchE4OrderPage(query: E4OrderQuery = {}, signal?: AbortSignal): Promise<E4OrderPage> {
   const page = parseE4OrderPage<PageResult<BackendOrder>>(
-    await e4Request<unknown>(`/orders${queryString(query)}`),
+    await e4Request<unknown>(`/orders${queryString(query)}`, { signal }),
   );
   return {
     total: toNumber(page.total),
@@ -287,12 +287,14 @@ export async function fetchE4OrderPage(query: E4OrderQuery = {}): Promise<E4Orde
 export async function fetchE4OrderGroupPage(
   states: readonly string[],
   query: Required<Pick<E4OrderQuery, "pageNum" | "pageSize" | "keyword">> & Pick<E4OrderQuery, "includeRobots"> & AdvisorOrderFilters & CustomerListQuery,
+  signal?: AbortSignal,
 ): Promise<E4OrderPage> {
   const needed = query.pageNum * query.pageSize;
   const parts = await Promise.all(states.map(async (state) => {
     const records: E4Order[] = [];
     for (let pageNum = 1; ; pageNum += 1) {
-      const result = await fetchE4OrderPage({ ...query, state, pageNum, pageSize: Math.min(needed, 100) });
+      signal?.throwIfAborted();
+      const result = await fetchE4OrderPage({ ...query, state, pageNum, pageSize: Math.min(needed, 100) }, signal);
       records.push(...result.records);
       if (result.records.length === 0 || records.length >= Math.min(needed, result.total)) return { total: result.total, records };
     }
@@ -311,8 +313,8 @@ export async function fetchE4Orders(query: E4OrderQuery = {}) {
   return page.records;
 }
 
-export async function fetchE4OrderDetail(orderId: string): Promise<E4OrderDetail> {
-  const detail = await e4Request<BackendOrderDetail>(`/orders/${encodeURIComponent(orderId)}`);
+export async function fetchE4OrderDetail(orderId: string, signal?: AbortSignal): Promise<E4OrderDetail> {
+  const detail = await e4Request<BackendOrderDetail>(`/orders/${encodeURIComponent(orderId)}`, { signal });
   validateE4OrderIdentity(detail.order, "E4_ORDER_DETAIL_CONTRACT_INVALID");
   // 成功响应中的运行态也可能未知，不能用金额解析的旧默认值 0 掩盖它。
   let refundImpact: E4RefundImpact | null = null;
