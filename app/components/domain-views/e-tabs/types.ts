@@ -156,9 +156,10 @@ export interface EViewCtx {
   canRefundE4: boolean;
   orders: EOrder[];
   e4Loading: boolean;
+  e4Refreshing: boolean;
   e4Error: string | null;
   e4ReadBlock?: string;
-  e4OrderWriteBlock: (operation: string) => string | undefined;
+  e4OrderWriteBlock: (operation: string, retry?: E4PendingCommand) => string | undefined;
   e4Total: number;
   e4Query: E4Query;
   e4KeywordInput: string;

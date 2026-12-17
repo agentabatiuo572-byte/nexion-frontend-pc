@@ -114,7 +114,8 @@ function readDockUi(adminId: number): Record<string, string> {
 
 function inboxQuery(tab: string, adminId?: number) {
   if (tab === "M3") return { summaryOnly: false };
-  if (tab !== "M1" || !adminId) return undefined;
+  // M4/M5 也有未读提醒、跨页接待和私有草稿撤权核对。和 M1 一样只要索引和接待窗口的完整行。
+  if (!["M1", "M4", "M5"].includes(tab) || !adminId) return undefined;
   return { summaryOnly: true, dock: readDockUi(adminId)[DOCK_LAST_KEY] };
 }
 
