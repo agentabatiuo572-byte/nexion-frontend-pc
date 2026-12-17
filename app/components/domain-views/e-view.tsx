@@ -11,7 +11,7 @@
  * 真写落点:E1 SKU/上架门、E6 手机任务与收益、E3 生命周期&Trade-in、E4 订单进度、E5 设备管理走后端 API。
  * 操作确认 显式 edit 契约:调参(param / task-price)传 edit{kind,current,unit};处置/纯动作(sku-status / param-fixed / order-*)不传 edit。
  */
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import { Btn, Chip, Drawer, KV, OperationConfirmModal, useToast, usePendingReplayDeadline } from "./design-kit";
 import { RdPage, ReleaseModal } from "@/app/components/rd";
@@ -424,6 +424,7 @@ function ELegacyDomainView({ meta }: { meta: DomainViewMeta }) {
   const [e4KeywordInput, setE4KeywordInput] = useState(e4Query.keyword);
   const [e4Counts, setE4Counts] = useState<Record<string, number> | null>(null);
   const [e4CountsFailed, setE4CountsFailed] = useState(false);
+  const [e4CountsReading, setE4CountsReading] = useState(false);
   const [e4ReadAt, setE4ReadAt] = useState("");
   const e4ListSeq = useRef(0);
   const e4CountSeq = useRef(0);
@@ -451,7 +452,7 @@ function ELegacyDomainView({ meta }: { meta: DomainViewMeta }) {
     const seq = ++e4ListSeq.current;
     const signal = listRead.start(readback);
     setE4Reading(true);
-    if (!silent) setE4Loading(true);
+    setE4Loading(!silent);
     try {
       const states = e4Query.state ? [e4Query.state] : e4GroupStates(e4Query.group);
       const robotParam = e4Query.includeRobots ? { includeRobots: true } : {};
@@ -469,6 +470,7 @@ function ELegacyDomainView({ meta }: { meta: DomainViewMeta }) {
     } catch (error) {
       if (seq !== e4ListSeq.current) return;
       setE4Error(displayAdminReadError(error));
+      setE4ReadAt("");
       setOrders([]);
       setE4Total(0);
     } finally {
@@ -479,17 +481,23 @@ function ELegacyDomainView({ meta }: { meta: DomainViewMeta }) {
     }
   }, [e4Query, e4Filters, e4WaitingForDelivery, e4CustomerParams, listRead]);
   /** 列表或开着的详情在读、读失败时事实不是最新的，抽屉和确认框都不能提交（OP-150）。 */
-  const e4ReadBlock = e4Reading || e4DetailReading ? "正在加载最新订单状态，读完才能操作"
-    : e4Error ? "订单列表读取失败，重试成功后才能操作"
-      : e4DetailError ? "订单详情读取失败，重试成功后才能操作" : undefined;
-  const e4OrderWriteBlock = (operation: string) => e4ReadBlock
-    ?? (!(operation === "e4_order_refund" ? canRefundE4 : canWriteE4) ? "当前账号没有这项订单操作权限" : undefined);
+  const e4Refreshing = e4Reading || e4DetailReading || e4CountsReading;
+  const e4ReadBlock = e4Reading || e4DetailReading || e4DetailLoading || e4WaitingForDelivery ? "正在加载最新订单状态，读完才能操作"
+    : !e4CustomerParams && e4CustomerFilter.changed ? "点「查询」或按回车"
+      : e4Error || !e4ReadAt ? "订单列表读取失败，重试成功后才能操作"
+        // 详情失败且订单已离开当前页时，抽屉已不显示，不能用它锁住其他操作。
+        : e4DetailError && orders.some(order => order.id === selOrder?.id) ? "订单详情读取失败，重试成功后才能操作" : undefined;
+  const e4EnteredAt = useRef(0);
+  const e4OrderWriteBlock = (operation: string, retry?: E4PendingCommand) => e4ReadBlock
+    ?? (!(operation === "e4_order_refund" ? canRefundE4 : canWriteE4) ? "当前账号没有这项订单操作权限" : undefined)
+    ?? (retry && (e4Recovery.state(retry).notFoundAt ?? 0) < e4EnteredAt.current ? "先查询原操作，明确查不到才能重试" : undefined);
   /** 汇总和流程表的数量。接口没有按组计数，11 个状态各按已应用条件取总数，读不到写「—」，不挡列表和操作。
    *  换条件时先清掉旧数，新数读齐前不能当当前范围显示；切回页面的后台重读范围没变，读齐再换。 */
   const readE4Counts = useCallback(async (silent = false, readback = false) => {
-    if (!e4CustomerParams) { setE4Counts(null); setE4CountsFailed(false); return; }
+    if (!e4CustomerParams) { setE4Counts(null); setE4CountsFailed(false); setE4CountsReading(false); return; }
     if (e4WaitingForDelivery) return;
     const seq = ++e4CountSeq.current;
+    setE4CountsReading(true);
     const signal = countRead.start(readback);
     if (!silent) {
       setE4Counts(null);
@@ -504,6 +512,8 @@ function ELegacyDomainView({ meta }: { meta: DomainViewMeta }) {
       if (seq !== e4CountSeq.current) return;
       setE4Counts(null);
       setE4CountsFailed(true);
+    } finally {
+      if (seq === e4CountSeq.current) setE4CountsReading(false);
     }
   }, [e4Query.keyword, e4Filters, e4WaitingForDelivery, e4CustomerParams, countRead]);
   const currentE4Read = useRef({ readE4List, readE4Counts });
@@ -512,12 +522,19 @@ function ELegacyDomainView({ meta }: { meta: DomainViewMeta }) {
     const { readE4List: list, readE4Counts: counts } = currentE4Read.current;
     return Promise.all([list(false, readback), counts(false, readback)]);
   }, []);
-  useEffect(() => {
-    if (tab === "E4") void readE4List();
+  // Activity 重连同一套已应用条件时保留原行和汇总；真正换条件仍按原流程加载。
+  const priorList = useRef<typeof readE4List | null>(null);
+  const priorCounts = useRef<typeof readE4Counts | null>(null);
+  useLayoutEffect(() => {
+    if (tab !== "E4") return;
+    void readE4List(priorList.current === readE4List && !!e4ReadAt && !e4Loading);
+    priorList.current = readE4List;
     return () => { e4ListSeq.current += 1; listRead.cancel(); };
   }, [tab, readE4List, listRead]);
-  useEffect(() => {
-    if (tab === "E4") void readE4Counts();
+  useLayoutEffect(() => {
+    if (tab !== "E4") return;
+    void readE4Counts(priorCounts.current === readE4Counts);
+    priorCounts.current = readE4Counts;
     return () => { e4CountSeq.current += 1; countRead.cancel(); };
   }, [tab, readE4Counts, countRead]);
   /** 不清屏重读开着的详情。读失败要清掉旧详情，不能再按它操作。 */
@@ -549,7 +566,7 @@ function ELegacyDomainView({ meta }: { meta: DomainViewMeta }) {
     const leave = () => { returnRead.current = false; };
     const refreshOnReturn = () => {
       if (document.visibilityState !== "visible") return leave();
-      if (returnRead.current) return;
+      if (returnRead.current || e4Refreshing) return;
       returnRead.current = true;
       void Promise.all([readE4List(true), readE4Counts(true), openOrderId ? rereadE4Detail(openOrderId) : undefined]).finally(leave);
     };
@@ -561,7 +578,7 @@ function ELegacyDomainView({ meta }: { meta: DomainViewMeta }) {
       window.removeEventListener("focus", refreshOnReturn);
       document.removeEventListener("visibilitychange", refreshOnReturn);
     };
-  }, [tab, readE4List, readE4Counts, rereadE4Detail, openOrderId]);
+  }, [tab, readE4List, readE4Counts, rereadE4Detail, openOrderId, e4Refreshing]);
   const openOrder = useCallback(async (order: EOrder) => {
     const seq = ++e4DetailSeq.current;
     setE4DetailReading(false);
@@ -685,11 +702,24 @@ function ELegacyDomainView({ meta }: { meta: DomainViewMeta }) {
       setE4Retrying("");
     }
   };
-  useEffect(() => { if (tab === "E4") syncE4Pending(); }, [tab, syncE4Pending]);
+  useLayoutEffect(() => {
+    if (tab !== "E4") return;
+    // 切回先锁住操作、重读原抽屉；旧的查无和可结案证据不能授权本轮写入。
+    e4EnteredAt.current = Date.now();
+    syncE4Pending();
+    setE4InvestigationResults({});
+    if (openOrderId) void rereadE4Detail(openOrderId);
+    return () => {
+      e4DetailSeq.current++;
+      detailRead.cancel();
+      setActionConfirm(null);
+      returnRead.current = false;
+    };
+  }, [tab, syncE4Pending, rereadE4Detail, detailRead]);
   /** 先存完整原请求再发；未知时保留原框并冻结输入。旧指纹记录只查询，不另建一笔。 */
   const sendE4Proposal = async (spec: ProposeSpec, retained?: E4PendingCommand) => {
     if (isRobotOrder(spec.obj)) return false;
-    const block = e4OrderWriteBlock(spec.command.op);
+    const block = e4OrderWriteBlock(spec.command.op, retained);
     if (block) throw new Error(block);
     const scope = `order|${spec.obj}`;
     if (commandAttempts.list().some(record => E4_APPROVAL_OPS.some(op => record.fingerprint === `${op}|${spec.obj}`))) {
@@ -745,6 +775,7 @@ function ELegacyDomainView({ meta }: { meta: DomainViewMeta }) {
   };
   const noteE4Pending = (record: E4PendingCommand, note: string) => setE4PendingNotes((current) => ({ ...current, [record.fingerprint]: note }));
   const checkE4Investigation = async (record: E4PendingCommand, evidence?: FundCommandEvidence) => {
+    if (evidence && e4ReadBlock) throw new Error(e4ReadBlock);
     setE4Retrying(record.fingerprint);
     try {
       const result = await e4Recovery.query(record, async original => {
@@ -785,7 +816,7 @@ function ELegacyDomainView({ meta }: { meta: DomainViewMeta }) {
       return;
     }
     if (record.expiresAt <= Date.now()) { syncE4Pending(); return; }
-    const block = e4OrderWriteBlock(record.spec.command.op);
+    const block = e4OrderWriteBlock(record.spec.command.op, record);
     if (block) {
       noteE4Pending(record, block);
       return;
@@ -968,7 +999,7 @@ function ELegacyDomainView({ meta }: { meta: DomainViewMeta }) {
     canReadE2, canWriteE2, tasks, phoneTiers, yieldComparisons, e2Loading, e2Error, e2TaskCatalogReady, e2TaskLoading, e2TasksReadAt, e2TiersReadAt, e2RhythmRevision, refreshE2Tasks, refreshE2Tiers, refreshE2, openAddTask, openEditTask,
     e6SkuCandidates: canReadE6SkuCandidates ? e6SkuCandidateRead : { status: "forbidden" }, refreshE6SkuCandidates,
     canWriteE3, e3Proposals, e3Ready, e3Loading, e3Error, e3Stats, e3Operations, refreshE3,
-    canWriteE4, canRefundE4, orders, e4Loading: e4Loading || e4WaitingForDelivery, e4Error, e4ReadBlock, e4Total, e4Query, e4KeywordInput, e4Counts, e4CountsFailed, e4ReadAt, e4Scope, e4Advisors, e4CustomerFilter, updateE4Query, setE4KeywordInput, clearE4Filters, refreshE4: () => refreshE4(false),
+    canWriteE4, canRefundE4, orders, e4Loading: e4Loading || e4WaitingForDelivery, e4Refreshing, e4Error, e4ReadBlock, e4Total, e4Query, e4KeywordInput, e4Counts, e4CountsFailed, e4ReadAt, e4Scope, e4Advisors, e4CustomerFilter, updateE4Query, setE4KeywordInput, clearE4Filters, refreshE4: () => refreshE4(false),
     orderState, e4Pending, e4ReceiptAttempts, checkE4Receipt, e4PendingNotes, e4InvestigationResults, e4InvestigationAccess: fundInvestigationAccess, checkE4Investigation, e4RecoveryState: e4Recovery.state, e4OrderWriteBlock, e4Retrying, retryE4Pending, checkE4Pending, canQueryE4, releaseE4Pending, selOrder, e4Detail, e4DetailLoading, e4DetailError, openOrder, closeOrder,
     canReadE5, canWriteE5, canForceActivateE5, canUnbindE5,
     runE5DeviceAction, runE5UserBatch,

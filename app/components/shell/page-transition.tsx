@@ -17,6 +17,8 @@ const RETAINED_ROUTES = new Map<string, Record<string, string>>([
   ["/users/search", {}],
   ["/finance/withdrawals", {}],
   ["/service/sessions", { domain: "service", module: "sessions" }],
+  ["/service/leaderboard", {}],
+  ["/devices/orders", { domain: "devices", module: "orders" }],
 ]);
 const PAGE_LIMIT = 5; // 含当前页；淘汰内容不关闭标签。
 const RetainedDomain = dynamic(() => import("../domain-views/registry").then(m => m.RetainedDomain), { loading: DomainModuleLoading });
