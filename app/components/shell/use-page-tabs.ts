@@ -210,7 +210,9 @@ export function usePageTabs({
     if (warmC1) router.prefetch("/users/search");
   }, [adminId, pathname, router, warmC1]);
   useLayoutEffect(() => {
-    if (warmC1 && pathname === "/") return limitOverviewReads();
+    if (warmC1 && pathname === "/") {
+      return limitOverviewReads(() => pendingNavigation?.adminId === adminId && pendingNavigation?.target === "/users/search");
+    }
   }, [adminId, pathname, warmC1]);
 
   useLayoutEffect(() => {
@@ -277,6 +279,9 @@ export function usePageTabs({
         scroll.remember();
         pendingNavigation?.finish("cancelled");
         pendingNavigation = { adminId, sourceHref, target: tabPath(target.href), remove, finish };
+        if (warmC1 && remove.length === 0 && sourceHref === "/users/search" && target.href === "/") {
+          router.prefetch("/users/search");
+        }
         pageNavigation(router, target.href)(replace);
       }, "leave", () => finish("cancelled"));
     });
