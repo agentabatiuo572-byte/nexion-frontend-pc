@@ -20,6 +20,7 @@ import { ConfirmReadConflict } from "@/lib/admin/h-conflict-review";
 import { normalizePurchasePaymentRefundTxid, purchasePaymentHasConfirmedBankFunds, purchasePaymentMethods, purchaseWasDelivered, validPurchasePaymentRefundLogIndex, type PurchasePaymentMethod, type PurchasePaymentPolicy, type PurchasePaymentPage, type PurchasePaymentRecord, type PurchasePaymentState, type PurchasePaymentWalletBlock } from "@/lib/admin/purchase-payment-contract";
 import { fetchPurchasePaymentPolicy, fetchPurchasePaymentRecords, fetchPurchasePaymentRecord, revalidatePurchasePayment, closeoutPurchasePaymentRefund, pendingPurchasePayments, retryPurchasePayment, releasePurchasePayment, canRetryPurchasePayment, purchasePaymentRetryDeadline, PurchasePaymentApiError, type PendingPurchasePayment } from "@/lib/admin/purchase-payment-client";
 import { purchasePaymentChangesTrc20, TRC20_CLOSED, TRC20_PAYMENT_METHOD } from "@/lib/admin/trc20-closed";
+import { usePageRead } from "../use-page-read";
 import { D1Reason, d1ReasonText, LongValue, MidId, PendingNotices, withD1Recovery, fixedCatAmount, useD1Params, usdt, vnd, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem } from "./d1-shared";
 import { formatFixedAmount } from "./d-amount";
 import type { DCtx } from "./types";
@@ -134,13 +135,13 @@ function revalidateBlock(record: PurchasePaymentRecord | null, pending: boolean)
 
 /** 数字框：空、填错、0 分开说（OP-141）。 */
 
-export function D1OrderPayments({ ctx, advisors, onCount, onActivity, onUnconfigured, reloadTick }: { ctx: DCtx; advisors: AdvisorOptionsState; onCount: (count: D1Count) => void; onActivity: (lines: D1Activity) => void; onUnconfigured: (count: number) => void; reloadTick: number }) {
+export function D1OrderPayments({ opened, ctx, advisors, onCount, onActivity, onUnconfigured, reloadTick }: { opened: boolean; ctx: DCtx; advisors: AdvisorOptionsState; onCount: (count: D1Count) => void; onActivity: (lines: D1Activity) => void; onUnconfigured: (count: number) => void; reloadTick: number }) {
   const session = useAdminAuth(s => s.session), epoch = useAdminAuth(s => s.authEpoch);
   if (!session || !allowed("finance_d1_read")) return null;
-  return <Workspace key={`${session.adminId}:${epoch}`} ctx={ctx} advisors={advisors} owner={session.adminId} epoch={epoch} onCount={onCount} onActivity={onActivity} onUnconfigured={onUnconfigured} reloadTick={reloadTick} />;
+  return <Workspace key={`${session.adminId}:${epoch}`} opened={opened} ctx={ctx} advisors={advisors} owner={session.adminId} epoch={epoch} onCount={onCount} onActivity={onActivity} onUnconfigured={onUnconfigured} reloadTick={reloadTick} />;
 }
 
-function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfigured, reloadTick }: { ctx: DCtx; advisors: AdvisorOptionsState; owner: number; epoch: number; onCount: (count: D1Count) => void; onActivity: (lines: D1Activity) => void; onUnconfigured: (count: number) => void; reloadTick: number }) {
+function Workspace({ opened, ctx, advisors, owner, epoch, onCount, onActivity, onUnconfigured, reloadTick }: { opened: boolean; ctx: DCtx; advisors: AdvisorOptionsState; owner: number; epoch: number; onCount: (count: D1Count) => void; onActivity: (lines: D1Activity) => void; onUnconfigured: (count: number) => void; reloadTick: number }) {
   const reach = useReach();
   const userHref = useD1UserDetailHref();
   // 客服视图（B215）：只留付款记录和详情，不读手续费和需人工处理的数，不显示结果未知的操作。
@@ -174,18 +175,20 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
   const live = useRef(true), policySequence = useRef(0), recordSequence = useRef(0), countSequence = useRef(0), mutation = useRef(false);
   const owns = useCallback(() => live.current && useAdminAuth.getState().session?.adminId === owner && useAdminAuth.getState().authEpoch === epoch, [owner, epoch]);
   const syncPending = useCallback(() => setPending(pendingPurchasePayments(owner)), [owner]);
-  const loadPolicy = useCallback(async () => {
+  const policyRead = usePageRead(), listRead = usePageRead(), countRead = usePageRead();
+  const loadPolicy = useCallback(async (readback = false) => {
     const sequence = ++policySequence.current; setPolicyLoading(true); setPolicyError(""); setPolicy(null);
-    try { const next = await fetchPurchasePaymentPolicy(); if (owns() && sequence === policySequence.current) setPolicy(next); }
+    try { const next = await fetchPurchasePaymentPolicy(policyRead.start(readback)); if (owns() && sequence === policySequence.current) setPolicy(next); }
     catch (failure) { if (owns() && sequence === policySequence.current) setPolicyError(message(failure)); }
     finally { if (owns() && sequence === policySequence.current) setPolicyLoading(false); }
-  }, [owns]);
-  const loadRecords = useCallback(async () => {
+  }, [owns, policyRead]);
+  const loadRecords = useCallback(async (readback = false) => {
+    if (!opened) return;
     if (!customerParams) { setRecords(null); setRecordsLoading(false); return; }
     if (paymentWaiting) return;
     const sequence = ++recordSequence.current; setRecordsLoading(true); setRecordsError(""); setRecords(null);
     try {
-      const next = await fetchPurchasePaymentRecords({ status, paymentMethod: method, pageNum: page, pageSize, ...paymentFilters, ...customerParams });
+      const next = await fetchPurchasePaymentRecords({ status, paymentMethod: method, pageNum: page, pageSize, ...paymentFilters, ...customerParams }, listRead.start(readback));
       if (owns() && sequence === recordSequence.current) {
         const lastPage = Math.max(1, Math.ceil(next.total / pageSize));
         if (page > lastPage) setPage(lastPage);
@@ -194,21 +197,21 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
     }
     catch (failure) { if (owns() && sequence === recordSequence.current) setRecordsError(message(failure)); }
     finally { if (owns() && sequence === recordSequence.current) setRecordsLoading(false); }
-  }, [status, method, page, pageSize, owns, paymentFilters, paymentWaiting, customerParams]);
+  }, [opened, status, method, page, pageSize, owns, paymentFilters, paymentWaiting, customerParams, listRead]);
   // 待人工处理是全量口径，和付款列表的筛选独立。
-  const loadCount = useCallback(async () => {
+  const loadCount = useCallback(async (readback = false) => {
     if (scoped) return;
     const sequence = ++countSequence.current; setManualCount(undefined);
-    try { const next = await fetchPurchasePaymentRecords({ status: "MANUAL_REVIEW", paymentMethod: "", pageNum: 1, pageSize: 1 }); if (owns() && sequence === countSequence.current) setManualCount({ n: next.total }); }
+    try { const next = await fetchPurchasePaymentRecords({ status: "MANUAL_REVIEW", paymentMethod: "", pageNum: 1, pageSize: 1 }, countRead.start(readback)); if (owns() && sequence === countSequence.current) setManualCount({ n: next.total }); }
     catch { if (owns() && sequence === countSequence.current) setManualCount("failed"); }
-  }, [owns, scoped]);
+  }, [owns, scoped, countRead]);
   useEffect(() => {
     live.current = true;
     if (!scoped) { syncPending(); void loadPolicy(); }
-    return () => { live.current = false; policySequence.current++; };
-  }, [loadPolicy, syncPending, scoped]);
-  useEffect(() => { void loadCount(); return () => { countSequence.current++; }; }, [loadCount, reloadTick]);
-  useEffect(() => { void loadRecords(); return () => { recordSequence.current++; }; }, [loadRecords, reloadTick]);
+    return () => { live.current = false; policySequence.current++; policyRead.cancel(); };
+  }, [loadPolicy, syncPending, scoped, policyRead]);
+  useEffect(() => { void loadCount(); return () => { countSequence.current++; countRead.cancel(); }; }, [loadCount, reloadTick, countRead]);
+  useEffect(() => { void loadRecords(); return () => { recordSequence.current++; listRead.cancel(); }; }, [loadRecords, reloadTick, listRead]);
   useEffect(() => { onCount(manualCount); }, [onCount, manualCount]);
   useEffect(() => { writeParams({ paymentStatus: status || null, paymentMethod: method || null, paymentPage: page > 1 ? page : null, paymentPageSize: pageSize === 20 ? null : pageSize }); }, [status, method, page, pageSize]);
 
@@ -222,8 +225,8 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
   useEffect(() => { onActivity(activity); }, [onActivity, activity]);
 
   // 恢复只重读它影响的数据：付款单的恢复不重读手续费（D1-A01、A04）。
-  const afterPolicyRecovery = () => { syncPending(); void loadPolicy(); };
-  const afterPaymentRecovery = () => { syncPending(); void loadRecords(); void loadCount(); };
+  const afterPolicyRecovery = () => { syncPending(); void loadPolicy(true); };
+  const afterPaymentRecovery = () => { syncPending(); void loadRecords(true); void loadCount(true); };
   const pendingItem = (row: PendingPurchasePayment): D1PendingItem => {
     const isPolicy = row.scope === "policy";
     const restricted = isPolicy && purchasePaymentChangesTrc20(row.body);
@@ -401,10 +404,10 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
           </ConfigList>}
     </Fold>}
 
-    <PaymentDetail key={selected ?? "none"} intentNo={selected} owner={owner} owns={owns} ctx={{ ...ctx, openActionConfirm: confirmFor(selected) }} reloadTick={reloadTick + walletReadbackTick}
+    <PaymentDetail key={selected ?? "none"} intentNo={selected} owner={owner} owns={owns} ctx={{ ...ctx, openActionConfirm: confirmFor(selected) }} reloadTick={reloadTick} walletReadbackTick={walletReadbackTick}
       pending={!!selected && pending.some(row => row.scope === selected)}
       nav={{ hasPrev: index > 0, hasNext: index >= 0 && index < items.length - 1, onPrev: () => setSelected(items[index - 1]?.intentNo ?? selected), onNext: () => setSelected(items[index + 1]?.intentNo ?? selected) }}
-      onChanged={() => { syncPending(); void loadRecords(); void loadCount(); }} onClose={() => setSelected(null)} />
+      onChanged={afterPaymentRecovery} onClose={() => setSelected(null)} />
   </>;
 }
 
@@ -420,22 +423,27 @@ function keepIdentity(previous: PurchasePaymentRecord | null, next: PurchasePaym
   return { ...identity, ...(keepAdvisor ? { supportAdvisorIdentity: previous.supportAdvisorIdentity } : {}), ...next };
 }
 
-function PaymentDetail({ intentNo, owner, owns, ctx, reloadTick, pending, nav, onChanged, onClose }: { intentNo: string | null; owner: number; owns: () => boolean; ctx: DCtx; reloadTick: number; pending: boolean; nav: { hasPrev: boolean; hasNext: boolean; onPrev: () => void; onNext: () => void }; onChanged: () => void; onClose: () => void }) {
+function PaymentDetail({ intentNo, owner, owns, ctx, reloadTick, walletReadbackTick, pending, nav, onChanged, onClose }: { walletReadbackTick: number; intentNo: string | null; owner: number; owns: () => boolean; ctx: DCtx; reloadTick: number; pending: boolean; nav: { hasPrev: boolean; hasNext: boolean; onPrev: () => void; onNext: () => void }; onChanged: () => void; onClose: () => void }) {
   const reach = useReach();
   const userHref = useD1UserDetailHref();
   const [record, setRecord] = useState<PurchasePaymentRecord | null>(null), [error, setError] = useState(""), [busy, setBusy] = useState(false), [loading, setLoading] = useState(false);
   const live = useRef(true), sequence = useRef(0), mutation = useRef(false), closeoutForm = useRef(0);
-  const load = useCallback(async () => {
+  const detailRead = usePageRead();
+  const load = useCallback(async (readback = true) => {
     if (!intentNo) return;
     const id = ++sequence.current; setLoading(true); setError(""); setRecord(null);
-    try { const next = await fetchPurchasePaymentRecord(intentNo); if (live.current && owns() && id === sequence.current) setRecord(next); }
+    try { const next = await fetchPurchasePaymentRecord(intentNo, detailRead.start(readback)); if (live.current && owns() && id === sequence.current) setRecord(next); }
     catch (failure) { if (live.current && owns() && id === sequence.current) setError(message(failure)); }
     finally { if (live.current && owns() && id === sequence.current) setLoading(false); }
-  }, [intentNo, owns]);
-  useEffect(() => { live.current = true; void load(); return () => { live.current = false; sequence.current++; }; }, [load]);
-  // 页头「刷新」也重读打开着的这笔（D1-A02）。
-  const firstTick = useRef(reloadTick);
-  useEffect(() => { if (reloadTick !== firstTick.current) void load(); }, [reloadTick, load]);
+  }, [intentNo, owns, detailRead]);
+  // 页头「刷新」也重读打开着的这笔（D1-A02）。钱包核对不随关抽屉取消。
+  const lastWalletRead = useRef(walletReadbackTick);
+  useEffect(() => {
+    live.current = true;
+    void load(walletReadbackTick !== lastWalletRead.current);
+    lastWalletRead.current = walletReadbackTick;
+    return () => { live.current = false; sequence.current++; detailRead.cancel(); };
+  }, [load, reloadTick, walletReadbackTick, detailRead]);
   // 客服视图只读（B215 第 5 条），不出核对和结案。
   const { d1d2ReadOnly: scoped } = useAdvisorScope();
   const canReconcile = !scoped && allowed("finance_d1_bank_reconcile");
@@ -613,11 +621,11 @@ function PaymentDetail({ intentNo, owner, owns, ctx, reloadTick, pending, nav, o
       danger={closeoutShown ? <Button variant="danger-outline" disabledReason={closeoutBlock} onClick={closeout}>退款结案</Button> : undefined}
       others={<>
         {/* 只读刷新：只重读这笔，不发写请求；提交中不能点（D1-A02）。 */}
-        <Button variant="ghost" icon={<RefreshCw size={14} aria-hidden />} loading={loading} disabled={busy} onClick={() => void load()}>刷新</Button>
+        <Button variant="ghost" icon={<RefreshCw size={14} aria-hidden />} loading={loading} disabled={busy} onClick={() => void load(false)}>刷新</Button>
         {auditReachable && intentNo && <Link className="rd-link" href={`/platform/audit?domain=D&object=${encodeURIComponent(intentNo)}`}>到「操作记录与审批」查看处理过程</Link>}
       </>}
       primary={canReconcile ? <Button variant="primary" disabledReason={block} onClick={revalidate}>重新核对到账</Button> : undefined} />}>
-    {error ? <BlockState state="error" title="付款详情加载失败" detail={error} onRetry={() => void load()} />
+    {error ? <BlockState state="error" title="付款详情加载失败" detail={error} onRetry={() => void load(false)} />
       : <JudgmentPoints loading={loading || !r} rows={r ? [
         { label: "用户实付", icon: Coins, tone: "money", value: fixedUsdt(r.totalUsdt), reason: <>订单 {fixedUsdt(r.subtotalUsdt, false)} · 手续费 {fixedUsdt(r.channelFeeUsdt, false)} · 网络费 {fixedUsdt(r.networkConfirmFeeUsdt, false)}</> },
         { label: "用途 · 付款方式", value: `${kindText[r.kind] ?? "待确认"} · ${methodText[r.paymentMethod]}` },

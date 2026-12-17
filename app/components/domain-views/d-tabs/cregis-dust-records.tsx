@@ -34,6 +34,7 @@ import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { useD1UserDetailHref } from "@/lib/nav/use-d1-user-detail-href";
 import { isBusinessDay } from "../advisor-scope";
 import "../advisor-scope.css";
+import { usePageRead } from "../use-page-read";
 import { catAmount, LongValue, useD1Params, writeParams, zoneLabel } from "./d1-shared";
 import { D1UserText, type D1UserRow } from "./d1-user";
 
@@ -536,6 +537,7 @@ export function CregisDustRecords({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [read, setRead] = useState(INITIAL_READ);
   const requestId = useRef(0);
+  const dustRead = usePageRead();
 
   const load = useCallback(async (cursor: string | null = null) => {
     const current = ++requestId.current;
@@ -544,7 +546,7 @@ export function CregisDustRecords({
       return { ...previous, refreshing: cursor === null, loadingMore: cursor !== null, loadMoreError: undefined };
     });
     try {
-      const page = await fetchD1CregisDustRecords(applied, cursor);
+      const page = await fetchD1CregisDustRecords(applied, cursor, dustRead.start());
       if (current !== requestId.current) return;
       setRead(previous => {
         const items = new Map((cursor === null ? [] : previous.items).map(row => [row.observationId, row]));
@@ -572,7 +574,7 @@ export function CregisDustRecords({
         && (failure.reasonCode === "FINANCE_ROUTE_NOT_FOUND" || failure.reasonCode === "RESOURCE_NOT_FOUND");
       setRead(unavailable ? { status: "unavailable", items: [] } : { status: "error", items: [], error });
     }
-  }, [applied]);
+  }, [applied, dustRead]);
 
   useEffect(() => {
     writeParams({ dustNetwork: applied.network, dustFrom: applied.from, dustTo: applied.to });
@@ -580,8 +582,8 @@ export function CregisDustRecords({
 
   useEffect(() => {
     void load();
-    return () => { requestId.current++; };
-  }, [load, reloadKey]);
+    return () => { requestId.current++; dustRead.cancel(); };
+  }, [load, reloadKey, dustRead]);
 
   function apply(next: DustRecordsFilter) {
     if (next.network === applied.network && next.from === applied.from && next.to === applied.to) {

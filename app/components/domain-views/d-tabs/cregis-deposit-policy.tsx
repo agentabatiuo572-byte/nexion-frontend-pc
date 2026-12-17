@@ -21,7 +21,7 @@ const APPROVAL_TEXT = "超级管理员批准后生效，超级管理员发起的
 
 export type { DepositProposalActivity } from "@/lib/admin/cregis-deposit-proposals";
 export type CregisDepositControls = ReturnType<typeof useCregisDepositPolicy> & { recovery: ReactNode; canSubmit: boolean; openEditor: () => void };
-type Props = { canManage: boolean; openActionConfirm: DCtx["openActionConfirm"]; onActivityChange?: (activity: DepositProposalActivity) => void;
+type Props = { opened?: boolean; canManage: boolean; openActionConfirm: DCtx["openActionConfirm"]; onActivityChange?: (activity: DepositProposalActivity) => void;
   channelView?: (controls: CregisDepositControls) => ReactNode; refreshTick?: number };
 
 export function CregisDepositPolicy(props: Props) {
@@ -30,9 +30,9 @@ export function CregisDepositPolicy(props: Props) {
   return <Editor key={`${session.adminId}:${epoch}`} owner={session.adminId} epoch={epoch} operator={session.operator || session.username} {...props} />;
 }
 
-function Editor({ owner, epoch, operator, canManage, openActionConfirm, onActivityChange, channelView, refreshTick }: Props & { owner: number; epoch: number; operator: string }) {
+function Editor({ opened, owner, epoch, operator, canManage, openActionConfirm, onActivityChange, channelView, refreshTick }: Props & { owner: number; epoch: number; operator: string }) {
   const reach = useReach();
-  const controls = useCregisDepositPolicy({ owner, epoch, operator, canManage, onActivityChange, refreshTick });
+  const controls = useCregisDepositPolicy({ opened, owner, epoch, operator, canManage, onActivityChange, refreshTick });
   const { policy, pending, busy, loading, error, message, refresh, retryBlock, clear, check, retry } = controls;
   const conflictDraft = useRef<Record<string, string> | undefined>(undefined);
   const canSubmit = canManage && canSubmitCregisDepositPolicy(useAdminAuth(state => state.session?.authorities ?? []));
@@ -63,7 +63,7 @@ function Editor({ owner, epoch, operator, canManage, openActionConfirm, onActivi
           if (!(error instanceof Error && "status" in error && error.status === 409
             && "backendMessage" in error && error.backendMessage === "CREGIS_DEPOSIT_POLICY_VERSION_CONFLICT")) throw error;
           conflictDraft.current = changedDepositFields(snapshot, form ?? {});
-          void refresh();
+          void refresh(true);
           throw new ConfirmReadConflict(undefined, displayAdminError(error));
         }
       });

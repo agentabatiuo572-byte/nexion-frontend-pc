@@ -2835,8 +2835,8 @@ function parseD5Params(value: unknown, permitLegacyMinimum = false): D5ReceiptSn
   return result;
 }
 
-export async function fetchD1TopupOverview() {
-  return requireD1Overview(await apiRequest<Record<string, unknown>>("finance", "/topup/overview"));
+export async function fetchD1TopupOverview(signal?: AbortSignal) {
+  return requireD1Overview(await apiRequest<Record<string, unknown>>("finance", "/topup/overview", { signal }));
 }
 
 export async function retryD1PendingTopupCommand(commandKey: string, missingCommandKey?: string) {
@@ -2865,8 +2865,9 @@ export async function retryD1PendingTopupCommand(commandKey: string, missingComm
 /** userId 按用户号精确筛（后端 user_id =）；keyword 只模糊匹配单号、凭证和币种，不能用来找人。按发起时间倒序。 */
 export async function fetchD1TopupFlows(
   params: { status?: string; userId?: string | number; customer?: string; keyword?: string; pageNum?: number; pageSize?: number } & AdvisorOrderFilters,
+  signal?: AbortSignal,
 ) {
-  return requireD1FlowsPage(await apiRequest<PageResult<D1DepositFlow>>("finance", `/topup/flows${buildQuery(params)}`));
+  return requireD1FlowsPage(await apiRequest<PageResult<D1DepositFlow>>("finance", `/topup/flows${buildQuery(params)}`, { signal }));
 }
 
 /** localReadAuth 只给人工入账的结果核对用：登录失效时就地退出、保留待确认记录。普通列表和计数走统一退出（ST-47）。 */
@@ -2874,8 +2875,9 @@ export async function fetchD1BankOrders(
   params: { paymentRail?: string; status?: string; settlementStatus?: string; keyword?: string; pageNum?: number; pageSize?: number } & AdvisorOrderFilters & CustomerListQuery,
   bankManualAuthEpoch = adminAuthLifecycleEpoch(),
   localReadAuth = false,
+  signal?: AbortSignal,
 ) {
-  const page = requireD1BankOrdersPage(await apiRequest<unknown>("finance", `/vietqr/orders${buildQuery(params)}`, { bankManualAuthEpoch, localBankReadAuth: localReadAuth }));
+  const page = requireD1BankOrdersPage(await apiRequest<unknown>("finance", `/vietqr/orders${buildQuery(params)}`, { bankManualAuthEpoch, localBankReadAuth: localReadAuth, signal }));
   assertD1BankManualAuthEpoch(bankManualAuthEpoch);
   return page;
 }
@@ -2919,9 +2921,10 @@ export const isDepositAmount = (amount: unknown): amount is string =>
 export async function fetchD1CregisDeposits(
   { beforeId = "0", limit = 20, ...filters }: { beforeId?: string; limit?: number } & AdvisorOrderFilters & CustomerListQuery = {},
   authEpoch?: number,
+  signal?: AbortSignal,
 ): Promise<D1CregisDepositPage> {
   return parseDepositPage(await financeAdminRequest<unknown>(`/cregis/deposits${buildQuery({ beforeId, limit, ...filters })}`,
-    { bankManualAuthEpoch: authEpoch }));
+    { bankManualAuthEpoch: authEpoch, signal }));
 }
 
 /** Coverage percentages for the selected order. Only the legacy fallback issues a GET. */
