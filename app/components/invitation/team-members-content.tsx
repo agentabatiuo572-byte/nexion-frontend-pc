@@ -1085,14 +1085,14 @@ export function TeamMembersContent({
               >
                 {analysisMode ? (
                   <>
-                    <b>成员表只读到一部分{pagerRangeLabel ? `（${pagerRangeLabel}）` : ""}。</b>
+                    <b>成员表只读到一部分。</b>
                     {analysisAvailable
                       ? "其余成员这次没读出来，只能翻已读到的部分；上面的汇总和逐层来自完整统计，照常。"
                       : "其余成员这次没读出来，只能翻已读到的部分。"}
                   </>
                 ) : (
                   <>
-                    <b>名单只读到一部分{pagerRangeLabel ? `（${pagerRangeLabel}）` : ""}。</b>其余成员这次没读出来，只能翻已读到的部分；上方团队汇总来自完整统计，照常。
+                    <b>名单只读到一部分。</b>其余成员这次没读出来，只能翻已读到的部分；上方团队汇总来自完整统计，照常。
                   </>
                 )}
               </Notice>
