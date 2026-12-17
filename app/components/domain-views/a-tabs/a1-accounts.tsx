@@ -1690,7 +1690,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
       submittedAt: record.createdAt,
       note: replayRejection ? `后台已拒绝重试，请先核实原操作。${expired ? RETRY_EXPIRED_TEXT : ""}` : expired ? RETRY_EXPIRED_TEXT
         : record.ticket?.status === "pending" ? undefined : record.received ? "请查询原操作，核对当前业务记录。"
-          : retryBlock ?? (canRetry && capability === "replay" ? "按原操作重试会重新发送一次。" : undefined),
+          : retryBlock ?? (canRetry && capability === "replay" ? "按原操作重试会原样重新发送一次，不会重复执行。" : undefined),
       tag: record.ticket?.status === "pending" ? approvalPendingTag()
         : expired ? expiredTag(RETRY_EXPIRED_TEXT)
         : unknownTag(request.kind === "proposal" ? "approval" : "direct", retryBlock ?? "提交时没收到确定结果，可能已经生效。"),
@@ -1767,7 +1767,10 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
       tag: replay.expired ? expiredTag(RETRY_EXPIRED_TEXT)
         : unknownTag("direct", cancellation
           ? avatarRetryBlock ?? "提交时没收到确定结果，取消可能已经生效。"
-          : canWriteAvatar ? "提交时没收到确定结果，头像可能已经准备好。24 小时内可以点「处理原头像」按原操作重试，上传的要选同一张图片。" : "提交时没收到确定结果，可能已经生效。"),
+          : canWriteAvatar ? draft.kind === "UPLOAD"
+            ? "提交时没收到确定结果，头像可能已经准备好。24 小时内可以点「处理原头像」，选同一张图片按原操作重试，不会重复准备。"
+            : "提交时没收到确定结果，头像可能已经准备好。24 小时内可以按原操作重试，原样重新发送，不会重复准备。"
+          : "提交时没收到确定结果，可能已经生效。"),
       actions: <>
         <Button size="sm" disabled={!!replay.busy} onClick={() => void (async () => {
           requireActor(null, false);
@@ -1795,7 +1798,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
               requireActor(null, false);
               rememberAvatarDraft({ ...draft, asset }, true);
             });
-          }}>处理原头像</Button>)}
+          }}>{draft.kind === "UPLOAD" ? "处理原头像" : "按原操作重试"}</Button>)}
         {replay.replayRejection && <Button size="sm" disabled={!!replay.busy} onClick={() => confirmLocalRelease(cancellation ?? draft, name, () => cancellation
           ? a1AvatarCancellationRecovery.releaseRejectedReplay(cancellation) : a1AvatarPreparationRecovery.releaseRejectedReplay(draft))}>核实后解除</Button>}
       </>,
