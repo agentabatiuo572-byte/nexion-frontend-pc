@@ -1,0 +1,163 @@
+/* 团队裂变第四期开发预览页布局样式：只用 --rd-* 令牌，不写原始色值或字号；外卡描边，内舱 border: 0。 */
+
+.tgp-shell {
+  display: grid;
+  grid-template-columns: var(--rd-sidebar-w) minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  min-height: 100vh;
+  background: var(--rd-bg);
+  color: var(--rd-ink);
+}
+
+.tgp-main {
+  grid-column: 2;
+  grid-row: 2;
+  min-width: 0;
+  padding: var(--rd-page-pad);
+}
+
+.tgp-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rd-section-gap);
+  min-width: 0;
+}
+
+.tgp-bar-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--rd-space-2);
+}
+
+.tgp-log {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--rd-space-3);
+  padding: var(--rd-space-2) var(--rd-space-3);
+  border-radius: var(--rd-r-tile);
+  background: var(--rd-role-3-bg);
+  color: var(--rd-role-3);
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+  font-weight: var(--rd-weight-medium);
+}
+
+.tgp-note {
+  margin: 0;
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+  color: var(--rd-ink-2);
+}
+
+.tgp-sec-hd {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--rd-space-2);
+}
+
+.tgp-sec-hd h2 {
+  margin: 0;
+  font-size: var(--rd-text-section);
+  line-height: var(--rd-lh-section);
+  font-weight: 700;
+  color: var(--rd-ink);
+}
+
+.tgp-sec-hd span {
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+  color: var(--rd-ink-3);
+}
+
+.tgp-drawer-sim {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rd-space-3);
+  min-width: 0;
+}
+
+.tgp-scenario {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.tgp-scenario strong {
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+  font-weight: var(--rd-weight-semibold);
+  color: var(--rd-ink);
+}
+
+.tgp-scenario span {
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
+  color: var(--rd-ink-3);
+}
+
+.tgp-col-team {
+  min-width: 236px;
+}
+
+.tgp-col-num {
+  min-width: 118px;
+}
+
+/* 选列面板内联样张（用于 unsupported 态直接可视化三项「暂未开放」） */
+.tgp-picker-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 320px) minmax(0, 1fr);
+  gap: var(--rd-space-4);
+  align-items: start;
+  min-width: 0;
+}
+
+@media (max-width: 1080px) {
+  .tgp-picker-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.tgp-picker-card {
+  padding: 14px 16px;
+  border-radius: var(--rd-r-tile);
+  background: var(--rd-surface-subtle);
+  min-width: 0;
+}
+
+.tgp-picker-card .rd-col-soon {
+  background: var(--rd-surface);
+}
+
+.tgp-strip-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rd-space-3);
+  min-width: 0;
+}
+
+.tgp-subcap {
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
+  font-weight: var(--rd-weight-semibold);
+  color: var(--rd-ink-3);
+  margin-bottom: var(--rd-space-1);
+}
+
+.tgp-split-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+  gap: var(--rd-space-4);
+  min-width: 0;
+}
+
+@media (max-width: 1120px) {
+  .tgp-split-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

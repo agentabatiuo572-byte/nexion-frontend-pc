@@ -30,6 +30,7 @@ import { canAccessResolvedPath, resolveVisibleDomains } from "@/lib/nav/console-
 import { HDSelect, type HDOption } from "./hd-ui";
 import { M1PersonalWorkbench, SupportSeatRolesButton, maintenanceCommands } from "./m1-personal-workbench";
 import { useM1CustomerColumns } from "./m1-customer-columns";
+import { teamGrowthColumns } from "@/app/components/invitation/team-columns";
 import { M1StatisticDetails, fundAmount, fundLabels, type FundMetric, type StatisticSource } from "./m1-statistic-details";
 import { M1LiveService } from "./m1-live-service";
 import { M1TodoTab, type TodoHoldError, type TodoSessionTarget } from "./m1-todo-tab";
@@ -58,16 +59,21 @@ import { PerfExportRecords } from "./perf-export-records";
 import { InviterCell } from "@/app/components/invitation/invitation-view";
 import { InvitationCountsCell, countsCellFromSupportView, invitationCountsHeaderExplain, invitationCountsView } from "@/app/components/invitation/invitation-counts-cell";
 import { InviteesDrawer } from "@/app/components/invitation/invitees-drawer";
+import { recentMembersView } from "@/app/components/invitation/use-team-members";
 import {
+  TEAM_GROWTH_UNSUPPORTED_TABLE_NOTE,
   TeamAmountListCell, TeamDash, TeamFirstSevenListCell, TeamListCell, TeamNoStatsCell, TeamPaidGroupListCell,
-  TeamSelfPaymentListCell, TeamSortMark, TeamTh,
+  TeamRecentAmountListCell, TeamRecentDirectPaidListCell, TeamSelfPaymentListCell,
+  TeamSortMark, TeamTh, TeamWindowSwitch, TEAM_SORT_LABELS, teamWindowLabel,
 } from "@/app/components/invitation/team-cells";
 import { inviterView, supportCountsView } from "@/app/components/invitation/wiring";
 import { formatUniformAmount } from "@/app/components/domain-views/c-tabs/c1-user-cells";
 import { canReadSupportTeam } from "@/lib/admin/invitees-client";
 import { teamFreshness } from "@/lib/admin/team-display";
+import { readTeamWindow } from "@/lib/admin/team-filter-url";
+import { teamTriggerElement } from "../c-tabs/c1-team-return";
 import { teamReadFailure } from "@/lib/admin/team-members-client";
-import { teamInvitationCounts, type TeamContext, type TeamRelation, type TeamSort } from "@/lib/admin/team-statistics";
+import { DEFAULT_TEAM_WINDOW, TEAM_GROWTH_SORTS, TEAM_GROWTH_SUPPORTED, teamInvitationCounts, type TeamContext, type TeamRelation, type TeamSort, type TeamWindow } from "@/lib/admin/team-statistics";
 import { readTeamOrder, teamForbidden, useM1Team, useMissingCustomerNotice, type M1Invitees, type TeamFailure } from "./m1-team";
 import { claimDrawerSource, forgetDrawerSource } from "@/lib/nav/team-drawer-trip";
 
@@ -125,7 +131,8 @@ function allowsPerformanceSort(queryState: AnalyticsQueryState, scope: SupportAn
 }
 function analyticsFields(state: AnalyticsQueryState) {
   const { view, basis, currency, month, groupId, agentId, category, firstState, filter, sortKey, direction, teamSort, teamDirection } = state;
-  return { dataset: view, basis, currency, month, groupId, agentId, category, firstState, filter, sortKey, direction, teamSort, teamDirection };
+  return { dataset: view, basis, currency, month, groupId, agentId, category, firstState, filter, sortKey, direction, teamSort, teamDirection,
+    teamWindow: view === "CUSTOMERS" ? state.teamWindow : undefined };
 }
 export function analyticsBusinessMonth(now: Date = new Date()): string {
   const parts = new Intl.DateTimeFormat("en-CA", { timeZone: businessZone().zoneId, year: "numeric", month: "2-digit" }).formatToParts(now);
@@ -185,7 +192,7 @@ export function changeAnalyticsQuery(state: AnalyticsQueryState, changes: Partia
   return next;
 }
 export function analyticsWireQuery(state: AnalyticsQueryState, calendar: readonly SupportAnalyticsMonth[]): SupportAnalyticsQuery {
-  const { month, teamSort, teamDirection, ...query } = state;
+  const { month, teamSort, teamDirection, teamWindow, ...query } = state;
   return { ...query, pageSize: state.view === "OVERVIEW" ? 1 : state.pageSize ?? ANALYTICS_SIZES[0], ...(state.basis === "PERIOD_EVENT" ? analyticsMonthWindow(month, calendar) : {}) };
 }
 export function nextAnalyticsPage(state: AnalyticsQueryState, data: SupportAnalyticsResponse, pageNum: number): AnalyticsQueryState | null {
@@ -300,7 +307,7 @@ export function analyticsOptionIndex(key: string, selected: number, length: numb
   return selected < 0 ? 0 : (selected + 1) % length;
 }
 function sortDirectionText(key: string): [string, string] {
-  return ["PERFORMANCE_AMOUNT", "PERSONAL_DEPOSIT", "TEAM_DEPOSIT", "TEAM_AMOUNT_USDT", "AMOUNT", "HASHRATE"].includes(key) ? ["从高到低", "从低到高"]
+  return ["PERFORMANCE_AMOUNT", "PERSONAL_DEPOSIT", "TEAM_DEPOSIT", "TEAM_AMOUNT_USDT", "RECENT_TEAM_AMOUNT_USDT", "AMOUNT", "HASHRATE"].includes(key) ? ["从高到低", "从低到高"]
     : ["LAST_ACTIVE_AT", "REGISTERED_AT", "ASSIGNED_AT", "FIRST_SUCCEEDED_AT", "SUCCEEDED_AT"].includes(key) ? ["从近到远", "从早到晚"] : ["从多到少", "从少到多"];
 }
 function AnalyticsSelect({ label, value, options, onChange }: { label: string; value: string; options: HDOption[]; onChange: (value: string) => void }) {
@@ -534,6 +541,7 @@ function CustomerSortControls({
       { id: "TEAM_PAID_COUNT" as const, kind: "team" as const, label: "团队付费人数" },
       { id: "TEAM_AMOUNT_USDT" as const, kind: "team" as const, label: "团队订单额" },
       { id: "DIRECT_PAID_COUNT" as const, kind: "team" as const, label: "直接邀请付费人数" },
+      ...(TEAM_GROWTH_SUPPORTED ? TEAM_GROWTH_SORTS.map(id => ({ id, kind: "team" as const, label: TEAM_SORT_LABELS[id] })) : []),
     ] : []),
   ];
   const allItems = [...baseItems, ...currencyItems, ...teamItems];
@@ -733,8 +741,16 @@ function CustomerStatisticsTable({
   const indirectTeamVisible = isTeamShell && showInviteCounts && columns.isVisible("indirectTeam");
   const firstSevenTeamVisible = isTeamShell && showInviteCounts && columns.isVisible("firstSevenTeam");
   const selfPaymentVisible = isTeamShell && showInviteCounts && columns.isVisible("selfPayment");
-  const extraCount = [teamAmountVisible, directTeamVisible, indirectTeamVisible, firstSevenTeamVisible, selfPaymentVisible].filter(Boolean).length;
+  const recentTeamAmountVisible = isTeamShell && showInviteCounts && columns.isVisible("recentTeamAmount");
+  const recentDirectAmountVisible = isTeamShell && showInviteCounts && columns.isVisible("recentDirectAmount");
+  const recentDirectPaidVisible = isTeamShell && showInviteCounts && columns.isVisible("recentDirectPaidCount");
+  const extraCount = [
+    teamAmountVisible, directTeamVisible, indirectTeamVisible, firstSevenTeamVisible, selfPaymentVisible,
+    recentTeamAmountVisible, recentDirectAmountVisible, recentDirectPaidVisible,
+  ].filter(Boolean).length;
   const visibleColumnCount = 5 + (showInviter ? 1 : 0) + (showInviteCounts ? 1 : 0) + extraCount;
+  const activeTeamWindow: TeamWindow = query.teamWindow ?? DEFAULT_TEAM_WINDOW;
+  const activeWinLabel = teamWindowLabel(activeTeamWindow);
 
   const activeTeamListSort: TeamSort | undefined = query.sortKey === "TEAM_CUSTOMER_COUNT"
     ? "TEAM_COUNT"
@@ -759,10 +775,16 @@ function CustomerStatisticsTable({
     <TeamSortMark sort="TEAM_COUNT" direction={activeDirection} />
   ) : isTeamShell && query.teamSort === "TEAM_PAID_COUNT" ? (
     <TeamSortMark sort="TEAM_PAID_COUNT" direction={activeDirection} />
+  ) : isTeamShell && query.teamSort === "RECENT_TEAM_COUNT" ? (
+    <TeamSortMark sort="RECENT_TEAM_COUNT" direction={activeDirection} />
+  ) : isTeamShell && query.teamSort === "RECENT_TEAM_PAID_COUNT" ? (
+    <TeamSortMark sort="RECENT_TEAM_PAID_COUNT" direction={activeDirection} />
   ) : isTeamShell && query.teamSort === "DIRECT_PAID_COUNT" && !directTeamVisible ? (
     <TeamSortMark sort="DIRECT_PAID_COUNT" direction={activeDirection} />
   ) : isTeamShell && query.teamSort === "TEAM_AMOUNT_USDT" && !teamAmountVisible ? (
     <TeamSortMark sort="TEAM_AMOUNT_USDT" direction={activeDirection} directionLabels={["从高到低", "从低到高"]} />
+  ) : isTeamShell && query.teamSort === "RECENT_TEAM_AMOUNT_USDT" && !recentTeamAmountVisible ? (
+    <TeamSortMark sort="RECENT_TEAM_AMOUNT_USDT" direction={activeDirection} directionLabels={["从高到低", "从低到高"]} />
   ) : undefined;
 
   const name = (row: Pick<SupportAnalyticsCustomer, "nickname" | "customerNo" | "customerId">) =>
@@ -843,6 +865,26 @@ function CustomerStatisticsTable({
           {selfPaymentVisible && (
             <Th align="right" className="m1-cust-c-team-num" title="这位客户本人的累计有效付款订单额（USDT）和单数，不随筛选条件变；只显示，不能点。">
               <TeamTh align="right" main="本人付费" sub={<span className="m1-th-lock"><Lock size={11} aria-hidden /><span>累计 · USDT</span></span>} />
+            </Th>
+          )}
+          {recentTeamAmountVisible && (
+            <Th align="right" className="m1-cust-c-team-num" title={`团队成员${activeWinLabel}有效付款净订单额（USDT），不随月份、统计规则、币种变；只显示，不能点。`}>
+              <TeamTh
+                align="right"
+                main={`${activeWinLabel} 新增订单额`}
+                sortMark={query.teamSort === "RECENT_TEAM_AMOUNT_USDT" ? <TeamSortMark sort="RECENT_TEAM_AMOUNT_USDT" direction={activeDirection} directionLabels={["从高到低", "从低到高"]} compact /> : undefined}
+                sub={<span className="m1-th-lock"><Lock size={11} aria-hidden /><span>全部层 · USDT</span></span>}
+              />
+            </Th>
+          )}
+          {recentDirectAmountVisible && (
+            <Th align="right" className="m1-cust-c-team-num" title={`直接邀请（第 1 层）成员${activeWinLabel}有效付款净订单额（USDT），不随月份、统计规则、币种变；只显示，不能点。`}>
+              <TeamTh align="right" main={`${activeWinLabel} 直接新增订单额`} sub={<span className="m1-th-lock"><Lock size={11} aria-hidden /><span>第 1 层 · USDT</span></span>} />
+            </Th>
+          )}
+          {recentDirectPaidVisible && (
+            <Th align="right" className="m1-cust-c-team-num" title={`直接邀请（第 1 层）成员${activeWinLabel}首次有效付款人数，不随月份、统计规则、币种变；只显示，不能点。`}>
+              <TeamTh align="right" main={`${activeWinLabel} 直接新付费人数`} sub={<span className="m1-th-lock"><Lock size={11} aria-hidden /><span>第 1 层</span></span>} />
             </Th>
           )}
           <Th
@@ -999,7 +1041,25 @@ function CustomerStatisticsTable({
                       subjectName={rowName}
                       triggerKey={row.customerId}
                       activeSort={activeTeamListSort}
+                      teamWindow={activeTeamWindow}
+                      showGrowth
                       onOpen={openMembers}
+                      onOpenRecent={openInvitees ? (target, count, trigger) => {
+                        const next = recentMembersView(target, count, activeTeamWindow, Boolean(openInvitees));
+                        if (!next) return;
+                        openInvitees({
+                          relation: next.relation,
+                          initialViewState: next,
+                          subject: {
+                            team,
+                            targetId: row.customerId,
+                            name: rowName,
+                            userNo: row.customerNo ?? m1CustomerCode(row.customerId),
+                            directCount: invView.kind === "ready" ? invView.direct : null,
+                            indirectCount: invView.kind === "ready" ? invView.indirect : null,
+                          },
+                        }, trigger);
+                      } : undefined}
                     />
                   </Td>
                 )
@@ -1009,6 +1069,9 @@ function CustomerStatisticsTable({
               {indirectTeamVisible && <Td align="right" className="m1-cust-c-team-num"><TeamPaidGroupListCell row={teamRow} group="indirect" /></Td>}
               {firstSevenTeamVisible && <Td align="right" className="m1-cust-c-team-num"><TeamFirstSevenListCell row={teamRow} /></Td>}
               {selfPaymentVisible && <Td align="right" className="m1-cust-c-team-num"><TeamSelfPaymentListCell row={teamRow} /></Td>}
+              {recentTeamAmountVisible && <Td align="right" className="m1-cust-c-team-num"><TeamRecentAmountListCell row={teamRow} group="total" teamWindow={activeTeamWindow} lead={query.teamSort === "RECENT_TEAM_AMOUNT_USDT"} /></Td>}
+              {recentDirectAmountVisible && <Td align="right" className="m1-cust-c-team-num"><TeamRecentAmountListCell row={teamRow} group="direct" teamWindow={activeTeamWindow} /></Td>}
+              {recentDirectPaidVisible && <Td align="right" className="m1-cust-c-team-num"><TeamRecentDirectPaidListCell row={teamRow} teamWindow={activeTeamWindow} /></Td>}
               <Td align="right" className="m1-cust-c-perf">
                 {isCurrentAsset ? (
                   <TeamDash reason="按当前设备口径不统计历史累计业绩额，切回「按现在的客户」或「按发生时归属」可看。" />
@@ -1300,13 +1363,14 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     { key: "indirectTeam", label: "间接邀请付费人数和订单额", extra: true, group: "团队" },
     { key: "firstSevenTeam", label: "第 1–7 层人数和订单额", extra: true, group: "团队" },
     { key: "selfPayment", label: "本人付费订单额", extra: true, group: "团队" },
+    ...teamGrowthColumns(queryState.teamWindow),
     { key: "perf", label: "累计业绩额", locked: "核心业绩列不能关" },
     { key: "first", label: "首充", locked: "首充状态不能关" },
     { key: "status", label: "服务状态 / 最近活动", locked: "服务状态列不能关" },
     { key: "actions", label: "操作", locked: "操作列不能关" },
-  ], [isPersonal, custShowInviter, custShowInviteCounts, isCustomerTeamLegacy]);
+  ], [isPersonal, custShowInviter, custShowInviteCounts, isCustomerTeamLegacy, queryState.teamWindow]);
   const { columns: customerColumns, controls: customerPresets } = useM1CustomerColumns(
-    "m1-analytics-customers-v1", customerColumnDefs, isCustomerTeamShell && custShowInviteCounts, teamControlsDisabled,
+    "m1-analytics-customers-v2", customerColumnDefs, isCustomerTeamShell && custShowInviteCounts, teamControlsDisabled,
     fromOverview && searchParams.get("view") === "customers" ? searchParams.get("preset") : null);
   useEffect(() => {
     if (!isCustomerStatistics || !isCustomerTeamPublished) return;
@@ -1463,7 +1527,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       const analyticsEntry = ["my-data", "customers", "data"].includes(params.get("view") ?? "");
       if (freshEntry) {
         setKeyword("");
-        for (const key of ["page", "expectedVersion", "sortKey", "direction", "teamSort", "teamDirection"]) params.delete(key);
+        for (const key of ["page", "expectedVersion", "sortKey", "direction", "teamSort", "teamDirection", "teamWindow"]) params.delete(key);
       }
       if (remembered && remembered === sessionReturn && teamList.allowed
         && typeof savedSession?.teamVersion === "string" && savedSession.teamVersion.trim()) {
@@ -1516,8 +1580,9 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
         restored.direction = (option || !sortKey && restored.view !== "CUSTOMERS") && (direction === "ASC" || direction === "DESC") ? direction : undefined;
       }
       const order = remembered ? readTeamOrder(new URLSearchParams({
-        teamSort: remembered.teamSort ?? "", teamDirection: remembered.teamDirection ?? "ASC",
-      }), "analytics") : analyticsEntry ? readTeamOrder(params, "analytics") : {};
+        teamSort: remembered.teamSort ?? "", teamDirection: remembered.teamDirection ?? "ASC", teamWindow: remembered.teamWindow ?? "",
+      }), "analytics") : readTeamOrder(analyticsEntry ? params : new URLSearchParams(), "analytics");
+      restored.teamWindow = teamList.allowed ? order.teamWindow : undefined;
       if (teamList.allowed && restored.view === "CUSTOMERS" && order.teamSort) {
         Object.assign(restored, order, { sortKey: undefined, direction: undefined });
       } else {
@@ -1534,8 +1599,10 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
         restored.pageSize = ANALYTICS_SIZES.find(size => String(size) === params.get("pageSize")) ?? ANALYTICS_SIZES[0];
         // 分析表第二页起必须携带同一份查询版本，失效时沿用 409 的回首页处理。
         const page = Number(params.get("page")), version = params.get("expectedVersion");
-        const sameQuery = Object.entries({ ...fields, pageSize: restored.pageSize }).every(([key, value]) =>
-          value === undefined ? !params.has(key) : params.getAll(key).length === 1 && params.get(key) === String(value));
+        const sameQuery = Object.entries({ ...fields, pageSize: restored.pageSize }).every(([key, value]) => {
+          if (key === "teamWindow") return value === (restored.view === "CUSTOMERS" && teamList.allowed ? readTeamWindow(params) : undefined);
+          return value === undefined ? !params.has(key) : params.getAll(key).length === 1 && params.get(key) === String(value);
+        });
         const validVersion = version && /^saq-v1:[0-9a-f]{64}$/.test(version) ? version : undefined;
         if (Number.isSafeInteger(page) && page > 1 && (sameQuery && validVersion
           || restored.view === "CUSTOMERS" && (!params.has("teamSort") || restored.teamSort))) {
@@ -1609,7 +1676,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       setLastCustomerTeam({ mode: "NO_ACCESS" });
       setRestoreNotice("无权查看团队统计，已关闭名单并收回团队扩展列和新增团队排序。");
       setRestoreNoticeFocusTick(n => n + 1);
-      change({ teamSort: undefined, teamDirection: undefined }, true);
+      change({ teamSort: undefined, teamDirection: undefined, teamWindow: undefined }, true);
     } else if (failure.kind === "changed") {
       teamList.restart(true);
       setLastCustomerTeam(null);
@@ -1663,7 +1730,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       if (query.view === "CUSTOMERS") {
         const read = (pageNum: number, expectedVersion?: string, expectedTeamVersion?: string) =>
           analytics.teamCustomers({ ...query, pageNum, expectedVersion, signal: controller.signal },
-            teamList.allowed ? { teamSort: queryState.teamSort, teamDirection: queryState.teamDirection, expectedTeamVersion } : {}, scope?.generation);
+            teamList.allowed ? { teamSort: queryState.teamSort, teamDirection: queryState.teamDirection, teamWindow: queryState.teamWindow, expectedTeamVersion } : {}, scope?.generation);
         const version = query.expectedVersion ?? teamList.returnedQuery.current;
         if (queryState.pageNum === 1 || version && teamList.known.current) {
           return read(queryState.pageNum, version, teamList.version.current);
@@ -1904,8 +1971,8 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       : { expectedVersion: undefined };
     const fields = { ...paging, ...analyticsFields(queryState), agentId: section === "stats" ? queryState.agentId : undefined, groupId: unavailableGroupId ?? queryState.groupId };
     for (const [key, value] of Object.entries(fields)) {
-      if (section !== "stats" && ["filter", "teamSort", "teamDirection"].includes(key)) continue;
-      if (value === undefined) url.searchParams.delete(key);
+      if (section !== "stats" && ["filter", "teamSort", "teamDirection", "teamWindow"].includes(key)) continue;
+      if (value === undefined || (key === "teamWindow" && value === DEFAULT_TEAM_WINDOW)) url.searchParams.delete(key);
       else url.searchParams.set(key, String(value));
     }
     teamList.replaceQuery(url, queryState.keyword);
@@ -1988,7 +2055,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     if (home) url.searchParams.set("returnTo", home);
     if (tab !== "todo") {
       if (url.searchParams.get("view") !== tab) {
-        for (const key of ["page", "pageSize", "expectedVersion", "agentId", "filter", "teamSort", "teamDirection"]) url.searchParams.delete(key);
+        for (const key of ["page", "pageSize", "expectedVersion", "agentId", "filter", "teamSort", "teamDirection", "teamWindow"]) url.searchParams.delete(key);
       }
       url.searchParams.set("view", tab);
     }
@@ -2060,8 +2127,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       returnTo={typeof window !== "undefined" ? window.location.pathname + window.location.search : undefined}
       returnFocus={() => {
         if (inviteesTrigger.current?.isConnected) return inviteesTrigger.current;
-        if (!inviteesView) return null;
-        return document.querySelector<HTMLElement>(`[data-invite-trigger="${CSS.escape(`${inviteesView.subject.targetId}:${inviteesView.relation}`)}"]`);
+        return inviteesView ? teamTriggerElement(inviteesView) : null;
       }}
       {...teamList.drawer}
       onTeamReadFailure={data?.view === "CUSTOMERS" ? onTeamFailure : undefined}
@@ -2217,9 +2283,22 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     {showStatistics && <Panel className="sa-stats" title={isPersonal ? "本人客户画像" : currentTab === "customers" ? mode === "ALL" ? "全部客户" : "负责组客户" : mode === "ALL" ? "平台运营总览" : "我的分组数据"}
       sub={<>
         <span>{waitingForGroup ? "—" : selectedGroup?.name || (queryState.groupId ? "组名未同步" : isPersonal ? "本人当前客户" : mode === "ALL" ? "全部获准客服范围" : `全部负责组 · ${groups.length} 个`)}{isCustomerStatistics || queryState.basis === "CURRENT_ASSET" ? "" : ` · ${nexGridBrandText(currency)}`}{data ? <> · <AnalyticsFreshness asOf={data.asOf} label="" explain={false} onRefresh={() => refreshScope()} />{data.versionState === "READY" || queryState.view === "FINANCE" ? "" : " · 数据仍在同步"}</> : <> · {businessZone().label}</>}</span>
-        {isCustomerStatistics && (isCustomerTeamShell || isCustomerTeamNoStats) && <span className="m1-panel-hint">团队列里带<span className="tm-hint-u">下划线</span>的人数可点开名单，其余团队数和金额只显示</span>}
+        {isCustomerStatistics && (isCustomerTeamShell || isCustomerTeamNoStats) && (
+          <span className="m1-panel-hint">
+            团队列里带<span className="tm-hint-u">下划线</span>的人数可点开名单，其余团队数和金额只显示
+            {isCustomerTeamPublished && !TEAM_GROWTH_SUPPORTED && ` · ${TEAM_GROWTH_UNSUPPORTED_TABLE_NOTE}`}
+          </span>
+        )}
       </>}
       actions={isCustomerStatistics ? <>
+        {isCustomerTeamShell && TEAM_GROWTH_SUPPORTED && (
+          <TeamWindowSwitch
+            compact
+            value={queryState.teamWindow ?? DEFAULT_TEAM_WINDOW}
+            disabled={teamControlsDisabled}
+            onChange={next => change({ teamWindow: next })}
+          />
+        )}
         <CustomerSortControls
           query={queryState}
           currency={currency}

@@ -24,7 +24,7 @@ import {
 } from "./invitation-counts-cell";
 import { fetchInviteesForTeam, teamReadFailure, type TeamMembersPage } from "@/lib/admin/team-members-client";
 import { teamMembersView } from "@/lib/admin/team-display";
-import type { TeamContext, TeamDirection, TeamRelation, TeamSort } from "@/lib/admin/team-statistics";
+import type { TeamContext, TeamDirection, TeamRelation, TeamSort, TeamWindow } from "@/lib/admin/team-statistics";
 import { TeamMembersDrawer } from "./team-members-drawer";
 import { businessListTime, businessZone, subscribeBusinessZone } from "@/lib/admin/business-time";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
@@ -61,6 +61,8 @@ export interface TeamMembersViewState {
   keyword: string;
   layer?: number;
   vRank: string;
+  teamWindow?: TeamWindow;
+  registeredWithin?: TeamWindow;
   sortBy: TeamSort;
   sortDirection: TeamDirection;
   page: number;

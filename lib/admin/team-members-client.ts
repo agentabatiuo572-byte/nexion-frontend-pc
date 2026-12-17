@@ -9,7 +9,7 @@ import {
 import { parseSupportListFunds, supportObject, supportQuery, supportRequest, supportWireId, SupportClientError } from "./m-support-client";
 import {
   checkTeamSort, invalidTeamResponse as invalid, parseTeamCountsOnly, parseTeamPublication,
-  parseTeamRow, parseTeamStats, teamInvitationCounts, teamVersionQuery,
+  parseTeamRow, parseTeamStats, teamGrowthParams, teamInvitationCounts, teamVersionQuery, type TeamWindow,
   type TeamContext, type TeamCounts, type TeamDirection, type TeamPublication, type TeamRelation,
   type TeamRow, type TeamSort, type TeamStats,
 } from "./team-statistics";
@@ -23,6 +23,8 @@ export interface TeamMembersQuery extends Omit<InviteesQuery, "relation"> {
   keyword?: string;
   layer?: number;
   vRank?: string;
+  registeredWithin?: TeamWindow;
+  teamWindow?: TeamWindow;
   sortBy?: TeamSort;
   sortDirection?: TeamDirection;
   expectedTeamVersion?: string;
@@ -103,6 +105,7 @@ function parseMember(value: unknown, support: boolean, query: TeamMembersQuery,
       || (query.relation === "DIRECT" && layer !== 1) || (query.relation === "INDIRECT" && layer < 2)
       || (query.layer !== undefined && layer !== query.layer)) invalid();
   if (registeredAt !== null && (!isUserTimestamp(registeredAt) || registeredAt[10] !== "T")) invalid();
+  if (query.registeredWithin && registeredAt === null) invalid();
   if (lastLoginAt !== null && !isUserTimestamp(lastLoginAt)) invalid();
   const userLevel = nullableText(row.userLevel), vRank = nullableText(row.vRank);
   const presence = parseUserPresence(row.presence);
@@ -148,6 +151,13 @@ function parseMembersPage(value: unknown, query: TeamMembersQuery, support: bool
     };
   }
   if ((status !== "AVAILABLE" && status !== "PARTIAL") || !teamStats || teamStats.reason || !isInvitationCount(total)) invalid();
+  // 完整、同范围才对平。部分只给已读数，不拿它替换根的统计。单层另由分析接口核对。
+  if (query.registeredWithin && !query.keyword && !query.vRank && (!query.paymentStatus || query.paymentStatus === "ALL")
+      && query.layer === undefined && relation !== "INDIRECT") {
+    const groups = teamStats.growth?.[query.registeredWithin];
+    const expected = groups?.[relation === "ALL" ? "total" : "direct"].count.value;
+    if (expected != null && (total > expected || (status === "AVAILABLE" && total !== expected))) invalid();
+  }
   if (!isUserTimestamp(readAt) || !readAt.endsWith("Z")) invalid();
   if (fundsVisibility !== "NONE" && fundsVisibility !== "OWN_CUSTOMERS" && !(fundsVisibility === "ALL" && !support)) invalid();
   const page = normalizeAuthoritativePage(row, pageNum, pageSize);
@@ -169,7 +179,8 @@ function memberSearch(query: TeamMembersQuery) {
     throw new Error("INVITEE_QUERY_INVALID");
   }
   checkTeamSort(sortBy, sortDirection);
-  return supportQuery({ relation, paymentStatus, keyword: query.keyword?.trim(), layer, vRank, sortBy, sortDirection, pageNum, pageSize, expectedTeamVersion });
+  return supportQuery({ relation, paymentStatus, keyword: query.keyword?.trim(), layer, vRank, sortBy, sortDirection, pageNum, pageSize, expectedTeamVersion,
+    ...teamGrowthParams(sortBy, query.teamWindow, query.registeredWithin) });
 }
 
 export async function fetchTeamMembers(scope: Scope, targetId: string, query: TeamMembersQuery) {

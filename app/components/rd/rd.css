@@ -493,6 +493,9 @@ main:has(.rd-page) { scrollbar-gutter: stable; }  /* 给滚动条留位，内容
 .rd-col-option { display: flex; align-items: center; gap: 8px; min-height: var(--rd-control-h-sm); color: var(--rd-text); cursor: pointer; }
 .rd-col-pop .rd-col-option { min-height: 28px; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
 .rd-col-option[data-locked] { color: var(--rd-text-3); cursor: not-allowed; }
+.rd-col-option[data-unavailable] { color: var(--rd-ink-2); cursor: not-allowed; }
+.rd-col-option-label { flex: 1; min-width: 0; }
+.rd-col-soon { display: inline-flex; align-items: center; height: 19px; padding: 0 7px; border-radius: var(--rd-r-pill); background: var(--rd-surface-subtle); color: var(--rd-ink-2); font-size: var(--rd-text-axis); line-height: 1; font-weight: var(--rd-weight-semibold); white-space: nowrap; flex: none; }
 .rd-col-fixed { margin: 10px 0 0; padding-top: 10px; border-top: 1px solid var(--rd-line); font-size: var(--rd-text-axis); line-height: var(--rd-lh-aux); color: var(--rd-ink-3); }
 .rd-col-foot { display: flex; justify-content: flex-end; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--rd-line); }
 .rd-col-foot[data-start] { justify-content: flex-start; border-top: 0; padding-top: 2px; }
