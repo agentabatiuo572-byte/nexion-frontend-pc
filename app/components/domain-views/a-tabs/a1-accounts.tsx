@@ -1511,7 +1511,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
 
   const canWriteSomething = canOpenCreate || canEditAccount || canChangeRole || canReset2fa || canResetPassword || canChangeStatus || canRevokeSession || canRegisterPermission || canManageQualifications;
   const header = (
-    <PageHeader pageId="A1" align="summary" title="运营账号与权限" summary="管谁能登录后台、是什么角色、能做什么。"
+    <PageHeader pageId="A1" guideId={canWriteSomething ? "A1" : "A1-read"} align="summary" title="运营账号与权限" summary="管谁能登录后台、是什么角色、能做什么。"
       readOnly={!canWriteSomething ? `你只能查看；修改需要「${permName("platform_a1_write")}」等权限` : undefined}
       meta={<span className="rd-toolbar">
         {overviewAt !== null && <span>{`${businessClock(overviewAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
@@ -1988,7 +1988,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
       <Panel title="运营账号" flush
         sub={`${operators.length} 个 · 已启用 ${stats ? stats.activeAccounts : enabledOps.length} · 已停用 ${stats ? stats.disabledAccounts : disabledOps.length} · 时间为${zoneNote()}`}
         actions={reach("/platform/roles", "platform_a6_read") && <Link className="rd-link" href="/platform/roles">角色管理</Link>}
-        explain="角色能做什么在「角色管理」设置；这里只给账号分配角色。点一行看详情和全部操作。">
+        explain={canWriteSomething ? "角色能做什么在「角色管理」设置；这里只给账号分配角色。点一行看详情和全部操作。" : "角色能做什么在「角色管理」设置；这里只给账号分配角色。点一行看详情。"}>
         <div className="a1-list-tools">
           <StatusDistributionBar label="账号按安全状态" selectedKey={filter === "all" || filter === "super" ? null : filter} segments={[
             { key: "ok", label: "启用且已绑定两步验证", value: okOps.length, text: `${okOps.length} 个`, tone: "ok", onSelect: () => pickFilter("ok") },
@@ -2071,7 +2071,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
             ))}
           </ConfigList>
         ) : <BlockState compact state="empty" title="暂未获取到登录安全设置。" />}
-        <p className="a1-help">账号疑似被盗：先在详情里「让此设备下线」，再「重置密码」；要彻底收回，停用账号。<Explain label="锁定规则原文" content={`锁定规则原文：${operatorCopyText(lockBaseline)}`} /></p>
+        <p className="a1-help">{canWriteSomething ? "账号疑似被盗：先在详情里「让此设备下线」，再「重置密码」；要彻底收回，停用账号。" : "账号疑似被盗时，请超级管理员让设备下线、重置密码或停用账号。"}<Explain label="锁定规则原文" content={`锁定规则原文：${operatorCopyText(lockBaseline)}`} /></p>
       </Fold>
 
       {canRegisterPermission && <Fold title="登记新权限" summary="登记后不会自动分给任何角色"
