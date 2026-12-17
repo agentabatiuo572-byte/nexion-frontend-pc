@@ -121,9 +121,9 @@ export function f4PolicyConfirmation(ctx: FViewCtx, policy: F4AmbassadorPolicy, 
         if (!requiresApproval(changes)) return undefined;
         return {
           heading: "提高预算 · 另一位超级管理员批准后生效",
-          completionCopy: "批准前 App 继续用现在的规则。提交和批准时都会检查兑付覆盖率，批准人需有对应审批权限。",
+          completionCopy: "批准前 App 继续用现在的规则。提交和批准时都会检查兑付覆盖率。",
           comparison: <div className="f4-policy-diff">
-            <Facts><Fact k="谁来批">另一位超级管理员</Fact><Fact k="需有权限">{fApprovalPermissionText()}</Fact></Facts>
+            <Facts><Fact k="批准人要有">{fApprovalPermissionText()}</Fact></Facts>
             <Table label="预算变更对比">
               <thead><tr><Th>预算</Th><Th align="right">现在</Th><Th align="right">改后</Th></tr></thead>
               <tbody>{changes.map(({ key, label, before, after }) => <Tr key={key}>
@@ -149,31 +149,33 @@ export function f4PolicyConfirmation(ctx: FViewCtx, policy: F4AmbassadorPolicy, 
           shown(relation.message);
           return relation.message;
         };
-        const groupError = (message: string | undefined) => message && <div className="rd-form-error f4-policy-rule" role="alert">{message}</div>;
-        const input = (field: Field, control: { id: string; "aria-describedby"?: string; "aria-invalid"?: true }) => <Input {...control} name={field.key}
+        const groupError = (id: string, message: string | undefined) => message && <div id={id} className="rd-form-error f4-policy-rule" role="alert">{message}</div>;
+        // relatedId：这一项牵涉的组内错误，读屏回到控件时一起读出来（CP-52）。
+        const input = (field: Field, control: { id: string; "aria-describedby"?: string; "aria-invalid"?: true }, relatedId?: string) => <Input {...control} name={field.key}
+          aria-describedby={[control["aria-describedby"], relatedId].filter(Boolean).join(" ") || undefined} aria-invalid={control["aria-invalid"] ?? (relatedId ? true : undefined)}
           aria-label={field.label} type={field.inputKind ?? "text"} min={field.min} max={field.max}
           step={field.inputKind === "number" ? "any" : undefined} maxLength={field.maxLength}
           title={field.inputKind !== "number" ? values[field.key] : undefined}
           value={values[field.key] ?? ""} disabled={locked} required
           onChange={(event) => change({ ...values, [field.key]: event.target.value })} />;
-        const mainErrors = mainFields.map(errorOf);
+        const mainErrors = mainFields.map(errorOf), mainRelated = relationError("main"), mainRelatedId = check.id("main-relation");
         return <div className="f4-policy-form">
           {conflictNotice(values)}
           <div className="f4-policy-main">
-            <Field id={check.id(mainFields[0].key)} label="规则版本" explain="3–64 位，可用字母、数字、点、横线和下划线。" error={mainErrors[0]}>{(control) => input(mainFields[0], control)}</Field>
-            <Field id={check.id(mainFields[1].key)} label="默认预算（USDT）" explain="100–10,000 USDT，最多 6 位小数，要落在某一类的预算范围里。" error={mainErrors[1]}>{(control) => input(mainFields[1], control)}</Field>
-            {groupError(relationError("main"))}
+            <Field id={check.id(mainFields[0].key)} label="规则版本" required explain="3–64 位，可用字母、数字、点、横线和下划线。" error={mainErrors[0]}>{(control) => input(mainFields[0], control)}</Field>
+            <Field id={check.id(mainFields[1].key)} label="默认预算（USDT）" required explain="100–10,000 USDT，最多 6 位小数，要落在某一类的预算范围里。" error={mainErrors[1]}>{(control) => input(mainFields[1], control, mainRelated && mainRelatedId)}</Field>
+            {groupError(mainRelatedId, mainRelated)}
           </div>
           {bucketRows.map(({ bucket, name, fields }) => {
-            const bucketErrors = fields.map(errorOf), related = relationError(bucket.id), wrong = [...bucketErrors, related].filter(Boolean);
+            const bucketErrors = fields.map(errorOf), related = relationError(bucket.id), relatedId = check.id(`${bucket.id}-relation`), wrong = [...bucketErrors, related].filter(Boolean);
             return <Fold key={bucket.id} inset alert={wrong.length > 0} closedReason={wrong.map(message => message!.replace(`${name} `, "")).join("；") || undefined} title={name} summary={`${moneyText(values[`${bucket.id}.min`] ?? "")}–${moneyText(values[`${bucket.id}.max`] ?? "")} USDT`}>
               <fieldset className="f4-policy-bucket" aria-label={`${name}（${bucket.id}）`}>
-              <Field id={check.id(fields[0].key)} label="名称" hint="≤ 80 字" error={bucketErrors[0]}>{(control) => input(fields[0], control)}</Field>
-              <Field id={check.id(fields[2].key)} label="显示范围" hint="≤ 80 字" error={bucketErrors[2]}>{(control) => input(fields[2], control)}</Field>
-              <Field id={check.id(fields[3].key)} label="最低预算（USDT）" error={bucketErrors[3]}>{(control) => input(fields[3], control)}</Field>
-              <Field id={check.id(fields[4].key)} label="最高预算（USDT）" error={bucketErrors[4]}>{(control) => input(fields[4], control)}</Field>
-              {groupError(related)}
-              <div className="f4-policy-rule"><Field id={check.id(fields[1].key)} label="申请条件" hint="≤ 500 字" error={bucketErrors[1]}>{(control) => input(fields[1], control)}</Field></div>
+              <Field id={check.id(fields[0].key)} label="名称" required hint="≤ 80 字" error={bucketErrors[0]}>{(control) => input(fields[0], control)}</Field>
+              <Field id={check.id(fields[2].key)} label="显示范围" required hint="≤ 80 字" error={bucketErrors[2]}>{(control) => input(fields[2], control)}</Field>
+              <Field id={check.id(fields[3].key)} label="最低预算（USDT）" required error={bucketErrors[3]}>{(control) => input(fields[3], control, related && relatedId)}</Field>
+              <Field id={check.id(fields[4].key)} label="最高预算（USDT）" required error={bucketErrors[4]}>{(control) => input(fields[4], control, related && relatedId)}</Field>
+              {groupError(relatedId, related)}
+              <div className="f4-policy-rule"><Field id={check.id(fields[1].key)} label="申请条件" required hint="≤ 500 字" error={bucketErrors[1]}>{(control) => input(fields[1], control)}</Field></div>
               </fieldset>
             </Fold>;
           })}
