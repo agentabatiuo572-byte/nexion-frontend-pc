@@ -575,7 +575,7 @@ export function MessageThread({ messages, relWhen, resetKey, agentName, agentIde
         }
         const isAgent = m.fromAgent;
         const prev = messages[i - 1];
-        const sameSender = !isAgent || (prev?.senderIdentity?.account === m.senderIdentity?.account && prev?.senderIdentity?.alias === m.senderIdentity?.alias && prev?.senderName === m.senderName);
+        const sameSender = !isAgent || (!prev?.senderIdentity && !m.senderIdentity) || (prev?.senderIdentity?.account === m.senderIdentity?.account && prev?.senderIdentity?.alias === m.senderIdentity?.alias && prev?.senderName === m.senderName);
         const grouped = !!prev && !prev.system && prev.fromAgent === isAgent && sameSender;
         return (
           <div

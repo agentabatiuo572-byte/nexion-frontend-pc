@@ -1044,7 +1044,7 @@ function FaqModal({
       dirty={dirty && !gone}
       sub={<>
         {gone ? null : live ? <StatusTag tone="progress" filled>{row?.status === "published" && status === "draft" ? "保存后立即下架" : "保存后立即生效"}</StatusTag> : <StatusTag tone="neutral" filled>保存草稿，线上不变</StatusTag>}
-        {row && <span className="m4-form-id"><span data-mono="">{row.id} · 第 {row.version} 版</span>{(authorOf(row.id) || authorIdentityOf(row.id)) && <span className="m4-form-author"> · <AdminIdentityInline identity={authorIdentityOf(row.id)} fallback={authorOf(row.id)} /> 改</span>}</span>}
+        {row && <span className="m4-form-id"><span data-mono="">{row.id} · 第 {row.version} 版</span>{(authorOf(row.id) || authorIdentityOf(row.id)) && <span className={authorIdentityOf(row.id) ? "m4-form-author" : undefined}> · <AdminIdentityInline identity={authorIdentityOf(row.id)} fallback={authorOf(row.id)} /> 改</span>}</span>}
       </>}
       onClose={onClose}
       returnFocus={returnFocus}
