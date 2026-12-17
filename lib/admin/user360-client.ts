@@ -26,8 +26,8 @@ import {
   type InvitationCountReason, type InvitationInviter, type InvitationInviterDetail, type SupportInvitationInviterDetail,
 } from "./invitation-read-contract.ts";
 import {
-  checkTeamSort, invalidTeamResponse, parseTeamContext, parseTeamRow, teamVersionQuery,
-  type TeamContext, type TeamDirection, type TeamRow, type TeamSort,
+  checkTeamSort, invalidTeamResponse, parseTeamContext, parseTeamRow, teamGrowthParams, teamVersionQuery,
+  type TeamContext, type TeamDirection, type TeamRow, type TeamSort, type TeamWindow,
 } from "./team-statistics";
 
 interface ApiResult<T> {
@@ -69,6 +69,7 @@ export interface C1TeamProfilesPage extends UserProfilesPage {
 export interface C1TeamProfilesQuery extends UserProfilePresenceQuery {
   teamSort?: TeamSort;
   teamDirection?: TeamDirection;
+  teamWindow?: TeamWindow;
   expectedTeamVersion?: string;
 }
 
@@ -974,7 +975,7 @@ export async function fetchTeamIdentity(targetId: string, support: boolean, sign
 export async function fetchTeamProfile(userKey: string, support: boolean, expectedTeamVersion?: string, signal?: AbortSignal): Promise<TeamProfile> {
   const timeout = AbortSignal.timeout(30_000);
   const init = { signal: signal ? AbortSignal.any([signal, timeout]) : timeout };
-  const query = queryString({ expectedTeamVersion });
+  const query = queryString({ expectedTeamVersion, ...teamGrowthParams() });
   const key = support ? parseSupportId(userKey, "customerId") : userKey;
   let raw: unknown;
   try {
@@ -1228,9 +1229,10 @@ export async function fetchUserProfilesPage(query: UserProfilePresenceQuery = {}
 
 /** C1 主表独用。导出计数、C5 与 F1 保留原入口。 */
 export async function fetchC1TeamProfilesPage(query: C1TeamProfilesQuery = {}, previous?: TeamContext): Promise<C1TeamProfilesPage> {
-  const { teamSort = "DEFAULT", teamDirection = "ASC", expectedTeamVersion, ...base } = query;
+  const { teamSort = "DEFAULT", teamDirection = "ASC", teamWindow, expectedTeamVersion, ...base } = query;
   checkTeamSort(teamSort, teamDirection);
-  const request = { ...base, teamSort, teamDirection, expectedTeamVersion: expectedTeamVersion ?? teamVersionQuery(previous).expectedTeamVersion };
+  const request = { ...base, teamSort, teamDirection, expectedTeamVersion: expectedTeamVersion ?? teamVersionQuery(previous).expectedTeamVersion,
+    ...teamGrowthParams(teamSort, teamWindow) };
   try {
     // 直接恢复深页时先取首页的版本，首屏结果不拼进目标页。
     if ((base.pageNum ?? 1) > 1 && !request.expectedTeamVersion && previous?.mode !== "NO_STATS" && previous?.mode !== "NO_ACCESS") {

@@ -3,7 +3,7 @@ import { prioritizeExplicitPageScroll } from "@/app/components/shell/use-page-ta
 import { teamHref } from "@/lib/nav/team-analysis";
 import { useReach } from "@/lib/nav/use-reach";
 import { businessStamp } from "@/lib/admin/business-time";
-import { teamGroupView, teamStatsView } from "@/lib/admin/team-display";
+import { teamGroupView, teamGrowthSummaryView, teamStatsView } from "@/lib/admin/team-display";
 import type { TeamMember, MemberInviter, teamReadFailure } from "@/lib/admin/team-members-client";
 import type { DetailTeam } from "@/lib/admin/user360-team";
 import { memberHref, inviterHref, useTeamMembers } from "@/app/components/invitation/use-team-members";
@@ -62,6 +62,7 @@ export function useDetailTeam({
   const stamp = canList && visit.updated ? projection.publication.teamAsOf.slice(0, 16) : null;
   return {
     mode: projection?.mode, stats, reason, canList, members,
+    growth: canList ? teamGrowthSummaryView(projection.stats.growth, members.teamWindow) : null,
     counts: projection?.mode === "NO_STATS" ? projection.counts : null,
     updatedAt: stamp && (businessStamp(Date.now()).slice(0, 10) === stamp.slice(0, 10) ? stamp.slice(11) : stamp),
     lostPhone: visit.lostPhone, focus: visit.focus === "analysis" ? undefined : visit.focus, revoked: visit.revoked,

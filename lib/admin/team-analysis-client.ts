@@ -1,7 +1,11 @@
 import { isInvitationCount } from "./invitation-read-contract";
+import { compareDecimal } from "./f1-rank-benefit";
 import { parseSupportId, supportObject, supportQuery, supportRequest } from "./m-support-client";
 import { teamReadFailure, type TeamMembersPage, type TeamMembersQuery } from "./team-members-client";
-import { invalidTeamResponse as invalid, parseTeamPublication, type TeamPublication, type TeamStats } from "./team-statistics";
+import {
+  invalidTeamResponse as invalid, parseTeamGrowth, parseTeamNewMembers, parseTeamPublication, teamGrowthParams,
+  TEAM_GROWTH_SUPPORTED, TEAM_WINDOWS, type TeamGrowth, type TeamNewMembers, type TeamPublication, type TeamStats, type TeamWindow,
+} from "./team-statistics";
 import { usersRequest } from "./user360-client";
 
 // 临时契约，待 B307 定稿后对齐。分析没有组单数、本人付款或固定七层的 levels。
@@ -12,7 +16,9 @@ export type AnalysisGroup = { count: number } & (
   | { paidCount: number; reason: "REFUND_AMOUNT_UNKNOWN"; amountUsdt?: never }
   | { reason: "MEMBER_PAYMENT_UNKNOWN"; paidCount?: never; amountUsdt?: never }
 );
-export type AnalysisLayer = AnalysisGroup & { layer: number };
+// B316 目标契约：分层和两个小计只给新增人数，不重复下发合计或逐层付款。
+export type AnalysisBreakdown = AnalysisGroup & { newMembers?: Record<TeamWindow, TeamNewMembers> };
+export type AnalysisLayer = AnalysisBreakdown & { layer: number };
 export type AnalysisAncestor = { userNo: string } & (
   | { state: "DELETED"; navigable: false; nickname?: never; targetId?: never }
   | ({ state: "PRESENT"; nickname: string | null } & (
@@ -24,7 +30,7 @@ export type TeamAnalysis = { root: { userNo: string; sandbox: boolean }; team: T
   | { rootStatus: "NO_STATS" | "PENDING" }
   | { rootStatus: "RELATION_ERROR"; reason: NonNullable<TeamStats["reason"]>; chain: AnalysisChain }
   | { rootStatus: "READY"; chain: AnalysisChain; layers: AnalysisLayer[]; summary: {
-    total: AnalysisGroup; firstSeven: AnalysisGroup; beyondSeven: AnalysisGroup; maxDepth: number | null;
+    total: AnalysisGroup; firstSeven: AnalysisBreakdown; beyondSeven: AnalysisBreakdown; maxDepth: number | null; growth?: TeamGrowth;
   } }
 );
 
@@ -32,8 +38,8 @@ function userCode(value: unknown) {
   return typeof value === "string" && /^U\d+$/.test(value) ? value : invalid();
 }
 
-function group(value: unknown): AnalysisGroup {
-  const { count, paidCount, amountUsdt, reason } = supportObject(value, "analysis.group");
+function group(row: Record<string, unknown>): AnalysisGroup {
+  const { count, paidCount, amountUsdt, reason } = row;
   if (!isInvitationCount(count)) invalid();
   if (reason === "MEMBER_PAYMENT_UNKNOWN" && count > 0 && paidCount === undefined && amountUsdt === undefined) return { count, reason };
   if (!isInvitationCount(paidCount) || paidCount > count) invalid();
@@ -44,8 +50,7 @@ function group(value: unknown): AnalysisGroup {
 }
 
 /** 各组各自传播未知。先按最长小数位补齐，再以整数核原额，不用舍入后的显示值。 */
-function checkedSum(value: unknown, layers: AnalysisLayer[]) {
-  const sum = group(value);
+function checkedSum(sum: AnalysisBreakdown, layers: AnalysisLayer[]) {
   const reason = layers.some(row => row.reason === "MEMBER_PAYMENT_UNKNOWN") ? "MEMBER_PAYMENT_UNKNOWN"
     : layers.some(row => row.reason === "REFUND_AMOUNT_UNKNOWN") ? "REFUND_AMOUNT_UNKNOWN" : undefined;
   if (sum.count !== layers.reduce((n, row) => n + row.count, 0) || sum.reason !== reason) invalid();
@@ -60,6 +65,29 @@ function checkedSum(value: unknown, layers: AnalysisLayer[]) {
   };
   if (units(sum.amountUsdt) !== layers.reduce((n, row) => n + units(row.amountUsdt!), BigInt(0))) invalid();
   return sum;
+}
+
+function breakdown(row: Record<string, unknown>): AnalysisBreakdown {
+  const base = group(row);
+  if (!TEAM_GROWTH_SUPPORTED) return base;
+  const counts = supportObject(row.newMembers, "analysis.newMembers");
+  const week = parseTeamNewMembers(counts["7d"], base.count);
+  const month = parseTeamNewMembers(counts["30d"], base.count);
+  if ((week.value === null) !== (month.value === null) || (week.value !== null && week.value > month.value!)) invalid();
+  return { ...base, newMembers: { "7d": week, "30d": month } };
+}
+
+function checkNewMembers(window: TeamWindow, expected: TeamNewMembers, layers: AnalysisLayer[]) {
+  let sum = 0;
+  for (const layer of layers) {
+    const count = layer.newMembers![window].value;
+    if (count === null) {
+      if (expected.value !== null) invalid();
+      return;
+    }
+    sum += count;
+  }
+  if (sum !== expected.value) invalid();
 }
 
 function chain(value: unknown, root: string, target: AnalysisTarget): AnalysisChain {
@@ -109,21 +137,31 @@ function parseAnalysis(value: unknown, target: AnalysisTarget, expectedTeamVersi
   if (rootStatus !== "READY" || !Array.isArray(layers) || (maxDepth !== null && (!isInvitationCount(maxDepth) || maxDepth === 0))
     || layers.length !== (maxDepth ?? 0)) invalid();
   const levels = layers.map((item, index) => {
-    const { layer } = supportObject(item, "analysis.layer");
-    if (layer !== index + 1) invalid();
-    return { layer, ...group(item) };
+    const row = supportObject(item, "analysis.layer");
+    if (row.layer !== index + 1) invalid();
+    return { layer: row.layer, ...breakdown(row) };
   });
   if (levels.at(-1)?.count === 0) invalid();
-  return { root, team, rootStatus, chain: lineage, layers: levels, summary: {
-    maxDepth, total: checkedSum(summary.total, levels), firstSeven: checkedSum(summary.firstSeven, levels.slice(0, 7)),
-    beyondSeven: checkedSum(summary.beyondSeven, levels.slice(7)),
-  } };
+  const first = levels.slice(0, 7), rest = levels.slice(7);
+  const total = checkedSum(group(supportObject(summary.total, "analysis.group")), levels);
+  const firstSeven = checkedSum(breakdown(supportObject(summary.firstSeven, "analysis.group")), first);
+  const beyondSeven = checkedSum(breakdown(supportObject(summary.beyondSeven, "analysis.group")), rest);
+  const growth = TEAM_GROWTH_SUPPORTED ? parseTeamGrowth(summary.growth, total, levels[0] ?? { count: 0, paidCount: 0, amountUsdt: "0" }) : undefined;
+  if (growth) {
+    for (const window of TEAM_WINDOWS) {
+      checkNewMembers(window, growth[window].total.count, levels);
+      checkNewMembers(window, growth[window].direct.count, levels.slice(0, 1));
+      checkNewMembers(window, firstSeven.newMembers![window], first);
+      checkNewMembers(window, beyondSeven.newMembers![window], rest);
+    }
+  }
+  return { root, team, rootStatus, chain: lineage, layers: levels, summary: { maxDepth, total, firstSeven, beyondSeven, growth } };
 }
 
 export async function fetchTeamAnalysis(target: AnalysisTarget, expectedTeamVersion?: string, signal?: AbortSignal) {
   const { targetId, scope } = target;
   if (expectedTeamVersion !== undefined && !expectedTeamVersion.trim()) invalid();
-  const search = supportQuery({ expectedTeamVersion });
+  const search = supportQuery({ expectedTeamVersion, ...teamGrowthParams() });
   const timeout = AbortSignal.timeout(30_000);
   const init = { signal: signal ? AbortSignal.any([signal, timeout]) : timeout };
   const data = scope === "support"
@@ -142,7 +180,28 @@ export function checkAnalysisMembers(analysis: TeamAnalysis, page: TeamMembersPa
   if (analysis.rootStatus !== "READY") return;
   const { summary, layers } = analysis;
   if (summary.maxDepth !== (page.teamStats?.maxDepth ?? null) || summary.total.count !== page.teamStats?.total.count) invalid();
-  if (page.status !== "AVAILABLE" || query.keyword || query.vRank || (query.paymentStatus && query.paymentStatus !== "ALL")) return;
+  if (summary.growth) {
+    for (const window of TEAM_WINDOWS) {
+      for (const group of ["direct", "total"] as const) {
+        const expected = summary.growth[window][group], actual = page.teamStats?.growth?.[window][group];
+        if (!actual || expected.count.value !== actual.count.value || expected.paidCount.value !== actual.paidCount.value
+          || expected.paidCount.reason !== actual.paidCount.reason || expected.amountUsdt.reason !== actual.amountUsdt.reason) invalid();
+        const a = expected.amountUsdt.value, b = actual.amountUsdt.value;
+        if (a !== b && (a === null || b === null || compareDecimal(a, b) !== 0)) invalid();
+      }
+    }
+  }
+  if (query.keyword || query.vRank || (query.paymentStatus && query.paymentStatus !== "ALL")) return;
+  if (query.registeredWithin) {
+    // 全部和直接已在名单客户端核过；层级可能是旧网址保留的超界值。
+    if (query.layer && page.total !== null) {
+      const layer = layers[query.layer - 1];
+      const count = layer ? layer.newMembers?.[query.registeredWithin].value : 0;
+      if (count != null && (page.total > count || (page.status === "AVAILABLE" && page.total !== count))) invalid();
+    }
+    return;
+  }
+  if (page.status !== "AVAILABLE") return;
   const direct = layers[0]?.count ?? 0;
   const count = query.layer ? layers[query.layer - 1]?.count ?? 0 : query.relation === "ALL" ? summary.total.count
     : query.relation === "DIRECT" ? direct : summary.total.count - direct;

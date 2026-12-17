@@ -1,4 +1,4 @@
-import { checkTeamSort, parseTeamContext, parseTeamRow, type TeamContext, type TeamDirection, type TeamRow, type TeamSort } from "./team-statistics";
+import { checkTeamSort, parseTeamContext, parseTeamRow, teamGrowthParams, type TeamContext, type TeamDirection, type TeamRow, type TeamSort, type TeamWindow } from "./team-statistics";
 import { parseCustomerPhoneFields, type CustomerPhoneFields } from "./customer-phone";
 import { PERFORMANCE_VERSION, legacyPerformanceSelectorError, profilePerformance, type ProfilePerformance } from "./support-performance-contract";
 import { MContentReadError, parseMContentApiEnvelope } from "./m-support-read-contract.ts";
@@ -706,15 +706,16 @@ export function supportSessionBusy(error: unknown): SupportSessionHold | null {
   } catch { return null; }
 }
 
-export type SupportTeamOrder = { teamSort?: TeamSort; teamDirection?: TeamDirection };
+export type SupportTeamOrder = { teamSort?: TeamSort; teamDirection?: TeamDirection; teamWindow?: TeamWindow };
 export type SupportTeamQuery = SupportTeamOrder & { expectedTeamVersion?: string };
 
-export function supportTeamParams({ teamSort, teamDirection, expectedTeamVersion }: SupportTeamQuery) {
+export function supportTeamParams({ teamSort, teamDirection, teamWindow, expectedTeamVersion }: SupportTeamQuery) {
   if (expectedTeamVersion !== undefined) nonempty(expectedTeamVersion, "expectedTeamVersion");
-  if (!teamSort || teamSort === "DEFAULT") return { expectedTeamVersion };
+  const growth = teamGrowthParams(teamSort, teamWindow);
+  if (!teamSort || teamSort === "DEFAULT") return { expectedTeamVersion, ...growth };
   const direction = teamDirection ?? "ASC";
   checkTeamSort(teamSort, direction);
-  return { teamSort, teamDirection: direction, expectedTeamVersion };
+  return { teamSort, teamDirection: direction, expectedTeamVersion, ...growth };
 }
 
 export function missingSupportTeamRoute(error: unknown) {

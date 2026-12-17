@@ -4,6 +4,7 @@ import { useAdminAuth } from "@/lib/store/admin-auth";
 import type { InviteesSubject, TeamMembersViewState } from "@/app/components/invitation/invitees-drawer";
 import type { SupportTeamOrder } from "@/lib/admin/m-support-client";
 import { teamReadFailure } from "@/lib/admin/team-members-client";
+import { readTeamWindow } from "@/lib/admin/team-filter-url";
 import { TEAM_SORTS, type TeamContext, type TeamRelation } from "@/lib/admin/team-statistics";
 import { businessStamp } from "@/lib/admin/business-time";
 import { CUSTOMER_FILTER_NOT_RETAINED, CUSTOMER_FILTER_URL_MARKER } from "@/lib/admin/customer-phone";
@@ -35,12 +36,13 @@ function sourceKeyword(value: unknown) {
 }
 
 export function readTeamOrder(params: URLSearchParams, source: Source): SupportTeamOrder {
+  const teamWindow = readTeamWindow(params);
   const teamSort = TEAM_SORTS.find(sort => sort === params.get("teamSort"));
   const teamDirection = params.get("teamDirection");
   if (!teamSort || teamSort === "DEFAULT" || source === "analytics" && teamSort === "TEAM_COUNT"
     || params.getAll("teamSort").length !== 1 || params.getAll("teamDirection").length > 1
-    || teamDirection !== null && teamDirection !== "ASC" && teamDirection !== "DESC") return {};
-  return { teamSort, teamDirection: teamDirection ?? "ASC" };
+    || teamDirection !== null && teamDirection !== "ASC" && teamDirection !== "DESC") return { teamWindow };
+  return { teamWindow, teamSort, teamDirection: teamDirection ?? "ASC" };
 }
 
 function readReturn(key: string, source: Source, adminId: number): ReturnState | undefined {

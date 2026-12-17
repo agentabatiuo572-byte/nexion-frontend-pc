@@ -475,12 +475,12 @@ export const supportPerformanceAnalyticsClient = {
   async teamCustomers(options: SupportAnalyticsQuery, team: SupportTeamQuery, generation?: SupportAnalyticsResponse["generation"]): Promise<SupportAnalyticsResponse> {
     if (options.view !== "CUSTOMERS" || team.teamSort === "TEAM_COUNT") malformed("teamQuery");
     const order = supportTeamParams(team);
-    const base = order.teamSort ? { ...options, sortKey: undefined, direction: undefined } : options;
+    const base = "teamSort" in order ? { ...options, sortKey: undefined, direction: undefined } : options;
     const expected = query(base);
     const { params } = expected;
     params.set("metricVersion", PERFORMANCE_VERSION);
     params.delete("businessZone");
-    if (order.teamSort) {
+    if ("teamSort" in order) {
       // query() 给旧接口补条件默认排序。选了团队排序就交给服务端决定并列时的默认次序。
       params.delete("sortKey");
       params.delete("direction");
@@ -488,6 +488,8 @@ export const supportPerformanceAnalyticsClient = {
       params.set("teamDirection", order.teamDirection);
     }
     if (order.expectedTeamVersion) params.set("expectedTeamVersion", order.expectedTeamVersion);
+    if (order.includeTeamGrowth) params.set("includeTeamGrowth", order.includeTeamGrowth);
+    if (order.teamWindow) params.set("teamWindow", order.teamWindow);
     try {
       const result = await readAnalytics(`${analyticsPath}/team-stats?${params}`, options.signal);
       return parseSupportAnalyticsResponse(result, expected, true, team);

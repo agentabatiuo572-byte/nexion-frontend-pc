@@ -1,7 +1,7 @@
 import { drawerReturn, drawerSourceUrl, startDrawerTrip } from "@/lib/nav/team-drawer-trip";
 import { INVITEE_PAGE_SIZES } from "@/lib/admin/invitees-client";
 import { c1KeywordUrlValue, CUSTOMER_FILTER_URL_MARKER, readMaskedCustomerPhone } from "@/lib/admin/customer-phone";
-import { TEAM_SORTS, type TeamRelation } from "@/lib/admin/team-statistics";
+import { isTeamWindow, TEAM_SORTS, type TeamRelation } from "@/lib/admin/team-statistics";
 import type { TeamMembersViewState } from "@/app/components/invitation/invitees-drawer";
 
 export type TeamResume = {
@@ -56,6 +56,8 @@ export function validResume(resume: TeamResume, version?: string) {
   const { view, focus } = resume;
   if (!relation(view?.relation) || !["ALL", "PAID", "UNPAID"].includes(view.paymentStatus)
       || typeof view.keyword !== "string" || typeof view.vRank !== "string" || (view.vRank && !/^V[0-8]$/.test(view.vRank))
+      || (view.teamWindow !== undefined && !isTeamWindow(view.teamWindow))
+      || (view.registeredWithin !== undefined && !isTeamWindow(view.registeredWithin))
       || !TEAM_SORTS.includes(view.sortBy) || !["ASC", "DESC"].includes(view.sortDirection)
       || !Number.isInteger(view.page) || view.page < 1 || view.page > 2147483647 || !INVITEE_PAGE_SIZES.includes(view.pageSize)
       || (view.layer !== undefined && (!Number.isInteger(view.layer) || view.layer > 2147483647
