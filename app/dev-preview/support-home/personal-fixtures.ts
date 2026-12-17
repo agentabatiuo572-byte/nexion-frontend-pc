@@ -488,11 +488,11 @@ function makeGrowthRows(sessionLabel?: string, hasTeam = true): SupportOpportuni
       teamAction: teamAct("U01058812"),
     },
     {
-      customer: { customerId: "1048273", name: "U01048273", code: "U01048273", avatarTone: 0 },
+      customer: { customerId: "1069513", name: "U01069513", code: "U01069513", avatarTone: 0 },
       ...previewLeader(31, 9, "5120.00", null, 3),
       lastLoginAt: listTime("12-16 13:53"),
-      sessionAction: act("U01048273"),
-      teamAction: teamAct("U01048273"),
+      sessionAction: act("U01069513"),
+      teamAction: teamAct("U01069513"),
     },
   ];
 }

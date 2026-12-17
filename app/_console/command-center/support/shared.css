@@ -1439,8 +1439,8 @@ b > .sh-num-lnk {
 }
 
 .sh-ftab td {
-  min-height: 48px;
-  padding: 6px var(--rd-space-2);
+  height: 48px;
+  padding: 0 var(--rd-space-2);
   border-bottom: 1px solid var(--rd-border);
   white-space: nowrap;
   overflow: hidden;

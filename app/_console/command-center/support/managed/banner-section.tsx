@@ -122,7 +122,7 @@ export function ManagedSevereWaitList({
                 ) : (
                   <span className="sh-cust-name">{row.customer.name}</span>
                 )}
-                <span className="sh-code" title={row.customer.code}>{row.customer.code}</span>
+                {row.customer.code !== row.customer.name && <span className="sh-code" title={row.customer.code}>{row.customer.code}</span>}
               </div>
               <div className="sh-sup-sev-ag">
                 <span className="sh-sup-sev-ag-k">专属客服</span>
