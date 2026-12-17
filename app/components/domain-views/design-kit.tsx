@@ -678,6 +678,8 @@ export type PendingConfirmRecovery = {
   replayHelp?: string;
   /** 当前原操作的反馈；同一编号的后续回执可以更新它。 */
   outcomeMessage?: string;
+  /** outcomeMessage 已经说明了为什么暂时不能重试（如先点「查询原操作」），按钮提示改指向框里提示（DT-12）。 */
+  outcomeExplainsBlock?: boolean;
   preserveReasonOnRejection?: boolean;
   state?: PendingRecoveryState;
   subscribe?: (listener: () => void) => () => void;
@@ -4061,6 +4063,8 @@ export type OperationApproval = {
   heading?: string;
   comparison?: ReactNode;
   disabledReason?: string;
+  /** 带标题的审批提示里的 disabledReason 已经写明了覆盖率阻断，按钮不再重复列覆盖率阻断（DT-12）。 */
+  coversCoverageBlock?: boolean;
   recover?: (reason: string) => Promise<boolean>;
   coverageCheckCopy?: string;
   completionCopy?: string;
@@ -4268,8 +4272,8 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
   const reasonOk = !checkReasonPolicy || (visibleLength >= reasonMin && (reasonMax === undefined || reasonLength <= reasonMax) && !reasonExtra);
   const businessMissing = missingBusinessFields(activeBusinessForm, businessValue);
   const formFeedback = surface && activeBusinessForm?.kind === "multi-field" ? activeBusinessForm.feedback?.(businessValue) : undefined;
-  // 图片上传失败时，BusinessFormBlock 画的字段下已写着失败原因（格式、大小或接口报错）；inlineApproval 自己画表单时这里不知道，不算。
-  const failedUploadFields = activeBusinessForm?.kind === "multi-field" && !inlineApproval?.renderForm ? multiFieldShownFields(activeBusinessForm, businessValue).filter((f) => f.inputKind === "asset-upload" && uploadStates[f.key] === "failed") : [];
+  // 图片上传中或上传失败时，BusinessFormBlock 画的字段下已写着进度或失败原因（DT-12）；inlineApproval 自己画表单时这里不知道，不算。
+  const shownUploadFields = activeBusinessForm?.kind === "multi-field" && !inlineApproval?.renderForm ? multiFieldShownFields(activeBusinessForm, businessValue).filter((f) => f.inputKind === "asset-upload" && (uploadStates[f.key] === "failed" || uploadStates[f.key] === "uploading")) : [];
   // 自己画表单的页面边画边交回框里写着的校验句（DT-12）：只有交回的算已显示，没交回的照旧写在按钮提示。
   const ownFormErrors: string[] = [];
   const ownForm = activeBusinessForm && inlineApproval?.renderForm ? inlineApproval.renderForm(businessValue, setBusinessValue, formLocked, !!approval, (message) => { ownFormErrors.push(message); }, {
@@ -4302,10 +4306,13 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
     appVisibleTextError(businessValue.name, "适用范围名称"),
     blockForm.mode === "create" && (attempted || businessLeft.fields.code) ? DISCLOSURE_JURISDICTION_CODE_HELP : undefined,
   ] : []).filter((message): message is string => !!message);
+  const uploadingFieldLabels = blockForm?.kind === "multi-field"
+    ? multiFieldShownFields(blockForm, businessValue).filter((f) => f.inputKind === "asset-upload" && uploadStates[f.key] === "uploading").map((f) => businessFieldName(f.label))
+    : [];
   const unchangedMessage = activeBusinessForm?.kind === "multi-field" && activeBusinessForm.requireAnyChange ? activeBusinessForm.unchangedMessage ?? NO_CHANGE_MISSING : undefined;
   // 点过提交后理由下面「请检查以下内容」只列框里别处没写的。自己画的表单不列：哪一句画在哪里只有页面知道，没交回的原文留在按钮提示。
-  // 没改动不算填错，只写在按钮提示里（OP-18、VS-103）。
-  const listedMissing = surface && inlineApproval?.renderForm ? [] : businessMissing.filter((message) => !shownInForm.includes(message) && !(surface && message === unchangedMessage));
+  // 没改动不算填错，只写在按钮提示里（OP-18、VS-103）；正在上传的图片不在清单里再催一遍缺项（DT-12）。
+  const listedMissing = surface && inlineApproval?.renderForm ? [] : businessMissing.filter((message) => !shownInForm.includes(message) && !uploadingFieldLabels.includes(message) && !(surface && message === unchangedMessage));
   const submittedValue = spec?.submitEditValue
     ? newVal
     : businessNewValue(activeBusinessForm, businessValue) ?? newVal;
@@ -4314,8 +4321,9 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
   const reviewBlock = editReview?.kind === "loading" ? "正在加载…" : editReview?.kind === "conflict" ? "请先加载最新" : editReview?.kind === "error" ? editReview.message : undefined;
   const sameAsCurrent = !!spec?.disallowCurrent && !!newVal.trim() && (newVal.trim() === spec.current?.trim() || (kind === "number" && compareEditDecimals(newVal, spec.current ?? "") === 0));
   const uploadBlocked = Object.values(uploadStates).some(Boolean);
-  // 卡住提交的只有字段下已写明原因的上传失败时，不再出提示条（DT-12）；还在上传、或失败的字段下没写原因的照旧出。
-  const uploadFailedShown = Object.entries(uploadStates).every(([key, state]) => !state || failedUploadFields.some((f) => f.key === key));
+  const uploadUploading = Object.values(uploadStates).includes("uploading");
+  // 卡住提交的上传进度或失败都已在字段下写明时，不再出框内提示条（DT-12）；未由字段承接的照旧出。
+  const uploadStatusShown = Object.entries(uploadStates).every(([key, state]) => !state || shownUploadFields.some((f) => f.key === key));
   // 对象状态变了或已不在：框里只留橙黄提示和「取消」（VS-107），不再画过期的改动和理由框。
   const finalConflict = !!readConflict && !readConflict.review && readConflict.final;
   const canConfirm = !blockedReason && !buttonDisabledReason && !readConflict && !readingConflict && !recoveryQueryOnly && (retryApproval || pendingReason !== undefined ? !submitting && !approvalOnlyLookup && !inlineApproval?.disabledReason && !pendingRecovery?.blockedReason && !pendingRecovery?.state?.replayBlock
@@ -4341,23 +4349,43 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
   const reasonShown = !reasonOk && showReasonError;
   // 页面画在字段下的错误（ownFormErrors）都是标出的项，哪怕缺项里写的是同组另一句。
   const markedShown = editShown || reasonShown || ownFormErrors.length > 0 || businessMissing.some((message) => businessShown.includes(message));
-  // 框里已经写着的原因（提示条、核对区块、理由字段名旁的「正在加载」），按钮提示只写「见框里的提示」，同一个原因只说一处（DT-12）；业务阻断本来就常显在框里（OP-126）。
+  const submitExplainsPendingBlock = surface && typeof submitError === "string" && !!pendingRecovery?.blockedReason && (
+    submitError === pendingRecovery.blockedReason
+    || submitError.includes(pendingRecovery.blockedReason)
+    || (!!pendingRecovery.outcomeExplainsBlock && submitError === pendingRecovery.outcomeMessage)
+    || (pendingRecovery.state?.replayBlock === "needs-not-found" && submitError.includes("先查询原操作"))
+  );
+  const pendingReasonHelp = pendingRecovery?.statusText ?? (pendingRecovery?.state && pendingRecovery.blockedReason
+    ? (submitExplainsPendingBlock ? "理由沿用原操作。" : pendingRecovery.blockedReason)
+    : pendingRecovery?.state?.expired ? RETRY_EXPIRED_TEXT
+    : pendingRecovery?.state?.capability === "replay" ? pendingRecovery.replayHelp ?? "按原操作重试会重新发送一次。"
+    : inlineApproval?.expiredRequestRecovery === "reload"
+    ? inlineApproval.readbackNote ? "原操作已过期，不能重发；请用「读取当前配置」核对。" : surface ? "原操作已过期，不能重发；请刷新页面核对当前值。" : "原操作已过期，不能重发，请刷新页面核对当前值。"
+    : inlineApproval?.expiredRequestRecovery === "query"
+      ? surface ? "原操作已过期，不能重发；请用「查询原操作」核对。" : "原操作已过期，不能重发，请查询原操作。"
+      : inlineApproval?.queryOnly ? inlineApproval.readbackNote ? "可以读取当前配置核对。原操作不能重发。" : "只能查询原操作，不能重发。"
+        : surface ? "按原内容和理由重发，不会重复执行。" : "原操作结果未知，理由已锁定。重试将继续原操作，不会重复执行。");
+  // 框里已经写着的原因（提示条、核对区块、理由字段名旁的「正在加载」、理由下的恢复说明），按钮提示只写「见框里的提示」，同一个原因只说一处（DT-12）；业务阻断本来就常显在框里（OP-126）。
   // 框里没写出来的照旧写原文：读取冲突的提示条顶替了业务阻断、带标题的审批说明里低于红线只列了数字、重试时理由规则读失败不画提示条、对比改值被拒不在字段下。
   const inNotice = "见框里的提示";
-  const coverageShown = !approval || rdApproval ? showProposalPreview : !approval.heading || coverageUnknown;
+  const coverageShown = !approval || rdApproval ? showProposalPreview : !approval.heading || coverageUnknown || !!approval.coversCoverageBlock;
+  const pendingRecoveryBlockShown = surface && !!pendingRecovery?.blockedReason && (
+    submitExplainsPendingBlock
+    || (requireReason && pendingReason !== undefined && !!pendingReasonHelp && (pendingReasonHelp === pendingRecovery.blockedReason || (typeof pendingReasonHelp === "string" && pendingReasonHelp.includes(pendingRecovery.blockedReason))))
+  );
   // 按钮灰着时缺什么写在按钮的提示里（OP-126）。
-  const missing: ReactNode[] = canConfirm || submitting ? [] : blockedReason ? [readConflict?.review ? blockedReason : inNotice] : readConflict ? [readConflict.review || submitError ? inNotice : displayAdminReadError(readConflict)] : pendingRecovery?.blockedReason ? [pendingRecovery.blockedReason]
-    : buttonDisabledReason ? [buttonDisabledReason] : [
+  const missing: ReactNode[] = canConfirm || submitting ? [] : blockedReason ? [readConflict?.review ? blockedReason : inNotice] : readConflict ? [readConflict.review || submitError ? inNotice : displayAdminReadError(readConflict)] : pendingRecovery?.blockedReason ? [pendingRecoveryBlockShown ? inNotice : pendingRecovery.blockedReason]
+    : buttonDisabledReason ? [surface && !!submitError && buttonDisabledReason === submitError ? inNotice : buttonDisabledReason] : [
     !reasonPolicyReady && (reasonPolicyError && retryApproval ? reasonPolicyError : inNotice),
     covBlocked && (coverageShown ? inNotice : coverageBlockText),
     approval?.disabledReason && inNotice,
     inlineApproval?.disabledReason && inNotice,
     businessSelectionLoading && inNotice,
     !editRejectedShown && reviewBlock && (editReview?.kind === "error" && editReview.rejected ? reviewBlock : inNotice),
-    uploadBlocked && (uploadFailedShown ? "先改好标出的项" : inNotice),
+    uploadBlocked && (!uploadStatusShown ? inNotice : uploadUploading ? inNotice : "先改好标出的项"),
     markedShown && "先改好标出的项",
     !editValueOk && !(editShown && !editRejectedShown) && (editIssue ? editIssue : sameAsCurrent ? (spec?.sameMessage ?? "和当前值一样，没有改动") : kind === "number" && (newVal.trim() || numberBad) ? editNumberError(spec!) : (spec?.emptyMessage ?? `填写${spec?.label ?? "新值"}`)),
-    ...businessMissing.filter((message) => !businessShown.includes(message)).map((message) => message.replace(/。+$/, "")),
+    ...businessMissing.filter((message) => !businessShown.includes(message) && !uploadingFieldLabels.includes(message)).map((message) => message.replace(/。+$/, "")),
     !reasonOk && !reasonShown && (visibleLength < reasonMin ? `操作理由${reasonShort}` : reasonShort.replace(/。$/, "")),
   ].filter((item, index, list) => item && list.indexOf(item) === index);
   const closeOnPermissionDenied = (error: unknown) => {
@@ -4555,15 +4583,6 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
       if (selectionRequestRef.current === requestId) setBusinessSelectionLoading(false);
     }
   };
-  const pendingReasonHelp = pendingRecovery?.statusText ?? (pendingRecovery?.state?.expired ? RETRY_EXPIRED_TEXT
-    : pendingRecovery?.state && pendingRecovery.blockedReason ? pendingRecovery.blockedReason
-    : pendingRecovery?.state?.capability === "replay" ? pendingRecovery.replayHelp ?? "按原操作重试会重新发送一次。"
-    : inlineApproval?.expiredRequestRecovery === "reload"
-    ? inlineApproval.readbackNote ? "原操作已过期，不能重发；请用「读取当前配置」核对。" : surface ? "原操作已过期，不能重发；请刷新页面核对当前值。" : "原操作已过期，不能重发，请刷新页面核对当前值。"
-    : inlineApproval?.expiredRequestRecovery === "query"
-      ? surface ? "原操作已过期，不能重发；请用「查询原操作」核对。" : "原操作已过期，不能重发，请查询原操作。"
-      : inlineApproval?.queryOnly ? inlineApproval.readbackNote ? "可以读取当前配置核对。原操作不能重发。" : "只能查询原操作，不能重发。"
-        : surface ? "按原内容和理由重发，不会重复执行。" : "原操作结果未知，理由已锁定。重试将继续原操作，不会重复执行。");
   const submitLabel = pendingReason !== undefined || approvalRecovery === "retry" ? pendingRecovery?.replayLabel ?? "按原操作重试" : needsEditPreview && !editReview ? "下一步" : readyReview?.confirmLabel ?? (approval ? "提交审批" : confirmLabelForValue?.(editValueOk ? newVal : undefined, businessValue) ?? confirmLabel);
   // 放大提示固定在关键信息层，先于所有填写项。
   const coverageFirst = surface && (!approval || rdApproval);
@@ -4708,10 +4727,10 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
         )}
         </fieldset>
       )}
-      {uploadBlocked && !uploadFailedShown && (surface
-        ? <div role="alert" className="rd-confirm-alert"><RdNotice tone="warn">{Object.values(uploadStates).includes("uploading") ? "图片正在上传，请完成后再提交。" : "图片上传失败，请重新上传或明确清除图片后再提交。"}</RdNotice></div>
+      {uploadBlocked && !uploadStatusShown && (surface
+        ? <div role="alert" className="rd-confirm-alert"><RdNotice tone="warn">{uploadUploading ? "图片正在上传，请完成后再提交。" : "图片上传失败，请重新上传或明确清除图片后再提交。"}</RdNotice></div>
         : <div role="alert" className="itint" style={{ marginTop: 8 }}>
-        {Object.values(uploadStates).includes("uploading") ? "图片正在上传，请完成后再提交。" : "图片上传失败，请重新上传或明确清除图片后再提交。"}
+        {uploadUploading ? "图片正在上传，请完成后再提交。" : "图片上传失败，请重新上传或明确清除图片后再提交。"}
       </div>)}
       {businessSelectionLoading && (surface
         ? <div className="rd-confirm-alert" role="status"><RdNotice tone="progress">正在加载该地区的版本内容…</RdNotice></div>
@@ -4814,7 +4833,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
           <textarea id={reasonFieldId} className={surface ? "rd-input rd-textarea" : undefined} rows={3} maxLength={measureReason || validateReason ? undefined : reasonMax} value={reason} aria-invalid={surface && showReasonError ? true : undefined} aria-required={!evidenceOnly} aria-describedby={surface ? `${reasonFieldId}-count${showReasonError ? ` ${reasonFieldId}-length` : ""}` : inlineApproval?.dialogClassName && (compactFields || showReasonError || (reasonOk && reasonMax)) ? `${reasonFieldId}-length` : undefined} disabled={evidenceOnly || reasonReadOnly || inputsFrozen || !!readConflict || editConflict || (inlineApproval ? formLocked : !!approval ? submitting || !!approvalRecovery : submitting || (!!getPendingReason && pendingReason !== undefined))} onChange={(e) => setReason(e.target.value)} onBlur={() => setReasonLeft(true)} placeholder={compactFields ? "写清调整原因和依据" : reasonPlaceholder} />
           {surface && <span id={`${reasonFieldId}-count`} className="rd-reason-count">{reasonMax ? `${reasonLength}/${reasonMax}` : `${reasonLength} 字`}</span>}
         </div>
-        {pendingReason !== undefined && <div className={surface ? "rd-form-help" : "tiny"} style={surface ? undefined : { marginTop: 7 }}>
+        {pendingReason !== undefined && pendingReasonHelp && <div className={surface ? "rd-form-help" : "tiny"} style={surface ? undefined : { marginTop: 7 }}>
           {pendingReasonHelp}
         </div>}
         {!surface && compactFields && <div id={`${reasonFieldId}-length`} className="tiny reason-count-inset">

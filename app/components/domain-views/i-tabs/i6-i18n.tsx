@@ -787,9 +787,11 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
   const rangePendingRecovery = (record: RangeCommand) => {
     const state = rangeRecovery.state(record);
     const blockedReason = rangeRetryBlocked(record);
+    const outcomeExplainsBlock = record.kind === "proposal" && !state.expired && (blockedReason === "先查询原操作" || record.receiptKnown || record.ticketStatus === "pending");
     return { state, expiresAt: state.expiresAt, blockedReason, subscribe: rangeRecovery.subscribe, getRevision: rangeRecovery.getRevision,
-      // 直接修改的重发已在框顶提示条里说过，理由框下只说理由（V02）；过期、不能重试时仍用共用框的原因句。
+      // 框顶结果提示条已经说明重发或先查原操作时，理由框下只说理由（V02、DT-12）；其余过期、权限或锁阻断仍用共用框的原因句。
       ...(record.kind === "direct" && !state.expired && !blockedReason ? { statusText: RANGE_RETRY_REASON_TEXT } : {}),
+      outcomeExplainsBlock,
       // 收到建单回执、只是读不到票时不说「不确定建了没有」（OP-60、F04）。
       outcomeMessage: record.kind === "direct" ? RANGE_UNKNOWN_DIRECT_TEXT : record.ticketStatus === "pending" ? "已提交，等待审批后执行。" : record.receiptKnown ? RANGE_SUBMITTED_UNREAD_TEXT : RANGE_UNKNOWN_PROPOSAL_TEXT,
       query: record.kind === "proposal" ? () => queryRangeOriginal(record) : undefined };

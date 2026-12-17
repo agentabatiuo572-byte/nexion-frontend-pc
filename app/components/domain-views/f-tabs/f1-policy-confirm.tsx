@@ -254,6 +254,7 @@ export function F1PolicyConfirm({ editor: requested, ctx, onClose, onPendingChan
       resolve: (values) => !isCondition && baselineReady && f1PolicyNeedsApproval(editor, values) ? {
         heading: isCondition ? "放宽晋升条件 · 批准后生效" : "增加资金奖励 · 批准后生效",
         disabledReason: ctx.f1Coverage && ctx.f1Coverage.coverageRatio < ctx.f1Coverage.redlinePct ? "当前兑付覆盖率低于红线，暂时无法提交审批。" : undefined,
+        coversCoverageBlock: !!(ctx.f1Coverage && ctx.f1Coverage.coverageRatio < ctx.f1Coverage.redlinePct),
         completionCopy: isCondition
           ? `${SUPER_APPROVER}（需有审批批准权限）批准前继续使用当前条件。提交和批准时检查兑付覆盖率，批准后从之后的评估使用新值。`
           : `${SUPER_APPROVER}（需有审批批准权限）批准前继续使用当前奖励模板。提交和批准时检查兑付覆盖率，批准后之后的发放使用新值。`,
@@ -308,7 +309,7 @@ export function F1PolicyConfirm({ editor: requested, ctx, onClose, onPendingChan
         if (amountError || formError) shown((amountError || formError)!);
         return <div className="rd-form-grid" data-cols="2" data-dense="">
           {option("rtype", "奖励类型", Object.keys(typeLabels), typeLabels)}
-          {fund && <Field id={check.id("amount")} label={values.rtype === "usdt" ? "金额" : "数量"} required help={`${values.rtype === "usdt" ? "USDT" : "UVT"}，大于 0，最多 6 位小数`}
+          {fund && <Field id={check.id("amount")} label={values.rtype === "usdt" ? "金额" : "数量"} required help={amountError ? undefined : `${values.rtype === "usdt" ? "USDT" : "UVT"}，大于 0，最多 6 位小数`}
             error={amountError}>
             <Input inputMode="decimal" value={values.amount ?? ""} disabled={locked} onChange={(event) => changeField("amount", event.target.value)} />
           </Field>}

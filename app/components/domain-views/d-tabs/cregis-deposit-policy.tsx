@@ -126,8 +126,11 @@ function openDepositEditor(openActionConfirm: DCtx["openActionConfirm"], current
         feedback: (form) => {
           const changed = changeCount(form);
           const count = { message: changed ? `改了 ${changed} 项` : "", invalid: false };
-          const fee = depositPolicyUnits(form.fee?.trim() ?? ""), minimum = depositPolicyUnits(current.minDepositUsdt);
-          return fee !== null && minimum !== null && fee < minimum ? count : { field: "fee", message: `手续费要低于最低充值额 ${amountDisplay(current.minDepositUsdt)} USDT，最多六位小数`, invalid: true };
+          const rawFee = form.fee?.trim() ?? "";
+          if (!rawFee) return { message: "", invalid: false };
+          const fee = depositPolicyUnits(rawFee), minimum = depositPolicyUnits(current.minDepositUsdt);
+          if (fee === null) return { message: "", invalid: false };
+          return minimum !== null && fee < minimum ? count : { field: "fee", message: `手续费要低于最低充值额 ${amountDisplay(current.minDepositUsdt)} USDT，最多六位小数`, invalid: true };
         },
         fields: [
           { key: "fee", label: "固定手续费（USDT）", inputKind: "text", current: current.feeUsdt, pattern: "^(0|[1-9]\\d{0,11})(\\.\\d{1,6})?$", patternMessage: "填不小于 0 的数，最多六位小数", showDiff: true, required: true, help: `现在 ${amountDisplay(current.feeUsdt)} USDT`,
