@@ -284,7 +284,13 @@ function D1Workspace({ ctx }: { ctx: DCtx }) {
       setActivity(current => ({ ...current, usdt: [] }));
     };
   }, []);
-  useEffect(() => { if (!refreshing && Object.values(counts).some(value => value && value !== "failed")) setReadAt(Date.now()); }, [counts, refreshing]);
+  // 切回时旧内容保留原来的加载时间，等这一次读取开始并读完才换新时间。
+  const awaitingRead = useRef(false);
+  useLayoutEffect(() => () => { awaitingRead.current = true; }, []);
+  useLayoutEffect(() => { if (refreshing) awaitingRead.current = false; }, [refreshing]);
+  useEffect(() => {
+    if (!awaitingRead.current && !refreshing && Object.values(counts).some(value => value && value !== "failed")) setReadAt(Date.now());
+  }, [counts, refreshing]);
   // The domain owns the modal. Never revive an action captured against a previous visit.
   const closeConfirmation = useRef(ctx.closeExportConfirmation);
   useLayoutEffect(() => {
