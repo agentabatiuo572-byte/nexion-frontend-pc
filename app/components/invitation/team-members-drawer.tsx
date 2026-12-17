@@ -221,7 +221,7 @@ export function TeamMembersDrawer({
               </div>
             )}
 
-            {growthEnabled && (isFirstLoading || rootGrowth) && (
+            {((growthEnabled && isFirstLoading) || rootGrowth) && (
               <TeamGrowthSummaryStrip
                 growth={rootGrowth}
                 teamWindow={teamWindow}

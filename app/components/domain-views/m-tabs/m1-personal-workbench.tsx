@@ -58,6 +58,7 @@ import {
 import { formatUniformAmount } from "@/app/components/domain-views/c-tabs/c1-user-cells";
 import { INVITATION_REREAD_BLOCK, inviterDetailView, inviterView, supportCountsView } from "@/app/components/invitation/wiring";
 import { teamFreshness } from "@/lib/admin/team-display";
+import { teamTriggerElement } from "../c-tabs/c1-team-return";
 import { teamReadFailure } from "@/lib/admin/team-members-client";
 import { DEFAULT_TEAM_WINDOW, TEAM_GROWTH_SUPPORTED, teamInvitationCounts, type TeamContext, type TeamRelation, type TeamWindow } from "@/lib/admin/team-statistics";
 import { readTeamOrder, teamForbidden, useMissingCustomerNotice, type useM1Team, type TeamFailure } from "./m1-team";
@@ -429,7 +430,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
     url.searchParams.set("page", String(page));
     url.searchParams.set("pageSize", String(pageSize));
     url.searchParams.delete("expectedVersion");
-    if (teamOrder.teamWindow && teamList.allowed) url.searchParams.set("teamWindow", teamOrder.teamWindow);
+    if (teamList.allowed && teamOrder.teamWindow && teamOrder.teamWindow !== DEFAULT_TEAM_WINDOW) url.searchParams.set("teamWindow", teamOrder.teamWindow);
     else url.searchParams.delete("teamWindow");
     if (teamOrder.teamSort && teamList.allowed) {
       url.searchParams.set("teamSort", teamOrder.teamSort);
@@ -1212,7 +1213,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
                         triggerKey={row.customerId}
                         activeSort={activeTeamSort}
                         teamWindow={activeTeamWindow}
-                        showGrowth={TEAM_GROWTH_SUPPORTED}
+                        showGrowth
                         onOpen={canOpenInvitees ? (relation, trigger) => openInvitees(row, relation, trigger) : undefined}
                         onOpenRecent={canOpenInvitees ? (target, count, trigger) => openRecentInvitees(row, target, count, trigger) : undefined}
                       />
@@ -1256,8 +1257,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
       returnTo={typeof window !== "undefined" ? window.location.pathname + window.location.search : undefined}
       returnFocus={() => {
         if (inviteesTrigger.current?.isConnected) return inviteesTrigger.current;
-        if (!inviteesView) return null;
-        return document.querySelector<HTMLElement>(`[data-invite-trigger="${CSS.escape(`${inviteesView.subject.targetId}:${inviteesView.relation}`)}"]`);
+        return inviteesView ? teamTriggerElement(inviteesView) : null;
       }}
       {...teamList.drawer}
       onTeamReadFailure={onTeamFailure}

@@ -5,10 +5,10 @@ import type { InviteesSubject, TeamMembersViewState } from "@/app/components/inv
 import type { SupportTeamOrder } from "@/lib/admin/m-support-client";
 import { teamReadFailure } from "@/lib/admin/team-members-client";
 import { readTeamWindow } from "@/lib/admin/team-filter-url";
-import { TEAM_SORTS, type TeamContext, type TeamRelation } from "@/lib/admin/team-statistics";
+import { TEAM_SORTS, type TeamContext } from "@/lib/admin/team-statistics";
 import { businessStamp } from "@/lib/admin/business-time";
 import { CUSTOMER_FILTER_NOT_RETAINED, CUSTOMER_FILTER_URL_MARKER } from "@/lib/admin/customer-phone";
-import { listKeyword, safeResume, validResume, type TeamResume as Resume } from "../c-tabs/c1-team-return";
+import { listKeyword, safeResume, teamResume, validResume, type TeamDrawerEntry, type TeamResume as Resume } from "../c-tabs/c1-team-return";
 import type { MCtx } from "./types";
 import { m1CustomerCode } from "./m1-customer-code";
 
@@ -29,7 +29,7 @@ export function useMissingCustomerNotice(source: Source, active: boolean, text: 
 }
 
 type ReturnState = { version?: string; queryVersion?: string; resume?: Resume; keyword?: string };
-export type M1Invitees = { subject: InviteesSubject; relation: TeamRelation; initialViewState?: TeamMembersViewState; resume?: Resume };
+export type M1Invitees = TeamDrawerEntry;
 
 function sourceKeyword(value: unknown) {
   return typeof value === "string" && listKeyword(value, false) !== CUSTOMER_FILTER_URL_MARKER ? value : "";
@@ -112,7 +112,7 @@ export function useM1Team(source: Source, adminId: number | undefined, authorize
 
   function currentResume(): Resume | undefined {
     if (!inviteesView || !view.current) return;
-    return { root: inviteesView.subject.targetId, trigger: inviteesView.relation, view: view.current };
+    return teamResume(inviteesView, view.current);
   }
 
   function remember(team?: TeamContext, queryVersion?: string | null, focus?: Resume["focus"] | { tripId: string; keyword?: string }) {

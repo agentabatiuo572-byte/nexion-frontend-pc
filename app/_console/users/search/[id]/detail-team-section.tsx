@@ -314,7 +314,7 @@ export function DetailTeamSection({
           </div>
         </div>
 
-        {team.members.growthEnabled && team.growth && (
+        {team.growth && (
           <TeamGrowthSummaryStrip
             className="ud-team-growth"
             growth={team.growth}

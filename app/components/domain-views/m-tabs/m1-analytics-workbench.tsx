@@ -69,6 +69,8 @@ import { inviterView, supportCountsView } from "@/app/components/invitation/wiri
 import { formatUniformAmount } from "@/app/components/domain-views/c-tabs/c1-user-cells";
 import { canReadSupportTeam } from "@/lib/admin/invitees-client";
 import { teamFreshness } from "@/lib/admin/team-display";
+import { readTeamWindow } from "@/lib/admin/team-filter-url";
+import { teamTriggerElement } from "../c-tabs/c1-team-return";
 import { teamReadFailure } from "@/lib/admin/team-members-client";
 import { DEFAULT_TEAM_WINDOW, TEAM_GROWTH_SORTS, TEAM_GROWTH_SUPPORTED, teamInvitationCounts, type TeamContext, type TeamRelation, type TeamSort, type TeamWindow } from "@/lib/admin/team-statistics";
 import { readTeamOrder, teamForbidden, useM1Team, useMissingCustomerNotice, type M1Invitees, type TeamFailure } from "./m1-team";
@@ -1039,7 +1041,7 @@ function CustomerStatisticsTable({
                       triggerKey={row.customerId}
                       activeSort={activeTeamListSort}
                       teamWindow={activeTeamWindow}
-                      showGrowth={TEAM_GROWTH_SUPPORTED}
+                      showGrowth
                       onOpen={openMembers}
                       onOpenRecent={openInvitees ? (target, count, trigger) => {
                         const next = recentMembersView(target, count, activeTeamWindow, Boolean(openInvitees));
@@ -1596,8 +1598,10 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
         restored.pageSize = ANALYTICS_SIZES.find(size => String(size) === params.get("pageSize")) ?? ANALYTICS_SIZES[0];
         // 分析表第二页起必须携带同一份查询版本，失效时沿用 409 的回首页处理。
         const page = Number(params.get("page")), version = params.get("expectedVersion");
-        const sameQuery = Object.entries({ ...fields, pageSize: restored.pageSize }).every(([key, value]) =>
-          value === undefined ? !params.has(key) : params.getAll(key).length === 1 && params.get(key) === String(value));
+        const sameQuery = Object.entries({ ...fields, pageSize: restored.pageSize }).every(([key, value]) => {
+          if (key === "teamWindow") return value === (restored.view === "CUSTOMERS" && teamList.allowed ? readTeamWindow(params) : undefined);
+          return value === undefined ? !params.has(key) : params.getAll(key).length === 1 && params.get(key) === String(value);
+        });
         const validVersion = version && /^saq-v1:[0-9a-f]{64}$/.test(version) ? version : undefined;
         if (Number.isSafeInteger(page) && page > 1 && (sameQuery && validVersion
           || restored.view === "CUSTOMERS" && (!params.has("teamSort") || restored.teamSort))) {
@@ -1967,7 +1971,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     const fields = { ...paging, ...analyticsFields(queryState), agentId: section === "stats" ? queryState.agentId : undefined, groupId: unavailableGroupId ?? queryState.groupId };
     for (const [key, value] of Object.entries(fields)) {
       if (section !== "stats" && ["filter", "teamSort", "teamDirection", "teamWindow"].includes(key)) continue;
-      if (value === undefined) url.searchParams.delete(key);
+      if (value === undefined || (key === "teamWindow" && value === DEFAULT_TEAM_WINDOW)) url.searchParams.delete(key);
       else url.searchParams.set(key, String(value));
     }
     teamList.replaceQuery(url, queryState.keyword);
@@ -2122,8 +2126,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       returnTo={typeof window !== "undefined" ? window.location.pathname + window.location.search : undefined}
       returnFocus={() => {
         if (inviteesTrigger.current?.isConnected) return inviteesTrigger.current;
-        if (!inviteesView) return null;
-        return document.querySelector<HTMLElement>(`[data-invite-trigger="${CSS.escape(`${inviteesView.subject.targetId}:${inviteesView.relation}`)}"]`);
+        return inviteesView ? teamTriggerElement(inviteesView) : null;
       }}
       {...teamList.drawer}
       onTeamReadFailure={data?.view === "CUSTOMERS" ? onTeamFailure : undefined}

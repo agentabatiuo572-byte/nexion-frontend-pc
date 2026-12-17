@@ -137,7 +137,10 @@ export function useTeamMembers({
   const team = subject?.team;
   const version = team?.mode === "PUBLISHED" ? team.teamVersion : "";
   // 详情换版仍在查看同一个人。只让版本控制读取和页码，不重置查询区。
-  const subjectKey = open && subject ? `${identity}:${scope}:${subject.targetId}:${initialRelation}:${initialPage}:${embedded ? "" : version}` : "";
+  const subjectId = open && subject ? `${identity}:${scope}:${subject.targetId}:${initialRelation}:${initialPage}:${embedded ? "" : version}` : "";
+  // 每次点近期人数都会生成新的初始视图；即使对象和页签相同，也要重新应用注册筛选。
+  const recentEntry = !embedded && initRegistered ? initialViewState : undefined;
+  const subjectKey = useMemo(() => subjectId && { subjectId, recentEntry }, [subjectId, recentEntry]);
   const [activeKey, setActiveKey] = useState(subjectKey);
   const sameSubject = open && activeKey === subjectKey;
   const previous = sameSubject ? lastRead : null;
@@ -453,6 +456,7 @@ export function useTeamMembers({
     if (nextOpen && !embedded) {
       setDraftLayer(layer !== undefined ? String(layer) : "");
       setDraftVRank(vRank);
+      setDraftRegisteredWithin(registeredWithin);
     }
     setMoreOpen(nextOpen);
   };
