@@ -29,7 +29,7 @@ export function useMissingCustomerNotice(source: Source, active: boolean, text: 
 }
 
 type ReturnState = { version?: string; queryVersion?: string; resume?: Resume; keyword?: string };
-export type M1Invitees = { subject: InviteesSubject; relation: TeamRelation; resume?: Resume };
+export type M1Invitees = { subject: InviteesSubject; relation: TeamRelation; initialViewState?: TeamMembersViewState; resume?: Resume };
 
 function sourceKeyword(value: unknown) {
   return typeof value === "string" && listKeyword(value, false) !== CUSTOMER_FILTER_URL_MARKER ? value : "";
@@ -183,7 +183,7 @@ export function useM1Team(source: Source, adminId: number | undefined, authorize
   }
 
   const drawer = {
-    initialViewState: inviteesView?.resume?.view,
+    initialViewState: inviteesView?.resume?.view ?? inviteesView?.initialViewState,
     initialFocus: inviteesView?.resume?.focus,
     focusAnalysis: inviteesView?.resume?.analysisEntry,
     onViewStateChange: (state: TeamMembersViewState) => { view.current = state; },

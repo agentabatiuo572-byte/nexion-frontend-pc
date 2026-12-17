@@ -263,6 +263,7 @@
 [data-theme="dark"] .ud-team-asof[data-tone="warn"] { color: var(--rd-amber); }
 
 .ud-team-led { display: grid; grid-template-columns: minmax(0, 1.85fr) minmax(0, 1fr); gap: var(--rd-space-2); min-width: 0; }
+.ud-team-growth { margin-top: var(--rd-space-2); }
 @media (max-width: 1040px) { .ud-team-led { grid-template-columns: minmax(0, 1fr); } }
 
 .ud-team-tile { background: var(--rd-surface-subtle); border: 0; border-radius: var(--rd-r-tile); padding: 14px 18px 13px; min-width: 0; }

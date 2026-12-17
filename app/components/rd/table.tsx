@@ -283,6 +283,8 @@ export interface TableColumn {
   extra?: boolean;
   /** 不能关的列写原因：第一列、操作列、风险和阻断列（DP-03）。 */
   locked?: string;
+  /** 后端尚未开放的列：在选列面板里照常列出，附「暂未开放」徽章且不可勾选。 */
+  unavailable?: boolean | string;
   /** 可选分组名：传入时「显示更多列」弹层按组显示。 */
   group?: string;
 }
@@ -342,15 +344,15 @@ export function useTableColumns(tableId: string, columns: readonly TableColumn[]
   }, [key]);
   return useMemo(() => ({
     all: columns,
-    extraSelected: columns.filter((column) => column.extra && !hidden.includes(column.key)).length,
-    isVisible: (column: string) => !hidden.includes(column),
+    extraSelected: columns.filter((column) => column.extra && !column.unavailable && !hidden.includes(column.key)).length,
+    isVisible: (column: string) => !columns.some((item) => item.key === column && item.unavailable) && !hidden.includes(column),
     custom,
     setVisible: (keys: readonly string[]) => {
-      const visible = columns.filter(column => !column.locked && keys.includes(column.key)).map(column => column.key);
+      const visible = columns.filter(column => !column.locked && !column.unavailable && keys.includes(column.key)).map(column => column.key);
       save(presetHidden(columns, visible), visible);
     },
     toggle: (column: string) => {
-      if (columns.some(item => item.key === column && !item.locked)) {
+      if (columns.some(item => item.key === column && !item.locked && !item.unavailable)) {
         save(hidden.includes(column) ? hidden.filter(item => item !== column) : [...hidden, column]);
       }
     },
@@ -387,7 +389,7 @@ export function ColumnPicker({
 }) {
   const [open, setOpen] = useState(false);
   useEffect(() => { if (disabled) setOpen(false); }, [disabled]);
-  const extraSelected = columns.all.filter((column) => column.extra && columns.isVisible(column.key)).length;
+  const extraSelected = columns.all.filter((column) => column.extra && !column.unavailable && columns.isVisible(column.key)).length;
   const lockedColumns = columns.all.filter((column) => Boolean(column.locked));
   const listColumns = showLockedAsNote ? columns.all.filter((column) => !column.locked) : columns.all;
   const hasGroups = listColumns.some((column) => Boolean(column.group));
@@ -402,12 +404,29 @@ export function ColumnPicker({
     }
     return grouped;
   }, [hasGroups, listColumns]);
-  const renderOption = (column: TableColumn) => (
-    <label key={column.key} className="rd-col-option" data-locked={column.locked ? "" : undefined} title={column.locked}>
-      <input type="checkbox" checked={columns.isVisible(column.key)} disabled={Boolean(column.locked)} onChange={() => columns.toggle(column.key)} />
-      <span>{column.label}</span>
-    </label>
-  );
+  const renderOption = (column: TableColumn) => {
+    const isUnavailable = Boolean(column.unavailable);
+    const isDisabled = Boolean(column.locked) || isUnavailable;
+    const soonText = typeof column.unavailable === "string" ? column.unavailable : "暂未开放";
+    return (
+      <label
+        key={column.key}
+        className="rd-col-option"
+        data-locked={column.locked ? "" : undefined}
+        data-unavailable={isUnavailable ? "" : undefined}
+        title={column.locked ?? (isUnavailable ? `${column.label}（${soonText}）` : undefined)}
+      >
+        <input
+          type="checkbox"
+          checked={!isUnavailable && columns.isVisible(column.key)}
+          disabled={isDisabled}
+          onChange={() => { if (!isDisabled) columns.toggle(column.key); }}
+        />
+        <span className="rd-col-option-label">{column.label}</span>
+        {isUnavailable && <span className="rd-col-soon">{soonText}</span>}
+      </label>
+    );
+  };
   return (
     <Popover.Root open={open && !disabled} onOpenChange={(next) => { if (!disabled) setOpen(next); }}>
       <Popover.Trigger asChild>

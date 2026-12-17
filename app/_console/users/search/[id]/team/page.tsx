@@ -130,6 +130,11 @@ function AnalysisReader({ adminId, ...target }: AnalysisTarget & { adminId: numb
     membersTitleRef.current?.scrollIntoView({ block: "start" });
     membersTitleRef.current?.focus({ preventScroll: true });
   };
+  const showRecent = (target: "total" | "direct" | { layer: number }, count: number) => {
+    active?.members.showRecentMembers(target, count);
+    membersTitleRef.current?.scrollIntoView({ block: "start" });
+    membersTitleRef.current?.focus({ preventScroll: true });
+  };
   const updatedNotice = active?.updated && active.fresh?.state === "ready" && active.team?.mode === "PUBLISHED"
     ? { asOfText: formatAsOfShort(active.team.teamAsOf), membersOnly: active.analysis.state === "not-open" } : null;
 
@@ -148,7 +153,9 @@ function AnalysisReader({ adminId, ...target }: AnalysisTarget & { adminId: numb
       selectedLayer={selectedLayer}
       layerOriginNote={picked && `来自逐层分布 · 第 ${picked} 层`}
       onShowAll={() => showScope()}
+      onShowRecentMembers={(recentTarget, count) => showRecent(recentTarget, count)}
       onPickLayer={showScope}
+      onPickLayerRecent={(layer, count) => showRecent({ layer }, count)}
       onDeepExpandedChange={expanded => setExpandedVersion(expanded && version ? version : null)}
       pagerRangeLabelOverride={active && rangeLabel(active, Boolean(version && expandedVersion === version))}
       ancestorHref={ancestor => teamHref(target.scope, ancestor.targetId, reach, returnTo, tripId)}

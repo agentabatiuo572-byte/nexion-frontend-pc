@@ -12,7 +12,7 @@ import { Clock3, Lock, TriangleAlert, Users } from "lucide-react";
 import { Button, Drawer } from "@/app/components/rd";
 import { useTeamMembers } from "./use-team-members";
 import { TeamMembersContent, TeamMembersPager } from "./team-members-content";
-import { TEAM_SORT_LABELS, TeamAmountText, TeamDash } from "./team-cells";
+import { TEAM_SORT_LABELS, TeamAmountText, TeamDash, TeamGrowthSummaryStrip } from "./team-cells";
 import { fmtNum } from "@/lib/format";
 import { focusAnalysisEntry, type InviteesDrawerProps } from "./invitees-drawer";
 import "./invitation-view.css";
@@ -52,6 +52,7 @@ export function TeamMembersDrawer({
   const {
     sortBy, sortDirection, rootIdentity, forbidden, outOfScope,
     isFirstLoading, fresh, rootView, error, data, freshNow, fundsVisible, loginVisible,
+    teamWindow, changeTeamWindow, rootGrowth, growthEnabled, showRecentMembers,
   } = members;
 
   const navigate = (member: string, column: "member" | "inviter") => {
@@ -218,6 +219,18 @@ export function TeamMembersDrawer({
                   )}
                 </div>
               </div>
+            )}
+
+            {growthEnabled && (isFirstLoading || rootGrowth) && (
+              <TeamGrowthSummaryStrip
+                growth={rootGrowth}
+                teamWindow={teamWindow}
+                onWindowChange={changeTeamWindow}
+                loading={isFirstLoading}
+                subjectLabel={displayName || displayUserNo || "这位用户"}
+                onOpenTotal={(count) => showRecentMembers("total", count)}
+                onOpenDirect={(count) => showRecentMembers("direct", count)}
+              />
             )}
 
             <TeamMembersContent

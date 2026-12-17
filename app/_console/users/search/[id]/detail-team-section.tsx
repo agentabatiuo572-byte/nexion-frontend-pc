@@ -9,7 +9,7 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { AlertCircle, Clock3, Info, Loader2, RefreshCw, TriangleAlert } from "lucide-react";
 import { Button, Explain, Notice, StatusTag } from "@/app/components/rd";
-import { TeamAmountText, TeamDash } from "@/app/components/invitation/team-cells";
+import { TeamAmountText, TeamDash, TeamGrowthSummaryStrip } from "@/app/components/invitation/team-cells";
 import { TeamMembersContent } from "@/app/components/invitation/team-members-content";
 import { CountsNotice, type CountsView } from "@/app/components/invitation/invitation-view";
 import { businessStamp, businessZone } from "@/lib/admin/business-time";
@@ -313,6 +313,18 @@ export function DetailTeamSection({
             )}
           </div>
         </div>
+
+        {team.members.growthEnabled && team.growth && (
+          <TeamGrowthSummaryStrip
+            className="ud-team-growth"
+            growth={team.growth}
+            teamWindow={team.members.teamWindow}
+            onWindowChange={team.members.changeTeamWindow}
+            subjectLabel={supportScope ? "这位客户" : "这位用户"}
+            onOpenTotal={(count) => team.members.showRecentMembers("total", count)}
+            onOpenDirect={(count) => team.members.showRecentMembers("direct", count)}
+          />
+        )}
       </>
     );
   };

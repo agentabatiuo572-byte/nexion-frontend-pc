@@ -49,12 +49,17 @@ import { paymentSecurityPorts } from "@/lib/admin/payment-password-client";
 import { COUNTS_FAILED_REASON, CountsFacts, InviterCell, InviterValue, useCountsRetryFocus, type CountsView } from "@/app/components/invitation/invitation-view";
 import { InvitationCountsCell, invitationCountsHeaderExplain, invitationCountsView } from "@/app/components/invitation/invitation-counts-cell";
 import { InviteesDrawer } from "@/app/components/invitation/invitees-drawer";
-import { TeamAmountListCell, TeamFirstSevenListCell, TeamListCell, TeamNoStatsCell, TeamPaidGroupListCell, TeamSelfPaymentListCell, TeamSortControls, TeamSortMark, TeamTh } from "@/app/components/invitation/team-cells";
+import { recentMembersView } from "@/app/components/invitation/use-team-members";
+import {
+  TeamAmountListCell, TeamFirstSevenListCell, TeamListCell, TeamNoStatsCell, TeamPaidGroupListCell,
+  TeamRecentAmountListCell, TeamRecentDirectPaidListCell, TeamSelfPaymentListCell,
+  TeamSortControls, TeamSortMark, TeamTh, TeamWindowSwitch, teamWindowLabel,
+} from "@/app/components/invitation/team-cells";
 import { formatUniformAmount } from "@/app/components/domain-views/c-tabs/c1-user-cells";
 import { INVITATION_REREAD_BLOCK, inviterDetailView, inviterView, supportCountsView } from "@/app/components/invitation/wiring";
 import { teamFreshness } from "@/lib/admin/team-display";
 import { teamReadFailure } from "@/lib/admin/team-members-client";
-import { teamInvitationCounts, type TeamContext, type TeamRelation } from "@/lib/admin/team-statistics";
+import { DEFAULT_TEAM_WINDOW, TEAM_GROWTH_SUPPORTED, teamInvitationCounts, type TeamContext, type TeamRelation, type TeamWindow } from "@/lib/admin/team-statistics";
 import { readTeamOrder, teamForbidden, useMissingCustomerNotice, type useM1Team, type TeamFailure } from "./m1-team";
 
 type Permission = "agent" | "supervisor" | "superadmin";
@@ -808,16 +813,26 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
   const indirectTeamVisible = isTeamShell && personalColumns.isVisible("indirectTeam");
   const firstSevenTeamVisible = isTeamShell && personalColumns.isVisible("firstSevenTeam");
   const selfPaymentVisible = isTeamShell && personalColumns.isVisible("selfPayment");
-  const teamExtraCount = Number(teamAmountVisible) + Number(directTeamVisible) + Number(indirectTeamVisible) + Number(firstSevenTeamVisible) + Number(selfPaymentVisible);
+  const recentTeamAmountVisible = isTeamShell && personalColumns.isVisible("recentTeamAmount");
+  const recentDirectAmountVisible = isTeamShell && personalColumns.isVisible("recentDirectAmount");
+  const recentDirectPaidVisible = isTeamShell && personalColumns.isVisible("recentDirectPaidCount");
+  const teamExtraCount = Number(teamAmountVisible) + Number(directTeamVisible) + Number(indirectTeamVisible)
+    + Number(firstSevenTeamVisible) + Number(selfPaymentVisible)
+    + Number(recentTeamAmountVisible) + Number(recentDirectAmountVisible) + Number(recentDirectPaidVisible);
   const personalColumnCount = 5 + Number(showInviter) + Number(showInviteCounts) + teamExtraCount;
+  const activeTeamWindow: TeamWindow = teamOrder.teamWindow ?? DEFAULT_TEAM_WINDOW;
+  const activeWinLabel = teamWindowLabel(activeTeamWindow);
   const activeTeamSort = teamOrder.teamSort ?? "DEFAULT";
   const activeTeamDirection = teamOrder.teamDirection ?? "DESC";
-  const personalDirLabels: readonly [string, string] = activeTeamSort === "TEAM_AMOUNT_USDT" ? ["从高到低", "从低到高"] : ["从多到少", "从少到多"];
+  const personalDirLabels: readonly [string, string] = activeTeamSort === "TEAM_AMOUNT_USDT" || activeTeamSort === "RECENT_TEAM_AMOUNT_USDT" ? ["从高到低", "从低到高"] : ["从多到少", "从少到多"];
   const teamColSortMark = isTeamShell && activeTeamSort !== "DEFAULT" && (
     activeTeamSort === "TEAM_COUNT"
     || activeTeamSort === "TEAM_PAID_COUNT"
+    || activeTeamSort === "RECENT_TEAM_COUNT"
+    || activeTeamSort === "RECENT_TEAM_PAID_COUNT"
     || (activeTeamSort === "TEAM_AMOUNT_USDT" && !teamAmountVisible)
     || (activeTeamSort === "DIRECT_PAID_COUNT" && !directTeamVisible)
+    || (activeTeamSort === "RECENT_TEAM_AMOUNT_USDT" && !recentTeamAmountVisible)
   ) ? <TeamSortMark sort={activeTeamSort} direction={activeTeamDirection} directionLabels={personalDirLabels} /> : undefined;
   const teamHeaderSub = !isTeamShell ? undefined
     : teamFresh?.text ?? (teamUnresolved || rowsLoading ? "统计截至 —" : "累计");
@@ -830,6 +845,26 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
     closeDetail();
     setInviteesView({ relation, subject: { team, targetId: row.customerId, name: customerName(row), userNo: row.customerNo ?? m1CustomerCode(row.customerId),
       directCount: counts.direct, indirectCount: counts.indirect } });
+  }
+  function openRecentInvitees(row: SupportCustomer, target: "total" | "direct", count: number, trigger: HTMLButtonElement) {
+    if (!canOpenInvitees || row.robot || team?.mode !== "PUBLISHED") return;
+    const next = recentMembersView(target, count, activeTeamWindow, canOpenInvitees);
+    if (!next) return;
+    const counts = teamInvitationCounts(row.teamStats);
+    inviteesTrigger.current = trigger;
+    closeDetail();
+    setInviteesView({
+      relation: next.relation,
+      initialViewState: next,
+      subject: {
+        team,
+        targetId: row.customerId,
+        name: customerName(row),
+        userNo: row.customerNo ?? m1CustomerCode(row.customerId),
+        directCount: counts?.status === "AVAILABLE" ? counts.direct : null,
+        indirectCount: counts?.status === "AVAILABLE" ? counts.indirect : null,
+      },
+    });
   }
   const withdrawingFilter = filter === "WITHDRAWING";
   const filterUnavailable = Boolean(snapshot && !snapshot.customers.available);
@@ -946,6 +981,14 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
       </>}
       explain={isTeamShell || isTeamNoStats ? "按当前邀请关系统计，和奖励结算记录不一定一致。直接邀请为第 1 层，间接邀请为第 2 层及以下全部；团队订单额为累计有效付款净额（USDT）。" : undefined}
       actions={<>
+        {isTeamShell && TEAM_GROWTH_SUPPORTED && (
+          <TeamWindowSwitch
+            compact
+            value={activeTeamWindow}
+            disabled={teamControlsDisabled}
+            onChange={next => changeTeamOrder({ teamWindow: next })}
+          />
+        )}
         {isTeamShell && (
           <TeamSortControls
             sort={activeTeamSort}
@@ -1074,6 +1117,26 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
                 <TeamTh align="right" main="本人付费" sub="累计 · USDT" />
               </Th>
             )}
+            {recentTeamAmountVisible && (
+              <Th align="right" className="m1-col-team-num" title={`团队成员${activeWinLabel}有效付款净订单额（USDT），只显示，不能点。`}>
+                <TeamTh
+                  align="right"
+                  main={`${activeWinLabel} 新增订单额`}
+                  sortMark={activeTeamSort === "RECENT_TEAM_AMOUNT_USDT" ? <TeamSortMark sort="RECENT_TEAM_AMOUNT_USDT" direction={activeTeamDirection} directionLabels={["从高到低", "从低到高"]} compact /> : undefined}
+                  sub="全部层 · USDT"
+                />
+              </Th>
+            )}
+            {recentDirectAmountVisible && (
+              <Th align="right" className="m1-col-team-num" title={`直接邀请（第 1 层）成员${activeWinLabel}有效付款净订单额（USDT），只显示，不能点。`}>
+                <TeamTh align="right" main={`${activeWinLabel} 直接新增订单额`} sub="第 1 层 · USDT" />
+              </Th>
+            )}
+            {recentDirectPaidVisible && (
+              <Th align="right" className="m1-col-team-num" title={`直接邀请（第 1 层）成员${activeWinLabel}首次有效付款人数，只显示，不能点。`}>
+                <TeamTh align="right" main={`${activeWinLabel} 直接新付费人数`} sub="第 1 层" />
+              </Th>
+            )}
             <Th align="right" className="m1-col-funds">
               <TeamTh
                 align="right"
@@ -1148,7 +1211,10 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
                         subjectName={customerName(row)}
                         triggerKey={row.customerId}
                         activeSort={activeTeamSort}
+                        teamWindow={activeTeamWindow}
+                        showGrowth={TEAM_GROWTH_SUPPORTED}
                         onOpen={canOpenInvitees ? (relation, trigger) => openInvitees(row, relation, trigger) : undefined}
+                        onOpenRecent={canOpenInvitees ? (target, count, trigger) => openRecentInvitees(row, target, count, trigger) : undefined}
                       />
                     </Td>
                   ) : (
@@ -1167,6 +1233,9 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
                 {indirectTeamVisible && <Td align="right" className="m1-col-team-num"><TeamPaidGroupListCell row={row} group="indirect" /></Td>}
                 {firstSevenTeamVisible && <Td align="right" className="m1-col-team-num"><TeamFirstSevenListCell row={row} /></Td>}
                 {selfPaymentVisible && <Td align="right" className="m1-col-team-num"><TeamSelfPaymentListCell row={row} /></Td>}
+                {recentTeamAmountVisible && <Td align="right" className="m1-col-team-num"><TeamRecentAmountListCell row={row} group="total" teamWindow={activeTeamWindow} lead={activeTeamSort === "RECENT_TEAM_AMOUNT_USDT"} /></Td>}
+                {recentDirectAmountVisible && <Td align="right" className="m1-col-team-num"><TeamRecentAmountListCell row={row} group="direct" teamWindow={activeTeamWindow} /></Td>}
+                {recentDirectPaidVisible && <Td align="right" className="m1-col-team-num"><TeamRecentDirectPaidListCell row={row} teamWindow={activeTeamWindow} /></Td>}
                 <Td align="right" className="m1-col-funds"><FundCell funds={row.funds} name={customerName(row)} onOpen={() => openCustomer(row.customerId, "funds")} /></Td>
                 <Td className="m1-col-login"><span className="m1-nowrap"><ListTime value={row.lastEffectiveAt} /></span></Td>
                 <Td sticky="end" className="m1-col-op"><Button size="sm" onClick={() => openChat(row.customerId, !row.waitingReply && row.maintenanceEnabled && row.maintenanceStatus === "DUE")}>{actionFor(row)}</Button></Td>
