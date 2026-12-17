@@ -10,6 +10,7 @@ import { useReach } from "@/lib/nav/use-reach";
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { Archive, CheckCircle2, CircleOff, Headset, Lock, Megaphone, MessageSquareText, MessagesSquare, PauseCircle, Plus, SlidersHorizontal, Upload, Zap } from "lucide-react";
 import {
+  AdminIdentityCell, AdminIdentityInline, adminIdentityFullText, adminIdentityToastText,
   BlockState, Button, Cell, Change, Check, CheckGroup, ConfigList, ConfigRow, DiffField, Explain, Fact, Facts, Field, IconTip, IrreversibleTag, KeepText, Modal as RdModal, Notice, NumberInput,
   PageTabs, Pager as RdPager, Panel, Segments, StatusTag, Table, TableLoading, TableMessage, Td, Textarea, Th, Tr, useTabIds, type TabIds,
 } from "@/app/components/rd";
@@ -497,7 +498,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
       const read = await (command.profile ? readRoster(true) : readTemplates(true));
       if (!current()) return false;
       if (!read) toast(command.profile ? "已保存，最新名册暂时读不到。" : "操作已成功，最新状态暂时读不到。", "warn");
-      else toast(command.profile ? `${command.profile.name} 客服接待设置已保存` : command.successMessage);
+      else toast(command.profile ? `${adminIdentityToastText(command.profile.nameIdentity, command.profile.name)} 客服接待设置已保存` : command.successMessage);
       return true;
     } catch (error) {
       if (!current()) return false;
@@ -620,7 +621,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
     openActionConfirm({
       action: <>解绑专属客服 · {row.nickname}</>,
       briefKind: "record",
-      detail: <>解除 <b>{agent.name}</b> 与用户 <span className="mono">{row.userNo}</span> 的专属客服服务关系。解绑后该用户不再固定分配给该客服。</>,
+      detail: <>解除 <b><AdminIdentityInline identity={agent.nameIdentity} fallback={agent.name} /></b> 与用户 <span className="mono">{row.userNo}</span> 的专属客服服务关系。解绑后该用户不再固定分配给该客服。</>,
       amplifies: false,
       reasonMin: 8,
       reasonMax: 200,
@@ -912,13 +913,18 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
                       const seatBlock = seatBlockFor(agent);
                       const seatNote = [seatLabel(agent.position), agent.email].filter((text) => text && text !== "专属客服").join(" · ");
                       const account = advisorAccountShown(agent.name, agent.agentAccount);
+                      const fallbackCell = <Cell main={agent.name || "名称未同步"}
+                        sub={account || seatNote ? <>{account && <span className="m5-agent-account">{account}</span>}{seatNote && <span className="rd-cell-clip" data-proof="m5-seat-position-label">{seatNote}</span>}</> : undefined}
+                        title={[agent.name || "名称未同步", account, seatLabel(agent.position), agent.email, `账号 #${agent.adminId}`].filter(Boolean).join(" · ")} />;
                       return <Tr key={agent.id}>
                         <Td sticky="start">
                           <div className="m5-agent">
                             <SupportAvatar name={agent.name || "客服"} path={agent.avatarAssetId ? advisorAvatarPath(agent.adminId) : undefined} version={agent.avatarVersion} size={32} />
-                            <Cell main={agent.name || "名称未同步"}
-                              sub={account || seatNote ? <>{account && <span className="m5-agent-account">{account}</span>}{seatNote && <span className="rd-cell-clip" data-proof="m5-seat-position-label">{seatNote}</span>}</> : undefined}
-                              title={[agent.name || "名称未同步", account, seatLabel(agent.position), agent.email, `账号 #${agent.adminId}`].filter(Boolean).join(" · ")} />
+                            <AdminIdentityCell
+                              identity={agent.nameIdentity}
+                              fallback={fallbackCell}
+                              sub={seatNote ? <span className="rd-cell-clip" data-proof="m5-seat-position-label">{seatNote}</span> : undefined}
+                            />
                           </div>
                         </Td>
                         <Td>
@@ -1100,7 +1106,8 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
     if (!write || !objects.some(object => /^\/support-agents\/[^/]+\/assignments$/.test(object))) return [];
     const [, , agentPart, , assignmentPart] = write.path.split("/");
     const agentId = Number(decodeURIComponent(agentPart));
-    const agentName = supportAgents.find(agent => agent.adminId === agentId)?.name || `专属客服 ${agentId}`;
+    const matchedAgent = supportAgents.find(agent => agent.adminId === agentId);
+    const agentName = matchedAgent ? adminIdentityFullText(matchedAgent.nameIdentity, matchedAgent.name) : `专属客服 ${agentId}`;
     const unbind = write.method === "DELETE";
     const assignment = unbind ? [...visibleAdvisorAssignments, ...advisorAssignments].find(row => String(row.id) === decodeURIComponent(assignmentPart)) : undefined;
     const name = unbind ? "解绑专属客服" : "绑定专属客服";
@@ -1140,7 +1147,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
         onReview={setProfileAgent}
         submitBlock={!profileAgent || !canManageSupportSeats || !rosterWritable || writePending || blocked("I.support.agentProfile.__update", modalProfile.adminId) ? "名册没读到，或这位客服已不在你的范围" : profileBlock(profileAgent)}
         ctx={{ ...ctx, setParam: (key, value, meta) => profileRecovery ? commitOriginal(profileRecovery, true)
-          : commitM5Write(key, value, meta, `${modalProfile.name} 客服接待设置已保存`) }}
+          : commitM5Write(key, value, meta, `${adminIdentityToastText(modalProfile.nameIdentity, modalProfile.name)} 客服接待设置已保存`) }}
         onClose={() => { setProfileAgent(null); setProfileRecovery(undefined); }} />}
       {canManageSupportSeats && assignAgent && <AdvisorAssignModal agent={assignAgent} ctx={ctx} onClose={() => setAssignAgent(null)} />}
     </>
@@ -1167,7 +1174,7 @@ function profileChangeText(profile: M5ProfileSnapshot, body: Record<string, unkn
     Object.hasOwn(body, "imTool") && (body.imTool === null ? `清除 IM 工具和链接（提交前 ${beforeIm}）`
       : `IM 工具和链接 ${beforeIm} → ${imToolLabel(body.imTool as MSupportImTool)} ${body.imLink}`),
   ].filter(Boolean);
-  return `${profile.name} · ${changes.length ? changes.join("，") : "没有改动"}`;
+  return `${adminIdentityFullText(profile.nameIdentity, profile.name)} · ${changes.length ? changes.join("，") : "没有改动"}`;
 }
 
 function toggleList<T extends string>(rows: T[], item: T): T[] {
@@ -1354,14 +1361,14 @@ export function AgentProfileModal({ agent, agents, ctx, currentAdminId, pending,
 
   return (
     <RdModal title="客服接待设置" icon={SlidersHorizontal} wide busy={saving} dirty={changed} onClose={onClose}
-      sub={<><StatusTag tone="progress" filled>保存后立即生效</StatusTag><span className="m5-modal-id">{agent.name} · 账号 #{agent.adminId}</span></>}
+      sub={<><StatusTag tone="progress" filled>保存后立即生效</StatusTag><span className="m5-modal-id"><AdminIdentityInline identity={agent.nameIdentity} fallback={agent.name} /> · 账号 #{agent.adminId}</span></>}
       footer={<>
         {saveDisabledReason && <span className="rd-modal-foot-lead"><span className="rd-modal-foot-note">{saveDisabledReason}</span></span>}
         <Button disabled={saving} onClick={onClose}>取消</Button>
         <Button variant="primary" loading={saving} disabled={!canSave} disabledReason={saveDisabledReason} onClick={() => void save()}>{pending ? "按原操作重试" : "保存"}</Button>
       </>}>
       <Facts>
-        <Fact k="客服">{agent.name || "名称未同步"} · {agent.email || "—"}</Fact>
+        <Fact k="客服"><AdminIdentityInline identity={agent.nameIdentity} fallback={agent.name || "名称未同步"} /> · {agent.email || "—"}</Fact>
         <Fact k="客服类型"><span data-proof="m5-seat-position-field">{seatLabel(position)}</span></Fact>
         <Fact k="现在服务">{agent.assignedUserCount} 位客户</Fact>
       </Facts>
@@ -1569,7 +1576,7 @@ function AdvisorAssignModal({ agent, ctx, onClose }: { agent: MSupportAgent; ctx
           onFailure,
         });
       if (succeeded) {
-        ctx.toast(`${agent.name} 已绑定 ${userIds.length} 个用户`);
+        ctx.toast(`${adminIdentityToastText(agent.nameIdentity, agent.name)} 已绑定 ${userIds.length} 个用户`);
         onClose();
       }
     } finally {
@@ -1590,7 +1597,7 @@ function AdvisorAssignModal({ agent, ctx, onClose }: { agent: MSupportAgent; ctx
       <div className="mcol m5-modal-grid" style={{ gap: 22 }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
           <div>
-            <div style={{ fontSize: 15, fontWeight: 600 }}>{agent.name}</div>
+            <div style={{ fontSize: 15, fontWeight: 600 }}><AdminIdentityInline identity={agent.nameIdentity} fallback={agent.name} /></div>
             <div data-proof="m5-seat-position-label" className="dim2" style={{ fontSize: 11.5, marginTop: 3 }}>{seatLabel(agent.position)} · <span className="mono">账号 #{agent.adminId}</span></div>
           </div>
           <label className="field" style={{ marginBottom: 0 }}>

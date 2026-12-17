@@ -6,7 +6,7 @@ import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "reac
 import { m5ManagementClient, supportWelcomeMessageClient, isIndeterminateSupportError, type SupportWelcomeLanguage, type SupportWelcomeMessage, type SupportWelcomeTexts } from "../../../../lib/admin/m-support-client";
 import { formatBusinessTimeCompact, businessStamp, businessZone } from "../../../../lib/admin/business-time";
 import { MessageCircleHeart, Save } from "lucide-react";
-import { BlockState, Button, Explain, Fact, Facts, Field, KeepText, LocaleTabs, Modal, Notice, Panel, StatusTag, Textarea } from "@/app/components/rd";
+import { AdminIdentityInline, BlockState, Button, Explain, Fact, Facts, Field, KeepText, LocaleTabs, Modal, Notice, Panel, StatusTag, Textarea } from "@/app/components/rd";
 import { M5PendingWrites, type M5WelcomeSummary } from "./m5-views";
 import { M_RECOVERY_INTRO, M_RELEASED_TEXT, M_SUBMITTING_VIEW, mNoticeTone, mRecoveryView, mReplayReason } from "@/lib/admin/m-recovery-copy";
 import { MAuditLink, mFocusTarget, MReleaseModal } from "./m-release";
@@ -377,7 +377,7 @@ export function M5WelcomeMessage({ permission, onSummary, readRef }: { readRef: 
             })}
             <dl className="m5-meta">
               <div><dt>最近修改</dt><dd data-empty={updatedText ? undefined : ""}>{updatedText ? `${updatedText}（${businessZone().label}）` : "—"}</dd></div>
-              <div><dt>修改人</dt><dd data-empty={current.updatedBy ? undefined : ""}>{current.updatedBy || "—"}</dd></div>
+              <div><dt>修改人</dt><dd data-empty={current.updatedBy || current.updatedByIdentity ? undefined : ""}><AdminIdentityInline identity={current.updatedByIdentity} fallback={current.updatedBy || "—"} /></dd></div>
               <div><dt>理由</dt><dd data-empty={current.reason ? undefined : ""}>{current.reason || "—"}</dd></div>
             </dl>
           </div>

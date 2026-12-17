@@ -30,6 +30,7 @@ import { isOutcomeUnknownError } from "@/lib/admin/outcome-classification";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { isOptionalTrustLinkField, validateTrustSectionTrilingualFields } from "@/lib/admin/trust-section-validation";
 import { isL5KpiExport, l5KpiRange, L5_KPI_WINDOWS, l5BusinessToday } from "./l-tabs/l5-kpi-range";
+import { AdminIdentityInline } from "@/app/components/rd/admin-identity";
 import { Check as RdCheck, CheckGroup as RdCheckGroup, Field as RdField, FieldWarning as RdFieldWarning, RadioGroup as RdRadioGroup } from "@/app/components/rd/field";
 import { Fold as RdFold } from "@/app/components/rd/fold";
 import { Button as RdButton, type ButtonVariant } from "@/app/components/rd/button";
@@ -547,7 +548,7 @@ export function photoUrl(name?: string): string {
 // accentVar/role/senderName/vlevel/scriptTag 仍在 props 类型中(兼容旧调用),Telegram 样式不再每条显头像/名字/角色,故不读。
 // resetKey(会话 id)变 → 本次渲染不 pop(切会话时历史消息不飞入);同 key 下新增的消息(index ≥ 上次长度)才 msg-pop 飞入。
 // agentName 传入 → 顶部右侧显「接待{handlerRole} · {agentName}」(Telegram 式不每条显名字时,坐席身份在此一处呈现;handlerRole 区分顾问/客服,缺省客服)。
-export function MessageThread({ messages, relWhen, resetKey, agentName, agentAvatar, handlerRole = "客服", typing = false, typingLabel = "对方正在输入…" }: { messages: ThreadMessage[]; relWhen: (ts: number) => string; accentVar?: string; resetKey?: string; agentName?: string; agentAvatar?: ReactNode; handlerRole?: string; typing?: boolean; typingLabel?: string }) {
+export function MessageThread({ messages, relWhen, resetKey, agentName, agentIdentity, agentAvatar, handlerRole = "客服", typing = false, typingLabel = "对方正在输入…" }: { messages: ThreadMessage[]; relWhen: (ts: number) => string; accentVar?: string; resetKey?: string; agentName?: string; agentIdentity?: AdminIdentity | null; agentAvatar?: ReactNode; handlerRole?: string; typing?: boolean; typingLabel?: string }) {
   const prevLenRef = useRef(messages.length);
   const prevKeyRef = useRef(resetKey);
   let freshFrom = prevLenRef.current;
@@ -561,7 +562,7 @@ export function MessageThread({ messages, relWhen, resetKey, agentName, agentAva
       {agentName && (
         <div className="msg-handler">
           {agentAvatar ?? <Icon name="users" size={12} />}
-          接待{handlerRole} · {agentName}
+          接待{handlerRole} · <AdminIdentityInline identity={agentIdentity} fallback={agentName} />
         </div>
       )}
       {messages.map((m, i) => {
@@ -574,13 +575,17 @@ export function MessageThread({ messages, relWhen, resetKey, agentName, agentAva
         }
         const isAgent = m.fromAgent;
         const prev = messages[i - 1];
-        const grouped = !!prev && !prev.system && prev.fromAgent === isAgent;
+        const sameSender = !isAgent || (prev?.senderIdentity?.account === m.senderIdentity?.account && prev?.senderIdentity?.alias === m.senderIdentity?.alias && prev?.senderName === m.senderName);
+        const grouped = !!prev && !prev.system && prev.fromAgent === isAgent && sameSender;
         return (
           <div
             key={`${m.ts}-${i}`}
             className={`msg-in msg-tg ${isAgent ? "from-right" : "from-left"}${grouped ? " grouped" : ""}${i >= freshFrom ? " msg-pop" : ""}`}
           >
             <div className="msg-col">
+              {isAgent && !grouped && m.senderIdentity && (
+                <span className="msg-sender"><AdminIdentityInline identity={m.senderIdentity} fallback={m.senderName ?? m.agentName ?? ""} /></span>
+              )}
               <div className={`msg-bubble ${isAgent ? "agent" : "user"}`}>
                 <span className="msg-text">{m.body}</span>
                 <span className="msg-time" suppressHydrationWarning>{relWhen(m.ts)}</span>
