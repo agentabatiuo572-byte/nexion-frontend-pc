@@ -14,6 +14,7 @@ import { useAdminAuth } from "@/lib/store/admin-auth";
 import { adminShellSessionKey } from "@/lib/admin/shell-authorities";
 import { canAccessResolvedPath, defaultConsolePath, resolveVisibleDomains } from "@/lib/nav/console-nav";
 import Link from "next/link";
+import { acquireAvatar } from "./support-avatar";
 import { LEADERBOARD_RANGE_CONTRACT, LEADERBOARD_RANGE_MAX_DAYS, LeaderboardRangeDataStartUnavailable, LeaderboardUpgrading, bindLeaderboardQuery, boundLeaderboardSelectorError, fetchLeaderboardAvatar, locateLeaderboardSelf, supportLeaderboardClient, type LeaderboardDetail, type LeaderboardPage, type LeaderboardQuery } from "@/lib/admin/support-leaderboard-client";
 import { supportPerformanceAnalyticsClient, type SupportAnalyticsMonth } from "@/lib/admin/support-analytics-client";
 import { AdminIdentityInline, BlockState, Button, Conclusion, Decision, Drawer, Explain, FilterBar, FilterField, Input, ListTime, Notice, PageHeader, PageTabs, RdPage, Segments, Select, useTabIds, WithReason } from "@/app/components/rd";
@@ -361,24 +362,42 @@ export function M6Leaderboard() {
   }, [enabled, addressIdentity, requestKey]);
 
   useEffect(() => {
-    const controller = new AbortController(), urls: Record<string, string> = {}; let active = true;
     setPhotos(undefined);
-    if (data && displayKey) {
-      const rows = new Map([...data.rows, ...(data.podium?.rows ?? []), ...(data.self.row ? [data.self.row] : [])].map(row => [row.id, row]));
-      const q = bindLeaderboardQuery(data, query);
-      for (const row of rows.values()) if (row.avatarUrl) void fetchLeaderboardAvatar(row.avatarUrl, row.id, q, data.viewVersion, controller.signal).then(blob => {
-        if (!active || controller.signal.aborted) return;
-        urls[row.id] = URL.createObjectURL(blob); setPhotos({ key: displayKey, urls: { ...urls } });
+    if (!data || !displayKey || epoch !== useAdminAuth.getState().authEpoch) return;
+    const urls: Record<string, string> = {};
+    const releases: Array<() => void> = [];
+    let active = true, frame: number | undefined;
+    const stop = () => {
+      if (!active) return;
+      active = false;
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      releases.forEach(release => release());
+    };
+    const rows = new Map([...data.rows, ...(data.podium?.rows ?? []), ...(data.self.row ? [data.self.row] : [])].map(row => [row.id, row]));
+    const q = bindLeaderboardQuery(data, query);
+    for (const row of rows.values()) {
+      const source = row.avatarUrl;
+      if (!source) continue;
+      // parseLeaderboardPage already checked every URL against the row, scope and snapshot.
+      const lease = acquireAvatar(`${epoch}:${data.viewVersion}:${source}&size=96`, signal => fetchLeaderboardAvatar(source, row.id, q, data.viewVersion, signal));
+      releases.push(lease.release);
+      lease.result.then(url => {
+        if (!active || !url) return;
+        urls[row.id] = url;
+        frame ??= requestAnimationFrame(() => {
+          frame = undefined;
+          setPhotos({ key: displayKey, urls: { ...urls } });
+        });
       }).catch(cause => {
-        if (!active || controller.signal.aborted || liveKey.current !== requestKey) return;
-        if (status(cause) === 403) { controller.abort(); deny(); }
-        else if (boundLeaderboardSelectorError(cause, q)) { controller.abort(); selectorLost(q); }
-        else if (scopeChanged(cause)) { controller.abort(); scopeLost(cause); }
-        else if (versionChanged(cause)) { controller.abort(); setResult(undefined); setPhotos(undefined); closeDetail(); setFailure({ key: requestKey, text: message(cause), conflict: true }); }
+        if (!active || liveKey.current !== requestKey) return;
+        if (status(cause) === 403) { stop(); deny(); }
+        else if (boundLeaderboardSelectorError(cause, q)) { stop(); selectorLost(q); }
+        else if (scopeChanged(cause)) { stop(); scopeLost(cause); }
+        else if (versionChanged(cause)) { stop(); setResult(undefined); setPhotos(undefined); closeDetail(); setFailure({ key: requestKey, text: message(cause), conflict: true }); }
       });
     }
-    return () => { active = false; controller.abort(); for (const url of Object.values(urls)) URL.revokeObjectURL(url); };
-  }, [data, displayKey]);
+    return stop;
+  }, [data, displayKey, epoch]);
 
   const changeQuery = (next: SupportBoardQuery) => {
     // 第一次就没读成、没有选项可核对时，只剩页签能换（ST-15）；读取中不换。

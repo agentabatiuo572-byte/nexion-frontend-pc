@@ -1250,7 +1250,8 @@ async function apiRequest<T>(base: "finance" | "treasury" | "bills" | "withdraw"
   let response: Response;
   const requestEpoch = adminAuthLifecycleEpoch();
   const localBankReadAuth = method === "GET" && init?.localBankReadAuth === true;
-  const signal = init?.signal ?? AbortSignal.timeout(30_000);
+  const timeout = AbortSignal.timeout(30_000);
+  const signal = init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
   try {
     const send = localBankReadAuth ? fetchAdminReadWithLocalAuth : guardedFetch;
     response = await send(`/api/admin/${base}${path}`, {
@@ -2834,8 +2835,8 @@ function parseD5Params(value: unknown, permitLegacyMinimum = false): D5ReceiptSn
   return result;
 }
 
-export async function fetchD1TopupOverview() {
-  return requireD1Overview(await apiRequest<Record<string, unknown>>("finance", "/topup/overview"));
+export async function fetchD1TopupOverview(signal?: AbortSignal) {
+  return requireD1Overview(await apiRequest<Record<string, unknown>>("finance", "/topup/overview", { signal }));
 }
 
 export async function retryD1PendingTopupCommand(commandKey: string, missingCommandKey?: string) {
@@ -2864,8 +2865,9 @@ export async function retryD1PendingTopupCommand(commandKey: string, missingComm
 /** userId 按用户号精确筛（后端 user_id =）；keyword 只模糊匹配单号、凭证和币种，不能用来找人。按发起时间倒序。 */
 export async function fetchD1TopupFlows(
   params: { status?: string; userId?: string | number; customer?: string; keyword?: string; pageNum?: number; pageSize?: number } & AdvisorOrderFilters,
+  signal?: AbortSignal,
 ) {
-  return requireD1FlowsPage(await apiRequest<PageResult<D1DepositFlow>>("finance", `/topup/flows${buildQuery(params)}`));
+  return requireD1FlowsPage(await apiRequest<PageResult<D1DepositFlow>>("finance", `/topup/flows${buildQuery(params)}`, { signal }));
 }
 
 /** localReadAuth 只给人工入账的结果核对用：登录失效时就地退出、保留待确认记录。普通列表和计数走统一退出（ST-47）。 */
@@ -2873,8 +2875,9 @@ export async function fetchD1BankOrders(
   params: { paymentRail?: string; status?: string; settlementStatus?: string; keyword?: string; pageNum?: number; pageSize?: number } & AdvisorOrderFilters & CustomerListQuery,
   bankManualAuthEpoch = adminAuthLifecycleEpoch(),
   localReadAuth = false,
+  signal?: AbortSignal,
 ) {
-  const page = requireD1BankOrdersPage(await apiRequest<unknown>("finance", `/vietqr/orders${buildQuery(params)}`, { bankManualAuthEpoch, localBankReadAuth: localReadAuth }));
+  const page = requireD1BankOrdersPage(await apiRequest<unknown>("finance", `/vietqr/orders${buildQuery(params)}`, { bankManualAuthEpoch, localBankReadAuth: localReadAuth, signal }));
   assertD1BankManualAuthEpoch(bankManualAuthEpoch);
   return page;
 }
@@ -2918,9 +2921,10 @@ export const isDepositAmount = (amount: unknown): amount is string =>
 export async function fetchD1CregisDeposits(
   { beforeId = "0", limit = 20, ...filters }: { beforeId?: string; limit?: number } & AdvisorOrderFilters & CustomerListQuery = {},
   authEpoch?: number,
+  signal?: AbortSignal,
 ): Promise<D1CregisDepositPage> {
   return parseDepositPage(await financeAdminRequest<unknown>(`/cregis/deposits${buildQuery({ beforeId, limit, ...filters })}`,
-    { bankManualAuthEpoch: authEpoch }));
+    { bankManualAuthEpoch: authEpoch, signal }));
 }
 
 /** Coverage percentages for the selected order. Only the legacy fallback issues a GET. */
@@ -3012,9 +3016,10 @@ export async function loadD1VietQrOverview(
   pageNum = 1,
   pageSize = 20,
   bankManualAuthEpoch?: number,
+  signal?: AbortSignal,
 ) {
   return normalizeD1VietQrOverview(await apiRequest<Record<string, unknown>>(
-    "finance", `/vietqr/overview${buildQuery({ view, pageNum, pageSize })}`, { bankManualAuthEpoch },
+    "finance", `/vietqr/overview${buildQuery({ view, pageNum, pageSize })}`, { bankManualAuthEpoch, signal },
   ));
 }
 
@@ -3059,11 +3064,12 @@ export async function fetchD2Withdrawals(
     status?: string; keyword?: string; minAmount?: string; maxAmount?: string; minRiskScore?: string;
     ipSegment?: string; sortBy?: string; sortDirection?: string; pageNum?: number; pageSize?: number; lateConflictNeedsReview?: true;
   } & AdvisorOrderFilters & CustomerListQuery,
+  signal?: AbortSignal,
 ) {
   const { lateConflictNeedsReview, ...filters } = params;
   const page = normalizeD2Page(await apiRequest<unknown>("finance", `/withdrawals${buildQuery({
     ...filters, lateConflictNeedsReview: lateConflictNeedsReview ? "true" : undefined,
-  })}`));
+  })}`, { signal }));
   if (lateConflictNeedsReview && page.records.some(row => row.lateConflict?.needsReview !== true)) {
     d2Invalid("withdrawals.lateConflictNeedsReview");
   }
@@ -3148,17 +3154,18 @@ function parseWithdrawalAddressUsers(value: unknown, requestedAddress: string): 
 
 export async function fetchD2WithdrawalAddressUsers(
   { address, pageNum, pageSize }: { address: string; pageNum: number; pageSize: number },
+  signal?: AbortSignal,
 ): Promise<WithdrawalAddressUsersPage> {
   const epoch = adminAuthLifecycleEpoch();
   const page = await financeAdminRequest<unknown>(`/withdrawals/address-users${buildQuery({
     address, pageNum, pageSize,
-  })}`);
+  })}`, { signal });
   if (epoch !== adminAuthLifecycleEpoch()) throw new AdminAuthEpochChangedError();
   return parseWithdrawalAddressUsers(page, address);
 }
 
-export async function fetchD2WithdrawalDetail(withdrawalNo: string) {
-  return normalizeWithdrawal(await apiRequest<unknown>("finance", `/withdrawals/${encodeURIComponent(withdrawalNo)}`));
+export async function fetchD2WithdrawalDetail(withdrawalNo: string, signal?: AbortSignal) {
+  return normalizeWithdrawal(await apiRequest<unknown>("finance", `/withdrawals/${encodeURIComponent(withdrawalNo)}`, { signal }));
 }
 
 export interface D2CregisPayout {
@@ -3177,8 +3184,8 @@ function d2CregisProviderStatus(value: unknown, field: string): number {
   return value;
 }
 
-export async function fetchD2CregisPayout(withdrawalNo: string): Promise<D2CregisPayout> {
-  const row = d2Object(await apiRequest<unknown>("finance", `/withdrawals/${encodeURIComponent(withdrawalNo)}/cregis`), "cregisPayout");
+export async function fetchD2CregisPayout(withdrawalNo: string, signal?: AbortSignal): Promise<D2CregisPayout> {
+  const row = d2Object(await apiRequest<unknown>("finance", `/withdrawals/${encodeURIComponent(withdrawalNo)}/cregis`, { signal }), "cregisPayout");
   if (row.withdrawalNo !== withdrawalNo || typeof row.canRecover !== "boolean"
       || !(row.source === null || typeof row.source === "string")) d2Invalid("cregisIdentity");
   if (row.source !== null && !["provider", "mock", "dev-simulator", "hdpay"].includes(String(row.source))) d2Invalid("cregisSource");
@@ -3232,8 +3239,8 @@ export interface D2BankPayout {
   canRequery: boolean;
   latePayoutConflict: { evidenceRef: string; checkedAt: string; providerOrderId: string; amountVnd: number; reportedStatus: "CONFIRMED" } | null;
 }
-export async function fetchD2BankPayout(withdrawalNo: string): Promise<D2BankPayout> {
-  const row = d2Object(await apiRequest<unknown>("finance", `/withdrawals/${encodeURIComponent(withdrawalNo)}/bank`), "bankPayout");
+export async function fetchD2BankPayout(withdrawalNo: string, signal?: AbortSignal): Promise<D2BankPayout> {
+  const row = d2Object(await apiRequest<unknown>("finance", `/withdrawals/${encodeURIComponent(withdrawalNo)}/bank`, { signal }), "bankPayout");
   const quote = d2Object(row.quote, "bankQuote");
   if (row.withdrawalNo !== withdrawalNo || row.provider !== "HDPAY") d2Invalid("bankIdentity");
   const bankCode = quote.bankCode == null ? "" : d2String(quote.bankCode, "bankCode", true);
@@ -3283,10 +3290,10 @@ export async function requeryD2BankPayout(withdrawalNo: string, version: number,
   });
 }
 
-export async function fetchD2DevelopmentCapabilities() {
+export async function fetchD2DevelopmentCapabilities(signal?: AbortSignal) {
   return normalizeD2DevelopmentCapabilities(await apiRequest<unknown>(
     "finance",
-    "/withdrawals/development/capabilities",
+    "/withdrawals/development/capabilities", { signal },
   ));
 }
 
@@ -3694,8 +3701,8 @@ export async function downloadD4BillsCsv(
   return financeExportMaskingResult(masked, maskingPolicy);
 }
 
-export async function fetchD5WithdrawalParams() {
-  return normalizeD5Params(await apiRequest<Record<string, unknown>>("withdraw", "/limits"));
+export async function fetchD5WithdrawalParams(signal?: AbortSignal) {
+  return normalizeD5Params(await apiRequest<Record<string, unknown>>("withdraw", "/limits", { signal }));
 }
 
 // FEAT-WD02:networkConfirmFeeUsd 以**整组对象**为变更单位(三值一次 PUT,任一失败全回滚 ——

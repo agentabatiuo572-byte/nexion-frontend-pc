@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 import { adminAuthLifecycleEpoch, adminReadCurrent } from "@/lib/admin/auth-lifecycle";
 import { displayAdminReadError, formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
 import { GIFT_CODE_GATE, hasCompleteGateKeys } from "./j1-gates";
@@ -338,161 +338,87 @@ export async function fetchC2HighRiskAlerts(): Promise<OpsDashboardAlert[]> {
   return payload.data.alerts.map((value, index) => normalizeAlert(value, index));
 }
 
-type J1DutyAlertSnapshot = {
+type AlertSnapshot = {
   alerts: OpsDashboardAlert[];
   error: string | null;
   /** 第一次读取有结果了。还没读完时不能当成没有告警。 */
   settled?: boolean;
 };
 
-const EMPTY_J1_DUTY_ALERT_SNAPSHOT: J1DutyAlertSnapshot = { alerts: [], error: null };
-let j1DutyAlertSnapshot: J1DutyAlertSnapshot = EMPTY_J1_DUTY_ALERT_SNAPSHOT;
-let j1DutyAlertTimer: number | null = null;
-let j1DutyAlertRequestSequence = 0;
-const j1DutyAlertSubscribers = new Set<(snapshot: J1DutyAlertSnapshot) => void>();
+const EMPTY_ALERTS: AlertSnapshot = { alerts: [], error: null };
+const emptySnapshot = () => EMPTY_ALERTS;
+const noSubscription = () => () => {};
 
-function publishJ1DutyAlertSnapshot(snapshot: J1DutyAlertSnapshot) {
-  j1DutyAlertSnapshot = snapshot;
-  j1DutyAlertSubscribers.forEach((subscriber) => subscriber(snapshot));
-}
+function createAlertPoll(load: () => Promise<OpsDashboardAlert[]>) {
+  const subscribers = new Set<() => void>();
+  let snapshot = EMPTY_ALERTS;
+  let snapshotEpoch = -1;
+  let timer: number | undefined;
+  let sequence = 0;
+  let waking = false;
+  const getSnapshot = () => adminReadCurrent(snapshotEpoch) ? snapshot : EMPTY_ALERTS;
 
-export async function refreshJ1DutyAlerts() {
-  const requestSequence = ++j1DutyAlertRequestSequence;
-  const epoch = adminAuthLifecycleEpoch();
-  const current = () => requestSequence === j1DutyAlertRequestSequence && adminReadCurrent(epoch);
-  try {
-    const alerts = await fetchOpsDashboardAlerts();
-    if (!current()) return;
-    publishJ1DutyAlertSnapshot({ alerts, error: null, settled: true });
-  } catch (error: unknown) {
-    if (!current()) return;
-    publishJ1DutyAlertSnapshot({
-      alerts: [],
-      error: displayAdminReadError(error),
-      settled: true,
-    });
+  async function refresh() {
+    if (document.hidden || !subscribers.size) return;
+    const request = ++sequence;
+    const epoch = adminAuthLifecycleEpoch();
+    let next: AlertSnapshot;
+    try {
+      next = { alerts: await load(), error: null, settled: true };
+    } catch (error) {
+      next = { alerts: [], error: displayAdminReadError(error), settled: true };
+    }
+    if (request !== sequence || !adminReadCurrent(epoch)) return;
+    snapshotEpoch = epoch;
+    snapshot = next;
+    subscribers.forEach(notify => notify());
   }
-}
 
-function stopJ1DutyAlertPolling() {
-  j1DutyAlertRequestSequence += 1;
-  if (j1DutyAlertTimer !== null) {
-    window.clearInterval(j1DutyAlertTimer);
-    j1DutyAlertTimer = null;
+  // Focus and visibilitychange can arrive together, in either order.
+  function wake() {
+    if (document.hidden || waking) return;
+    waking = true;
+    void refresh().finally(() => { waking = false; });
   }
-  window.removeEventListener("focus", refreshJ1DutyAlerts);
-  j1DutyAlertSnapshot = EMPTY_J1_DUTY_ALERT_SNAPSHOT;
-}
-
-function subscribeJ1DutyAlerts(subscriber: (snapshot: J1DutyAlertSnapshot) => void) {
-  j1DutyAlertSubscribers.add(subscriber);
-  subscriber(j1DutyAlertSnapshot);
-  if (j1DutyAlertSubscribers.size === 1) {
-    void refreshJ1DutyAlerts();
-    j1DutyAlertTimer = window.setInterval(refreshJ1DutyAlerts, 30_000);
-    window.addEventListener("focus", refreshJ1DutyAlerts);
+  function schedule() {
+    window.clearInterval(timer);
+    if (document.hidden) {
+      waking = false;
+      return;
+    }
+    wake();
+    timer = window.setInterval(refresh, 30_000);
   }
-  return () => {
-    j1DutyAlertSubscribers.delete(subscriber);
-    if (j1DutyAlertSubscribers.size === 0) stopJ1DutyAlertPolling();
-  };
-}
-
-export function useJ1DutyAlerts(enabled: boolean) {
-  const [snapshot, setSnapshot] = useState<J1DutyAlertSnapshot>(EMPTY_J1_DUTY_ALERT_SNAPSHOT);
-  useEffect(() => {
-    if (!enabled) {
-      setSnapshot(EMPTY_J1_DUTY_ALERT_SNAPSHOT);
-      return undefined;
+  function subscribe(notify: () => void) {
+    subscribers.add(notify);
+    if (subscribers.size === 1) {
+      document.addEventListener("visibilitychange", schedule);
+      window.addEventListener("focus", wake);
+      schedule();
     }
-    return subscribeJ1DutyAlerts(setSnapshot);
-  }, [enabled]);
-  return snapshot;
-}
-
-export function useJ2GeoAlerts(enabled: boolean) {
-  const [snapshot, setSnapshot] = useState<J1DutyAlertSnapshot>(EMPTY_J1_DUTY_ALERT_SNAPSHOT);
-  useEffect(() => {
-    if (!enabled) {
-      setSnapshot(EMPTY_J1_DUTY_ALERT_SNAPSHOT);
-      return undefined;
-    }
-    let alive = true;
-    const refresh = async () => {
-      try {
-        const alerts = await fetchJ2GeoAlerts();
-        if (alive) setSnapshot({ alerts, error: null });
-      } catch (error) {
-        if (alive) setSnapshot({ alerts: [], error: displayAdminReadError(error) });
-      }
-    };
-    void refresh();
-    const timer = window.setInterval(refresh, 30_000);
-    window.addEventListener("focus", refresh);
     return () => {
-      alive = false;
+      subscribers.delete(notify);
+      if (subscribers.size) return;
+      sequence++;
+      waking = false;
+      snapshot = EMPTY_ALERTS;
       window.clearInterval(timer);
-      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", schedule);
+      window.removeEventListener("focus", wake);
     };
-  }, [enabled]);
-  return snapshot;
+  }
+  function useAlerts(enabled: boolean) {
+    return useSyncExternalStore(enabled ? subscribe : noSubscription, enabled ? getSnapshot : emptySnapshot, emptySnapshot);
+  }
+  return { refresh, useAlerts };
 }
 
-export function useJ3TamperConfigAlerts(enabled: boolean) {
-  const [snapshot, setSnapshot] = useState<J1DutyAlertSnapshot>(EMPTY_J1_DUTY_ALERT_SNAPSHOT);
-  useEffect(() => {
-    if (!enabled) {
-      setSnapshot(EMPTY_J1_DUTY_ALERT_SNAPSHOT);
-      return undefined;
-    }
-    let alive = true;
-    const refresh = async () => {
-      try {
-        const alerts = await fetchJ3TamperConfigAlerts();
-        if (alive) setSnapshot({ alerts, error: null });
-      } catch (error) {
-        if (alive) setSnapshot({ alerts: [], error: displayAdminReadError(error) });
-      }
-    };
-    void refresh();
-    const timer = window.setInterval(refresh, 30_000);
-    window.addEventListener("focus", refresh);
-    return () => {
-      alive = false;
-      window.clearInterval(timer);
-      window.removeEventListener("focus", refresh);
-    };
-  }, [enabled]);
-  return snapshot;
-}
-
-export function useC2HighRiskAlerts(enabled: boolean) {
-  const [snapshot, setSnapshot] = useState<J1DutyAlertSnapshot>(EMPTY_J1_DUTY_ALERT_SNAPSHOT);
-  useEffect(() => {
-    if (!enabled) {
-      setSnapshot(EMPTY_J1_DUTY_ALERT_SNAPSHOT);
-      return undefined;
-    }
-    let alive = true;
-    const refresh = async () => {
-      try {
-        const alerts = await fetchC2HighRiskAlerts();
-        if (alive) setSnapshot({ alerts, error: null });
-      } catch (error) {
-        if (alive) setSnapshot({ alerts: [], error: displayAdminReadError(error) });
-      }
-    };
-    void refresh();
-    const timer = window.setInterval(refresh, 30_000);
-    window.addEventListener("focus", refresh);
-    return () => {
-      alive = false;
-      window.clearInterval(timer);
-      window.removeEventListener("focus", refresh);
-    };
-  }, [enabled]);
-  return snapshot;
-}
+const dutyAlerts = createAlertPoll(fetchOpsDashboardAlerts);
+export const refreshJ1DutyAlerts = dutyAlerts.refresh;
+export const useJ1DutyAlerts = dutyAlerts.useAlerts;
+export const useJ2GeoAlerts = createAlertPoll(fetchJ2GeoAlerts).useAlerts;
+export const useJ3TamperConfigAlerts = createAlertPoll(fetchJ3TamperConfigAlerts).useAlerts;
+export const useC2HighRiskAlerts = createAlertPoll(fetchC2HighRiskAlerts).useAlerts;
 
 export function opsAlertHref(alert: Pick<OpsDashboardAlert, "id" | "domain" | "userCode">) {
   if (alert.domain === "C2" || alert.id.startsWith("C2-")) {

@@ -573,7 +573,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
           if (original) {
             refreshRequired.current = true;
             ctx.closeActionConfirm?.();
-            await currentContext.current.reloadBi?.();
+            await currentContext.current.reloadBi?.("readback");
           }
           throw error;
         }
@@ -593,7 +593,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
       l5TaskCommands.forget(record.fingerprint, record.commandKey);
       syncCommands();
       ctx.closeActionConfirm?.();
-      await currentContext.current.reloadBi?.();
+      await currentContext.current.reloadBi?.("readback");
       toast(`${record.task.id} 已重新发起 · 当前状态看任务列表`);
     } finally {
       actionBusy.current = false;
@@ -640,7 +640,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
           rerunReasons.current[record.task.id] = record.request.reason;
           setOutcome({ kind: "rerun-ended", reportId: record.task.id, rejected: status === "CONFIRMED_REJECTED" });
         } else notify.success(record.task.id, status === "CONFIRMED_SUCCEEDED" ? "核查确认已执行，记录已解除，不要再做一次。" : "原操作已执行，记录已解除，不要再做一次。");
-        await currentContext.current.reloadBi?.();
+        await currentContext.current.reloadBi?.("readback");
         return;
       }
       setRecoveryQuery(record.commandKey, !receipt ? "not-found" : fundCommandCanConcludeRejected(receipt) ? "rejected"
@@ -801,7 +801,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
         if (isLOutcomeUnknownError(error)) setOutcome({ kind: "summary-unknown" });
         throw error;
       }
-      await ctx.reloadBi?.();
+      await ctx.reloadBi?.("readback");
       ctx.toast(`已生成：${summary} · 可在下方任务列表下载`);
       setOutcome({ kind: "summary-done", text: `${exportTypeText(String(bv?.exportType ?? ""))} · ${range.timeRange} · 用途 ${bv?.recipient}` });
     },
@@ -864,7 +864,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
           if (isLOutcomeUnknownError(error)) setOutcome({ kind: "reg-unknown", text: shown });
           throw error;
         }
-        await ctx.reloadBi?.();
+        await ctx.reloadBi?.("readback");
         toast("当前披露快照已生成，可在下方任务列表下载");
         setOutcome({ kind: "reg-done", text: shown });
       },

@@ -12,7 +12,7 @@ import { ADMIN_ERROR_MESSAGES } from "./error-messages";
 export type CregisUser = D1UserIdentity & { userId: string; unreadable?: true };
 export type ExceptionRecord = Record<string, unknown> & CustomerPhoneFields & { d1User?: CregisUser | null; makerName?: string | null; makerIdentity?: AdminIdentity | null };
 export type ExceptionPage = { records: ExceptionRecord[]; hasMore: boolean; nextBeforeId: string | null };
-export type ExceptionRequestScope = { authEpoch: number; assertOwner: () => void };
+export type ExceptionRequestScope = { authEpoch: number; assertOwner: () => void; signal?: AbortSignal };
 
 export const REFUND_FEE_MODE: Record<string, string> = { UNCONFIGURED: "待配置（禁止退款）", PLATFORM_PAYS: "全额退回，平台承担网络费", FIXED_USDT: "扣除固定 USDT 费用" };
 export const EXCEPTION_STATE: Record<string, string> = { MAKER_DONE: "待审批", PROPOSED: "待审批", APPROVED: "已批准，等待发送", SUBMITTING: "发送请求处理中", UNKNOWN: "结果未知，保留原单核查", SENT: "已取得收款服务订单，等待链确认", COMPLETED: "处置完成", RESOLVED: "已批准，处置完成", REJECTED: "已驳回", CANCELLED: "已撤回", FAILED_NO_TRANSFER: "已批准，执行失败：未转出，可重新提案", REVERSED: "已冲正", DEBT_OPEN: "尚有欠款", OPEN: "等待处置", RELEASED: "本事件已释放", RESTORED: "原入金已恢复" };
@@ -129,7 +129,7 @@ export function exceptionFee(mode: string, fee: string): string {
 
 export async function exceptionRead(path: string, scope?: ExceptionRequestScope): Promise<ExceptionRecord> {
   scope?.assertOwner();
-  const response = await financeAdminRequest<unknown>(`/cregis${path}`, { bankManualAuthEpoch: scope?.authEpoch });
+  const response = await financeAdminRequest<unknown>(`/cregis${path}`, { bankManualAuthEpoch: scope?.authEpoch, signal: scope?.signal });
   scope?.assertOwner();
   if (/^\/refunds\/cases\/[1-9]\d*$/.test(path)) {
     return exceptionCustomer(exceptionMakerRecord(response), "claimantUserId", () => { throw new Error("收到的数据不完整，已停止显示"); });
@@ -139,7 +139,7 @@ export async function exceptionRead(path: string, scope?: ExceptionRequestScope)
 
 export async function exceptionList(path: string, beforeId?: string, scope?: ExceptionRequestScope, limit = 20): Promise<ExceptionPage> {
   scope?.assertOwner();
-  const response = await financeAdminRequest<unknown>(`/cregis${path}${path.includes("?")?"&":"?"}limit=${limit}&beforeId=${beforeId ? exceptionId(beforeId) : "0"}`, { bankManualAuthEpoch: scope?.authEpoch });
+  const response = await financeAdminRequest<unknown>(`/cregis${path}${path.includes("?")?"&":"?"}limit=${limit}&beforeId=${beforeId ? exceptionId(beforeId) : "0"}`, { bankManualAuthEpoch: scope?.authEpoch, signal: scope?.signal });
   scope?.assertOwner();
   let page: ExceptionPage;
   try { page = exceptionPage(response, EXCEPTION_USER_FIELDS[path.split("?")[0]]); }
@@ -166,7 +166,7 @@ export async function readRefundFeePolicy(scope?: ExceptionRequestScope) {
 }
 
 export async function readRefundFeeCases(scope?: ExceptionRequestScope) {
-  const rows = await financeAdminRequest<unknown>("/cregis/refunds/fee-policy/cases", { bankManualAuthEpoch: scope?.authEpoch });
+  const rows = await financeAdminRequest<unknown>("/cregis/refunds/fee-policy/cases", { bankManualAuthEpoch: scope?.authEpoch, signal: scope?.signal });
   if (!Array.isArray(rows)) throw new Error("退款费用规则的审批单读取异常");
   return rows.map(exceptionMakerRecord);
 }
@@ -557,13 +557,14 @@ export function parseExceptionUserRows(value: unknown): ExceptionRow[] {
 export async function fetchD1CregisDustRecords(
   { network, from, to }: { network: FundsNetwork | ""; from: string; to: string },
   cursor: string | null = null,
+  signal?: AbortSignal,
 ) {
   const query = new URLSearchParams();
   if (network) query.set("network", network);
   if (from) query.set("from", from);
   if (to) query.set("to", to);
   if (cursor !== null) query.set("cursor", cursor);
-  const page = await financeAdminRequest<unknown>(`/cregis/dust-records${query.size ? `?${query}` : ""}`);
+  const page = await financeAdminRequest<unknown>(`/cregis/dust-records${query.size ? `?${query}` : ""}`, { signal });
   const invalid = (): never => { throw new Error("收到的数据不完整，已停止显示"); };
   if (!page || typeof page !== "object" || Array.isArray(page)) return invalid();
   const { items, nextCursor } = page as Record<string, unknown>;
@@ -701,11 +702,11 @@ export function readCregisHeldDeliveryPage(row: ExceptionRecord): CregisHeldDeli
   return { heldDeliveries, heldDeliveriesHasMore, heldDeliveriesNextBeforeId };
 }
 
-export async function loadCregisHeldDeliveriesPage(current: CregisExceptions): Promise<CregisExceptions> {
+export async function loadCregisHeldDeliveriesPage(current: CregisExceptions, signal?: AbortSignal): Promise<CregisExceptions> {
   const cursor = current.heldDeliveriesNextBeforeId;
   if (current.heldDeliveriesHasMore !== true || !isExceptionId(cursor)) return current;
   const authEpoch = adminAuthLifecycleEpoch();
-  const response = await financeAdminRequest<unknown>(`/cregis/exceptions?heldBeforeId=${cursor}`, { bankManualAuthEpoch: authEpoch });
+  const response = await financeAdminRequest<unknown>(`/cregis/exceptions?heldBeforeId=${cursor}`, { bankManualAuthEpoch: authEpoch, signal });
   const page = readCregisHeldDeliveryPage(exceptionObject(response));
   if (!page.heldDeliveries || page.heldDeliveriesHasMore === undefined || page.heldDeliveriesNextBeforeId === undefined
     || page.heldDeliveriesHasMore && BigInt(page.heldDeliveriesNextBeforeId) >= BigInt(cursor))

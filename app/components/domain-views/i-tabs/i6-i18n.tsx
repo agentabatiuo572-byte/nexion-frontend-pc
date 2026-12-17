@@ -164,7 +164,7 @@ export function I6I18n({ ctx, errorText }: { ctx: ICtx; errorText: string | null
   }, [tabs]);
   const reload = () => {
     setReloading(true);
-    void ctx.actions.reloadIContent().finally(() => setReloading(false));
+    void ctx.actions.reloadIContent("page").finally(() => setReloading(false));
   };
   const issues = Math.max(0, data?.stats.integrityIssues ?? 0);
   const header = (

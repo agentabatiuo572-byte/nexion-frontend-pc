@@ -14,7 +14,6 @@ import { usePathname, useRouter } from "next/navigation";
 import { ShieldOff } from "lucide-react";
 import { ADMIN_SESSION_REFRESH_EVENT, currentAdminSession, recordAdminActivity, AdminActivityIdentityChangedError, type LoginResult } from "@/lib/admin/auth-client";
 import { createAdminActivityTracker } from "@/lib/admin/admin-activity";
-import { fetchA3RuntimeFlags } from "@/lib/admin/a3-client";
 import { AdminAuthEpochChangedError, adminAuthLifecycleEpoch, installAdminAuthFetchLifecycle } from "@/lib/admin/auth-lifecycle";
 import { adminShellSessionKey } from "@/lib/admin/shell-authorities";
 import { PERMISSION_DENIED_EVENT, PERMISSION_DENIED_TEXT } from "@/lib/admin/operation-confirm-error";
@@ -39,7 +38,7 @@ import { LoginGate } from "./login-gate";
 import { ServicePendingCount, useServicePendingCount } from "./use-service-badges";
 import { Button } from "@/app/components/rd/button";
 import { RdPage } from "@/app/components/rd/surface";
-import { fetchBusinessCalendar } from "@/lib/admin/business-calendar-client";
+import { readShellCalendar, readShellFlags, SHELL_REFRESH_EVENT } from "@/lib/admin/shell-reads";
 import { businessZone, subscribeBusinessZone } from "@/lib/admin/business-time";
 
 const SESSION_REFRESH_MS = 60_000;
@@ -309,13 +308,17 @@ function ConsoleShellFrame({ children }: { children: React.ReactNode }) {
 
   // 退出核对由退出流程单独读取；取消退出后重新启动外壳读取。
   const readsEnabled = mounted && bootstrapState === "authenticated" && isAuthenticated && !logoutPending && !logoutUnknown;
-  // R-1: every time label follows the business time zone set in A3; refreshed on focus and on each page switch so a zone that just took effect shows up.
+  // R-1: focus and manual refresh always check the zone; navigation may reuse a recent read.
   useEffect(() => {
     if (!readsEnabled) return;
-    const load = () => { void fetchBusinessCalendar().catch(() => undefined); };
-    load();
-    window.addEventListener("focus", load);
-    return () => window.removeEventListener("focus", load);
+    const refresh = () => { void readShellCalendar(true).catch(() => undefined); };
+    void readShellCalendar().catch(() => undefined);
+    window.addEventListener("focus", refresh);
+    window.addEventListener(SHELL_REFRESH_EVENT, refresh);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      window.removeEventListener(SHELL_REFRESH_EVENT, refresh);
+    };
   }, [readsEnabled, pathname, sessionKey]);
   // Time labels and day / month cuts are computed during render (some once at mount): remount the page when the zone changes.
   const [zoneKey, setZoneKey] = useState(() => businessZone().zoneId);
@@ -500,19 +503,21 @@ function SessionShell({ sessionKey, hidden, narrow, zoneKey, tabs, children, sup
       return;
     }
     let disposed = false;
-    const refreshRuntimeFlags = async () => {
+    const refreshRuntimeFlags = async (force = false) => {
       try {
-        const flags = await fetchA3RuntimeFlags();
+        const flags = await readShellFlags(force);
         if (!disposed) setMaintenanceBanner(flags.configured && flags.maintenanceBanner);
       } catch {
         if (!disposed) setMaintenanceBanner(false);
       }
     };
-    const onChanged = () => void refreshRuntimeFlags();
+    const onChanged = () => void refreshRuntimeFlags(true);
     void refreshRuntimeFlags();
+    window.addEventListener(SHELL_REFRESH_EVENT, onChanged);
     window.addEventListener("a3:runtime-flags-changed", onChanged);
     return () => {
       disposed = true;
+      window.removeEventListener(SHELL_REFRESH_EVENT, onChanged);
       window.removeEventListener("a3:runtime-flags-changed", onChanged);
     };
   }, [canReadA3, pathname]);

@@ -123,7 +123,7 @@ export function IDomainView({ meta }: { meta: DomainViewMeta }) {
   const scopeKey = [tab, contentPermissionScope].join("\u0000");
   const currentScope = useRef(scopeKey);
   currentScope.current = scopeKey;
-  const latestContentRequest = useRef<{ scopeKey: string; result: Promise<IContentReadResult> } | null>(null);
+  const latestContentRequest = useRef<{ scopeKey: string; result: Promise<IContentReadResult>; controller?: AbortController } | null>(null);
   const [contentSnapshot, setContentSnapshot] = useState<{
     data: IContentData;
     dataScope: string | null;
@@ -138,13 +138,16 @@ export function IDomainView({ meta }: { meta: DomainViewMeta }) {
 
   const currentContent = useRef(content);
   currentContent.current = content;
-  const reloadIContent = useCallback(async (section?: "i18nLearning"): Promise<IContentReadResult> => {
+  const reloadIContent = useCallback(async (section?: "i18nLearning" | "page"): Promise<IContentReadResult> => {
     if (currentScope.current !== scopeKey) return { ok: false, superseded: true };
+    latestContentRequest.current?.controller?.abort();
+    // Only page reads opt into cancellation. Commands and readbacks run to completion.
+    const controller = section === "page" ? new AbortController() : undefined;
     setContentSnapshot((current) => ({ ...current, loading: true }));
     const previous = currentContent.current;
     const load = section === "i18nLearning"
       ? fetchI6LearningOverview().then(i18nLearning => ({ ...previous, i18nLearning, errors: { ...previous.errors, i18nLearning: undefined } }))
-      : fetchIContentOverviews();
+      : fetchIContentOverviews(tab, controller?.signal);
     const result = load.then(
       nextContent => {
         const nextError = contentErrorForTab(tab, nextContent);
@@ -163,7 +166,7 @@ export function IDomainView({ meta }: { meta: DomainViewMeta }) {
         return { ok: false, reason: contentErrorText(error) } as const;
       },
     );
-    latestContentRequest.current = { scopeKey, result };
+    latestContentRequest.current = { scopeKey, result, controller };
     let currentResult: Promise<IContentReadResult> = result;
     for (;;) {
       const outcome = await currentResult;
@@ -184,7 +187,13 @@ export function IDomainView({ meta }: { meta: DomainViewMeta }) {
 
   useEffect(() => {
     if (tab === "I8" || tab === "I9") return;
-    void reloadIContent();
+    void reloadIContent("page");
+    return () => {
+      if (latestContentRequest.current?.controller) {
+        latestContentRequest.current.controller.abort();
+        latestContentRequest.current = null;
+      }
+    };
   }, [reloadIContent, tab]);
 
   const actions = useMemo(

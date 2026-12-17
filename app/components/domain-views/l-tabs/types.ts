@@ -47,7 +47,7 @@ export type LCtx = {
   biLoading?: boolean;
   biError?: string | null;
   l2ReadAt?: number;
-  reloadBi?: (keepL2Snapshot?: boolean) => Promise<void>;
+  reloadBi?: (purpose?: "keepL2Snapshot" | "readback") => Promise<void>;
   biActions?: LBiActions;
   canExport?: boolean;
   canExportFinanceDetail?: boolean;

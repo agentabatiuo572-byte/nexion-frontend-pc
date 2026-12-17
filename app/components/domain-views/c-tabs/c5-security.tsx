@@ -3,7 +3,7 @@
 import { permName } from "@/lib/admin/rbac-labels";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { CheckCircle2, Copy, KeyRound, LockKeyhole, LogOut, MonitorSmartphone, RefreshCw, ShieldCheck, Smartphone, TriangleAlert, UserRound } from "lucide-react";
 import { ListTime, BlockState, Button, Cell, Change, Conclusion, ConfigList, ConfigRow, Decision, Drawer, Explain, Fact, Facts, Fold, IconButton, Input, JudgmentPoints, ListBand, Modal, Notice, PageHeader, PageTabs, Pager, Panel, ReleaseBody, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, useReleaseCheck, useTabIds } from "@/app/components/rd";
 import { useVerifiedRelease, VerifiedReleaseButton } from "../verified-release";
@@ -75,7 +75,7 @@ export function C5Security({ ctx }: { ctx: CCtx }) {
   const canUnlock = (row: UserSecurityUserRow) => (row.lockKind === "SHORT" || row.lockKind === "LONG")
     && rights.includes(row.lockKind === "LONG" ? "user_c5_unlock_long" : "user_c5_unlock_short")
     && (row.lockKind === "LONG" ? ["superadmin", "risk"].includes(session?.role ?? "") : ["superadmin", "risk", "support", "supportlead"].includes(session?.role ?? ""));
-  const reach = useReach(), pathname = usePathname(), router = useRouter(), params = useSearchParams();
+  const reach = useReach(), params = useSearchParams();
   const focus = (params?.get("userCode") ?? "").trim().toUpperCase();
   const tab = TABS.includes(params?.get("tab") as Tab) ? params!.get("tab") as Tab : "security";
   const [overview, setOverview] = useState<UserSecurityOverview | null>(null), [loading, setLoading] = useState(true), [error, setError] = useState("");
@@ -113,10 +113,17 @@ export function C5Security({ ctx }: { ctx: CCtx }) {
   selectedRef.current = focus;
   const ids = useTabIds();
   const setUrl = useCallback((changes: Record<string, string | null>, hash?: string) => {
-    const next = new URLSearchParams(window.location.search);
-    Object.entries(changes).forEach(([key, value]) => value ? next.set(key, value) : next.delete(key));
-    router.replace(`${pathname ?? "/users/security"}${next.size ? `?${next}` : ""}${hash ?? ""}`, { scroll: false });
-  }, [pathname, router]);
+    const url = new URL(window.location.href);
+    const params = url.searchParams;
+    for (const [key, value] of Object.entries(changes)) {
+      if (params.get(key) === value) continue;
+      if (value) params.set(key, value);
+      else params.delete(key);
+    }
+    url.hash = hash ?? "";
+    // Let Next synchronize useSearchParams without starting an RSC navigation.
+    if (url.href !== window.location.href) window.history.replaceState(null, "", url);
+  }, []);
   const refreshPending = useCallback(() => setPendingTick(value => value + 1), []);
   useEffect(() => { window.addEventListener("nexion-c5-pending-updated", refreshPending); window.addEventListener("nexion-payment-security-updated", refreshPending); return () => { window.removeEventListener("nexion-c5-pending-updated", refreshPending); window.removeEventListener("nexion-payment-security-updated", refreshPending); }; }, [refreshPending]);
   useEffect(() => {
@@ -239,7 +246,8 @@ export function C5Security({ ctx }: { ctx: CCtx }) {
   const back = /^\/(?!\/)/.test(rawReturn) && !/[\\\u0000-\u001f]/.test(rawReturn) && reach(rawReturn) ? { href: rawReturn, label: rawReturn.startsWith("/users/search/") ? "返回用户详情" : rawReturn.startsWith("/service/sessions") ? "返回原会话" : rawReturn.startsWith("/users/search") ? "返回用户列表" : "返回来源页面" } : null;
 
   function clearSelection(next: string) {
-    generation.current++; setLookup(next); setPage(1); setOverview(null); setProfile(null); setShownSession(null); setShownLock(null); setUrl({ userCode: null });
+    generation.current++; setLookup(next); setPage(1); setOverview(null); setProfile(null); setShownSession(null); setShownLock(null);
+    if (params?.has("userCode")) setUrl({ userCode: null });
   }
   function choose(row: User360Profile) {
     const code = text(row.userNo, "").toUpperCase();

@@ -10,6 +10,7 @@ import { Link2, Search } from "lucide-react";
 import { AdminIdentityCell, BlockState, Button, Cell, Drawer, Explain, FilterBar, FilterField, Input, ListTime, Pager, StatusTag, Table, Td, Th, Tr } from "@/app/components/rd";
 import { DListBand } from "./d-list-band";
 import { businessListTime, businessZone, parseBusinessTime } from "@/lib/admin/business-time";
+import { usePageRead } from "../use-page-read";
 import { DRequestError, fetchD2WithdrawalAddressUsers } from "@/lib/admin/d-client";
 import { validateWithdrawalAddress, type WithdrawalAddressRelation, type WithdrawalAddressUser, type WithdrawalAddressUsersPage } from "@/lib/admin/withdrawal-address";
 import { displayAdminReadError } from "@/lib/admin/error-messages";
@@ -106,6 +107,7 @@ export function D2AddressUsers({ open, onClose, scope, canReadUserDetail, onFilt
   const [lookup, setLookup] = useState<Lookup>({ state: "idle" });
   const [pageSize, setPageSize] = useState<number>(PAGE_SIZES[0]);
   const seq = useRef(0);
+  const addressRead = usePageRead();
   useEffect(() => () => { seq.current += 1; }, []);
 
   const run = async (address: string, pageNum: number, size = pageSize, previousPage?: WithdrawalAddressUsersPage) => {
@@ -113,7 +115,7 @@ export function D2AddressUsers({ open, onClose, scope, canReadUserDetail, onFilt
     const current = ++seq.current;
     setLookup({ state: "loading", previousPage });
     try {
-      const page = await fetchD2WithdrawalAddressUsers({ address, pageNum, pageSize: size });
+      const page = await fetchD2WithdrawalAddressUsers({ address, pageNum, pageSize: size }, addressRead.start());
       if (current !== seq.current) return;
       const lastPage = Math.max(1, Math.ceil(page.total / page.pageSize));
       if (page.pageNum > lastPage) { void run(address, lastPage, size, previousPage); return; }
@@ -145,7 +147,7 @@ export function D2AddressUsers({ open, onClose, scope, canReadUserDetail, onFilt
     setInput(value);
     setIssue(null);
     // 输入一变就清掉上次的结果，不能对着旧地址的名单看（ST-18）。
-    if (lookup.state !== "idle" && lookup.state !== "unavailable" && value !== input) { seq.current += 1; setLookup({ state: "idle" }); }
+    if (lookup.state !== "idle" && lookup.state !== "unavailable" && value !== input) { seq.current += 1; addressRead.cancel(); setLookup({ state: "idle" }); }
   };
 
   const loading = lookup.state === "loading";

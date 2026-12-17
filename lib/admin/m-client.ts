@@ -1346,14 +1346,22 @@ async function fetchAllSupportConversations(signal?: AbortSignal): Promise<Admin
   const pageSize = 100;
   const merged = new Map<string, ContentConversationView>();
   for (const readMode of modes) {
+    signal?.throwIfAborted();
     const first = assertConversationPage(await apiRequest<unknown>(`/conversations?readMode=${readMode}&pageNum=1&pageSize=${pageSize}`, { signal }));
     if (first.pageNum !== 1 || first.pageSize !== pageSize) throw new Error("M3_CONVERSATION_PAGE_INCOMPLETE");
     const records = [...first.records], total = first.total;
     let pageNum = 2;
     while (records.length < total) {
-      const page = assertConversationPage(await apiRequest<unknown>(`/conversations?readMode=${readMode}&pageNum=${pageNum}&pageSize=${pageSize}`, { signal }));
-      if (page.pageNum !== pageNum || page.pageSize !== pageSize || page.total !== total || page.records.length === 0) throw new Error("M3_CONVERSATION_PAGE_INCOMPLETE");
-      records.push(...page.records); pageNum += 1;
+      signal?.throwIfAborted();
+      const count = Math.min(3, Math.ceil((total - records.length) / pageSize));
+      const pages = await Promise.all(Array.from({ length: count }, async (_, offset) => {
+        const expected = pageNum + offset;
+        const page = assertConversationPage(await apiRequest<unknown>(`/conversations?readMode=${readMode}&pageNum=${expected}&pageSize=${pageSize}`, { signal }));
+        if (page.pageNum !== expected || page.pageSize !== pageSize || page.total !== total || page.records.length === 0) throw new Error("M3_CONVERSATION_PAGE_INCOMPLETE");
+        return page;
+      }));
+      for (const page of pages) records.push(...page.records);
+      pageNum += count;
     }
     if (records.length !== total || new Set(records.map(row => row.conversationNo)).size !== records.length) throw new Error("M3_CONVERSATION_PAGE_INCOMPLETE");
     for (const row of records) {
@@ -1364,6 +1372,7 @@ async function fetchAllSupportConversations(signal?: AbortSignal): Promise<Admin
       merged.set(no, row);
     }
   }
+  signal?.throwIfAborted();
   const { scope: after } = await supportClient.overview({ signal }), current = useAdminAuth.getState();
   signal?.throwIfAborted();
   if (identity !== adminShellSessionKey(current.session, current.authEpoch) || after.actorId !== scope.actorId) throw new Error("M3_CONVERSATION_IDENTITY_CHANGED");
@@ -2136,6 +2145,7 @@ export async function fetchMContentData(onProgress?: (data: MContentData) => voi
         publish({ transferTargets });
         return;
       }
+      signal?.throwIfAborted();
       const runtime = await apiRequest<SessionTemplateOverview>("/session-templates/runtime", { signal });
       publish({
         transferTargets,
@@ -2280,8 +2290,8 @@ export async function markM3MessagePageRead(context: M3ReadContext, signal: Abor
   await apiRequest(`/conversations/${encodeURIComponent(context.conversationNo)}/read`, { method: "POST", signal, body: JSON.stringify({ lastSeenMessageId: context.lastSeenMessageId, expectedStatus: context.status, expectedVersion: context.version }) });
 }
 
-export async function fetchMSupportAgentsPage(pageNum = 1, pageSize = 5): Promise<MSupportAgentPage> {
-  const page = await apiRequest<SupportAgentPageView>(`/support-agents/page?pageNum=${encodeURIComponent(String(pageNum))}&pageSize=${encodeURIComponent(String(pageSize))}`);
+export async function fetchMSupportAgentsPage(pageNum = 1, pageSize = 5, signal?: AbortSignal): Promise<MSupportAgentPage> {
+  const page = await apiRequest<SupportAgentPageView>(`/support-agents/page?pageNum=${encodeURIComponent(String(pageNum))}&pageSize=${encodeURIComponent(String(pageSize))}`, { signal });
   const total = parseSupportCount(page.total, "total");
   if (page.pageNum !== pageNum || page.pageSize !== pageSize
     || !Array.isArray(page.records) || !Array.isArray(page.advisorAssignments)

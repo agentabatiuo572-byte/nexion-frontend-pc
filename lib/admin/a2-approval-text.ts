@@ -1092,7 +1092,9 @@ function roleGrantsSummary(review: A2RoleGrantsReview): { main: string; sub?: st
   const p = [review.permissionsAdded.length && `增加 ${review.permissionsAdded.length} 项权限`, review.permissionsRemoved.length && `去掉 ${review.permissionsRemoved.length} 项权限`].filter(Boolean) as string[];
   const m = [review.menusAdded.length && `增加 ${review.menusAdded.length} 个菜单`, review.menusRemoved.length && `去掉 ${review.menusRemoved.length} 个菜单`].filter(Boolean) as string[];
   if (!p.length && !m.length) return { main: "权限和菜单都没有增减", title: "权限和菜单都没有增减" };
-  const added = review.permissionsAdded.map((item) => item.name ?? item.code);
+  // An unavailable catalogue must not turn the whole summary into a technical-code fallback.
+  const added = review.permissionsAdded.every(item => item.name && item.name !== item.code && readableQueueChange(item.name))
+    ? review.permissionsAdded.map(item => item.name) : [];
   const names = added.length ? `加：${added.slice(0, 3).join("、")}${added.length > 3 ? " 等" : ""}` : undefined;
   const main = (p.length ? p : m).join("、");
   const sub = p.length && m.length ? m.join("、") : names;

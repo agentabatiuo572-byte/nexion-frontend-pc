@@ -280,11 +280,13 @@ export function publicLeaderboardAvatar(url: string, agentId: string, q: Leaderb
   if (found.size !== [...expected.keys()].length || [...expected].some(([key, value]) => raw[key] !== value)) invalid("avatarBinding");
   return url;
 }
-export async function fetchLeaderboardAvatar(url: string, agentId: string, q: LeaderboardQuery, expectedVersion: string, signal: AbortSignal): Promise<Blob> {
-  const response = await guardedFetch(publicLeaderboardAvatar(url, agentId, q, expectedVersion), { signal, credentials: "same-origin", cache: "no-store" });
-  if (!response.ok || !["image/jpeg", "image/png"].includes((response.headers.get("Content-Type") ?? "").split(";")[0].toLowerCase())) {
+export async function fetchLeaderboardAvatar(url: string, agentId: string, q: LeaderboardQuery, expectedVersion: string, signal: AbortSignal): Promise<Blob | null> {
+  const source = publicLeaderboardAvatar(url, agentId, q, expectedVersion);
+  const response = await guardedFetch(`${source}&size=96`, { signal, credentials: "same-origin", cache: "no-store" });
+  if (!response.ok || !["image/jpeg", "image/png", "image/webp"].includes((response.headers.get("Content-Type") ?? "").split(";")[0].toLowerCase())) {
     try { parseSupportApiEnvelope(response.status, await readSupportResponseText(response), false); }
     catch (error) {
+      if (error instanceof MContentReadError && error.status === 404 && error.apiCode === 404) return null;
       if (error instanceof MContentReadError) throw new SupportClientError(error.status, error.apiCode, error.backendMessage);
       throw error;
     }

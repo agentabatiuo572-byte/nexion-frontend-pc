@@ -988,7 +988,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
     setNoAdvisorToAssign(false);
     if (!selectedUnbound || !canWriteAssignment || pendingAssignment || !selected?.customerId) return;
     const controller = new AbortController();
-    void readSupportPoolCustomer(String(selected.customerId)).then(pool => supportClient.agents({ pageNum: 1, pageSize: 100, groupId: pool.routeGroupId ? Number(pool.routeGroupId) : undefined, signal: controller.signal })).then(page => { if (!controller.signal.aborted) setNoAdvisorToAssign(!page.records.some(agent => agent.assignmentEligible && !agent.busy)); }).catch(() => undefined);
+    void readSupportPoolCustomer(String(selected.customerId), undefined, controller.signal).then(pool => supportClient.agents({ pageNum: 1, pageSize: 100, groupId: pool.routeGroupId ? Number(pool.routeGroupId) : undefined, signal: controller.signal })).then(page => { if (!controller.signal.aborted) setNoAdvisorToAssign(!page.records.some(agent => agent.assignmentEligible && !agent.busy)); }).catch(() => undefined);
     return () => controller.abort();
   }, [selectedUnbound, canWriteAssignment, pendingAssignment, selected?.customerId, rosterSource, snapshotRevision, entryCheck]);
   // 已发送后将焦点留在当前会话，方便继续输入。

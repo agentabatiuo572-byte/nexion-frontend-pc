@@ -1,4 +1,5 @@
 import { cookies } from "next/headers";
+import { avatarResponse, takeAvatarSize } from "@/lib/admin/avatar-thumbnail";
 import { ADMIN_TOKEN_COOKIE, requirePasswordChangeCleared } from "@/lib/admin/require-password-change-cleared";
 import { cregisExceptionRoute } from "@/lib/admin/cregis-exception-routes";
 import { readMaskedCustomerPhone } from "@/lib/admin/customer-phone";
@@ -186,6 +187,8 @@ async function proxy(request: Request, context: RouteContext) {
   }
 
   const sourceUrl = new URL(request.url);
+  const size = customerAvatar ? takeAvatarSize(sourceUrl) : undefined;
+  if (size === null) return jsonError(422, "AVATAR_COMMAND_INVALID");
   const targetUrl = `${BACKEND_BASE_URL}${targetPath}${sourceUrl.search}`;
   const headers = new Headers({ Authorization: `Bearer ${token}` });
   const contentType = request.headers.get("Content-Type");
@@ -199,7 +202,7 @@ async function proxy(request: Request, context: RouteContext) {
       method: request.method,
       headers,
       body: hasBody ? await request.arrayBuffer() : undefined,
-      signal: AbortSignal.timeout(20_000),
+      signal: customerAvatar ? AbortSignal.any([request.signal, AbortSignal.timeout(20_000)]) : AbortSignal.timeout(20_000),
       cache: "no-store",
     });
     const responseHeaders = new Headers({
@@ -211,6 +214,7 @@ async function proxy(request: Request, context: RouteContext) {
       if (!["image/png", "image/jpeg", "image/webp"].includes(mime)) {
         return jsonError(502, "CUSTOMER_AVATAR_UNAVAILABLE");
       }
+      if (size) return avatarResponse(await upstream.arrayBuffer(), mime, upstream.status, size);
       responseHeaders.set("X-Content-Type-Options", "nosniff");
       return new Response(upstream.body, { status: upstream.status, headers: responseHeaders });
     }

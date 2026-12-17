@@ -1278,7 +1278,7 @@ export function I1CopyAb({ ctx, errorText }: { ctx: ICtx; errorText?: string | n
 
   const reload = async () => {
     setReloading(true);
-    await actions.reloadIContent();
+    await actions.reloadIContent("page");
     setReloading(false);
   };
 

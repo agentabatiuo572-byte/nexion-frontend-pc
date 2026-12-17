@@ -15,16 +15,16 @@ import { InlineRetry } from "@/app/components/rd/block-state";
 import { Fold } from "@/app/components/rd/fold";
 import { Drawer } from "@/app/components/rd/overlay";
 import { ListTime } from "@/app/components/rd/list-time";
-import { useBDomainDashboard } from "@/lib/admin/b-client";
-import { fetchA2Overview, readSupportBellApprovals, type A2OperationRow } from "@/lib/admin/a2-client";
+import { ADMIN_AUDIT_WRITE_EVENT } from "@/lib/admin/auth-lifecycle";
+import { useShellApprovals, SHELL_REFRESH_EVENT, useShellDashboard } from "@/lib/admin/shell-reads";
+import { readBellGrantNames, type A2OperationRow } from "@/lib/admin/a2-client";
 import { businessZone, subscribeBusinessZone } from "@/lib/admin/business-time";
 import { opsAlertHref, type OpsDashboardAlert, useC2HighRiskAlerts, useJ1DutyAlerts, useJ2GeoAlerts, useJ3TamperConfigAlerts } from "@/lib/admin/ops-dashboard-client";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { roleLabel, type AdminRole } from "@/lib/nav/console-nav";
 import { fmtConfigPct, fmtNum, fmtPct } from "@/lib/format";
-import { displayAdminReadError } from "@/lib/admin/error-messages";
 import { approvalChangeSummary } from "@/lib/admin/a2-approval-summary";
-import { approvalActionName, isActivePendingApproval } from "@/lib/admin/a2-approval-text";
+import { approvalActionName } from "@/lib/admin/a2-approval-text";
 import { isRiskConclusion, riskBellHref, riskFeedTitle } from "@/lib/admin/risk-feed";
 import { B_DASHBOARD_READ_AUTHORITIES, canReadC2HighRiskAlerts } from "@/lib/admin/shell-authorities";
 
@@ -100,11 +100,6 @@ function AlertRow({ href, tone, onClose, children }: { href?: string; tone?: str
 
 export function NotificationBell() {
   const [open, setOpen] = useState(false);
-  const [pendingOperations, setPendingOperations] = useState<A2OperationRow[] | null>(null);
-  const [a2Error, setA2Error] = useState<string | null>(null);
-  const [a2Loading, setA2Loading] = useState(false);
-  const [a2ReadRequest, setA2ReadRequest] = useState(0);
-  const refreshA2 = () => setA2ReadRequest((count) => count + 1);
   const session = useAdminAuth((state) => state.session);
   const pathname = usePathname();
   const authorities = session?.authorities ?? [];
@@ -119,39 +114,28 @@ export function NotificationBell() {
   const { alerts: j2Alerts, error: j2AlertError } = useJ2GeoAlerts(canReadJ2Alerts);
   const { alerts: j3Alerts, error: j3AlertError } = useJ3TamperConfigAlerts(canReadJ3Alerts);
   const { alerts: c2Alerts, error: c2AlertError } = useC2HighRiskAlerts(canReadC2Alerts);
-  // 外壳不随切页重挂：打开抽屉和每次切页都重读待审批，读回前铃铛数不清空。
+  const { data: pendingOperations, error: a2Error, loading: a2Loading, reload: refreshA2 } = useShellApprovals(canReadA2, { pathname });
   useEffect(() => {
-    if (!canReadA2) {
-      setPendingOperations(null);
-      setA2Error(null);
-      setA2Loading(false);
-      return undefined;
-    }
-    let alive = true;
-    setA2Loading(true);
-    const controller = new AbortController();
-    const pending = pathname === "/service/overview" || pathname === "/service/sessions"
-      ? readSupportBellApprovals(controller.signal)
-      : fetchA2Overview().then(overview => overview.operationQueue);
-    pending.then((rows) => {
-        if (!alive) return;
-        setPendingOperations(rows.filter(isActivePendingApproval));
-        setA2Error(null);
-      })
-      .catch((error: unknown) => {
-        if (!alive) return;
-        setPendingOperations(null);
-        setA2Error(displayAdminReadError(error));
-      })
-      .finally(() => {
-        if (alive) setA2Loading(false);
-      });
+    if (!canReadA2) return;
+    window.addEventListener(ADMIN_AUDIT_WRITE_EVENT, refreshA2);
+    window.addEventListener(SHELL_REFRESH_EVENT, refreshA2);
     return () => {
-      alive = false;
-      controller.abort();
+      window.removeEventListener(ADMIN_AUDIT_WRITE_EVENT, refreshA2);
+      window.removeEventListener(SHELL_REFRESH_EVENT, refreshA2);
     };
-  }, [canReadA2, a2ReadRequest, pathname]);
-  const bDomain = useBDomainDashboard(canReadBDomain, "default", pathname);
+  }, [canReadA2, refreshA2]);
+  const [named, setNamed] = useState<{ source: A2OperationRow[]; rows: A2OperationRow[] }>();
+  useEffect(() => {
+    if (!open || !canReadA2 || a2Loading || !pendingOperations) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    readBellGrantNames(pendingOperations, signal)?.then(rows => {
+      if (!signal.aborted) setNamed({ source: pendingOperations, rows });
+    });
+    return () => controller.abort();
+  }, [open, canReadA2, a2Loading, pendingOperations]);
+  const drawerOperations = named && named.source === pendingOperations ? named.rows : pendingOperations;
+  const bDomain = useShellDashboard(canReadBDomain);
   // 外壳不随切页重挂：页面换了就收起抽屉（经离开确认放行的跳转不会走链接自己的关闭回调）。
   useEffect(() => setOpen(false), [pathname]);
   const bAlerts: ShellAlert[] = (() => {
@@ -220,7 +204,7 @@ export function NotificationBell() {
     <>
       <button
         type="button"
-        onClick={() => { if (!open) refreshA2(); setOpen(true); }}
+        onClick={() => { if (!open) window.dispatchEvent(new Event(SHELL_REFRESH_EVENT)); setOpen(true); }}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-label={`告警和待审批的申请${badge > 0 ? ` · ${fmtNum(badge)} 条` : ""}`}
@@ -230,7 +214,7 @@ export function NotificationBell() {
         {/* 写真实合计，和抽屉副标题对得上（PG-09）；位数多时按钮跟着变宽，不截成「9+」。 */}
         {badge > 0 && <span className="rd-top-count font-mono-tabular">{fmtNum(badge)}</span>}
       </button>
-      <NotificationDrawer open={open} directAlerts={directAlerts} accountAlerts={accountAlerts} alertsLoading={bDomain.loading && !bDomain.hasData} canReadA2={canReadA2} pendingOperations={pendingOperations}
+      <NotificationDrawer open={open} directAlerts={directAlerts} accountAlerts={accountAlerts} alertsLoading={bDomain.loading && !bDomain.hasData} canReadA2={canReadA2} pendingOperations={drawerOperations}
         a2WaitingForFirstRead={canReadA2 && pendingOperations === null && !a2Error}
         a2Error={a2Error} a2Loading={a2Loading} onRetryA2={refreshA2} onClose={() => setOpen(false)} />
     </>
