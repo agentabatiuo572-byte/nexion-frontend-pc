@@ -1261,6 +1261,11 @@ function preserveF4BusinessResultAmounts(text: string) {
 
 async function a2Request<T>(path: string, init?: RequestInit & { idempotencyPrefix?: string; commandKey?: string; strictOutcome?: boolean | "proposal"; f5Status?: boolean; f4Payout?: boolean; h6Approval?: boolean; createRequestId?: string }) {
   const headers = new Headers(init?.headers);
+  // Reuse the proxy's byte-preserving compression for the full overview on these two routes.
+  if (path === "/overview" && !init && typeof window !== "undefined"
+      && (window.location.pathname === "/" || window.location.pathname === "/users/search")) {
+    headers.set("X-Support-Bell", "1");
+  }
   if (init?.body && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
