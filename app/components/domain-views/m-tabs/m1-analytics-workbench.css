@@ -6,7 +6,8 @@
 .sa-freshness-delayed{color:var(--rd-warn)}
 .sa-freshness button{color:var(--rd-text)}
 .sa-identity{display:flex;align-items:center;gap:8px;min-width:0}
-.sa-identity>div,.sa-identity>.rd-cell{display:flex;flex-direction:column;min-width:0;max-width:100%;flex:1}
+.sa-identity>div{display:flex;flex-direction:column;min-width:0;max-width:100%}
+.sa-identity>.rd-cell{display:flex;flex-direction:column;min-width:0;max-width:100%;flex:1}
 .sa-identity .rd-btn{justify-content:flex-start;max-width:100%;padding-inline:0}
 .sa-identity .rd-btn-face{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
 .sa-identity .rd-note{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -24,7 +25,7 @@
 .m1-analytics-table .rd-btn{max-width:100%}
 .m1-analytics-table .rd-note{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .m1-analytics-table td>.rd-btn .rd-btn-face{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
-.m1-agent-table col:nth-child(1){width:36%}.m1-agent-table col:nth-child(2){width:10%}.m1-agent-table col:nth-child(3){width:12%}.m1-agent-table col:nth-child(4){width:30%}.m1-agent-table col:nth-child(5){width:12%}
+.m1-agent-table col:nth-child(1){width:24%}.m1-agent-table col:nth-child(2){width:17%}.m1-agent-table col:nth-child(3){width:12%}.m1-agent-table col:nth-child(4){width:13%}.m1-agent-table col:nth-child(5){width:22%}.m1-agent-table col:nth-child(6){width:12%}
 /* 客户、邀请人、首充、本人净贡献、服务状态 / 最近活动、操作（PRD §4.3，画布 06）。 */
 .m1-customer-table col:nth-child(1){width:24%}.m1-customer-table col:nth-child(2){width:16%}.m1-customer-table col:nth-child(3){width:12%}.m1-customer-table col:nth-child(4){width:13%}.m1-customer-table col:nth-child(5){width:21%}.m1-customer-table col:nth-child(6){width:14%}
 .m1-finance-table col:nth-child(1){width:24%}.m1-finance-table col:nth-child(2){width:12%}.m1-finance-table col:nth-child(3){width:15%}.m1-finance-table col:nth-child(4){width:20%}.m1-finance-table col:nth-child(5){width:13%}
@@ -181,18 +182,28 @@
 .sa-group-comparison > ul { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
 .m1-inset-band.d-band-panel { border: 0; box-shadow: none; background: var(--rd-surface-subtle); border-radius: var(--rd-r-tile); }
 /* 客服表 5 列：客服、当前绑定、活跃、当前客户累计业绩额（或持有设备）、操作。 */
-.m1-agent-table col:nth-child(1) { width: 36%; }
-.m1-agent-table col:nth-child(2) { width: 10%; }
-.m1-agent-table col:nth-child(3) { width: 12%; }
-.m1-agent-table col:nth-child(4) { width: 30%; }
-.m1-agent-table col:nth-child(5) { width: 12%; }
+.m1-agent-table col:nth-child(1) { width: 26%; }
+.m1-agent-table col:nth-child(2), .m1-agent-table col:nth-child(3) { width: 14%; }
+.m1-agent-table col:nth-child(4) { width: 28%; }
+.m1-agent-table col:nth-child(5) { width: 18%; }
+.m1-agent-table:has(.rd-aid-line) col:nth-child(1) { width: 36%; }
+.m1-agent-table:has(.rd-aid-line) col:nth-child(2) { width: 10%; }
+.m1-agent-table:has(.rd-aid-line) col:nth-child(3) { width: 12%; }
+.m1-agent-table:has(.rd-aid-line) col:nth-child(4) { width: 30%; }
+.m1-agent-table:has(.rd-aid-line) col:nth-child(5) { width: 12%; }
+.m1-agent-table .sa-identity > .rd-cell .rd-btn,
+.m1-agent-table .sa-identity > .rd-cell .rd-btn-face { min-width: 0; max-width: 100%; }
+.m1-agent-table .sa-identity > .rd-cell:has(.rd-aid-line:not([data-has-alias])) .rd-cell-main,
+.m1-agent-table .sa-identity > .rd-cell:has(.rd-aid-line:not([data-has-alias])) .rd-btn,
+.m1-agent-table .sa-identity > .rd-cell:has(.rd-aid-line:not([data-has-alias])) .rd-btn-face { white-space: normal; text-align: left; }
+.m1-agent-table .sa-identity > .rd-cell .rd-aid-line:not([data-has-alias]) { flex-wrap: wrap; }
 @media (max-width: 1100px) {
-  .m1-agent-table col:nth-child(1) { width: 38%; }
-  .m1-agent-table col:nth-child(2) { width: 9%; }
-  .m1-agent-table col:nth-child(3) { width: 11%; }
-  .m1-agent-table col:nth-child(4) { width: 28%; }
-  .m1-agent-table col:nth-child(5) { width: 14%; }
-  .m1-agent-table .m1-th-stack { white-space: normal; text-align: right; }
+  .m1-agent-table:has(.rd-aid-line) col:nth-child(1) { width: 38%; }
+  .m1-agent-table:has(.rd-aid-line) col:nth-child(2) { width: 9%; }
+  .m1-agent-table:has(.rd-aid-line) col:nth-child(3) { width: 11%; }
+  .m1-agent-table:has(.rd-aid-line) col:nth-child(4) { width: 28%; }
+  .m1-agent-table:has(.rd-aid-line) col:nth-child(5) { width: 14%; }
+  .m1-agent-table:has(.rd-aid-line) .m1-th-stack { white-space: normal; text-align: right; }
 }
 
 /* 期间业绩：业绩额的名称行写公式，一行写完；第一格按内容宽。 */
@@ -372,10 +383,12 @@
 .m1-analytics-table.m1-customer-table[data-team-v2] :is(th,td){white-space:nowrap;overflow:visible}
 .m1-analytics-table.m1-customer-table[data-team-v2] .m1-cust-c-customer{min-width:176px;max-width:240px}
 .m1-analytics-table.m1-customer-table[data-team-v2] .m1-cust-c-customer .sa-identity{max-width:220px}
-.m1-analytics-table.m1-customer-table[data-team-v2] .m1-cust-c-customer:has(.rd-aid-line){max-width:360px}
-.m1-analytics-table.m1-customer-table[data-team-v2] .m1-cust-c-customer:has(.rd-aid-line) .sa-identity{max-width:340px}
-.m1-analytics-table.m1-customer-table[data-team-v2] .m1-cust-c-customer:has(.rd-aid-line:not([data-has-alias])),
-.m1-analytics-table.m1-customer-table[data-team-v2] .m1-cust-c-customer:has(.rd-aid-line:not([data-has-alias])) .sa-identity{max-width:none}
+.m1-analytics-table.m1-customer-table[data-team-v2] .m1-cust-c-customer:has(.rd-aid-line){max-width:356px}
+.m1-analytics-table.m1-customer-table[data-team-v2] .m1-cust-c-customer:has(.rd-aid-line) .sa-identity{max-width:348px}
+.m1-analytics-table.m1-customer-table[data-team-v2] .m1-cust-owner-line .rd-aid-line:not([data-has-alias]) .rd-aid-head{flex-basis:1em;min-width:1em}
+.m1-analytics-table.m1-customer-table[data-team-v2]:has(.rd-aid-line) th.m1-cust-c-perf{white-space:normal;max-width:144px}
+.m1-analytics-table.m1-customer-table[data-team-v2]:has(.rd-aid-line) th.m1-cust-c-perf .tm-th{max-width:128px}
+.m1-analytics-table.m1-customer-table[data-team-v2]:has(.rd-aid-line) th.m1-cust-c-perf .tm-th-sub{flex-wrap:wrap;justify-content:flex-end;text-align:right;max-width:100%;white-space:normal}
 .m1-analytics-table.m1-customer-table[data-team-v2] .m1-cust-c-inviter{min-width:112px;max-width:172px}
 .m1-analytics-table.m1-customer-table[data-team-v2] .m1-cust-c-inviter .rd-cell{max-width:156px}
 .m1-analytics-table.m1-customer-table[data-team-v2] .m1-cust-c-team{min-width:172px}

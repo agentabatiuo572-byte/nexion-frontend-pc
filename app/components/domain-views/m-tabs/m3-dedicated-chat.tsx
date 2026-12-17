@@ -86,12 +86,34 @@ const sessionEndCommands = createPendingMutationStore<SessionEndRecord>({ storag
  * 单行省略的字在能聚焦的控件旁边（会话行整行的点击区、「看全部」）：键盘聚焦这个控件、字确实被省略时，弹出全文气泡（ST-04，同 rd Cell 的做法）。
  * 鼠标悬停看控件的 title。按 Esc 关掉气泡，焦点留在控件上（同共用问号气泡，I07）。
  */
-function FocusFullText({ text, clipped, children }: { text?: string; clipped: (trigger: HTMLElement) => Element | null | undefined; children: ReactElement }) {
-  const [open, setOpen] = useState(false);
-  if (!text) return children;
-  return <Tooltip.Provider><Tooltip.Root open={open} onOpenChange={next => { if (!next) setOpen(false); }}>
-    <Tooltip.Trigger asChild onFocus={event => { const target = clipped(event.currentTarget); setOpen(event.currentTarget.matches(":focus-visible") && !!target && target.scrollWidth > target.clientWidth + 1); }} onBlur={() => setOpen(false)}>{children}</Tooltip.Trigger>
-    <Tooltip.Portal><Tooltip.Content className="rd-tip" side="bottom" align="start" sideOffset={4}>{text}</Tooltip.Content></Tooltip.Portal>
+function isElementClipped(target: Element | null | undefined): boolean {
+  if (!target) return false;
+  return [target, ...target.querySelectorAll(".rd-cell-clip, .rd-aid-head, .rd-aid-tail, .rd-aid-alias, .rd-aid-account")].some((node) =>
+    node.scrollWidth > node.clientWidth + 1
+    || getComputedStyle(node).webkitLineClamp !== "none" && node.scrollHeight > node.clientHeight + 1
+  );
+}
+function FocusFullText({ text, clipped, parts, children }: {
+  text?: string;
+  clipped?: (trigger: HTMLElement) => Element | null | undefined;
+  parts?: (trigger: HTMLElement) => Array<{ text?: string; target: Element | null | undefined }>;
+  children: ReactElement;
+}) {
+  const [shown, setShown] = useState<string | null>(null);
+  if (!text && !parts) return children;
+  return <Tooltip.Provider><Tooltip.Root open={shown !== null} onOpenChange={next => { if (!next) setShown(null); }}>
+    <Tooltip.Trigger asChild onFocus={event => {
+      if (!event.currentTarget.matches(":focus-visible")) { setShown(null); return; }
+      if (parts) {
+        const lines = parts(event.currentTarget)
+          .filter(item => item.text && isElementClipped(item.target))
+          .map(item => item.text!);
+        setShown(lines.length > 0 ? lines.join("\n") : null);
+        return;
+      }
+      setShown(text && isElementClipped(clipped?.(event.currentTarget)) ? text : null);
+    }} onBlur={() => setShown(null)}>{children}</Tooltip.Trigger>
+    <Tooltip.Portal><Tooltip.Content className="rd-tip rd-cell-tip" side="bottom" align="start" sideOffset={4}>{shown}</Tooltip.Content></Tooltip.Portal>
   </Tooltip.Root></Tooltip.Provider>;
 }
 
@@ -2597,10 +2619,16 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
             const fullPreview = kind === "IMAGE" || kind === "SKU" || kind === "LINK" ? undefined : message?.text || convo.lastPreview
               || (texts.scope === previewScope && texts.values.get(convo.id + ":" + convo.version)) || undefined;
             const previewId = `m3s-preview-${convo.id}`;
+            const holdWithOwner = holdText
+              ? (convo.holder?.adminId === adminId && convo.ownerAdminId !== adminId ? holdText : `${holdText} · 当前专属客服：${ownerTitle}`)
+              : `当前专属客服：${ownerTitle}`;
             return <div key={convo.id} className="m3s-row-wrap">
               {archiveMode && <label className="m3s-row-check" title={archiveMemberBlock(archiveMembers(convo)) ?? `选择会话 ${convo.id}`}><Checkbox aria-label={`选择会话 ${convo.id}`} checked={archiveIds.has(convo.id)} disabled={!archiveIds.has(convo.id) && !canSelectArchive(convo)} onChange={e => setArchiveIds(old => { const next = new Set(old); if (e.target.checked) next.add(convo.id); else next.delete(convo.id); return next; })} /></label>}
               <div className="m3s-row" data-on={active ? "" : undefined}>
-                <FocusFullText text={fullPreview} clipped={button => button.parentElement?.querySelector(".m3s-row-preview")}><button type="button" className="m3s-row-hit" aria-label={`${name}，${timeoutLabel || replyLabel}`} aria-describedby={previewId} aria-current={active ? "true" : undefined} title={`${fullPreview ? `${fullPreview}\n` : ""}${origin}${replyLabel} · 当前专属客服：${ownerTitle} · 会话 ${convo.id}`} onClick={() => select(convo.id)} /></FocusFullText>
+                <FocusFullText parts={button => [
+                  { text: fullPreview, target: button.parentElement?.querySelector(".m3s-row-preview") },
+                  { text: holdWithOwner, target: button.parentElement?.querySelector(".m3s-row-owner") },
+                ]}><button type="button" className="m3s-row-hit" aria-label={`${name}，${timeoutLabel || replyLabel}`} aria-describedby={previewId} aria-current={active ? "true" : undefined} title={`${fullPreview ? `${fullPreview}\n` : ""}${origin}${replyLabel} · ${holdWithOwner} · 会话 ${convo.id}`} onClick={() => select(convo.id)} /></FocusFullText>
                 <SupportAvatar name={userNicknameText(convo.customer || convo.profile?.nickname || "客户", convo.profile?.phone)} path={convo.customerAvatarRef ?? undefined} size={36} />
                 <span className="m3s-row-main">
                   <span className="m3s-row-top"><strong title={name}>{name}</strong><time title={`${messageDay(convo.lastTs)} ${messageTime(convo.lastTs)}（${zoneLabel}）`}>{agoText(convo.lastTs, timeoutNow)}</time></span>

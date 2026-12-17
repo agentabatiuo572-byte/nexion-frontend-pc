@@ -358,7 +358,9 @@
 .radarpage .b5-empty { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--rd-space-2); }
 
 /* 列：级别 · 风险信号（占满）、处理进度 · 发送、[被拦入口]、记录时间、去处理、操作 */
+.radarpage .b5-signals th:first-child { min-width: 200px; }
 .radarpage .b5-signals :is(th, td):nth-child(2) { width: 140px; }
+.radarpage .b5-signals td:nth-child(2) > .rd-cell:not([data-full]):has(.b5-handling-main) { max-width: 296px; }
 .radarpage .b5-signals:not([data-blocked]) :is(th, td):nth-child(3) { width: 175px; }
 .radarpage .b5-signals:not([data-blocked]) :is(th, td):nth-child(4) { width: 174px; white-space: nowrap; }
 .radarpage .b5-signals[data-blocked] :is(th, td):nth-child(3) { width: 140px; }

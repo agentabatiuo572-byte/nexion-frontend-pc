@@ -365,7 +365,7 @@ export function SignalsTable({ alerts, showBlocked = false, singleStatus = false
       <Table label="最近风险信号" className="b5-signals" data-blocked={showBlocked ? "" : undefined}>
         <thead>
           <tr>
-            <Th>级别 · 风险信号</Th>
+            <Th sticky="start">级别 · 风险信号</Th>
             <Th>
               <span title={`待处理 → 已处理 → 已解决，只能按顺序往前推。标记只记录进度，不会解除风控、不会放行提现。${handlingHint} 标过进度的写最近一次是谁标的。第二行是这条信号最近一次的发送状态，不一定是发给你的。`}>
                 处理进度 · 发送
@@ -378,7 +378,7 @@ export function SignalsTable({ alerts, showBlocked = false, singleStatus = false
                 去处理
               </span>
             </Th>
-            {canTriage && <Th align="right">操作</Th>}
+            {canTriage && <Th sticky="end" align="right">操作</Th>}
           </tr>
         </thead>
         <tbody>
@@ -392,7 +392,7 @@ export function SignalsTable({ alerts, showBlocked = false, singleStatus = false
             const user = alert.userNo ?? `#${alert.userId}`;
             return (
               <Tr key={alert.signalNo} selected={alert.signalNo === selected} onOpen={onOpen ? () => onOpen(alert) : undefined}>
-                <Td grow><Cell title={`${signalName(alert)}${line ? ` · ${line}` : ""} · 用户 ${user} · ${alert.signalNo}`}
+                <Td sticky="start" grow><Cell title={`${signalName(alert)}${line ? ` · ${line}` : ""} · 用户 ${user} · ${alert.signalNo}`}
                   main={<><StatusTag tone={levelTone(alert)} icon={level.icon}>{level.text}</StatusTag><span className="b5-signal-name">{signalName(alert)}</span>{line && <span className="b5-signal-fact"> · {line}</span>}</>}
                   sub={<>用户 <span data-mono>{user}</span> · <SignalNo value={alert.signalNo} /></>} /></Td>
                 <Td><Cell full={Boolean(alert.handledByIdentity && !alert.handledByIdentity.alias && alert.handledByIdentity.account)}
@@ -405,7 +405,7 @@ export function SignalsTable({ alerts, showBlocked = false, singleStatus = false
                 <Td><Cell num main={<ListTime value={alert.createdAt} />} sub={alert.occurredAt ? <>拦截 <ListTime value={alert.occurredAt} /></> : isTamper(alert) ? "拦截 —" : undefined} /></Td>
                 <Td>{treatment && <TriageLink link={treatment} onTriage={onTriage} triageState={triageState} blocked={triageBlocked} />}</Td>
                 {canTriage && (
-                  <Td align="right" data-fit="">
+                  <Td sticky="end" align="right" data-fit="">
                     {next && (
                       <Button size="sm" loading={updating === alert.signalNo} disabledReason={actionBlocked ?? (pendingSignalNos.has(alert.signalNo) ? "请先核对这条的原操作" : undefined)} onClick={() => onStatus(alert, next)}>
                         {next === "handled" ? "标记已处理" : "标记已解决"}

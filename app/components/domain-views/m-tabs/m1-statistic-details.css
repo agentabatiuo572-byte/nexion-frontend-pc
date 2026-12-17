@@ -32,9 +32,10 @@
 .m1-stat-detail[data-kind="maintenance"] .m1-stat-table td:nth-child(4) { min-width: 14ch; white-space: normal; overflow-wrap: anywhere; }  /* 维护明细的关联记录列；资金明细第 4 列是金额，不折行 */
 .m1-stat-table td[data-col="pair"] .rd-cell { max-width: 7.5em; }  /* 540 抽屉里客户、原归属两列各留一档宽，放不下省略，聚焦和悬停看全文（ST-04） */
 .m1-stat-table td[data-col="pair"] .rd-cell:has(.rd-aid-line),
-.m1-stat-table td[data-col="pair"] .rd-aid-cell .rd-cell { max-width: 18em; }
+.m1-stat-table td[data-col="pair"] .rd-aid-cell .rd-cell { max-width: 14em; }
 .m1-stat-table td[data-col="pair"] .rd-aid-cell[data-no-alias] .rd-cell,
 .m1-stat-table td[data-col="pair"] .rd-cell[data-full]:has(.rd-aid-line:not([data-has-alias])) { max-width: none; }
+.rd-drawer:has(.m1-stat-table :is(.rd-aid-cell[data-no-alias], .rd-aid-line:not([data-has-alias]))) { width: min(704px, calc(100vw - 24px)); }
 .m1-stat-th { display: inline-flex; flex-direction: column; }  /* 时间列头的时区写第二行，列宽按时间本身定 */
 .m1-stat-th small { color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
 .m1-stat-table td[data-col="code"] { font-family: var(--rd-font-mono); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }  /* 编号等宽、弱一档（TX-28） */
