@@ -95,7 +95,8 @@ function urlParam(name: string) {
 function writeUrl(values: Record<string, string>) {
   const url = new URL(window.location.href);
   Object.entries(values).forEach(([name, value]) => { if (value) url.searchParams.set(name, value); else url.searchParams.delete(name); });
-  if (url.href !== window.location.href) window.history.replaceState(window.history.state, "", url);
+  // 传 null，让 Next 同步 useSearchParams（外壳按网址认保留的页面）。
+  if (url.href !== window.location.href) window.history.replaceState(null, "", url);
 }
 
 export interface ScopeFilterValue { from: string; to: string; advisor: string }

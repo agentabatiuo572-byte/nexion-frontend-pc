@@ -6,7 +6,7 @@ import { usePendingReplayDeadline } from "../design-kit";
 import { useReach } from "@/lib/nav/use-reach";
 import { financeChannelHref } from "@/lib/nav/finance-channel-link";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Coins, CreditCard, ReceiptText, RefreshCw } from "lucide-react";
 import {
   AdminIdentityInline, BlockState, Button, Cell, Change, ConfigList, ConfigRow, Decision, Drawer, Fact, Facts, FilterBar, FilterField, Fold, IrreversibleTag, JudgmentPoints, KeyValues,
@@ -21,7 +21,7 @@ import { normalizePurchasePaymentRefundTxid, purchasePaymentHasConfirmedBankFund
 import { fetchPurchasePaymentPolicy, fetchPurchasePaymentRecords, fetchPurchasePaymentRecord, revalidatePurchasePayment, closeoutPurchasePaymentRefund, pendingPurchasePayments, retryPurchasePayment, releasePurchasePayment, canRetryPurchasePayment, purchasePaymentRetryDeadline, PurchasePaymentApiError, type PendingPurchasePayment } from "@/lib/admin/purchase-payment-client";
 import { purchasePaymentChangesTrc20, TRC20_CLOSED, TRC20_PAYMENT_METHOD } from "@/lib/admin/trc20-closed";
 import { usePageRead } from "../use-page-read";
-import { D1Reason, d1ReasonText, LongValue, MidId, PendingNotices, withD1Recovery, fixedCatAmount, useD1Params, usdt, vnd, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem } from "./d1-shared";
+import { D1Reason, d1ReasonText, LongValue, MidId, PendingNotices, withD1Recovery, fixedCatAmount, useD1Params, useD1Reading, usdt, vnd, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem } from "./d1-shared";
 import { formatFixedAmount } from "./d-amount";
 import type { DCtx } from "./types";
 import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, D1UserText, useAdvisorColumn } from "./d1-user";
@@ -171,47 +171,56 @@ function Workspace({ opened, ctx, advisors, owner, epoch, onCount, onActivity, o
   const recordsLoading = recordsReading || paymentWaiting;
   const paymentPager = usePagerSnapshot(records && { total: records.total, page: records.pageNum, pageSize: records.pageSize }, recordsLoading, epoch);
   const [manualCount, setManualCount] = useState<D1Count>(undefined);
+  const [countLoading, setCountLoading] = useState(false);
+  useD1Reading((opened && recordsLoading) || (!scoped && (policyLoading || countLoading)));
+  const request = useMemo(() => ({ status, paymentMethod: method, pageNum: page, pageSize, ...paymentFilters, ...customerParams }),
+    [status, method, page, pageSize, paymentFilters, customerParams]);
+  const lastRequest = useRef<typeof request | null>(null);
   const [feeOpen, setFeeOpen] = useState<boolean | null>(null);
   const live = useRef(true), policySequence = useRef(0), recordSequence = useRef(0), countSequence = useRef(0), mutation = useRef(false);
   const owns = useCallback(() => live.current && useAdminAuth.getState().session?.adminId === owner && useAdminAuth.getState().authEpoch === epoch, [owner, epoch]);
   const syncPending = useCallback(() => setPending(pendingPurchasePayments(owner)), [owner]);
   const policyRead = usePageRead(), listRead = usePageRead(), countRead = usePageRead();
   const loadPolicy = useCallback(async (readback = false) => {
-    const sequence = ++policySequence.current; setPolicyLoading(true); setPolicyError(""); setPolicy(null);
+    const sequence = ++policySequence.current; setPolicyLoading(true); setPolicyError("");
     try { const next = await fetchPurchasePaymentPolicy(policyRead.start(readback)); if (owns() && sequence === policySequence.current) setPolicy(next); }
-    catch (failure) { if (owns() && sequence === policySequence.current) setPolicyError(message(failure)); }
+    catch (failure) { if (owns() && sequence === policySequence.current) { setPolicy(null); setPolicyError(message(failure)); } }
     finally { if (owns() && sequence === policySequence.current) setPolicyLoading(false); }
   }, [owns, policyRead]);
   const loadRecords = useCallback(async (readback = false) => {
     if (!opened) return;
     if (!customerParams) { setRecords(null); setRecordsLoading(false); return; }
     if (paymentWaiting) return;
-    const sequence = ++recordSequence.current; setRecordsLoading(true); setRecordsError(""); setRecords(null);
+    const sequence = ++recordSequence.current; setRecordsLoading(true); setRecordsError("");
+    if (lastRequest.current !== request) setRecords(null);
+    lastRequest.current = request;
     try {
-      const next = await fetchPurchasePaymentRecords({ status, paymentMethod: method, pageNum: page, pageSize, ...paymentFilters, ...customerParams }, listRead.start(readback));
+      const next = await fetchPurchasePaymentRecords(request, listRead.start(readback));
       if (owns() && sequence === recordSequence.current) {
         const lastPage = Math.max(1, Math.ceil(next.total / pageSize));
         if (page > lastPage) setPage(lastPage);
         else setRecords(next);
       }
     }
-    catch (failure) { if (owns() && sequence === recordSequence.current) setRecordsError(message(failure)); }
+    catch (failure) { if (owns() && sequence === recordSequence.current) { setRecords(null); setRecordsError(message(failure)); } }
     finally { if (owns() && sequence === recordSequence.current) setRecordsLoading(false); }
-  }, [opened, status, method, page, pageSize, owns, paymentFilters, paymentWaiting, customerParams, listRead]);
+  }, [opened, request, page, pageSize, owns, paymentWaiting, customerParams, listRead]);
   // 待人工处理是全量口径，和付款列表的筛选独立。
   const loadCount = useCallback(async (readback = false) => {
     if (scoped) return;
-    const sequence = ++countSequence.current; setManualCount(undefined);
+    const sequence = ++countSequence.current; setCountLoading(true);
     try { const next = await fetchPurchasePaymentRecords({ status: "MANUAL_REVIEW", paymentMethod: "", pageNum: 1, pageSize: 1 }, countRead.start(readback)); if (owns() && sequence === countSequence.current) setManualCount({ n: next.total }); }
     catch { if (owns() && sequence === countSequence.current) setManualCount("failed"); }
+    finally { if (owns() && sequence === countSequence.current) setCountLoading(false); }
   }, [owns, scoped, countRead]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     live.current = true;
+    setBusy(mutation.current);
     if (!scoped) { syncPending(); void loadPolicy(); }
     return () => { live.current = false; policySequence.current++; policyRead.cancel(); };
-  }, [loadPolicy, syncPending, scoped, policyRead]);
-  useEffect(() => { void loadCount(); return () => { countSequence.current++; countRead.cancel(); }; }, [loadCount, reloadTick, countRead]);
-  useEffect(() => { void loadRecords(); return () => { recordSequence.current++; listRead.cancel(); }; }, [loadRecords, reloadTick, listRead]);
+  }, [loadPolicy, syncPending, scoped, policyRead, reloadTick]);
+  useLayoutEffect(() => { void loadCount(); return () => { countSequence.current++; countRead.cancel(); }; }, [loadCount, reloadTick, countRead]);
+  useLayoutEffect(() => { void loadRecords(); return () => { recordSequence.current++; listRead.cancel(); }; }, [loadRecords, reloadTick, listRead]);
   useEffect(() => { onCount(manualCount); }, [onCount, manualCount]);
   useEffect(() => { writeParams({ paymentStatus: status || null, paymentMethod: method || null, paymentPage: page > 1 ? page : null, paymentPageSize: pageSize === 20 ? null : pageSize }); }, [status, method, page, pageSize]);
 
@@ -249,11 +258,14 @@ function Workspace({ opened, ctx, advisors, owner, epoch, onCount, onActivity, o
         : isPolicy ? `升级前留下的记录，查不了原结果。现在的值只能参考${retryHint ? `；${retryHint}` : "。"}`
         : paymentRecoveryHint + retryHint),
       blocked,
+      readBlock: (isPolicy ? policyLoading : recordsLoading) ? "正在加载最新数据"
+        : (isPolicy ? !policy : !records) ? "读取失败" : undefined,
       auditHref: isPolicy ? "/platform/audit?domain=D" : `/platform/audit?domain=D&object=${encodeURIComponent(row.scope)}`,
       verify: async () => {
         if (isPolicy) {
+          const sequence = policySequence.current;
           const current = await fetchPurchasePaymentPolicy();
-          if (owns()) setPolicy(current);
+          if (owns() && sequence === policySequence.current) setPolicy(current);
           return `读到：手续费现在是第 ${current.version} 版。那次修改是否生效，${row.commandOrigin ? "以查询原操作为准" : "请到操作记录与审批确认"}。记录继续保留。`;
         }
         const current = await fetchPurchasePaymentRecord(row.scope);
@@ -291,7 +303,7 @@ function Workspace({ opened, ctx, advisors, owner, epoch, onCount, onActivity, o
     return row && pendingItem(row);
   });
 
-  const feeSummary = policyLoading ? "正在加载" : policyError ? "读取失败" : policy
+  const feeSummary = policyLoading && !policy ? "正在加载" : policyError ? "读取失败" : policy
     ? `已搬到通道管理，这里只读${unconfigured ? `，${unconfigured} 种未配置 · 用户付款时看不到` : ""}` : "—";
   const feeFoldOpen = feeOpen ?? (unconfigured > 0 || !!policyError);
 
@@ -363,7 +375,7 @@ function Workspace({ opened, ctx, advisors, owner, epoch, onCount, onActivity, o
           </tr>
         </thead>
         <tbody>
-          {recordsLoading ? <TableLoading columns={columns} rows={5} />
+          {recordsLoading && !records ? <TableLoading columns={columns} rows={5} />
             : recordsError ? <TableMessage columns={columns} role="alert" title="付款记录加载失败">{recordsError} <Button size="sm" onClick={() => void loadRecords()}>重试</Button></TableMessage>
               : items.length === 0 ? <TableMessage columns={columns} role="status">{filtered ? <>没有符合条件的付款记录。 <Button size="sm" onClick={clearFilters}>清除筛选</Button></> : "暂无付款记录。用户用银行卡付款时会出现在这里。"}</TableMessage>
                 : items.map(row => {
@@ -404,7 +416,7 @@ function Workspace({ opened, ctx, advisors, owner, epoch, onCount, onActivity, o
           </ConfigList>}
     </Fold>}
 
-    <PaymentDetail key={selected ?? "none"} intentNo={selected} owner={owner} owns={owns} ctx={{ ...ctx, openActionConfirm: confirmFor(selected) }} reloadTick={reloadTick} walletReadbackTick={walletReadbackTick}
+    <PaymentDetail key={selected ?? "none"} intentNo={opened ? selected : null} owner={owner} owns={owns} ctx={{ ...ctx, openActionConfirm: confirmFor(selected) }} reloadTick={reloadTick} walletReadbackTick={walletReadbackTick}
       pending={!!selected && pending.some(row => row.scope === selected)}
       nav={{ hasPrev: index > 0, hasNext: index >= 0 && index < items.length - 1, onPrev: () => setSelected(items[index - 1]?.intentNo ?? selected), onNext: () => setSelected(items[index + 1]?.intentNo ?? selected) }}
       onChanged={afterPaymentRecovery} onClose={() => setSelected(null)} />
@@ -429,17 +441,19 @@ function PaymentDetail({ intentNo, owner, owns, ctx, reloadTick, walletReadbackT
   const [record, setRecord] = useState<PurchasePaymentRecord | null>(null), [error, setError] = useState(""), [busy, setBusy] = useState(false), [loading, setLoading] = useState(false);
   const live = useRef(true), sequence = useRef(0), mutation = useRef(false), closeoutForm = useRef(0);
   const detailRead = usePageRead();
+  useD1Reading(!!intentNo && loading);
   const load = useCallback(async (readback = true) => {
     if (!intentNo) return;
-    const id = ++sequence.current; setLoading(true); setError(""); setRecord(null);
+    const id = ++sequence.current; setLoading(true); setError("");
     try { const next = await fetchPurchasePaymentRecord(intentNo, detailRead.start(readback)); if (live.current && owns() && id === sequence.current) setRecord(next); }
-    catch (failure) { if (live.current && owns() && id === sequence.current) setError(message(failure)); }
+    catch (failure) { if (live.current && owns() && id === sequence.current) { setRecord(null); setError(message(failure)); } }
     finally { if (live.current && owns() && id === sequence.current) setLoading(false); }
   }, [intentNo, owns, detailRead]);
   // 页头「刷新」也重读打开着的这笔（D1-A02）。钱包核对不随关抽屉取消。
   const lastWalletRead = useRef(walletReadbackTick);
-  useEffect(() => {
+  useLayoutEffect(() => {
     live.current = true;
+    setBusy(mutation.current);
     void load(walletReadbackTick !== lastWalletRead.current);
     lastWalletRead.current = walletReadbackTick;
     return () => { live.current = false; sequence.current++; detailRead.cancel(); };
@@ -626,7 +640,7 @@ function PaymentDetail({ intentNo, owner, owns, ctx, reloadTick, walletReadbackT
       </>}
       primary={canReconcile ? <Button variant="primary" disabledReason={block} onClick={revalidate}>重新核对到账</Button> : undefined} />}>
     {error ? <BlockState state="error" title="付款详情加载失败" detail={error} onRetry={() => void load(false)} />
-      : <JudgmentPoints loading={loading || !r} rows={r ? [
+      : <JudgmentPoints loading={!r} rows={r ? [
         { label: "用户实付", icon: Coins, tone: "money", value: fixedUsdt(r.totalUsdt), reason: <>订单 {fixedUsdt(r.subtotalUsdt, false)} · 手续费 {fixedUsdt(r.channelFeeUsdt, false)} · 网络费 {fixedUsdt(r.networkConfirmFeeUsdt, false)}</> },
         { label: "用途 · 付款方式", value: `${kindText[r.kind] ?? "待确认"} · ${methodText[r.paymentMethod]}` },
         { label: "状态", state: shownStateTone(r) === "progress" ? undefined : shownStateTone(r), value: shownStateText(r), reason: refundClosed(r) ? (r.refundReceipt?.channel === "WALLET" ? "已退到用户余额，付款已结案。" : "退款已核对，付款已结案。") : r.reason && reasonText ? <D1Reason reason={r.reason} message={reasonText} /> : undefined },

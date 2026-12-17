@@ -24,7 +24,7 @@ import type { SupportBoardKey, SupportBoardQuery, SupportBoardRow } from "./supp
 import { BOARD_DEFINITION, BOARD_DEFINITION_RANGE, BOARD_LABEL, BoardPager, PerformanceBody, Podium, RankingPanel, RankingTable, agentAccount, amountPlaces, amountText, countText, referenceMonthNote } from "./m6-leaderboard-views";
 import { PERF_UNAVAILABLE, type PerfTotals } from "./perf-view";
 import { boardExtra, leaderboardPerf, leaderboardTotals, type BoardPerf } from "./perf-wiring";
-import { UPGRADING_EXPORT_REASON, usePerformanceExportPorts } from "./perf-export-ports";
+import { UPGRADING_EXPORT_REASON, usePerformanceExportPorts, type ExportOptionsRead } from "./perf-export-ports";
 import { supportContractMalformed } from "@/lib/admin/m-support-read-contract";
 import { PerfExportDialog } from "./perf-export";
 import { DEFAULT_RANGE, RANGE_PRESETS, rangeDates, rangeFromMonth, rangeProblem, rangeStart, readBoardAddress, recognizeRange, writeBoardAddress, type BoardRange, type RangePreset } from "./m6-leaderboard-range";
@@ -70,7 +70,9 @@ export function M6Leaderboard() {
   const searchParams = useSearchParams();
   const home = useCanSeeHome() && supportHomeReturnHref(searchParams.get("returnTo"));
   // 页头「导出业绩」：有导出读写口才出现（接线前只有开发夹具给），框和我的数据、主管工作台是同一个（OP-41）。
-  const exportsPorts = usePerformanceExportPorts();
+  const [exportRead, setExportRead] = useState<ExportOptionsRead>("settled");
+  const [exportRetry, setExportRetry] = useState(0);
+  const exportsPorts = usePerformanceExportPorts(exportRetry, 0, setExportRead);
   const [exportOpen, setExportOpen] = useState(false);
   const session = useAdminAuth(state => state.session), epoch = useAdminAuth(state => state.authEpoch);
   const authenticated = useAdminAuth(state => state.isAuthenticated), logoutPending = useAdminAuth(state => state.logoutPending), logoutUnknown = useAdminAuth(state => state.logoutUnknown);
@@ -87,7 +89,7 @@ export function M6Leaderboard() {
   const [range, setRange] = useState<BoardRange>(DEFAULT_RANGE);
   const [rangeDraft, setRangeDraft] = useState<{ open: boolean; from: string; to: string }>({ open: false, from: "", to: "" });
   // 失败记在出错的那次读取上：换了查询、翻页或重读后，旧的失败和「榜单已更新」都不再算（BUG-650 复审 F03）。
-  const [refresh, setRefresh] = useState(0), [failure, setFailure] = useState<{ key: string; text: string; conflict?: boolean; upgrading?: boolean }>(), [notice, setNotice] = useState<string>();
+  const [refresh, setRefresh] = useState(0), [failure, setFailure] = useState<{ key: string; text: string; conflict?: boolean; upgrading?: boolean; retain?: boolean }>(), [notice, setNotice] = useState<string>();
   const [deniedIdentity, setDeniedIdentity] = useState<string>();
   const enabled = allowed && deniedIdentity !== identity;
   const [lastGood, setLastGood] = useState<{ identity: string; data: LeaderboardPage }>();
@@ -111,8 +113,8 @@ export function M6Leaderboard() {
   const reading = enabled && !currentResult && !currentFailure;
   // The reread belongs to the applied conditions that started it, even while the calendar is being read.
   const followup = reading && reread?.identity === identity && reread.query === query && reread.range === range;
-  const retained = followup && result?.key === reread.previousKey ? result : undefined;
-  const rereading = !!retained;
+  const retained = (followup || currentFailure?.retain) && result?.key === reread?.previousKey ? result : undefined;
+  const rereading = reading && !!retained;
   const displayed = enabled ? currentResult ?? retained : undefined;
   const data = displayed?.data, displayKey = displayed?.key;
   const error = currentFailure?.text, conflict = !!currentFailure?.conflict;
@@ -152,7 +154,7 @@ export function M6Leaderboard() {
   };
   /** 后端明确说范围变了（409 SCOPE_CHANGED，复审 F02）：旧组目录立刻收起，范围回到全员榜，月份、币种、榜单、搜索和每页条数照旧，按新授权重读；版本更新照旧走「榜单已更新」。 */
   const scopeLost = (cause: unknown) => {
-    setScopeStale(true); setResult(undefined); setPhotos(undefined); closeDetail();
+    setScopeStale(true); setResult(undefined); setLastGood(undefined); setPhotos(undefined); closeDetail(); setExportOpen(false);
     const fallback: LeaderboardQuery = { ...query, scope: "all", groupId: undefined, pageNum: 1, expectedVersion: undefined };
     if (JSON.stringify(fallback) === JSON.stringify(query)) { setNotice(current => current === "正在重新加载…" ? undefined : current); setFailure({ key: requestKey, text: message(cause) }); return; }
     setNotice("能看的范围变了，范围已回到全员榜，按新权限重读。");
@@ -200,11 +202,18 @@ export function M6Leaderboard() {
       setAddressIdentity(identity);
       setRefresh(value => value + 1);
     };
-    setLastGood(undefined); setLegacyOnly(false); rangeConfirmed.current = false;
-    restore();
+    if (addressIdentity !== identity) {
+      setLastGood(undefined); setLegacyOnly(false); rangeConfirmed.current = false;
+      restore();
+    } else {
+      // 同网址重显：按已应用条件取最新快照，保留页码、搜索和未应用的日期。
+      // 隐藏前还在读的请求会由下方 effect 重新发起，不再额外读一次。
+      refreshBoard(true);
+    }
     window.addEventListener("popstate", restore);
     return () => {
       window.removeEventListener("popstate", restore);
+      setExportOpen(false);
       detailSequence.current++; detailAbort.current?.abort();
     };
     // The key includes account, permissions, explicit menus and logout state.
@@ -229,7 +238,7 @@ export function M6Leaderboard() {
   }, [enabled, addressIdentity, identity, needsCalendar, calendar]);
 
   useEffect(() => {
-    if (!enabled || addressIdentity !== identity || waitingCalendar || result?.key === requestKey) return;
+    if (!enabled || addressIdentity !== identity || waitingCalendar || currentResult || currentFailure) return;
     const controller = new AbortController(); let active = true;
     if (!rereading) { setResult(undefined); closeDetail(); }
     if (!retrying) setFailure(undefined);
@@ -296,6 +305,11 @@ export function M6Leaderboard() {
       const next = await readPage(initial && wantedPage > 1 ? { ...request, pageNum: 1 } : request);
       if (!next || !active || controller.signal.aborted || liveKey.current !== requestKey) return;
       if (!next.leaderboardContract && selectedRange) { fallbackToMonths(); return; }
+      // 第 1 页先返回了新的组授权时，不能在等目标页期间继续展示原组的人。
+      if (rereading && JSON.stringify(data?.scopeOptions) !== JSON.stringify(next.scopeOptions)) {
+        setResult(undefined); setPhotos(undefined); closeDetail(); setExportOpen(false);
+        shownPager.current = undefined;
+      }
       setLastGood({ identity, data: next }); setScopeStale(false);
       // 月榜没有 effectiveFrom。只有存在更早的开放月，才能在缺少目录时确认整月可用。
       const needsStart = (month: string) => !dataStart && !next.selectableMonths.some(value => value < month);
@@ -341,6 +355,7 @@ export function M6Leaderboard() {
       if (!active || controller.signal.aborted || liveKey.current !== requestKey || isSupportSessionExpired(cause)) return;
       if (notice === SELECTOR_RECOVERING) setNotice(undefined);
       if (status(cause) === 403 && query.scope !== "all" && cause instanceof SupportClientError && cause.backendMessage === "SUPPORT_LEADERBOARD_SCOPE_DENIED") {
+        setScopeStale(true); setLastGood(undefined); setExportOpen(false);
         resetFirstPage("当前账号不能查看所选范围，已返回全员榜。");
         setQuery(current => ({ ...current, scope: "all", groupId: undefined }));
       }
@@ -355,8 +370,12 @@ export function M6Leaderboard() {
       else if (boundLeaderboardSelectorError(cause, boundQuery)) selectorLost(boundQuery);
       else if (scopeChanged(cause)) scopeLost(cause);
       // 读失败时「正在重新加载…」不再留在错误卡旁边。
-      else { setResult(undefined); closeDetail(); setNotice(current => current === "正在重新加载…" ? undefined : current); setFailure({ key: requestKey, text: message(cause), conflict: versionChanged(cause),
-        upgrading: cause instanceof LeaderboardUpgrading }); }
+      else {
+        const retain = rereading && !versionChanged(cause) && !(cause instanceof LeaderboardUpgrading);
+        if (!retain) setResult(undefined);
+        closeDetail(); setNotice(current => current === "正在重新加载…" ? undefined : current);
+        setFailure({ key: requestKey, text: message(cause), conflict: versionChanged(cause), upgrading: cause instanceof LeaderboardUpgrading, retain });
+      }
     });
     return () => { active = false; controller.abort(); };
   }, [enabled, addressIdentity, requestKey]);
@@ -452,18 +471,24 @@ export function M6Leaderboard() {
   const denied = !allowed || deniedIdentity === identity;
   /** 看不到榜单时给一个去处（ST-38「返回有权限的页面」，和外壳的无权限页同一个落点）。 */
   const landing = session ? defaultConsolePath(session.role, domains, session.authorities, session.supportReadModes, session.supportScopedReader) : null;
-  const reload = () => {
+  const refreshBoard = (resuming: boolean) => {
     if (!allowed || reading) return;
     rejectedVersion.current = undefined;
     setDeniedIdentity(undefined);
+    // 切回时导出范围自己会重读；手动刷新只补读失败的范围。
+    if (!resuming && exportRead === "failed") setExportRetry(value => value + 1);
     if (!oldest) setCalendar(undefined);
     const nextQuery = conflict ? unboundFirstPage(query) : { ...query, expectedVersion: undefined };
-    closeDetail();
-    setReread({ identity, query: nextQuery, range, previousKey: requestKey });
+    if (!resuming) closeDetail();
+    setReread({ identity, query: nextQuery, range, previousKey: displayKey ?? requestKey });
     setNotice("正在重新加载…");
     setQuery(nextQuery);
     setRefresh(value => value + 1);
   };
+  const reload = () => refreshBoard(false);
+  useEffect(() => {
+    if (currentResult && detail && !detail.data && !detail.error && detailAbort.current?.signal.aborted) openDetail(detail.agentId);
+  }, [currentResult]);
   const readFailed = !data && !denied && !!error;
   const rows = data?.rows.map(withPhoto) ?? [];
   const selfRow = data?.self.row ? withPhoto(data.self.row) : undefined;
@@ -506,7 +531,7 @@ export function M6Leaderboard() {
   const gap = data?.self.gap ?? null, legacyGap = data?.generation === "LEGACY";
   const pendingMonth = !!selectedMonth.current && (!previous || rangeAvailable);
   const boardBlock = upgrading ? UPGRADING_EXPORT_REASON
-    : readFailed ? "榜单没读到，重试成功后才能导出"
+    : error || denied ? "榜单没读到，重试成功后才能导出"
     : data?.refreshFailed ? "最新一版没有发布成功，发布成功后才能导出"
     : data?.stale ? "榜单数据已过期，最新一版发布后才能导出"
     // 客户榜不读财务月份，链接带来的月份要回财务榜才核得了（复审 F6）：写出去哪核，不当成在途。
@@ -516,8 +541,8 @@ export function M6Leaderboard() {
   const lastBlock = settledBlock.current?.identity === identity ? settledBlock.current.reason : undefined;
   const verifyingMonth = pendingMonth || rangeNeedsCalendar && range.preset === "lastMonth" && !dataStart;
   const exportBlocked = exportsPorts?.persona.exportBlocked ?? (reading
-    ? lastBlock ?? (verifyingMonth ? "正在核对所选时间段…" : undefined)
-    : boardBlock);
+    ? lastBlock ?? (verifyingMonth ? "正在核对所选时间段…" : REREADING_REASON)
+    : boardBlock ?? (exportRead === "reading" ? "正在加载导出内容…" : exportRead === "failed" ? "导出内容没加载出来，点页头「刷新」重试" : undefined));
   const gapText = gap === null ? "" : board === "netContribution" ? amountText(gap, places) : countText(gap) === "—" ? amountText(gap, 0) : countText(gap);
   const selfConfirmed = !!selfRow && selfRow.rankStatus === "confirmed" && selfRow.rank !== null;
   const rankRule = "名次按发布时的精确成绩从高到低排；成绩相同名次并列，下一名跳过（1、2、2、4）。"
@@ -638,8 +663,8 @@ export function M6Leaderboard() {
           </>}
         </>}
         meta={<span className="rd-toolbar">
-          {data && <span><span role="status">数据时间 <ListTime value={data.asOf} timeZone={rangeAvailable ? data.businessZone : undefined} />（{rangeAvailable ? zoneLabel : businessZone().label}）</span><Explain label="数据时间说明" content={rangeAvailable ? "系统定时发布新的一版；打开和点「刷新」时加载最新发布的一版，不自动刷新。" : "系统每 10 分钟发布一版；打开和点「刷新」时加载最新发布的一版，不自动刷新。"} /></span>}
-          {!denied && <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={reading} onClick={reload}>刷新</Button>}
+          {data && <span><span role="status">数据时间 <ListTime value={data.asOf} timeZone={rangeAvailable ? data.businessZone : undefined} />（{rangeAvailable ? zoneLabel : businessZone().label}）</span><Explain label="数据时间说明" content={rangeAvailable ? "系统定时发布新的一版；打开、切回这页和点「刷新」时加载最新发布的一版，不自动刷新。" : "系统每 10 分钟发布一版；打开、切回这页和点「刷新」时加载最新发布的一版，不自动刷新。"} /></span>}
+          {!denied && <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={reading || exportRead === "reading"} onClick={reload}>刷新</Button>}
         </span>} />
       <PageTabs label="榜单" ids={tabs} value={board} onChange={(next: SupportBoardKey) => changeQuery({ ...currentQuery, board: next })}
         items={(["netContribution", "firstPayment", "customers"] as const).map(key => ({ value: key, label: BOARD_LABEL[key], disabled: !options && !readFailed && key !== board }))} />
@@ -689,7 +714,7 @@ export function M6Leaderboard() {
         {/* 榜单已更新（409）只在错误卡里说一次（ST-34、DT-12）。 */}
         {!conflict && notice && notice !== "正在重新加载…" && <Notice tone={notice === SELECTOR_RECOVERED || notice.startsWith("已") ? "ok" : "progress"}>{notice}</Notice>}
         {/* 最新一版没发布成功、上一版还没过时限时也提示（R12）：数据截至在页头。 */}
-        {(data?.stale || data?.refreshFailed) && <Notice tone="warn" title="当前显示上次发布的榜单" action={<Button size="sm" loading={reading} onClick={reload}>重新加载</Button>}>{data.refreshFailed ? "最新一版没有发布成功。" : "最新一版发布延迟。"}</Notice>}
+        {data && (error || data.stale || data.refreshFailed) && <Notice tone="warn" title={error ? <>以下是 <ListTime value={data.asOf} timeZone={rangeAvailable ? data.businessZone : undefined} />（{rangeAvailable ? zoneLabel : businessZone().label}）的数据，刷新失败</> : "当前显示上次发布的榜单"} action={<Button size="sm" loading={reading} onClick={reload}>{error ? "重试" : "重新加载"}</Button>}>{error ?? (data.refreshFailed ? "最新一版没有发布成功。" : "最新一版发布延迟。")}</Notice>}
         {!retrying && conclusion}
         {!data && denied ? <BlockState state="denied" title="这个账号不能查看业绩榜"
             detail={<>看榜要有客服工作台或专属会话的查看权限，并且是专属客服、客服主管或超级管理员；需要时联系超级管理员。{landing && landing !== "/service/leaderboard" && <> <Link className="rd-link" href={landing} prefetch={false}>返回有权限的页面</Link></>}</>}

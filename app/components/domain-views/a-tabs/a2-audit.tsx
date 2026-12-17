@@ -35,7 +35,7 @@ import { F4_COVERAGE_NEXT, F4_PAYOUT_COVERAGE, F4_PAYOUT_IMPACT, F4_SETTLE_COVER
 import { F2BootstrapReview, f2AppLimitIssue, f2BootstrapUsesRank, parseF2BootstrapAfter } from "../f-tabs/f2-bootstrap-ticket";
 import { fetchF1VRankOverview, fetchF2RatesOverview } from "@/lib/admin/f1-client";
 import { amountDisplay, fmtConfigPct, fmtPct } from "@/lib/format";
-import { F5CurrentFact, F5CurrentValue, F5ReissueOutcome, F5ReissueReadings, readF5Current } from "./a2-f5-current";
+import { detachA2RewardReads, F5CurrentFact, F5CurrentValue, F5ReissueOutcome, F5ReissueReadings, readF5Current } from "./a2-f5-current";
 import { A2I5DisclosureReview } from "./a2-i5-disclosure-review";
 import { A2SponsorChangeReview, isSponsorTicket, SponsorApprovalRows, sponsorJudgmentRows, sponsorStaleText } from "./a2-sponsor-change";
 import { SponsorCountNote } from "../c-tabs/c1-sponsor-review";
@@ -54,7 +54,7 @@ import { createMaskingChoice, ExportMaskingChoiceField, ExportMaskingFallbackNot
  * - 记录只追加：没有改、删记录的接口，页面也不给入口。所有写操作都要填理由。
  */
 import Link from "next/link";
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Archive, ArrowLeft, ClipboardList, CloudOff, Coins, Copy, Download, FileText, Flame, History, Inbox, ListChecks, Lock, RefreshCw, SearchX, Siren, SlidersHorizontal, Users } from "lucide-react";
 import { AutoGloss } from "@/app/components/kit/gloss";
 import {
@@ -70,6 +70,7 @@ import {
   approveA2H6Operation,
   approveA2Operation,
   createA2CommandKey,
+  createA2PageReader,
   exportA2Audit,
   fetchA2ProposalLog,
   fetchA2RetentionLatest,
@@ -115,6 +116,7 @@ import { A2_MECHANISM_HELP, A2_MECHANISM_WHERE } from "@/lib/admin/config-help/a
 import { businessClock, businessListTime, businessStamp, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { createPendingMutationStore, isPendingCommandOwnedBy, isRetryExpired, type PendingMutationExtra, type PendingMutationRecord } from "@/lib/admin/pending-mutation-store";
 import { useAdminAuth } from "@/lib/store/admin-auth";
+import { useShellApprovals } from "@/lib/admin/shell-reads";
 import { canApprovePending, type AuthPrincipal } from "@/lib/admin/ops-authority";
 import { D5_APPROVAL_OP, D5_DIFF_UNREADABLE, d5Trc20ApprovalBlock, TRC20_CHANGES_FEE, TRC20_CLOSED, TRC20_OPENS_WITHDRAWAL, TRC20_REPLAY_UNVERIFIED } from "@/lib/admin/trc20-closed";
 import type { WithdrawalProposalChanges } from "@/lib/admin/withdrawal-proposal-changes";
@@ -373,7 +375,7 @@ function F2LayerLimitNotice({ level, after }: { level: string; after: string }) 
       const known = rates.length === 7 && rates.every((row) => row.usdtText) && next !== "" && Number.isFinite(Number(next));
       setRead({ readerId, known, issue: known ? f2AppLimitIssue(rates.map((row) => row.l === level ? next : row.usdtText!)) : undefined });
     }).catch(() => { if (active) setRead({ readerId, known: false }); });
-    return () => { active = false; };
+    return () => { active = false; setRead(undefined); };
   }, [readerId, level, after, attempt]);
   if (readerId !== undefined && read?.readerId !== readerId) return <Notice tone="neutral" title="正在加载七层现在的比例…" />;
   if (readerId === undefined || !read?.known) return <Notice tone="neutral" title="没读到七层现在的比例，看不出批准后会不会超过 App 读取上限 25%"
@@ -1095,6 +1097,8 @@ type A2PendingCommand = PendingMutationRecord & {
   monthlyTargetRefusal?: { code: string; text: string };
   obj?: string;
   fundEffect?: A2OperationRow["fundEffect"];
+  /** 原单离开队列后，放大类批准重试仍须等覆盖率读成功。 */
+  requiresCoverageRead?: boolean;
   /** 退款单的原订单号：重试前要先读到退款金额（F01）。 */
   refundOrderNo?: string;
   refundAmountUsdtText?: string;
@@ -1654,9 +1658,11 @@ function A2H6ApproveFacts({ ticket, batch, roleLabelText }: {
 
 /* ────────────────── 页面 ────────────────── */
 
-export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
+export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h5CoverageBlock, refreshCoverage }: {
   ctx: ACtx;
   coverage?: CoverageSnapshot;
+  coverageLoading: boolean;
+  coverageUnavailable: boolean;
   h5CoverageBlock?: string;
   refreshCoverage: () => Promise<BDomainDashboard | undefined>;
 }) {
@@ -1711,15 +1717,16 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
   };
   const [exportMaskingCapability, setExportMaskingCapability] = useState<{ adminId: number; selectable: boolean; failed?: boolean }>();
   const [exportMaskingRead, setExportMaskingRead] = useState(0);
-  const exportMaskingRefreshing = exportMaskingRead > 0 && exportMaskingCapability === undefined;
+  const exportMaskingRefreshing = canExport && exportMaskingCapability === undefined;
   const canSelectExportMasking = canExport && exportMaskingCapability?.adminId === exportAdminId && exportMaskingCapability?.selectable === true;
   const exportMaskingAvailable = useRef(canSelectExportMasking);
   exportMaskingAvailable.current = canSelectExportMasking;
   const exportMasked = useRef(false);
   const setExportMasked = (masked: boolean) => { exportMasked.current = masked; };
   const [exportResult, setExportResult] = useState<{ adminId: number; masking: ExportMasking | undefined; maskingFallback: boolean }>();
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!canExport || exportAdminId === undefined) return;
+    setExportMaskingCapability(undefined);
     let active = true;
     void fetchExportMaskingOptions().then(
       options => { if (active) setExportMaskingCapability({ adminId: exportAdminId, selectable: options.has("A2_AUDIT") }); },
@@ -1727,8 +1734,12 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     );
     return () => { active = false; };
   }, [canExport, exportAdminId, exportMaskingRead]);
-  const h5ApproveBlock = (w: A2OperationRow) =>
-    w.operationCode === "h5_power_up_config" && approvalCoverageMode(w) ? h5CoverageBlock : undefined;
+  const coverageReadBlock = coverageLoading || coverageUnavailable ? h5CoverageBlock : undefined;
+  const approvalCoverageBlock = (w: A2OperationRow) => {
+    const mode = approvalCoverageMode(w);
+    if (w.operationCode === "h5_power_up_config" && mode) return h5CoverageBlock;
+    return mode === "amplifies" ? coverageReadBlock : undefined;
+  };
   const canWrite = canAccessA2Write(principal.authorities);
   const canPropose = principal.authorities.includes("platform_a2_proposal_create");
   const canMakeV8 = canWrite && ["network_f1_read", "network_f1_promote_user"].every((code) => principal.authorities.includes(code));
@@ -1784,6 +1795,13 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
   const [retentionPreview, setRetentionPreview] = useState<RetentionPreview | null>(null);
   const [retentionPreviewError, setRetentionPreviewError] = useState<string | null>(null);
   const [retentionLoading, setRetentionLoading] = useState(true);
+  const [{ readOverview, clearNames }] = useState(createA2PageReader);
+  const canRead = principal.authorities.includes("platform_a2_read");
+  const { reload: reloadBell } = useShellApprovals(canRead, { pathname: "/platform/audit" });
+  const displaySignal = useRef<AbortSignal | undefined>(undefined);
+  const previewSeq = useRef(0);
+  const runSeq = useRef(0);
+  const [runLoading, setRunLoading] = useState(false);
   const mainSeq = useRef(0);
   const filteredSeq = useRef(0);
   const mainRef = useRef<A2Overview | null>(null);
@@ -1817,11 +1835,12 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
   const syncPending = () => setPendingCommands(a2Commands.list());
   useEffect(() => { syncPending(); }, [session?.adminId]);
 
-  const loadMain = async () => {
+  // No signal for write verification: it must finish even if the page is hidden.
+  const loadMain = async (signal?: AbortSignal) => {
     const seq = ++mainSeq.current;
     setMainLoading(true);
     try {
-      const next = await fetchA2Overview({});
+      const next = await readOverview({}, signal, signal && canRead ? reloadBell : undefined);
       if (seq === mainSeq.current) {
         setMain(next);
         // 总览包含已处理的票。缺快照、单批不符或复检结果矛盾时保留待审提示。
@@ -1839,18 +1858,21 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
       return next;
     } catch (error) {
       // 失败不显示旧数据（03 资金和合规页）：清掉旧的审批单和设置。
-      if (seq === mainSeq.current) {
+      if (seq === mainSeq.current && !signal?.aborted) {
         setMain(null);
+        setReadAt(null);
         mainRef.current = null;
         setMainError(displayAdminReadError(error));
       }
       throw error;
     } finally {
-      if (seq === mainSeq.current) setMainLoading(false);
+      if (seq === mainSeq.current && !signal?.aborted) setMainLoading(false);
     }
   };
 
-  const loadFiltered = async (filter: A2AuditFilter) => {
+  const reloadMain = () => loadMain(displaySignal.current).catch(() => undefined);
+
+  const loadFiltered = async (filter: A2AuditFilter, signal?: AbortSignal) => {
     const seq = ++filteredSeq.current;
     if (filterEmpty(filter)) {
       setFiltered(null);
@@ -1860,51 +1882,66 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     }
     setFilteredLoading(true);
     try {
-      const next = await fetchA2Overview(filter);
+      const next = await readOverview(filter, signal);
       if (seq === filteredSeq.current) { setFiltered(next); setFilteredError(""); }
     } catch (error) {
-      if (seq === filteredSeq.current) { setFiltered(null); setFilteredError(displayAdminReadError(error)); }
+      if (seq === filteredSeq.current && !signal?.aborted) { setFiltered(null); setFilteredError(displayAdminReadError(error)); }
     } finally {
-      if (seq === filteredSeq.current) setFilteredLoading(false);
+      if (seq === filteredSeq.current && !signal?.aborted) setFilteredLoading(false);
     }
   };
 
   const refreshRetentionRun = async () => {
+    const seq = ++runSeq.current;
+    const signal = displaySignal.current;
+    setRunLoading(true);
     try {
+      const latest = await fetchA2RetentionLatest(signal);
+      if (signal?.aborted || seq !== runSeq.current) return;
       setRetentionRunError(null);
-      setRetentionRun(await fetchA2RetentionLatest());
+      setRetentionRun(latest);
     } catch (error) {
+      if (signal?.aborted || seq !== runSeq.current) return;
       setRetentionRun(null);
       setRetentionRunError(displayAdminReadError(error));
+    } finally {
+      if (!signal?.aborted && seq === runSeq.current) setRunLoading(false);
     }
   };
 
   /* 操作前预览：与执行同谓词的服务端计数，让「立即清理」在点击前就能说清本次范围（缺陷 99）。 */
-  const refreshRetentionPreview = async () => {
+  const refreshRetentionPreview = async (signal?: AbortSignal) => {
+    const seq = ++previewSeq.current;
     setRetentionLoading(true);
     try {
+      const preview = await fetchA2RetentionPreview(signal);
+      if (signal?.aborted || seq !== previewSeq.current) return;
       setRetentionPreviewError(null);
-      setRetentionPreview(await fetchA2RetentionPreview());
+      setRetentionPreview(preview);
     } catch (error) {
+      if (signal?.aborted || seq !== previewSeq.current) return;
       setRetentionPreview(null);
       setRetentionPreviewError(displayAdminReadError(error));
     } finally {
-      setRetentionLoading(false);
+      if (!signal?.aborted && seq === previewSeq.current) setRetentionLoading(false);
     }
   };
 
   /** 页头「刷新」：重读当前需要的总览（一次或两次）、清理范围、上次手动清理和提案退款金额，不动已应用条件（ST-50）。 */
-  const refreshAll = () => {
-    return Promise.all([
-      loadMain().catch(() => undefined),
-      loadFiltered(appliedRef.current),
-      refreshCoverage(),
-      refreshRetentionPreview(),
-      refreshRetentionRun(),
-    ]);
+  const refreshAll = (entering = false) => {
+    // Coverage and export capabilities already reconnect their own effects on reveal.
+    if (!entering) {
+      clearNames();
+      void refreshCoverage();
+      if (exportMaskingCapability?.failed) setExportMaskingRead(value => value + 1);
+    }
+    void reloadMain();
+    void loadFiltered(appliedRef.current, displaySignal.current);
+    void refreshRetentionPreview(displaySignal.current);
+    void refreshRetentionRun();
   };
 
-  useEffect(() => {
+  const initializeRoute = () => {
     const route = readRoute(window.location.search);
     const id = new URLSearchParams(window.location.search).get("ticket")?.trim();
     const sponsorLink = route.filter.domain === "C" && (id || route.tab === "pending" && route.filter.object);
@@ -1930,12 +1967,21 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     setLogPageSize(route.pageSize);
     setReturnTo(route.returnTo.startsWith("/growth/gift-codes") && !reach(route.returnTo, "growth_h6_gift_read") ? "" : route.returnTo);
     setReady(true);
+  };
+
+  // Activity reconnects layout effects before paint. Keep the current draft, open detail
+  // and pagination; a different incoming URL gets a new page instance from PageSlot.
+  useLayoutEffect(() => {
+    const controller = new AbortController();
+    displaySignal.current = controller.signal;
+    if (!ready) initializeRoute();
     syncPending();
-    void loadMain().catch(() => undefined);
-    void loadFiltered(recordFilter);
-    void refreshRetentionPreview();
-    void refreshRetentionRun();
-    // 只在进页时读一次网址。
+    refreshAll(true);
+    return () => {
+      controller.abort();
+      detachA2RewardReads();
+      setReleasing(null);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -1961,7 +2007,9 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     write("ticket", linkedTicketId, "");
     write("page", logPage, 1);
     write("pageSize", logPageSize, 10);
-    window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+    // Passing Next's own history state skips its search-param update. The retained
+    // slot would then mistake this same tab URL for a new incoming filter.
+    if (url.search !== window.location.search) window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
   }, [ready, tab, view, qType, qOperator, appliedFilter, logPage, logPageSize, linkedPendingObject, linkedTicketId]);
 
   /* ────────────────── 派生数据 ────────────────── */
@@ -2289,7 +2337,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     }
   };
 
-  type DecisionTicket = TicketIdentity & Pick<A2OperationRow, "id" | "refundOrderNo" | "refundAmountUsdtText" | "createRequestId"> & { rule?: DecisionRule | null };
+  type DecisionTicket = TicketIdentity & Pick<A2OperationRow, "id" | "refundOrderNo" | "refundAmountUsdtText" | "createRequestId"> & { rule?: DecisionRule | null; requiresCoverageRead?: boolean };
   const sponsorDecisionSnapshot = (overview: A2Overview, id: string, status: "approved" | "rejected") =>
     overview.operationQueue.find(item => item.id === id && item.status === status && isSponsorTicket(item))?.sponsorChangeSnapshot
       ?? overview.operationHistory.find(item => item.id === id && item.st === status && isSponsorTicket(item))?.sponsorChangeSnapshot;
@@ -2338,6 +2386,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     const outcome = await sendCommand(
     `${kind}|${w.id}`,
     { kind, label: `${DECISION_VERB[kind]} · ${w.operationCode === REWARD_RANGE_OP ? "放宽单课奖励范围" : actionName(w)}`, target: w.id, reason, operator: by, rule: w.rule !== undefined ? w.rule : decisionRule(w),
+      requiresCoverageRead: w.requiresCoverageRead,
       operationCode: w.operationCode, createRequestId: w.createRequestId, obj: w.obj, fundEffect: w.fundEffect, refundOrderNo: w.refundOrderNo, refundAmountUsdtText: w.refundAmountUsdtText ?? undefined, action: w.action, ruleTaskAction: w.ruleTaskAction },
     `a2-${kind}-${w.id}`,
     async (key) => {
@@ -2418,6 +2467,9 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
       (key) => runA2RetentionNow(reason, key, expectedRetentionMonths),
       async (result) => {
         box.result = result;
+        runSeq.current++;
+        setRunLoading(false);
+        setRetentionRunError(null);
         setRetentionRun(result);
         void refreshRetentionPreview();
         return true;
@@ -2619,13 +2671,22 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
       replayBlock: isDecisionKind(record.kind) && !notFound ? "needs-not-found" : undefined,
     });
     if (next.kind === "expired") return RETRY_EXPIRED;
+    if (mainLoading) return RELOADING;
+    if (!main) return mainError;
     if (!canOfferRetry(record)) return RETRY_NO_PERMISSION;
-    const quotaConflict = record.kind === "approve" ? quotaApprovalConflicts.get(record.target) : undefined;
-    if (quotaConflict) return quotaConflict;
-    if (record.kind === "approve" && oldPayoutTickets.current.has(record.target)) return F4_PAYOUT_REVIEW_REQUIRED;
+    // 原号重试由回执判定结果，不要求原单仍待审，也不套用新批准的红线等门槛。
+    if (record.kind === "approve") {
+      const quotaConflict = quotaApprovalConflicts.get(record.target);
+      if (quotaConflict) return quotaConflict;
+      if (oldPayoutTickets.current.has(record.target)) return F4_PAYOUT_REVIEW_REQUIRED;
+      const queued = recordTicket(record);
+      if (coverageReadBlock && (queued ? approvalCoverageMode(queued) === "amplifies" : record.requiresCoverageRead)) return coverageReadBlock;
+    }
     if (record.kind === "withdraw" && record.operationCode === "f_vrank_override" && !record.action && !recordTicket(record)) {
       return "这条旧记录缺少原动作，请先核对原审批单。";
     }
+    if (record.kind === "retention" && (retentionLoading || !retentionPreview)) return retentionPreviewError || "正在加载清理范围，请稍后重试";
+    if (record.kind === "export" && exportReadBlock) return exportReadBlock;
     const d5Block = d5RetryBlock(record);
     if (d5Block) return d5Block;
     const amount = retryAmount(record);
@@ -2660,6 +2721,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     try {
       const queued = recordTicket(record);
       const ticketLike = { id: record.target, action: record.action ?? queued?.action ?? record.target, obj: record.obj ?? queued?.obj ?? "",
+        requiresCoverageRead: queued ? approvalCoverageMode(queued) === "amplifies" : record.requiresCoverageRead,
         createRequestId: record.createRequestId ?? queued?.createRequestId,
         ruleTaskAction: record.ruleTaskAction ?? queued?.ruleTaskAction,
         before: queued?.before ?? "", after: queued?.after ?? "", operationCode: record.operationCode ?? queued?.operationCode,
@@ -2748,8 +2810,12 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
       return;
     }
     if (record.kind === "retention") {
+      const seq = ++runSeq.current;
       const latest = await fetchA2RetentionLatest().catch(() => undefined);
+      if (seq !== runSeq.current) return;
+      setRunLoading(false);
       if (latest === undefined) { notePending(record, "查询失败，上次手动清理暂时读不到。原记录继续保留。"); return; }
+      setRetentionRunError(null);
       setRetentionRun(latest);
       notePending(record, latest
         ? `查到：最近一次手动清理在 ${bizTime(latest.evaluatedAt, latest.evaluatedAt)}，归档 ${latest.archivedRows} 条、移除 ${latest.deletedRows} 条。证明不了是不是这次的结果，原记录继续保留。`
@@ -2789,12 +2855,14 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
   const subject = (name: string) => <span className="a2-confirm-subject" title={name}>{shortCodes(name)}</span>;
 
   /** 本人、已退役、解析不了、有未确认操作、正在加载、读不到退款金额：入口先禁用并写原因（第五节）。没有业务权限的入口不显示（OP-124），这里只兜底。 */
-  const decideBlock = (w: A2OperationRow, kind: "approve" | "reject" | "withdraw") => {
+  const decideBlock = (w: A2OperationRow, kind: A2DecisionKind) => {
     if (isRetiredExportApproval(w.operationCode)) return RETIRED_OPERATION_COPY;
     if (submitting) return SUBMITTING;
     if (pendingTicketIds.has(w.id)) return PENDING_LOCK;
     if (mainLoading) return RELOADING;
-    if (kind === "withdraw") return canWithdraw(w) ? undefined : NO_WITHDRAW;
+    // The drawer retains its last row during its closing animation.
+    if (!pendingQueue.includes(w)) return mainError || RELOADING;
+    if (kind === "withdraw") return isMine(w) && canWithdraw(w) ? undefined : NO_WITHDRAW;
     if (isMine(w)) return OWN_TICKET_REASON;
     if (kind === "approve" && oldPayoutTickets.current.has(w.id)) return F4_PAYOUT_REVIEW_REQUIRED;
     if (kind === "approve" && w.retiredOperation) return RETIRED_OPERATION_COPY;
@@ -2811,7 +2879,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     const amount = kind === "approve" ? refundAmount(w) : undefined;
     if (amount?.state === "loading") return "正在加载退款金额，读完再批准";
     if (amount && amount.state !== "ok") return REFUND_AMOUNT_REQUIRED;
-    return kind === "approve" ? h5ApproveBlock(w) : undefined;
+    return kind === "approve" ? approvalCoverageBlock(w) : undefined;
   };
 
   /** 已被别人处理（终态、状态变了）：框留着，写最新状态，确认按钮禁用（OP-97）。 */
@@ -3205,7 +3273,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
         if (block) throw new Error(d5Trc20Reason(block, false));
         let e1CoverageRefused = false;
         try {
-          const { outcome, businessResult, sponsorStale, h6PendingMessage } = await runDecision("approve", w, reason, operator, e1Create ? cause => {
+          const { outcome, businessResult, sponsorStale, h6PendingMessage } = await runDecision("approve", { ...w, requiresCoverageRead: amplifies }, reason, operator, e1Create ? cause => {
             if (backendCode(cause) !== "COVERAGE_BELOW_REDLINE" || !(cause instanceof Error
               && "apiCode" in cause && cause.apiCode === 409 && "status" in cause && cause.status === 409)) return;
             e1CoverageRefused = true;
@@ -3247,7 +3315,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
             return false;
           }
           if (w.operationCode === "f4_leaderboard_period_payout" && backendCode(cause) === "F4_LEADERBOARD_PAYOUT_REVIEW_REQUIRED") {
-            openActionConfirm(approveRequest(w));
+            openActionConfirm(current => current?.run === request.run ? approveRequest(w) : current);
             throw new Error(F4_PAYOUT_REVIEW_REQUIRED);
           }
           const approvalUnconfirmed = "结果未知。批准已发出，这张单的最新状态没加载出来。先别重复批准，刷新后再核对。";
@@ -3357,7 +3425,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
         if (outcome === "ok") { decisionToast("reject", w.id); setTicketId(null); }
       } catch (cause) {
         const stale = staleReason(w, "reject", cause);
-        if (stale) openActionConfirm({ ...rejectRequest(w), blockedReason: stale });
+        if (stale) openActionConfirm(current => current && { ...current, blockedReason: stale });
         const denied = decisionDeniedText("reject", cause);
         if (denied) throw new Error(denied);
         throw cause;
@@ -3390,7 +3458,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
         if (outcome === "ok") { decisionToast("withdraw", w.id); setTicketId(null); }
       } catch (cause) {
         const stale = staleReason(w, "withdraw", cause);
-        if (stale) openActionConfirm({ ...withdrawRequest(w), blockedReason: stale });
+        if (stale) openActionConfirm(current => current && { ...current, blockedReason: stale });
         throw cause;
       }
     },
@@ -3409,11 +3477,11 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
 
   /* 导出：按已查询的条件（appliedFilter），和其他写操作一样先存原命令（M2）。能不能导按后端查到的结果判断（M4）。 */
   const exportPending = pendingCommands.some((record) => record.kind === "export");
+  const exportReadBlock = mainLoading || recordsLoading || exportMaskingRefreshing ? "操作记录还在读取，读完再导出"
+    : !main || recordsError || !records ? "操作记录读取失败，暂不能导出" : undefined;
   const exportBlock = !canExport ? undefined
     : exportPending ? "导出有一次结果未知，先到页面上方核对"
-      : recordsLoading || exportMaskingRefreshing ? "操作记录还在读取，读完再导出"
-        : recordsError || !records ? "操作记录读取失败，暂不能导出"
-          : logRows.length === 0 ? "当前筛选没有可导出的记录" : undefined;
+      : exportReadBlock ?? (logRows.length === 0 ? "当前筛选没有可导出的记录" : undefined);
 
   const appliedText = (filter: A2AuditFilter) => {
     const parts = [
@@ -3580,7 +3648,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     setHistPage(1);
     setLogId(null);
     setHistoryId(null);
-    void loadFiltered(next);
+    void loadFiltered(next, displaySignal.current);
   };
 
   const submitFilter = () => {
@@ -3680,7 +3748,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
         {/* 原操作当时的选择，只读；升级前的记录没存，那时一律脱敏。 */}
         {record.kind === "export" && <p>导出内容：{record.masked === false ? "操作者和编号是完整值" : "操作者和编号已脱敏"}</p>}
         {amount && <p>退款金额 {amount.state === "ok" ? <b className="a2-amount">{refundAmountText(amount)}</b> : <span className="a2-warn-text">{refundAmountText(amount)}</span>}
-          {amount.state === "error" && recordOrderNo(record) && <> <InlineRetry onRetry={() => void loadMain()} /></>}</p>}
+          {amount.state === "error" && recordOrderNo(record) && <> <InlineRetry onRetry={() => void reloadMain()} /></>}</p>}
         {/* 只有批准会再核对业务权限；这类单驳回、撤回时后端不核对（AuditReplayBusinessPermissionGuard.validateDecisionPermission）。 */}
         {record.kind === "approve" && recordRule(record).backendChecks && <p>{backendChecksText("批准时", "。")}</p>}
         <p><Button size="sm" variant="ghost" onClick={() => showInRecords(record)}>在操作记录里查看</Button></p>
@@ -3719,6 +3787,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
   };
   const showActions = qPageRows.some(rowCanAct);
   const queueColumns = showActions ? 5 : 4;
+  const coverageBlockedRows = h5CoverageBlock ? qPageRows.filter(w => canDecide(w, "approve") && decideBlock(w, "approve") === h5CoverageBlock) : [];
 
   /** 有结果未确认的操作时这一行也标出来，滚下去看不到上方的待确认条也知道（建议 4）。 */
   const markers = (w: A2OperationRow) => {
@@ -3742,7 +3811,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
       {w.sos && <StatusTag tone="danger" icon={Siren}>应急</StatusTag>}
       {amplifies && w.operationCode !== REWARD_RANGE_OP && (enablesAutoPayout(fundTicket(w)) || checksH8TimingCoverage(w) ? <StatusTag tone="warn" icon={Coins}>批准时查覆盖率</StatusTag> : <StatusTag tone="warn" icon={Flame}>{e1CreateUnlisted ? "上架后可能多付" : "多付钱"}</StatusTag>)}
       {/* 覆盖率挡住批准：行里标「暂不能批准」，完整原因和下一步常显在列表上方（OP-126）。 */}
-      {canDecide(w, "approve") && h5ApproveBlock(w) && <StatusTag tone="warn">暂不能批准</StatusTag>}
+      {w.operationCode === "h5_power_up_config" && canDecide(w, "approve") && approvalCoverageBlock(w) && <StatusTag tone="warn">暂不能批准</StatusTag>}
     </>;
     return w.sos || amplifies || pendingTicketIds.has(w.id) ? <span className="rd-row-actions">{tags}</span> : TYPE_NAME[w.type];
   };
@@ -3752,7 +3821,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
   const pendingTab = (
     <>
       {mainError && !main ? (
-        <BlockState state="error" title="审批单加载失败，不显示旧数据" detail={mainError} onRetry={() => void loadMain().catch(() => undefined)} retrying={mainLoading} afterRetryFocus={pendingTitle} />
+        <BlockState state="error" title="审批单加载失败，不显示旧数据" detail={mainError} onRetry={() => void reloadMain()} retrying={mainLoading} afterRetryFocus={pendingTitle} />
       ) : <>
         <ListBand label="待审批汇总" mode="summary" items={[
           {
@@ -3790,7 +3859,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
           },
         ]} />
 
-        {h5CoverageBlock && qPageRows.some(w => canDecide(w, "approve") && h5ApproveBlock(w)) && <Notice tone="warn">签到倍率提前解锁或调高倍率的单：{h5CoverageBlock}</Notice>}
+        {coverageBlockedRows.length > 0 && <Notice tone="warn">{coverageBlockedRows.every(w => w.operationCode === "h5_power_up_config") && "签到倍率提前解锁或调高倍率的单："}{h5CoverageBlock}</Notice>}
         {/* 从 C1 带单号进来、单子不在这里（已处理完或不在你能看的范围）：写明没找到，留着的对象条件写出来，能一键清掉（ST-61）。 */}
         {linkedTicketMiss && <Notice tone="warn" title={<>没找到审批单 <span data-mono>{linkedTicketMiss.ticketId}</span></>}
           action={<Button size="sm" onClick={clearQueueFilters}>{linkedPendingObject ? "清除对象条件" : "看全部待审批"}</Button>}>
@@ -3904,7 +3973,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
         <Panel flush title={view === "logs" ? "操作记录" : "审批结果"}>
           {recordsFilter}
           <Table label={view === "logs" ? "操作记录" : "审批结果"}><tbody>
-            <TableMessage columns={logColumns} role="alert" title="操作记录加载失败">操作记录读取失败，不显示旧数据：{recordsError} <Button size="sm" onClick={() => void (hasApplied ? loadFiltered(appliedFilter) : loadMain().catch(() => undefined))}>重试</Button></TableMessage>
+            <TableMessage columns={logColumns} role="alert" title="操作记录加载失败">操作记录读取失败，不显示旧数据：{recordsError} <Button size="sm" onClick={() => void (hasApplied ? loadFiltered(appliedFilter, displaySignal.current) : reloadMain())}>重试</Button></TableMessage>
           </tbody></Table>
         </Panel>
       ) : view === "logs" ? (
@@ -3996,7 +4065,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
   const orderedParams = [...mechanismParams].sort((a, b) => (PARAM_ORDER.indexOf(a.key) + 1 || 99) - (PARAM_ORDER.indexOf(b.key) + 1 || 99));
   const schemaNow = schemaVersion(mechanismParams.find((p) => p.key === "schema")?.value);
   const settingsTab = mainError && !main ? (
-    <BlockState retryKey="a2-audit-3198" state="error" title="机制设置加载失败，不显示旧数据" detail={mainError} onRetry={() => void loadMain().catch(() => undefined)} retrying={mainLoading} />
+    <BlockState retryKey="a2-audit-3198" state="error" title="机制设置加载失败，不显示旧数据" detail={mainError} onRetry={() => void reloadMain()} retrying={mainLoading} />
   ) : !main ? (
     <BlockState state="loading" title="正在加载机制设置…" />
   ) : (
@@ -4029,7 +4098,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
         explain="到期记录先长期归档，再从在线列表移除，不能撤销。后台默认每天定时清理一次；每次最多处理 2,000 条，可清理超过 2,000 条时要再清一次。"
         actions={canWrite ? <Button size="sm" variant="danger-outline" disabledReason={retentionBlock} onClick={confirmRetention}>立即清理</Button> : undefined}>
         {retentionPreviewError ? (
-          <BlockState retryKey="a2-audit-3231" compact state="error" title={`清理范围加载失败，暂不能清理：${retentionPreviewError}`} onRetry={() => void refreshRetentionPreview()} retrying={retentionLoading} />
+          <BlockState retryKey="a2-audit-3231" compact state="error" title={`清理范围加载失败，暂不能清理：${retentionPreviewError}`} onRetry={() => void refreshRetentionPreview(displaySignal.current)} retrying={retentionLoading} />
         ) : !retentionPreview ? (
           <BlockState compact state="loading" title="正在加载清理范围" />
         ) : (
@@ -4068,7 +4137,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     : shown.retiredOperation ? RETIRED_OPERATION_COPY
       : shown.phoneCalibrationError ?? shown.ambassadorMaterialError
         ?? (isMine(shown) ? OWN_TICKET_REASON : !shownCanApprove ? shown.approveDeniedMessage ?? NO_DECIDE
-          : shownAmount && shownAmount.state !== "ok" && shownAmount.state !== "loading" ? REFUND_AMOUNT_REQUIRED : quotaApprovalConflicts.get(shown.id) ?? shownD5Block ?? h5ApproveBlock(shown)));
+          : shownAmount && shownAmount.state !== "ok" && shownAmount.state !== "loading" ? REFUND_AMOUNT_REQUIRED : quotaApprovalConflicts.get(shown.id) ?? shownD5Block ?? approvalCoverageBlock(shown)));
   const shownK1 = shown ? k1TicketView(shown) : undefined;
   const shownH6 = shown && isH6BatchTicket(shown) ? shown : undefined;
   const shownH6Batch = shownH6?.giftCodeBatch;
@@ -4101,7 +4170,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     // 批准退款是直接出钱、收不回的操作，第一行就是这笔钱（必须改 1，DP-03）。
     ...(shownAmount ? [shownAmount.state === "ok"
       ? { label: "退款金额", value: <span className="a2-amount">{orderAmount(shownAmount.amount)} USDT</span> }
-      : { label: "退款金额", state: "warn" as const, value: <>{refundAmountText(shownAmount)}{" "}{shownAmount.state === "error" && shown.refundOrderNo && <InlineRetry onRetry={() => void loadMain()} />}</> }] : []),
+      : { label: "退款金额", state: "warn" as const, value: <>{refundAmountText(shownAmount)}{" "}{shownAmount.state === "error" && shown.refundOrderNo && <InlineRetry onRetry={() => void reloadMain()} />}</> }] : []),
     // 动作名里已带对象（A1「停用账号 · 账号名」）时这里只写动作，对象在下一行写一次（VS-105）。
     { label: "要做什么", value: shownTitle && shownTitle.objectInAction && shownTitle.action.endsWith(` · ${shownTitle.object}`) ? shownTitle.action.slice(0, -` · ${shownTitle.object}`.length) : approvalActionName(shown) },
     { label: "对象", value: objectNode(shown) },
@@ -4287,8 +4356,8 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
         guideExtra={canApprove ? undefined : <p>{cannotApprove}「处理一张审批单」的第二步不适用。</p>}
         actions={tab === "records" && canExport ? <Button icon={<Download size={14} aria-hidden />} disabledReason={submitting ? SUBMITTING : exportBlock} onClick={exportAudit}>导出记录</Button> : undefined}
         meta={<span className="rd-toolbar">
-          {readAt !== null && <span>{`${businessClock(readAt)} 加载（${zone}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
-          <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={mainLoading || filteredLoading} onClick={() => void refreshAll()}>刷新</Button>
+          {readAt !== null && <span>{`${businessClock(readAt)} 加载（${zone}）`}<Explain label="数据时间说明" content="打开、切回这页和点「刷新」时加载，不自动刷新。" /></span>}
+          <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={mainLoading || filteredLoading || retentionLoading || runLoading || coverageLoading || exportMaskingRefreshing} onClick={() => refreshAll()}>刷新</Button>
         </span>}
         readOnly={readOnly} />
 

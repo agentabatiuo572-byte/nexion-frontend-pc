@@ -1,5 +1,5 @@
 import { permName } from "@/lib/admin/rbac-labels";
-import { useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { eCommandClosureOffer } from "@/lib/admin/e-command-investigation";
 import Link from "next/link";
 import { CustomerCell, CustomerFilterField, useCustomerIdentity, withCustomerNotice } from "../customer-cell";
@@ -178,6 +178,7 @@ export function E4Orders({ ctx, keywordLost }: { ctx: EViewCtx; keywordLost: boo
   void robotAdminHref;
   const [releasing, setReleasing] = useState<E4PendingCommand | null>(null);
   const [closing, setClosing] = useState<E4PendingCommand | null>(null);
+  useLayoutEffect(() => () => { setReleasing(null); setClosing(null); }, []);
   const columns = useTableColumns("e4-orders", ORDER_COLUMNS);
   const { scope } = useAdvisorScope();
   // 下单日期和专属客服（B216）：放「更多筛选」，点「查询」才生效；普通客服不显示专属客服（B215）。
@@ -231,7 +232,7 @@ export function E4Orders({ ctx, keywordLost }: { ctx: EViewCtx; keywordLost: boo
       guideExtra={<section className="rd-guide-section"><h3>退款规则</h3><ol>{REFUND_RULES.map((group) => <li key={group.title}><b>{group.title}</b><ol>{group.rules.map((rule) => <li key={rule}>{rule}</li>)}</ol></li>)}</ol></section>}
       meta={<span className="rd-toolbar">
         {ctx.e4ReadAt && <span>{`${ctx.e4ReadAt} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开、切回这页和点「刷新」时加载，不自动刷新。" /></span>}
-        <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} onClick={() => void ctx.refreshE4()}>刷新</Button>
+        <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading || ctx.e4Refreshing} onClick={() => void ctx.refreshE4()}>刷新</Button>
       </span>}
       readOnly={ctx.canWriteE4 || ctx.canRefundE4 ? undefined : scope ? scopeReadOnlyText(scope) : `你只能查看；修改需要「${permName("device_e4_write")}」或「${permName("device_e4_order_refund")}」权限`} />
 
@@ -245,7 +246,7 @@ export function E4Orders({ ctx, keywordLost }: { ctx: EViewCtx; keywordLost: boo
         const recovery = ctx.e4RecoveryState(record);
         const expired = recovery.expired;
         // 能查原提案就先查，明确查不到才重试；重试要当前还有这项写权（OP-93）。
-        const writeBlock = ctx.e4OrderWriteBlock(record.spec.command.op);
+        const writeBlock = ctx.e4OrderWriteBlock(record.spec.command.op, record);
         const canRetry = !writeBlock;
         const created = !!record.receivedTicketId || record.creationConfirmed === true;
         const needQuery = !!recovery.replayBlock;
@@ -263,7 +264,7 @@ export function E4Orders({ ctx, keywordLost }: { ctx: EViewCtx; keywordLost: boo
                 : expired ? { tone: "neutral", label: "已过期", line: RETRY_EXPIRED_TEXT } : undefined,
           actions: <>
             {ctx.canQueryE4 && <Button size="sm" icon={<SearchCheck size={14} aria-hidden />} loading={ctx.e4Retrying === record.fingerprint && created} disabled={!!ctx.e4Retrying} onClick={() => void ctx.checkE4Pending(record)}>{waiting ? "刷新审批进度" : "查询原操作"}</Button>}
-            {!created && access.canSubmit && eCommandClosureOffer(outcome, expired).conclusions.length > 0 && <Button size="sm" variant="danger-outline" disabled={!!ctx.e4Retrying} onClick={() => setClosing(record)}>核查结案</Button>}
+            {!created && access.canSubmit && eCommandClosureOffer(outcome, expired).conclusions.length > 0 && <Button size="sm" variant="danger-outline" disabled={!!ctx.e4Retrying} disabledReason={ctx.e4ReadBlock} onClick={() => setClosing(record)}>核查结案</Button>}
             {!expired && !created && <Button size="sm" loading={ctx.e4Retrying === record.fingerprint} disabled={!!ctx.e4Retrying} disabledReason={retryBlock} onClick={() => void ctx.retryE4Pending(record)}>按原操作重试</Button>}
             {replayRejected && !created && <Button size="sm" disabled={!!ctx.e4Retrying} onClick={() => setReleasing(record)}>核实后解除</Button>}
           </>,
@@ -445,7 +446,8 @@ function E4OrderDrawer({ ctx }: { ctx: EViewCtx }) {
   const { scope } = useAdvisorScope();
   const [infoOpen, setInfoOpen] = useState(false);
   const { orders, selOrder, e4Detail, e4DetailLoading, e4DetailError, canWriteE4, canRefundE4, openActionConfirm, toast } = ctx;
-  const o = selOrder && (orders.find((order) => order.id === selOrder.id) ?? selOrder);
+  const o = selOrder && (orders.find((order) => order.id === selOrder.id)
+    ?? (e4Detail?.order.id === selOrder.id ? e4Detail.order : ctx.e4Error || e4DetailError ? null : selOrder));
   if (!o) return <Drawer open={false} onClose={ctx.closeOrder} title="订单详情">{null}</Drawer>;
 
   const detailOrder = e4Detail?.order;

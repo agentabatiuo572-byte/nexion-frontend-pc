@@ -389,7 +389,8 @@ function keepMineView(result: PromiseSettledResult<number>) {
   return !isExportPermissionDenied(result.reason) && (status === undefined || status === 408 || status >= 500);
 }
 
-export function usePerformanceExportPorts(scopeRevision = 0, recordsRefresh = 0): PerfExportPorts | null | undefined {
+export type ExportOptionsRead = "reading" | "failed" | "settled";
+export function usePerformanceExportPorts(scopeRevision = 0, recordsRefresh = 0, onOptionsRead?: (state: ExportOptionsRead) => void): PerfExportPorts | null | undefined {
   const session = useAdminAuth(state => state.session), epoch = useAdminAuth(state => state.authEpoch);
   const active = useAdminAuth(state => state.isAuthenticated && !state.logoutPending && !state.logoutUnknown);
   const [access, setAccess] = useState<{ key: string; options: Options | null | undefined; canReadMine: boolean; mineTotal?: number } | null>(null);
@@ -422,9 +423,10 @@ export function usePerformanceExportPorts(scopeRevision = 0, recordsRefresh = 0)
     };
   }, [maskingOwner]);
   useEffect(() => {
+    if (!authorized || !canRequest) { onOptionsRead?.("settled"); return; }
     const controller = new AbortController();
-    if (!authorized || !canRequest) return;
     const signal = controller.signal;
+    onOptionsRead?.("reading");
     void Promise.allSettled([
       // 选项只决定能不能发起导出，和导出记录分别读取。
       read("/options", parseOptions, AbortSignal.any([signal, AbortSignal.timeout(10_000)])),
@@ -434,9 +436,10 @@ export function usePerformanceExportPorts(scopeRevision = 0, recordsRefresh = 0)
       const mineTotal = mine.status === "fulfilled" ? mine.value : undefined;
       const exportOptions = options.status === "fulfilled" ? options.value : isExportPermissionDenied(options.reason) ? null : undefined;
       setAccess({ key, options: exportOptions, canReadMine: keepMineView(mine), mineTotal });
+      onOptionsRead?.(exportOptions === undefined ? "failed" : "settled");
     });
     return () => controller.abort();
-  }, [authorized, canRequest, key]);
+  }, [authorized, canRequest, key, onOptionsRead]);
   const retryMineView = useEffectEvent(async (signal: AbortSignal) => {
     if (access?.key !== key || !access.canReadMine || access.mineTotal !== undefined) return;
     const [mine] = await Promise.allSettled([readMineTotal(signal)]);

@@ -13,7 +13,7 @@
  *  ⑥ A4 资金/KPI 只认 is_server_authoritative=true + PII 禁入
  * amplifies 仅资金放大流出方向(A2 工单放行 fund 类 + amplifies 行)。
  */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import "./a-domain.css";
 import { RdPage } from "@/app/components/rd";
 import { OperationConfirmModal, useToast } from "./design-kit";
@@ -41,7 +41,12 @@ export function ADomainView({ meta }: { meta: DomainViewMeta }) {
   const [actionConfirmReq, setActionConfirm] = useState<A4ActionConfirmReq | null>(null);
   const [cf, setCf] = useState<ConfirmReq | null>(null);
   const session = useAdminAuth(state => state.session);
-  const bDomain = useBDomainDashboard(tab === "A2" && B_DASHBOARD_READ_AUTHORITIES.every(authority => session?.authorities.includes(authority)));
+  // A decision dialog captures the ticket, its diff and the permissions of that visit.
+  useLayoutEffect(() => () => {
+    if (tab === "A2") setActionConfirm(null);
+  }, [tab]);
+  const readsCoverage = tab === "A2" && B_DASHBOARD_READ_AUTHORITIES.every(authority => session?.authorities.includes(authority));
+  const bDomain = useBDomainDashboard(readsCoverage);
   const coverage = bDomain.hasData && !bDomain.error && bDomain.ledger.valuationReliable
     ? { coverageRatio: bDomain.ledger.coverageRatio, redlinePct: bDomain.ledger.redlinePct, healthyPct: bDomain.ledger.healthyPct, redlineBreached: bDomain.ledger.redlineBreached }
     : undefined;
@@ -102,7 +107,7 @@ export function ADomainView({ meta }: { meta: DomainViewMeta }) {
       {!REDESIGNED.includes(tab) && <DomainHeader {...meta} right={right} />}
 
       {tab === "A1" && <A1Accounts ctx={ctx} />}
-      {tab === "A2" && <A2Audit ctx={ctx} coverage={coverage} h5CoverageBlock={h5CoverageBlock} refreshCoverage={bDomain.reload} />}
+      {tab === "A2" && <A2Audit ctx={ctx} coverage={coverage} coverageLoading={bDomain.loading} coverageUnavailable={readsCoverage && !coverage} h5CoverageBlock={h5CoverageBlock} refreshCoverage={bDomain.reload} />}
       {tab === "A3" && <A3Page ctx={ctx} />}
       {tab === "A4" && <A4Events ctx={ctx} />}
       {tab === "A9" && <A9DeveloperAccess />}
