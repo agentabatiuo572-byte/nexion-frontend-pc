@@ -110,8 +110,8 @@ export async function uploadD1VietQrReceiptEvidence(file: File, key = d1ReceiptE
   return result.data as UploadedAsset;
 }
 
-export async function refreshAdminMediaPreviewUrl(assetId: string) {
+export async function refreshAdminMediaPreviewUrl(assetId: string, signal?: AbortSignal) {
   return sameOriginPreview(await mediaRequest<UploadedAsset>(`/uploads/${encodeURIComponent(assetId)}/preview-url`, {
-    method: "GET",
+    method: "GET", signal,
   }));
 }

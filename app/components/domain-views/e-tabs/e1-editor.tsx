@@ -11,7 +11,8 @@ import { E1_DISPLAY_SOLD_BASE_MAX, E1_STORE_SORT_MIN, E1_STORE_SORT_MAX } from "
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { fetchSkuDatacenterLabels, fetchTaskPools, type TaskPool } from "@/lib/admin/task-pool-client";
-import { refreshAdminMediaPreviewUrl } from "@/lib/admin/media-client";
+import { readE1Preview } from "@/lib/admin/e1-client";
+import { usePageRead } from "../use-page-read";
 import { ADMIN_ERROR_MESSAGES, guardedFetch, displayAdminError } from "@/lib/admin/error-messages";
 import { APP_VISIBLE_TEXT_HINT, appVisibleTextError, containsHan, trimStoredContent } from "@/lib/admin/content-language-rules";
 import { SKU_BADGE_OPTIONS, SKU_CUSTOM_BADGE_MAX_LENGTH, SKU_TAGLINE_LABELS, SKU_TAGLINE_TRANSLATION_MAX_LENGTH, SKU_TAGLINE_VI_HAN_ERROR, skuBadgeKind, skuBadgeValue } from "@/lib/admin/e1-product-copy";
@@ -199,12 +200,15 @@ export function E1Editor({ request, seriesCatalog, gates, currentPhaseId, writab
   // Untouched drafts count no change, even when a Chinese legacy preset would be saved in English (d191bf189).
   const changes = dirty ? e1SkuDiff(original, draft, form).filter(r => r.before !== r.after) : [];
   const update = (key: keyof SkuForm, value: string) => { setForm(f => ({ ...f, [key]: value })); setErrors(e => ({ ...e, [key]: "" })); };
+  const preview = usePageRead();
   const refreshPreview = useCallback(async (assetId: string) => {
+    const signal = preview.start();
     try {
-      const asset = await refreshAdminMediaPreviewUrl(assetId);
+      const asset = await readE1Preview(assetId, signal);
+      if (signal?.aborted) return;
       setMedia(m => m?.assetId === assetId ? { ...m, src: asset.previewUrl, size: asset.sizeBytes ?? undefined } : m);
-    } catch { setMediaError("图片已保存，预览暂时显示不了；可重新加载图片。"); }
-  }, []);
+    } catch { if (!signal?.aborted) setMediaError("图片已保存，预览暂时显示不了；可重新加载图片。"); }
+  }, [preview]);
   useEffect(() => {
     if (!request) return;
     const sku = request.sku, next = sku ? skuToForm(sku) : { ...EMPTY_SKU_FORM, allowedPoolCodes: [], unlock: gates?.phaseOrder[0] ?? "" };
@@ -235,10 +239,13 @@ export function E1Editor({ request, seriesCatalog, gates, currentPhaseId, writab
     fileRef.current = null;
     setMediaPending(e1MediaCommands.list().find(r => r.commandKey === request.mediaCommandKey && r.actorId === actor && ownsMedia(r, request)) ?? null);
     if (m?.assetId) void refreshPreview(m.assetId);
-    void Promise.allSettled([canReadE2 ? fetchTaskPools() : Promise.resolve([]), fetchSkuDatacenterLabels()]).then(([p, l]) => {
+    const controller = new AbortController();
+    void Promise.allSettled([canReadE2 ? fetchTaskPools("DEVICE", controller.signal) : Promise.resolve([]), fetchSkuDatacenterLabels(controller.signal)]).then(([p, l]) => {
+      if (controller.signal.aborted) return;
       setPools(p.status === "fulfilled" ? p.value : []);
       if (l.status === "fulfilled") { setLabels(l.value.filter(label => !containsHan(label))); setLabelError(""); } else setLabelError("建议暂不可用，可直接填写");
     });
+    return () => { controller.abort(); preview.cancel(); };
   // Only an explicit open replaces the draft. Background reads never overwrite it.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [request?.nonce, actor, canReadE2, refreshPreview]);

@@ -230,8 +230,8 @@ function overviewParams(overview: BackendE3Overview) {
   return frontendParams(overview.config);
 }
 
-export async function fetchE3Params(): Promise<Record<string, string>> {
-  return overviewParams(await e3Request<BackendE3Overview>("/e3/overview"));
+export async function fetchE3Params(signal?: AbortSignal): Promise<Record<string, string>> {
+  return overviewParams(await e3Request<BackendE3Overview>("/e3/overview", { signal }));
 }
 
 export async function fetchE3Snapshot(): Promise<E3Snapshot> {

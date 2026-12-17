@@ -395,12 +395,28 @@ function toSkuPayload(sku: OpsSku, reason: string, operator: string, displayCont
   };
 }
 
-async function withFreshSkuMediaPreview(sku: OpsSku): Promise<OpsSku> {
+// Limit E1 preview requests across the mounted cards and editor, not the media content itself.
+const waitingPreviews: Array<() => void> = [];
+let runningPreviews = 0;
+export async function readE1Preview(assetId: string, signal?: AbortSignal) {
+  if (runningPreviews >= 4) await new Promise<void>(resolve => waitingPreviews.push(resolve));
+  else runningPreviews++;
+  try {
+    signal?.throwIfAborted();
+    return await refreshAdminMediaPreviewUrl(assetId, signal);
+  } finally {
+    const next = waitingPreviews.shift();
+    if (next) next();
+    else runningPreviews--;
+  }
+}
+
+async function withFreshSkuMediaPreview(sku: OpsSku, signal?: AbortSignal): Promise<OpsSku> {
   if (!sku.imageAssetId) {
     return sku;
   }
   try {
-    const asset = await refreshAdminMediaPreviewUrl(sku.imageAssetId);
+    const asset = await readE1Preview(sku.imageAssetId, signal);
     return {
       ...sku,
       imageAssetId: asset.assetId || sku.imageAssetId,
@@ -408,15 +424,20 @@ async function withFreshSkuMediaPreview(sku: OpsSku): Promise<OpsSku> {
       imagePreviewUrl: asset.previewUrl || undefined,
     };
   } catch {
+    signal?.throwIfAborted();
     // A persisted presigned URL is only historical metadata. Never mount it after
     // the authoritative refresh fails: the UI must stay closed and offer retry.
     return { ...sku, imagePreviewUrl: undefined };
   }
 }
 
-export async function fetchE1Products(): Promise<Pick<E1CatalogSnapshot, "skus" | "invalidSkus" | "seriesCatalog">> {
+export function fetchE1CatalogProducts(signal?: AbortSignal) {
+  return fetchE1Products(signal, true);
+}
+
+export async function fetchE1Products(signal?: AbortSignal, deferPreviews = false): Promise<Pick<E1CatalogSnapshot, "skus" | "invalidSkus" | "seriesCatalog">> {
   const [rawSkuPage, seriesCatalog] = await Promise.all([
-    e1Request<unknown>("/skus?pageNum=1&pageSize=100"), fetchProductSeries().catch(() => undefined),
+    e1Request<unknown>("/skus?pageNum=1&pageSize=100", { signal }), fetchProductSeries(signal).catch(() => undefined),
   ]);
   const firstSkuPage = parseE1SkuPage<BackendSku>(rawSkuPage);
   if (firstSkuPage.pageNum !== 1) throw new Error("E1_SKU_PAGINATION_CONTRACT_INVALID");
@@ -425,9 +446,10 @@ export async function fetchE1Products(): Promise<Pick<E1CatalogSnapshot, "skus" 
   if (seenSkuIds.size !== skuRows.length) throw new Error("E1_SKU_PAGINATION_DUPLICATE");
   let pageNum = firstSkuPage.pageNum;
   while (skuRows.length < firstSkuPage.total) {
+    signal?.throwIfAborted();
     pageNum += 1;
     const next = parseE1SkuPage<BackendSku>(
-      await e1Request<unknown>(`/skus?pageNum=${pageNum}&pageSize=${firstSkuPage.pageSize}`),
+      await e1Request<unknown>(`/skus?pageNum=${pageNum}&pageSize=${firstSkuPage.pageSize}`, { signal }),
     );
     if (next.pageNum !== pageNum || next.pageSize !== firstSkuPage.pageSize || next.total !== firstSkuPage.total
         || next.records.length === 0) {
@@ -443,7 +465,13 @@ export async function fetchE1Products(): Promise<Pick<E1CatalogSnapshot, "skus" 
   // 逐行体检:不合规的行**只被挑出来并具名**,不再让整份目录失败。
   // E1 与 App 读同一张 nx_product;一行历史取值不该把运营后台的商品目录清成 0。
   const { valid, invalid } = inspectE1SkuPage<BackendSku>({ ...firstSkuPage, records: skuRows });
-  const skus = await Promise.all(valid.map(fromSku).map(withFreshSkuMediaPreview));
+  // Cards and the editor request their own fresh URLs. Keep the legacy lookup only
+  // when the catalog lacks the object key needed for media identity and editing.
+  const skus = await Promise.all(valid.map(fromSku).map(sku => {
+    if (!deferPreviews || (sku.imageAssetId && !sku.imageObjectKey)) return withFreshSkuMediaPreview(sku, signal);
+    if (sku.imageAssetId) sku.imagePreviewUrl = undefined;
+    return sku;
+  }));
   if (seriesCatalog) {
     const byCode = new Map(seriesCatalog.series.map(series => [series.code, series]));
     for (const sku of skus) {
@@ -483,15 +511,15 @@ export async function fetchE6OnboardingSkuCandidates(): Promise<OpsSku[]> {
     && sku.dailyEarn > 0 && sku.dailyEarnNEX != null && sku.dailyEarnNEX > 0);
 }
 
-export async function fetchE1GenerationGates(): Promise<E1GenerationGateData> {
-  const gates = parseE1GenerationGateData<E1GenerationGateData>(await e1Request<unknown>("/generation-gates"));
+export async function fetchE1GenerationGates(signal?: AbortSignal): Promise<E1GenerationGateData> {
+  const gates = parseE1GenerationGateData<E1GenerationGateData>(await e1Request<unknown>("/generation-gates", { signal }));
   return { ...gates, releases: gates.releases.map(row => ({
     ...row, forceUnlockApprovedByIdentity: parseAdminIdentity(row.forceUnlockApprovedByIdentity),
   })) };
 }
 
-export async function fetchE1Discount(): Promise<E1BundleDiscount> {
-  return parseE1BundleDiscount(await e1Request<unknown>("/bundle-discount"));
+export async function fetchE1Discount(signal?: AbortSignal): Promise<E1BundleDiscount> {
+  return parseE1BundleDiscount(await e1Request<unknown>("/bundle-discount", { signal }));
 }
 
 export async function fetchE1Catalog(): Promise<E1CatalogSnapshot> {

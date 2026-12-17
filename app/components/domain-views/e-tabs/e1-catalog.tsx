@@ -6,7 +6,8 @@ import { nexGridBrandText, datacenterNameText } from "@/lib/admin/brand-copy";
 import { SKU_BADGE_OPTIONS, SKU_TAGLINE_LABELS, skuBadgeKind, skuBadgeReviewText } from "@/lib/admin/e1-product-copy";
 import { operatorSkuTier } from "@/lib/admin/e-operator-display";
 import { supportsDeviceMonthlyTarget, skuSeriesText } from "@/lib/admin/device-monthly-target";
-import { refreshAdminMediaPreviewUrl } from "@/lib/admin/media-client";
+import { readE1Preview } from "@/lib/admin/e1-client";
+import { usePageRead } from "../use-page-read";
 import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import type { E1GenerationRelease, E1Phase } from "@/lib/admin/e1-client";
 import type { OpsSku } from "@/lib/admin/platform-types";
@@ -48,20 +49,21 @@ function SkuMediaThumb({ sku }: { sku: OpsSku }) {
   const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(false);
   const generation = useRef(0);
+  const preview = usePageRead();
   const refresh = useCallback(async () => {
     if (!sku.imageAssetId) return;
     const id = ++generation.current;
     setLoading(true);
     try {
-      const asset = await refreshAdminMediaPreviewUrl(sku.imageAssetId);
+      const asset = await readE1Preview(sku.imageAssetId, preview.start());
       if (id !== generation.current) return;
       if (!asset.previewUrl) throw new Error("MEDIA_PREVIEW_URL_MISSING");
       setSrc(asset.previewUrl); setFailed(false);
     } catch {
       if (id === generation.current) { setSrc(""); setFailed(true); }
     } finally { if (id === generation.current) setLoading(false); }
-  }, [sku.imageAssetId]);
-  useEffect(() => { setSrc(""); setFailed(false); void refresh(); return () => { generation.current += 1; }; }, [refresh]);
+  }, [sku.imageAssetId, preview]);
+  useEffect(() => { setSrc(""); setFailed(false); void refresh(); return () => { generation.current += 1; preview.cancel(); }; }, [refresh, preview]);
   if (!sku.imageAssetId) return <div className="e1-media-placeholder" role="img" aria-label="暂无媒体" title="暂无媒体"><Boxes size={28} aria-hidden /></div>;
   if (!src || failed) return <div className="e1-media-placeholder" title={failed ? "图片已保存，预览暂时显示不了" : undefined}><IconButton loading={loading} aria-label={loading ? "正在加载…" : "重新加载图片"} aria-description={failed ? "图片已保存，预览暂时显示不了" : undefined} onClick={() => void refresh()}><ImageIcon size={24} aria-hidden /></IconButton></div>;
   return /\.(mp4|webm|mov)(?:$|\?)/i.test(sku.imageObjectKey || "")

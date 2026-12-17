@@ -18,8 +18,8 @@ export interface ProductSeriesCatalog {
   assignments: Record<string, string>;
 }
 
-export async function fetchProductSeries(): Promise<ProductSeriesCatalog> {
-  const response = await guardedFetch("/api/admin/config/product-series", { cache: "no-store" });
+export async function fetchProductSeries(signal?: AbortSignal): Promise<ProductSeriesCatalog> {
+  const response = await guardedFetch("/api/admin/config/product-series", { cache: "no-store", signal });
   const body = await response.json() as { code?: number; message?: string; data?: ProductSeriesCatalog };
   if (!response.ok || body.code !== 0 || !body.data)
     throw new Error(formatAdminApiError(body.message, "PRODUCT_SERIES_UNAVAILABLE", "read"));
