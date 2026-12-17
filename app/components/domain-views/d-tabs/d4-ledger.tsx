@@ -10,7 +10,7 @@ import { useSearchParams } from "next/navigation";
 import { CheckCircle2, Clock3, Copy, Download, Info, Layers, Receipt, RefreshCw } from "lucide-react";
 import { AutoGloss } from "@/app/components/kit/gloss";
 import {
-  BlockState, Button, Cell, Check, ColumnPicker, Conclusion, Decision, Drawer, Explain, Fact, Facts, FilterBar, FilterField, Fold, IconButton, InlineRetry, Input,
+  AdminIdentityCell, adminIdentityFullText, BlockState, Button, Cell, Check, ColumnPicker, Conclusion, Decision, Drawer, Explain, Fact, Facts, FilterBar, FilterField, Fold, IconButton, InlineRetry, Input,
   JudgmentPoints, Notice, PageHeader, PageTabs, Pager, Panel, Segments, Select, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr,
   useTabIds, useTableColumns, type JudgmentRow, type StateTone, ListTime,
 } from "@/app/components/rd";
@@ -845,7 +845,7 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
                       <Td key="bill" sticky="start" className="d4-col-bill"><Cell title={row.bizNo} main={billNoCell(row.bizNo)} /></Td>,
                       <Td key="user" className="d4-col-user"><Cell title={userLabel(row)} main={<span className="rd-cell-clip">{operatorNicknameText(row.nickname ?? "") || "—"}</span>} sub={<span data-mono>{row.userNo}</span>} /></Td>,
                       advisorVisible && <Td key="advisor" className="d4-col-advisor">{row.supportAdvisorName
-                        ? <Cell title={row.supportAdvisorName} main={advisorName(row.supportAdvisorName)} />
+                        ? <AdminIdentityCell identity={row.supportAdvisorIdentity} fallback={<Cell title={row.supportAdvisorName} main={advisorName(row.supportAdvisorName)} />} />
                         : <Cell main={<span className="d4-aux">无</span>} />}</Td>,
                       // 已入账、成功这类正常状态不加粗，只有要处理、异常的保留 500 并带胶囊（ST-76，hierarchy 修订 5）。
                       <Td key="status"><span className="d4-tag" data-quiet={single || status.tone === "ok" ? "" : undefined} data-gray={single ? "" : undefined}><StatusTag filled={!single && status.tone !== "ok"} tone={status.tone}>{status.label}</StatusTag></span></Td>,
@@ -1119,7 +1119,7 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
           <Panel flush title="余额核对" sub={[
             userLabel(userData.ledger),
             // B165：有键才写这一段，只写一次；null 写「无专属客服」，旧后端无键不写。
-            userData.ledger.supportAdvisorName === undefined ? "" : userData.ledger.supportAdvisorName ? `专属客服 ${userData.ledger.supportAdvisorName}` : "无专属客服",
+            userData.ledger.supportAdvisorName === undefined ? "" : userData.ledger.supportAdvisorName ? `专属客服 ${adminIdentityFullText(userData.ledger.supportAdvisorIdentity, userData.ledger.supportAdvisorName)}` : "无专属客服",
             `${userData.from || userData.to ? "这段时间" : "全部"}账单 ${userData.ledger.total.toLocaleString("en-US")} 条`,
             "最新在前",
             `时间为${businessZone().label}`,

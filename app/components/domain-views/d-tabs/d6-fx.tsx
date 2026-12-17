@@ -14,7 +14,7 @@ import { cancelPageDeparture, type LeaveIntent, type PageDeparture } from "@/lib
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Coins, History, RefreshCw, SlidersHorizontal } from "lucide-react";
-import { BlockState, Button, Cell, Change, Conclusion, ConfigList, ConflictBar, ConfigRow, Decision, Drawer, Explain, Fact, Facts, Field, KeepText, Fold, ListBand, Notice, NumberInput, PageHeader, Panel, ReleaseModal, StatusTag, Table, TableMessage, Td, Th, Tr, ListTime } from "@/app/components/rd";
+import { AdminIdentityCell, AdminIdentityInline, BlockState, Button, Cell, Change, Conclusion, ConfigList, ConflictBar, ConfigRow, Decision, Drawer, Explain, Fact, Facts, Field, KeepText, Fold, ListBand, Notice, NumberInput, PageHeader, Panel, ReleaseModal, StatusTag, Table, TableMessage, Td, Th, Tr, ListTime } from "@/app/components/rd";
 import { createA2OperationProposal, fetchA2Overview, fetchA2ProposalByKey, type A2OperationRow } from "@/lib/admin/a2-client";
 import { roleLabel } from "@/lib/nav/console-nav";
 import { maskAuditActor } from "@/lib/admin/audit-actor";
@@ -642,7 +642,7 @@ export function D6Fx({ ctx }: { ctx: DCtx }) {
           dot: "neutral",
           value: latest ? minuteText(latest.createdAt) : "—",
           unit: latest ? zone : undefined,
-          sub: latest ? `${maskAuditActor(latest.operator)} · ${latestChanges.map((change) => change.param.label).join("、") || "—"}` : undefined,
+          sub: latest ? <><AdminIdentityInline identity={latest.operatorIdentity} fallback={maskAuditActor(latest.operator)} /> · {latestChanges.map((change) => change.param.label).join("、") || "—"}</> : undefined,
         },
       ]} />
 
@@ -650,7 +650,7 @@ export function D6Fx({ ctx }: { ctx: DCtx }) {
         <Facts>
           <Fact k="审批单">{data.approval.operationId}{reach("/platform/audit", "platform_a2_read") && <> · <Link className="rd-link" href="/platform/audit?domain=D&object=current" prefetch={false}>操作记录与审批</Link></>}</Fact>
           <Fact k="审批状态"><StatusTag tone={data.approval.status === "pending" ? "warn" : "done"}>{({ pending: "等待另一位超级管理员批准", approved: "已批准", rejected: "已驳回", withdrawn: "已撤回", expired: "已过期" })[data.approval.status]}</StatusTag></Fact>
-          <Fact k="提交人">{maskAuditActor(data.approval.submittedBy)} · {minuteText(data.approval.submittedAt)}（{zone}）</Fact>
+          <Fact k="提交人"><AdminIdentityInline identity={data.approval.submittedByIdentity} fallback={maskAuditActor(data.approval.submittedBy)} /> · {minuteText(data.approval.submittedAt)}（{zone}）</Fact>
           {data.approval.status === "pending" && (approvalValues ? <>
             <Fact k="待批买入价">{vnd(d6QuoteRate(approvalValues.baseRateVndPerUsdt, approvalValues.buySpreadPct))}<span className="rd-fact-unit">{" "}₫/USDT · 尚未生效</span></Fact>
             {PARAMS.map((param) => <Fact key={param.key} k={`待批${param.label}`}>{valueText(param.key, approvalValues[param.key])}</Fact>)}
@@ -689,7 +689,7 @@ export function D6Fx({ ctx }: { ctx: DCtx }) {
                   <Td><Cell num main={<ListTime value={row.createdAt} primary />} /></Td>
                   {/* 理由放第二行，这一列占满剩下的宽度，放不下才省略（ST-02）；完整三项和全文在抽屉里。 */}
                   <Td grow><Cell main={changes} sub={row.reason} title={`${changes}。理由：${row.reason}`} /></Td>
-                  <Td><Cell main={maskAuditActor(row.operator)} /></Td>
+                  <Td><AdminIdentityCell identity={row.operatorIdentity} fallback={<Cell main={maskAuditActor(row.operator)} />} /></Td>
                 </Tr>
               );
             })}
@@ -726,7 +726,7 @@ export function D6Fx({ ctx }: { ctx: DCtx }) {
                 {quoteBefore === quoteAfter ? <>{vnd(quoteAfter)} ₫/USDT{" "}<span className="rd-note">没变</span></> : <Change from={`${vnd(quoteBefore)} ₫/USDT`} to={`${vnd(quoteAfter)} ₫/USDT`} />}
                 <Explain label="当时的买入价怎么算" content="按这次改前、改后的基准价和买入点差算，基准价 ×（1 + 买入点差），取整到十位。" />
               </Fact>
-              <Fact k="操作者">{maskAuditActor(currentRow.operator)}</Fact>
+              <Fact k="操作者"><AdminIdentityInline identity={currentRow.operatorIdentity} fallback={maskAuditActor(currentRow.operator)} /></Fact>
               <Fact k="理由"><span className="rd-pre">{currentRow.reason}</span></Fact>
             </Facts>
           );

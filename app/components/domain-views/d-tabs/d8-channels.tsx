@@ -7,7 +7,7 @@ import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowDownToLine, ArrowUpFromLine, CircleHelp, PowerOff, Coins, CreditCard, Grid2x2, Landmark, Link2, Power, RefreshCw, ShieldAlert, ShoppingCart } from "lucide-react";
 import {
-  BlockState, Button, Change, ConfigList, DiffList, ConfigRow, Explain, Fact, Facts, Fold, MoreMenu, Notice, PageHeader, PageTabs, Panel, SectionNav, StatusTag,
+  AdminIdentityCell, AdminIdentityInline, BlockState, Button, Change, ConfigList, DiffList, ConfigRow, Explain, Fact, Facts, Fold, MoreMenu, Notice, PageHeader, PageTabs, Panel, SectionNav, StatusTag,
   Table, Td, Th, useSectionNav, useTabIds, type SectionNavItem, type StateTone,
 } from "@/app/components/rd";
 import {
@@ -910,7 +910,7 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
       statedBrief: { impact: "", check: "核对操作对象和凭证，理由写清依据或工单号。" },
       content: approve && item.obj === "全局链上出款总闸" && item.to === "开" ? trc20GateNotice : undefined,
       facts: <Facts><Fact k="申请"><b className="d8-strong">#{item.id}</b></Fact><Fact k={item.obj}><Change from={"现在" + item.from} to={item.to} /></Fact>
-        <Fact k="发起人">{item.by}</Fact><Fact k="发起理由">{item.reason}</Fact></Facts>,
+        <Fact k="发起人"><AdminIdentityInline identity={item.byIdentity} fallback={item.by} /></Fact><Fact k="发起理由">{item.reason}</Fact></Facts>,
     }, "已提交", item.id);
   };
   const killImpact = "将停用 USDT 收款与出款。银行卡各项开关维持当前设置。已取得、尚未提交的银行卡提现报价可能需要重报。";
@@ -1159,7 +1159,7 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
                   <ConfigList label="生效时间与来源">
                     <ConfigRow name="基准价" what="越南盾基准汇率" when="跟随「汇率设置」" value={num(d7Data.baseRateVndPerUsdt) + " ₫/USDT"} action={manageAny ? fxLink("去修改 →") : undefined} />
                     <ConfigRow name="买入点差" what="买入价比基准价高多少" when="跟随「汇率设置」" value={pct(d7Data.buySpreadPct)} action={manageAny ? fxLink("去修改 →") : undefined} />
-                    <ConfigRow name="最近操作者" value={d7Data.lastUpdatedBy || "—"} />
+                    <ConfigRow name="最近操作者" value={<AdminIdentityInline identity={d7Data.lastUpdatedByIdentity} fallback={d7Data.lastUpdatedBy || "—"} />} />
                   </ConfigList>
                   {reach("/finance/withdrawals", "finance_d2_read") && <Link className="rd-link" href="/finance/withdrawals" prefetch={false}
                     onClick={d7Controls?.guardLink("/finance/withdrawals")}>去提现审核 →</Link>}
@@ -1230,7 +1230,7 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
               <div key={item.id} className="d8-pending">
                 <div className="d8-pending-main">
                   <span><b>{item.id}</b>{" · 改成 " + item.obj + " " + item.from + " → " + item.to}</span>
-                  <span className="d8-pending-why">{"发起人 " + item.by + (item.mine ? "（你）" : "") + " · " + item.at + "（北京时间） · 发起理由：" + item.reason}</span>
+                  <span className="d8-pending-why">发起人 <AdminIdentityInline identity={item.byIdentity} fallback={item.by} />{item.mine ? "（你）" : ""}{" · " + item.at + "（北京时间） · 发起理由：" + item.reason}</span>
                 </div>
                 <div className="d8-pending-acts">
                   {item.mine ? <span className="d8-weak">等另一位管理员复核</span> : manageCregis && <><RowAction label="复核通过" variant="primary" disabledReason={item.trc20Enable ? "TRC20 客户端未开放"
@@ -1350,7 +1350,7 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
             <colgroup><col style={{ width: "16%" }} /><col style={{ width: "52%" }} /><col style={{ width: "16%" }} /><col style={{ width: "16%" }} /></colgroup>
             <thead><tr><Th>时间（北京时间）</Th><Th>内容</Th><Th>操作者</Th><Th>状态</Th></tr></thead>
             <tbody>{tabLogs.map((row) => (
-              <tr key={row.id}><Td>{row.at}</Td><Td><span className="d8-log-what">{row.what}</span><span className="d8-cell-sub">{"理由：" + row.why}</span></Td><Td>{row.who}</Td><Td><StatusTag tone={row.tone}>{row.status}</StatusTag></Td></tr>
+              <tr key={row.id}><Td>{row.at}</Td><Td><span className="d8-log-what">{row.what}</span><span className="d8-cell-sub">{"理由：" + row.why}</span></Td><Td><AdminIdentityCell identity={row.whoIdentity} fallback={row.who} /></Td><Td><StatusTag tone={row.tone}>{row.status}</StatusTag></Td></tr>
             ))}</tbody>
           </Table>
         )}
