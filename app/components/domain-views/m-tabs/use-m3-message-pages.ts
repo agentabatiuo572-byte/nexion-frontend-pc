@@ -15,7 +15,7 @@ export type M3PagesState = { key: string; page: M3MessagePage | null; messages: 
 const empty = (key: string): M3PagesState => ({ key, page: null, messages: [], hasMore: false, cursor: null, loading: false, error: "", failed: "reset", change: "reset", revision: 0, gap: false });
 
 /** Pages are private to the current identity/customer/assignment and never persisted. */
-export function useM3MessagePages(summary: SessionConvo | null, scope: string, opening: number, onDenied: (no: string, customer?: string) => void, loadDetail: MCtx["loadConversationDetail"]) {
+export function useM3MessagePages(summary: SessionConvo | null, scope: string, opening: number, connectionRevision: number, onDenied: (no: string, customer?: string) => void, loadDetail: MCtx["loadConversationDetail"]) {
   const key = summary ? `${scope}:${summary.id}:${summary.customerId}:${summary.ownerAdminId}:${summary.assignmentId}:${opening}` : "";
   const keyRef = useRef(key); keyRef.current = key;
   const summaryRef = useRef(summary); summaryRef.current = summary;
@@ -29,7 +29,8 @@ export function useM3MessagePages(summary: SessionConvo | null, scope: string, o
   const stateRef = useRef(state); stateRef.current = state.key === key ? state : empty(key);
   const controller = useRef<AbortController | null>(null), serial = useRef(0);
   const readCursor = useRef<number | undefined>(undefined);
-  const version = summary ? `${summary.id}:${summary.version}:${summary.lastPublicMessageId ?? ""}:${summary.status}:${summary.unread}` : "";
+  // A reconnect must catch up the open thread even if the inbox version did not advance.
+  const version = summary ? `${connectionRevision}:${summary.id}:${summary.version}:${summary.lastPublicMessageId ?? ""}:${summary.status}:${summary.unread}` : "";
   const versionRef = useRef(version);
   const invalidateWriteState = useCallback((no: string) => {
     if (summaryRef.current?.id !== no) return;
@@ -60,13 +61,17 @@ export function useM3MessagePages(summary: SessionConvo | null, scope: string, o
         // This optional read cannot establish reply authority on failure: keep it unknown.
       });
     }
-    setState(previous => ({ ...(kind === "reset" || previous.key !== requestKey ? empty(requestKey) : previous), loading: true, error: "", failed: kind }));
+    // Preserve the same conversation while revalidating messages and write authority.
+    setState(previous => ({ ...(previous.key !== requestKey ? empty(requestKey) : previous), loading: true, error: "", failed: kind }));
     try {
       const cursor = kind === "older" ? before.cursor! : contextCursor;
       const page = await fetchM3MessagePage(current.id, cursor, abort.signal);
       if (!isCurrent()) return;
-      if (page.conversation.customerId !== current.customerId || page.conversation.ownerAdminId !== current.ownerAdminId || page.conversation.assignmentId !== current.assignmentId) throw Object.assign(new Error("会话范围已变化，请重新核对。"), { status: 403 });
-      if (page.conversation.version < current.version) throw Object.assign(new Error("会话刚有变化，请重新加载。"), { status: 409 });
+      const reassigned = page.conversation.ownerAdminId !== current.ownerAdminId || page.conversation.assignmentId !== current.assignmentId;
+      // 切回页面时消息可能先于收件箱返回，旧归属对不上不等于没有权限，等新收件箱换归属后重读。
+      const revalidating = kind === "reset" && before.page !== null;
+      if (page.conversation.customerId !== current.customerId || reassigned && !revalidating) throw Object.assign(new Error("会话范围已变化，请重新核对。"), { status: 403 });
+      if (reassigned || page.conversation.version < current.version) throw Object.assign(new Error("会话刚有变化，请重新加载。"), { status: 409 });
       readCursor.current = cursor;
       setState(previous => {
         const base = kind === "reset" || previous.key !== requestKey ? empty(requestKey) : previous;
@@ -90,9 +95,15 @@ export function useM3MessagePages(summary: SessionConvo | null, scope: string, o
   useEffect(() => {
     serial.current++; controller.current?.abort(); controller.current = null;
     versionRef.current = version;
-    setState(empty(key));
-    if (key) void request("reset");
+    if (!key) setState(empty(key));
+    else if (stateRef.current.page) {
+      // Reconnect after the parent starts this visit's inbox generation.
+      const generation = serial.current;
+      queueMicrotask(() => { if (generation === serial.current) void request("reset"); });
+    } else void request("reset");
     return () => {
+      setWriteState({ key: "" });
+      setState(previous => previous.page ? { ...previous, loading: true, failed: "reset" } : previous);
       serial.current++; controller.current?.abort(); controller.current = null;
       detailSerial.current++; detailController.current?.abort(); detailController.current = null;
     };

@@ -205,7 +205,8 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
     });
     return () => controller.abort();
   }, [supervisesSupport, authEpoch]);
-  useSupportInboxAlerts(mData?.conversationsAvailable ? mData.conversations : null, session?.adminId ?? 0, supervisesSupport, alertMinutes ?? null);
+  useSupportInboxAlerts(mData?.conversationsAvailable ? mData.conversations : null, session?.adminId ?? 0,
+    supervisesSupport, alertMinutes ?? null, undefined, tab === "M3" ? mData?.inbox ?? null : undefined);
   const [mLoading, setMLoading] = useState(true);
   const [mError, setMError] = useState<string | null>(null);
   const [uiParams, setUiParams] = useState<Record<string, string>>({});
@@ -218,6 +219,7 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
   currentAuthEpoch.current = authEpoch;
   const mDataRef = useRef<MContentData | null>(null);
   const [conversationSnapshotRevision, setConversationSnapshotRevision] = useState(0);
+  const [connectionRevision, setConnectionRevision] = useState(0);
   const safeMData = mDataAuthEpoch.current === authEpoch ? mData : null;
   mDataRef.current = safeMData;
 
@@ -240,6 +242,10 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
     // Their progress must not replace a newer result for either M1 source.
     const applySnapshot = (next: MContentData) => setMData(previous => ({
       ...preserveVerifiedSupportAgentsDuringReload(previous, next),
+      // Parallel sections may finish before inbox. Preserve only a pending
+      // same-session read, never a failed or denied one.
+      ...(tab === "M3" && previous?.conversationsAvailable && !next.conversationsAvailable && !next.conversationsFailure
+        ? { conversations: previous.conversations, inbox: previous.inbox, conversationsAvailable: true } : {}),
       ...liveReads.conversations?.result,
       ...liveReads.roster?.result,
     }));
@@ -326,10 +332,13 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
     }
   }, [authEpoch, tab]);
 
+  const entryStream = useRef<AbortSignal | null>(null);
   useEffect(() => {
     void reloadMContent();
+    // 只在本次进入 M3 后的第一次连接核对中复用详情，重连、撤权或主动重读不复用。
+    entryStream.current = tab === "M3" ? mLoadCoordinator.current.conversationStreamSignal : null;
     return () => pageReads.current?.abort();
-  }, [authEpoch, reloadMContent]);
+  }, [authEpoch, reloadMContent, tab]);
 
   const invalidateScope = useCallback((conversationNo?: string, customerId?: string, notice?: SupportScopeNotice, changedAssignmentKey?: string,
     knownThreads: Pick<SessionConvo, "id" | "customerId">[] = mDataRef.current?.conversations ?? [], assignmentId?: string) => {
@@ -392,8 +401,10 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
       return next;
     });
   }, [reloadMContent, session?.adminId, authEpoch]);
-  const reconcileConversationSnapshot = useCallback(async (signal: AbortSignal, verifySet = true) => {
+  const reconcileConversationSnapshot = useCallback(async (signal: AbortSignal, verifySet = true, handshake = false) => {
     if (signal.aborted) return;
+    const checkEntry = handshake && entryStream.current === mLoadCoordinator.current.conversationStreamSignal;
+    entryStream.current = null;
     // Let an in-flight M1 retry publish its result before recovery advances the snapshot generation.
     const pendingLiveRead = tab === "M1" ? m1LiveReads.current.conversations?.pending : undefined;
     if (pendingLiveRead) {
@@ -407,12 +418,14 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
       }
       if (signal.aborted) return;
     }
-    const generation = mLoadCoordinator.current.beginConversationSnapshot();
+    // 核对没变化时不打断并行中的会话详情；若要替换快照，发布前再让旧详情失效。
+    let generation = checkEntry ? mLoadCoordinator.current.captureConversationSnapshot() : mLoadCoordinator.current.beginConversationSnapshot();
     const snapshotAuthEpoch = authEpoch;
     const query = inboxQuery(tab, session?.adminId);
     // A preview refresh can finish before the initial knowledge and template reads.
     // Preserve its scoped result (including denial) when those reads publish later.
     const publishConversations = (result: Partial<MContentData>) => {
+      if (checkEntry) generation = mLoadCoordinator.current.beginConversationSnapshot();
       if (query) m1LiveReads.current.conversations = { result };
       setMData(previous => previous && { ...previous, ...result });
       setConversationSnapshotRevision(revision => revision + 1);
@@ -437,10 +450,20 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
       throw new Error("M3_CONVERSATION_SNAPSHOT_SUPERSEDED");
     }
     const previousThreads = mDataRef.current?.conversations ?? [];
-    // Replace the scoped snapshot; never merge prior details (a scope change must not keep old private detail).
-    // The open thread keeps its last loaded messages on screen while the detail reloads (M-9, m3-dedicated-chat).
-    publishConversations({ conversations, inbox, conversationsAvailable: true, conversationsError: undefined,
-      conversationsFailure: undefined, conversationsDenied: false });
+    // fetchInbox 仅在服务端确认范围和版本都没变时返回原对象。详情可能比列表先更新，另核对会话和归属。
+    const unchanged = checkEntry && inbox && inbox === mDataRef.current?.inbox
+      && previousThreads.length === conversations.length && previousThreads.every((thread, index) => {
+        const row = conversations[index];
+        return thread.id === row.id && thread.version === row.version && thread.customerId === row.customerId
+          && thread.ownerAdminId === row.ownerAdminId && thread.assignmentId === row.assignmentId
+          && thread.status === row.status && thread.lastPublicMessageId === row.lastPublicMessageId && thread.unread === row.unread;
+      });
+    if (!unchanged) {
+      if (handshake && tab === "M3") setConnectionRevision(revision => revision + 1);
+      publishConversations({ conversations, inbox, conversationsAvailable: true, conversationsError: undefined,
+        conversationsFailure: undefined, conversationsDenied: false });
+    }
+    // Private drafts and pending sends still require independent revocation checks.
     if (!session?.adminId) return;
     const revoked = await revokedPrivateTargets(session.adminId, previousThreads, conversations, signal);
     if (!revoked.length || signal.aborted || useAdminAuth.getState().authEpoch !== snapshotAuthEpoch
@@ -560,7 +583,7 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
   });
   const { ready: conversationStreamReady, reconnecting: conversationReconnecting, reconnectExhausted, retry: retryConversationStream } = useConversationStream({
     onEvent: refreshLiveConversation,
-    onReconnectSnapshot: reconcileConversationSnapshot,
+    onReconnectSnapshot: (signal, handshake) => reconcileConversationSnapshot(signal, true, handshake),
     onScopeInvalidated: invalidateScope,
     lifecycleSignal: mLoadCoordinator.current.conversationStreamSignal,
     enabled: m3RecoveryEnabled,
@@ -1020,7 +1043,7 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
       )) : (safeMData || hasM3Recovery) && (
         <>
           {tab === "M2" && <p>工单服务已下线，请通过客户会话继续联系。</p>}
-          {tab === "M3" && <M3DedicatedChat ctx={ctx} snapshotRevision={conversationSnapshotRevision} back={backToList} summary={M3_SUMMARY} banner={m3Banner} streamReady={conversationStreamReady} reconnecting={conversationReconnecting} reconnectExhausted={reconnectExhausted} />}
+          {tab === "M3" && <M3DedicatedChat ctx={ctx} snapshotRevision={conversationSnapshotRevision} connectionRevision={connectionRevision} back={backToList} summary={M3_SUMMARY} banner={m3Banner} streamReady={conversationStreamReady} reconnecting={conversationReconnecting} reconnectExhausted={reconnectExhausted} />}
         </>
       )}
 

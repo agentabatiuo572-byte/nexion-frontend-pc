@@ -217,7 +217,14 @@ export function usePageTabs({
   }, [adminId, pathname, warmC1]);
 
   useLayoutEffect(() => {
-    const onAddress = () => sync.current();
+    const onAddress = (event: Event) => {
+      // 在 Next 确认前退回来源，pathname 不一定会变化，仍需结束这次导航。
+      if (event.type === "popstate" && pendingNavigation?.sourceHref === address()) {
+        pendingNavigation.finish("cancelled");
+        pendingNavigation = undefined;
+      }
+      sync.current();
+    };
     const events = ["nexion-address-changed", "popstate", "hashchange"];
     for (const event of events) window.addEventListener(event, onAddress);
     return () => { for (const event of events) window.removeEventListener(event, onAddress); };
@@ -324,5 +331,5 @@ export function usePageTabs({
       });
     },
   };
-  return { props, reloadRevision, detailRead, rememberedHrefs: new Map(tabs.map(tab => [tabPath(tab.href), tab.href])) };
+  return { props, reloadRevision, detailRead, restoreRetained: scroll.restoreRetained, rememberedHrefs: new Map(tabs.map(tab => [tabPath(tab.href), tab.href])) };
 }

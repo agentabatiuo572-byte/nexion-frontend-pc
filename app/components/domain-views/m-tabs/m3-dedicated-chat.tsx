@@ -322,7 +322,7 @@ function tabMatch(row: SessionConvo, tab: ListTab, adminId: number): boolean {
   return true;
 }
 
-export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, streamReady, reconnecting, reconnectExhausted }: { ctx: MCtx; snapshotRevision: number; back?: ReactNode; summary: string; banner?: ReactNode; streamReady: boolean; reconnecting: boolean; reconnectExhausted: boolean }) {
+export function M3DedicatedChat({ ctx, snapshotRevision, connectionRevision, back, summary, banner, streamReady, reconnecting, reconnectExhausted }: { ctx: MCtx; snapshotRevision: number; connectionRevision: number; back?: ReactNode; summary: string; banner?: ReactNode; streamReady: boolean; reconnecting: boolean; reconnectExhausted: boolean }) {
   const session = useAdminAuth((state) => state.session);
   const authEpoch = useAdminAuth((state) => state.authEpoch);
   const adminId = session?.adminId ?? 0;
@@ -386,7 +386,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
   const [screen, setScreen] = useState<"list" | "chat" | "profile">("list");
   const [query, setQuery] = useState("");
   const inboxSize = useListSize(30, size => setListLimit(size), [20, 30, 50, 100]);
-  const [listTab, setListTab] = useState<ListTab>(() => { const tab = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("tab"); return LIST_TABS.some(([value]) => value === tab) ? tab as ListTab : "pending"; }), [listLimit, setListLimit] = useState(inboxSize.pageSize), [archiveIds, setArchiveIds] = useState<Set<string>>(new Set());
+  const [listTab, setListTab] = useState<ListTab>(() => { const tab = searchParams.get("tab"); return LIST_TABS.some(([value]) => value === tab) ? tab as ListTab : "pending"; }), [listLimit, setListLimit] = useState(inboxSize.pageSize), [archiveIds, setArchiveIds] = useState<Set<string>>(new Set());
   const [contentChoice, setContentChoice] = useState<SelectedSupportContent | null>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const refocusComposer = useRef(false);
@@ -531,8 +531,8 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
   }
   const visible = useMemo(() => qualificationUnknown ? [] : all.filter((convo) => validCustomerId(customerIdOf(convo)) && !revokedIds.has(convo.id) && (canReviewAll || convo.ownerAdminId === adminId)).sort((a, b) => b.lastTs - a.lastTs), [all, canReviewAll, adminId, revokedIds, qualificationUnknown]);
   // M-27: supervisors switch between their own customers and reviewing the team, optionally one advisor at a time.
-  const [scopeView, setScopeView] = useState<"mine" | "team" | null>(() => { const value = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("scope"); return value === "mine" || value === "team" ? value : null; });
-  const [agentFilter, setAgentFilter] = useState<number>(() => { const value = typeof window === "undefined" ? 0 : Number(new URLSearchParams(window.location.search).get("agent")); return Number.isSafeInteger(value) && value > 0 ? value : 0; });
+  const [scopeView, setScopeView] = useState<"mine" | "team" | null>(() => { const value = searchParams.get("scope"); return value === "mine" || value === "team" ? value : null; });
+  const [agentFilter, setAgentFilter] = useState<number>(() => { const value = Number(searchParams.get("agent")); return Number.isSafeInteger(value) && value > 0 ? value : 0; });
   // 范围和客服筛选写进网址（ST-23），刷新和复制链接不丢。客户姓名搜索不写。
   const changeScope = (view: "mine" | "team", agent = 0) => {
     setScopeView(view); setAgentFilter(agent);
@@ -606,7 +606,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
     setRestoredId(current => current === no ? "" : current);
     ctx.invalidateScope(no, customerId, notice ? { text: notice, page: "M3" } : undefined);
   }, [ctx.invalidateScope]);
-  const messagePages = useM3MessagePages(qualificationUnknown || !conversationsAvailable ? null : selectedSummary, pageScope, messageOpening, (no, customerId) => {
+  const messagePages = useM3MessagePages(qualificationUnknown || !conversationsAvailable ? null : selectedSummary, pageScope, messageOpening, connectionRevision, (no, customerId) => {
     leaveUnavailableConversation(no, customerId, CONTINUATION_REASSIGNED);
   }, ctx.loadConversationDetail);
   const pageConversation = messagePages.page?.conversation.id === selectedSummary?.id ? messagePages.page?.conversation : null;
@@ -823,7 +823,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
   // M-26 / M-54: messages are service replies by default. Per SPEC FEAT-M04 and CONTRACTS §5 (owner decision R05),
   // maintenance is counted only through an explicit 联系维护 intent, so it is an opt-in switch, never inferred.
   const intentSource = requestedCustomerId && !selected ? firstDetail : profileDetail?.customerId === selected?.customerId ? profileDetail : null;
-  const [maintenanceChosen, setMaintenanceChosen] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("intent") === "maintenance");
+  const [maintenanceChosen, setMaintenanceChosen] = useState(() => searchParams.get("intent") === "maintenance");
   // 联系维护 is the advisor's own task; supervisor and super-admin messages never count as maintenance.
   const maintenanceOffered = actsAsAdvisor && Boolean(intentSource?.maintenanceEnabled && intentSource.due === true);
   const intent: Intent = maintenanceOffered && maintenanceChosen ? "MAINTENANCE" : "SERVICE";
@@ -1009,7 +1009,12 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
     }
   }, [selected?.id, requestedCustomerId, qualificationUnknown, conversationsAvailable, ctx]);
 
+  const followedLink = useRef("");
   useEffect(() => {
+    // 切回页面会重跑这里。网址指向的会话没变就不再跟随，免得改掉当前的范围筛选。
+    const link = `${linkedConversationNo ?? ""}|${linkedCustomerId ?? ""}`;
+    if (followedLink.current === link) return;
+    followedLink.current = link;
     setRequestedCustomerId(linkedConversationNo ? null : linkedCustomerId);
     if (linkedConversationNo || linkedCustomerId) {
       selectionRestored.current = true;
@@ -1128,7 +1133,8 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
   }, []);
   useEffect(() => {
     setMetaTarget("");
-    setDraftState({ drafts: {} }); setDraftOwner(0); setActionResult(""); setSendError(""); setMaintenanceChosen(false); setActionChecking(false); setRevokedIds(new Set()); setTicketLinks({}); setContentChoice(null); setBulkOpen(false); setContactOpen(false); setTimeoutOpen(false); seenMessages.current=null; setNewMessageIds(new Set()); clearAttachment();
+    // Auth changes remount the shell. A reveal alone cannot undo a denial.
+    setDraftState({ drafts: {} }); setDraftOwner(0); setActionResult(""); setSendError(""); setMaintenanceChosen(false); setActionChecking(false); setTicketLinks({}); setContentChoice(null); setBulkOpen(false); setContactOpen(false); setTimeoutOpen(false); seenMessages.current=null; setNewMessageIds(new Set()); clearAttachment();
   }, [authEpoch, clearAttachment]);
   useEffect(() => {
     setTimeoutOpen(false); setTimeoutPolicy(null); setTimeoutInput(undefined); setTimeoutPending(null); setTimeoutLatest(null); setTimeoutConflict(false); setTimeoutReadOnly(false); setTimeoutError(""); setTimeoutSaving(false);
@@ -2555,7 +2561,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
                 {scopeWord}没有待回复
               </Conclusion>}
 
-    <section className="m3s-stage" data-screen={screen} aria-label="专属客服会话">
+    <section className="m3s-stage" data-screen={screen} data-page-refreshing={ctx.contentLoading || messagePages.loading ? "" : undefined} aria-label="专属客服会话">
       <div className="m3s-inbox">
         <header className="m3s-inbox-head">
           <div className="m3s-inbox-title">

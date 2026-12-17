@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useState } from "react";
 import "./d-domain.css";
 import { RdPage } from "@/app/components/rd";
 import { OperationConfirmModal, useToast } from "./design-kit";
@@ -24,6 +24,10 @@ export function DDomainView({ meta }: { meta: DomainViewMeta }) {
   const recoverApproval = mc?.approval?.recover;
   const [uploading, setUploading] = useState(false);
   useNavigationLeaveGuard(uploading, ({ cancel }) => cancel());
+  // A hidden queue must not restore a confirmation bound to an earlier read.
+  useLayoutEffect(() => () => {
+    if (tab === "D2") setActionConfirm(null);
+  }, [tab]);
 
   const ctx = {
     toast: setToast,

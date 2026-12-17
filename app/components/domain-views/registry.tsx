@@ -1,9 +1,15 @@
 "use client";
 
 import type { DomainViewMeta } from "./domain-header";
+import { buildDomainViewMeta } from "./ported";
 import { DomainModuleBoundary } from "./domain-module-state";
 import { domains, tabs } from "./page-modules";
 import "./f-domain.css";
+
+export function RetainedDomain({ path }: { path: string }) {
+  const meta = buildDomainViewMeta(path);
+  return meta && <DomainViewSwitch code={meta.domainCode} meta={meta} />;
+}
 
 export function DomainViewSwitch({ code, meta }: { code: string; meta: DomainViewMeta }) {
   if (code === "M" && meta.l2Id === "M6") return <DomainModuleBoundary key="M6"><tabs.M6 /></DomainModuleBoundary>;
