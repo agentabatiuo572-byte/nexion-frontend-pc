@@ -457,6 +457,7 @@ html:not([data-theme="dark"]) .fdom .team-fund-confirm .alertbar.warn .ico {
 .f1-page .f1-table col.f1-col-payout { width: 28%; }
 .f1-page .f1-table col.f1-col-reward { width: 28%; }
 .f1-page .f1-table col.f1-col-status { width: 120px; }
+.f1-page .f1-table:has(col.f1-col-reason):has(.rd-aid-cell, .rd-aid-line) :is(th, td):nth-child(4) { min-width: 160px; }
 .f1-page .f1-change { display: inline-flex; align-items: center; gap: 4px; font-weight: var(--rd-weight-semibold); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .f1-page .f1-change svg { color: var(--rd-text-3); }
 .f1-page .f1-unit { font-size: var(--rd-text-aux); color: var(--rd-text-2); }
@@ -595,9 +596,16 @@ html:not([data-theme="dark"]) .fdom .team-fund-confirm .alertbar.warn .ico {
 .f3-page .f3-dates-note { margin: 8px 0 0; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }
 .f3-page .f3-dates { table-layout: fixed; }
 .f3-page .f3-blocked { table-layout: fixed; }
-.f3-page .f3-blocked th:nth-child(1) { width: 16%; }
-.f3-page .f3-blocked th:nth-child(2) { width: 16%; }
-.f3-page .f3-blocked th:nth-child(4) { width: 34%; }
+.f3-page .f3-blocked th:nth-child(1) { width: 18%; }
+.f3-page .f3-blocked th:nth-child(2) { width: 18%; }
+.f3-page .f3-blocked th:nth-child(4) { width: 22%; }
+.f3-page .f3-blocked:has(.rd-aid-cell, .rd-aid-line) th:nth-child(1) { width: 16%; }
+.f3-page .f3-blocked:has(.rd-aid-cell, .rd-aid-line) th:nth-child(2) { width: 16%; }
+.f3-page .f3-blocked:has(.rd-aid-cell, .rd-aid-line) th:nth-child(4) { width: 34%; }
+.f3-page .f3-blocked .rd-cell-sub:has(.rd-aid-line:not([data-has-alias])) { white-space: normal; overflow: visible; text-overflow: clip; }
+.f3-page .f3-blocked .f3-approver-sub:has(.rd-aid-line:not([data-has-alias])) { flex-wrap: wrap; }
+.f3-page .f3-blocked .rd-aid-line:not([data-has-alias]) { flex-wrap: wrap; width: auto; }
+.f3-page .f3-blocked .rd-aid-line:not([data-has-alias]) .rd-aid-account.rd-aid-keep { white-space: normal; overflow-wrap: anywhere; }
 
 /* 结算设置的值：值一行、方向一行 */
 .f3-page .f3-cfg { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
@@ -615,12 +623,21 @@ html:not([data-theme="dark"]) .fdom .team-fund-confirm .alertbar.warn .ico {
 .f3-page .f3-members-legs { display: inline-flex; align-items: center; gap: 8px; font-size: var(--rd-text-aux); }
 .f3-page .f3-members-busy, .f3-page .f3-members-empty { margin: 0; color: var(--rd-text-3); font-size: var(--rd-text-body); }
 .f3-page .f3-member-table { table-layout: fixed; }
-.f3-page .f3-member-table th:nth-child(1) { width: 13%; }
-.f3-page .f3-member-table th:nth-child(2) { width: 9%; }
-.f3-page .f3-member-table th:nth-child(3) { width: 10%; }
-.f3-page .f3-member-table th:nth-child(4) { width: 15%; }
-.f3-page .f3-member-table th:nth-child(5) { width: 41%; }
-.f3-page .f3-member-table th:nth-child(6) { width: 12%; }
+.f3-page .f3-member-table:has(.rd-aid-cell, .rd-aid-line) th:nth-child(1) { width: 13%; }
+.f3-page .f3-member-table:has(.rd-aid-cell, .rd-aid-line) th:nth-child(2) { width: 9%; }
+.f3-page .f3-member-table:has(.rd-aid-cell, .rd-aid-line) th:nth-child(3) { width: 10%; }
+.f3-page .f3-member-table:has(.rd-aid-cell, .rd-aid-line) th:nth-child(4) { width: 15%; }
+.f3-page .f3-member-table:has(.rd-aid-cell, .rd-aid-line) th:nth-child(5) { width: 37%; }
+.f3-page .f3-member-table:has(.rd-aid-cell, .rd-aid-line) th:nth-child(6) { width: 16%; }
+.f3-page .f3-member-table .rd-aid-cell[data-no-alias] .rd-cell-sub,
+.f3-page .f3-member-table .rd-aid-cell[data-no-alias] .rd-aid-sub-account { white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 1439px) {
+  .f3-page .f3-member-table:has(.rd-aid-cell, .rd-aid-line) { min-width: 1120px; }
+  .f3-page .f3-member-table:has(.rd-aid-cell, .rd-aid-line) :is(th, td):first-child { position: sticky; left: 0; z-index: 1; background: var(--rd-panel); }
+  .f3-page .f3-member-table:has(.rd-aid-cell, .rd-aid-line) :is(th, td):last-child { position: sticky; right: 0; z-index: 1; background: var(--rd-panel); }
+  .f3-page .rd-table-scroll[data-more-start] .f3-member-table:has(.rd-aid-cell, .rd-aid-line) :is(th, td):first-child::after { content: ""; position: absolute; top: 0; bottom: 0; right: -10px; width: 10px; background: linear-gradient(to right, var(--rd-table-edge), transparent); pointer-events: none; }
+  .f3-page .rd-table-scroll[data-more-end] .f3-member-table:has(.rd-aid-cell, .rd-aid-line) :is(th, td):last-child::after { content: ""; position: absolute; top: 0; bottom: 0; left: -10px; width: 10px; background: linear-gradient(to left, var(--rd-table-edge), transparent); pointer-events: none; }
+}
 .f3-page .f3-approver-sub { display: inline-flex; align-items: baseline; gap: 4px; max-width: 100%; min-width: 0; }
 .f3-page .f3-approver-sub > span:first-child { flex: none; }
 .f3-page .f3-row-actions { display: inline-flex; gap: 8px; white-space: nowrap; }
@@ -869,6 +886,15 @@ html:not([data-theme="dark"]) .fdom .team-fund-confirm .alertbar.warn .ico {
 }
 
 .f5-page .f5-cool-table :is(th, td):is(:first-child, :nth-child(2)) { white-space: nowrap; }
+.f5-page .f5-suspension-table:has(.rd-aid-cell, .rd-aid-line) :is(th, td):nth-child(3) { min-width: 140px; }
+.f5-page .f5-history-table:has(.rd-aid-cell, .rd-aid-line) :is(th, td):nth-child(5) { min-width: 280px; }
+.f5-page .f5-history-table .rd-cell-sub:has(.rd-aid-line:not([data-has-alias])) { white-space: normal; overflow: visible; text-overflow: clip; }
+.f5-page .f5-history-table .rd-aid-line:not([data-has-alias]) { flex-wrap: wrap; width: auto; }
+.f5-page .f5-history-table .rd-aid-line:not([data-has-alias]) .rd-aid-account.rd-aid-keep { white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 1439px) {
+  .f5-page :is(.f5-suspension-table, .f5-history-table):has(.rd-aid-cell, .rd-aid-line) :is(th, td):first-child { position: sticky; left: 0; z-index: 1; background: var(--rd-panel); }
+  .f5-page .rd-table-scroll[data-more-start] :is(.f5-suspension-table, .f5-history-table):has(.rd-aid-cell, .rd-aid-line) :is(th, td):first-child::after { content: ""; position: absolute; top: 0; bottom: 0; right: -10px; width: 10px; background: linear-gradient(to right, var(--rd-table-edge), transparent); pointer-events: none; }
+}
 
 /* 八类奖励：四张一行，窄时两张一行 */
 .f5-page .f5-kinds { container: f5-kinds / inline-size; display: grid; align-items: stretch; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; --rd-track-w: 100%; }

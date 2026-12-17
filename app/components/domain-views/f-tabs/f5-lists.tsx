@@ -187,9 +187,10 @@ export function F5HistoryList({ rows }: { rows: readonly F5OperationHistory[] })
                   <Td><Cell main={records ? <span data-mono>{records}</span> : who || "—"} sub={records ? who || undefined : undefined} /></Td>
                   <Td><Cell mono main={item.evidenceRef || "—"} title={item.evidenceRef || undefined} /></Td>
                   <Td grow><Cell
+                    full={Boolean(item.operatorIdentity && !item.operatorIdentity.alias)}
                     main={item.reason || "—"}
                     sub={item.operatorIdentity
-                      ? <AdminIdentityInline identity={item.operatorIdentity} fallback={item.operator ? maskAuditActor(item.operator) : ""} clip wrap={false} />
+                      ? <AdminIdentityInline identity={item.operatorIdentity} fallback={item.operator ? maskAuditActor(item.operator) : ""} clip wrap={false} showTitle={false} />
                       : item.operator ? maskAuditActor(item.operator) : undefined}
                     title={item.operatorIdentity
                       ? [item.reason, adminIdentityFullText(item.operatorIdentity)].filter(Boolean).join("\n") || undefined

@@ -230,16 +230,21 @@
 .g4x-node-table th:nth-child(2) { width: 18%; }
 .g4x-node-table th:nth-child(3) { width: 22%; }
 .g4x-node-table th:nth-child(4) { width: 18%; }
-.g4x-sim-table th:nth-child(1) { width: 16%; }
-.g4x-sim-table th:nth-child(2) { width: 8%; }
-.g4x-sim-table th:nth-child(3) { width: 11%; }
-.g4x-sim-table th:nth-child(4) { width: 13%; }
-.g4x-sim-table th:nth-child(5) { width: 13%; }
-.g4x-sim-table th:nth-child(6) { width: 30%; }
+.g4x-sim-table th:nth-child(1) { width: 26%; }
+.g4x-sim-table th:nth-child(2) { width: 12%; }
+.g4x-sim-table:has(.rd-aid-cell, .rd-aid-line) th:nth-child(1) { width: 16%; }
+.g4x-sim-table:has(.rd-aid-cell, .rd-aid-line) th:nth-child(2) { width: 8%; }
+.g4x-sim-table:has(.rd-aid-cell, .rd-aid-line) th:nth-child(3) { width: 11%; }
+.g4x-sim-table:has(.rd-aid-cell, .rd-aid-line) th:nth-child(4) { width: 13%; }
+.g4x-sim-table:has(.rd-aid-cell, .rd-aid-line) th:nth-child(5) { width: 13%; }
+.g4x-sim-table:has(.rd-aid-cell, .rd-aid-line) th:nth-child(6) { width: 30%; }
+.g4x-sim-table .rd-aid-cell[data-no-alias] .rd-cell-sub,
+.g4x-sim-table .rd-aid-cell[data-no-alias] .rd-aid-sub-account { white-space: normal; overflow-wrap: anywhere; }
 @media (max-width: 1279px) {
   .g4x-node-table th:nth-child(1) { width: 24%; }
-  .g4x-sim-table th:nth-child(1) { width: 15%; }
-  .g4x-sim-table th:nth-child(6) { width: 32%; }
+  .g4x-sim-table th:nth-child(1) { width: 24%; }
+  .g4x-sim-table:has(.rd-aid-cell, .rd-aid-line) th:nth-child(1) { width: 15%; }
+  .g4x-sim-table:has(.rd-aid-cell, .rd-aid-line) th:nth-child(6) { width: 32%; }
 }
 /* ============================ G3 UVT 价格管理（改版，RdPage） ============================
    只用 --rd-* 令牌。七天计划：左边走势图、右边逐日表（Figure）；今天那一行用选中底，值和改的按钮挨着、右对齐。 */
