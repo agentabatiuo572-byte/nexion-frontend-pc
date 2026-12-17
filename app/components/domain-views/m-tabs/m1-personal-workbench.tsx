@@ -51,6 +51,7 @@ import { InvitationCountsCell, invitationCountsHeaderExplain, invitationCountsVi
 import { InviteesDrawer } from "@/app/components/invitation/invitees-drawer";
 import { recentMembersView } from "@/app/components/invitation/use-team-members";
 import {
+  TEAM_GROWTH_UNSUPPORTED_TABLE_NOTE,
   TeamAmountListCell, TeamFirstSevenListCell, TeamListCell, TeamNoStatsCell, TeamPaidGroupListCell,
   TeamRecentAmountListCell, TeamRecentDirectPaidListCell, TeamSelfPaymentListCell,
   TeamSortControls, TeamSortMark, TeamTh, TeamWindowSwitch, teamWindowLabel,
@@ -978,7 +979,12 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
       title="我的客户"
       sub={<>
         <span>共 {rows ? fmtNum(rows.total) : rowsLoading && customerTotal ? fmtNum(customerTotal) : "—"} 位 · {businessZone().label}</span>
-        {(isTeamShell || isTeamNoStats) && <span className="m1-panel-hint">团队列里带<span className="tm-hint-u">下划线</span>的人数可点开名单，其余团队数和金额只显示</span>}
+        {(isTeamShell || isTeamNoStats) && (
+          <span className="m1-panel-hint">
+            团队列里带<span className="tm-hint-u">下划线</span>的人数可点开名单，其余团队数和金额只显示
+            {isTeamPublished && !TEAM_GROWTH_SUPPORTED && ` · ${TEAM_GROWTH_UNSUPPORTED_TABLE_NOTE}`}
+          </span>
+        )}
       </>}
       explain={isTeamShell || isTeamNoStats ? "按当前邀请关系统计，和奖励结算记录不一定一致。直接邀请为第 1 层，间接邀请为第 2 层及以下全部；团队订单额为累计有效付款净额（USDT）。" : undefined}
       actions={<>

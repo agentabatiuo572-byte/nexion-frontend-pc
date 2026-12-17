@@ -24,7 +24,7 @@ import { InvitationCountsCell, invitationCountsHeaderExplain, invitationCountsVi
 import { InviteesDrawer } from "@/app/components/invitation/invitees-drawer";
 import { recentMembersView } from "@/app/components/invitation/use-team-members";
 import {
-  TEAM_FIRST_SEVEN_HEADER_TITLE, TEAM_INVITER_HEADER_TITLE,
+  TEAM_FIRST_SEVEN_HEADER_TITLE, TEAM_GROWTH_UNSUPPORTED_TABLE_NOTE, TEAM_INVITER_HEADER_TITLE,
   TeamAmountListCell, TeamFirstSevenListCell, TeamListCell, TeamNoStatsCell, TeamPaidGroupListCell,
   TeamRecentAmountListCell, TeamRecentDirectPaidListCell, TeamSelfPaymentListCell,
   TeamSortControls, TeamSortMark, TeamTh, TeamWindowSwitch, teamWindowLabel,
@@ -1681,7 +1681,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
 
     <Panel flush className="c1-list-panel" title="用户"
       sub={showInviteCounts && isTeamPublished ? (
-        <>带<span className="tm-hint-u">下划线</span>的人数可点开名单，其余团队数和金额只显示 · 时间为{businessZone().label}</>
+        <>带<span className="tm-hint-u">下划线</span>的人数可点开名单，其余团队数和金额只显示 · 时间为{businessZone().label}{!TEAM_GROWTH_SUPPORTED && ` · ${TEAM_GROWTH_UNSUPPORTED_TABLE_NOTE}`}</>
       ) : showInviteCounts && isTeamNoStats ? (
         <>新注册的在前 · 带<span className="tm-hint-u">下划线</span>的人数可点开名单 · 时间为{businessZone().label}</>
       ) : `新注册的在前 · 时间为${businessZone().label}`}

@@ -31,8 +31,8 @@ import {
 } from "@/app/components/domain-views/c-tabs/c1-user-cells";
 import { gapped, useEvenGaps } from "@/app/components/domain-views/even-gaps";
 import {
-  TEAM_FIRST_SEVEN_HEADER_TITLE, TEAM_INVITER_HEADER_TITLE, TEAM_SORT_LABELS, TeamDash, TeamMemberFirstPaidCell,
-  TeamMemberGroupCell, TeamMemberInviterCell, TeamMemberPaymentCell,
+  TEAM_FIRST_SEVEN_HEADER_TITLE, TEAM_INVITER_HEADER_TITLE, TEAM_SORT_LABELS, TEAM_WINDOW_ZONE_NOTE,
+  TeamDash, TeamMemberFirstPaidCell, TeamMemberGroupCell, TeamMemberInviterCell, TeamMemberPaymentCell,
   TeamPending, TeamSortControls, TeamSortMark, TeamTh,
 } from "./team-cells";
 import { teamGrowthView, teamMembersView, teamStatsView } from "@/lib/admin/team-display";
@@ -445,7 +445,16 @@ export function TeamMembersContent({
     captureBeforeQuery("sort", true);
     handleDirectionToggle();
   };
+  const [manualRegWindow, setManualRegWindow] = useState<typeof registeredWithin>(undefined);
+  useEffect(() => {
+    if (!registeredWithin) setManualRegWindow(undefined);
+  }, [registeredWithin]);
+  const registeredFromRecent = Boolean(registeredWithin) && manualRegWindow !== registeredWithin;
+
   const onApplyMore = () => {
+    if (draftRegisteredWithin !== registeredWithin) {
+      setManualRegWindow(draftRegisteredWithin);
+    }
     captureBeforeQuery("query", true);
     applyMoreFilters();
   };
@@ -458,10 +467,12 @@ export function TeamMembersContent({
     removeVRank();
   };
   const onRemoveRegisteredWithin = () => {
+    setManualRegWindow(undefined);
     captureBeforeQuery("query", true);
     removeRegisteredWithin();
   };
   const onClearFilters = () => {
+    setManualRegWindow(undefined);
     captureBeforeQuery("query", true);
     clearFilters();
   };
@@ -867,16 +878,16 @@ export function TeamMembersContent({
                   </div>
                   {growthEnabled && (
                     <div className="tm-filter-pop-field">
-                      <label htmlFor={regWithinSelectId}>注册日期</label>
+                      <label htmlFor={regWithinSelectId} title={TEAM_WINDOW_ZONE_NOTE}>注册日期</label>
                       <Select
                         id={regWithinSelectId}
                         aria-label="注册日期"
                         value={draftRegisteredWithin ?? ""}
                         onChange={(value) => setDraftRegisteredWithin(value === "7d" || value === "30d" ? value : undefined)}
                         options={[
-                          { value: "", label: "不限" },
-                          { value: "7d", label: "注册日期在近 7 天" },
-                          { value: "30d", label: "注册日期在近 30 天" },
+                          { value: "", label: "全部注册日期" },
+                          { value: "7d", label: "近 7 天" },
+                          { value: "30d", label: "近 30 天" },
                         ]}
                       />
                     </div>
@@ -934,7 +945,7 @@ export function TeamMembersContent({
             </span>
           )}
           {registeredWithin && (
-            <span className="rd-chip tm-chip-vio">
+            <span className={registeredFromRecent ? "rd-chip tm-chip-vio" : "rd-chip"}>
               注册日期在近 {registeredWithin === "7d" ? 7 : 30} 天
               <button
                 type="button"

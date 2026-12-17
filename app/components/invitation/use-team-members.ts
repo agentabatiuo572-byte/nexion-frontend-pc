@@ -576,7 +576,7 @@ export function useTeamMembers({
         : embedded && pagingTotal === rootGroup?.count.value))
       || (pagingView.relation === "ALL" && pagingView.paymentStatus === "PAID" && pagingTotal === rootView?.total.paidCount.value));
   const pagerRangeLabel = previous?.result.status === "PARTIAL" && pagingTotal !== null
-    ? `已读到 ${fmtNum(pagingTotal)} ${pagingView.registeredWithin ? "位" : "人"}`
+    ? `已读到 ${fmtNum(pagingTotal)} 人`
     : (!matchesRoot && pagingTotal !== null ? `共 ${fmtNum(pagingTotal)} 人` : undefined);
 
   const maxLayerOption = analysisDepth !== undefined ? analysisDepth ?? 0 : rootView?.maxDepth.value ?? 0;
