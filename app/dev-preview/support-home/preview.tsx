@@ -203,14 +203,13 @@ function PersonalPreviewSample({ stateName }: { stateName: PersonalStateName }) 
   };
 
   const activeDays = range === "30d" ? fixture.bindingsDays30d : fixture.bindingsDays7d;
+  const network = useMemo(() => networkRecovered ? buildPersonalFixture("peak").network : fixture.network, [networkRecovered, fixture]);
   const networkProps = {
-    ...fixture.network,
-    status: networkRecovered ? ("ready" as const) : fixture.network.status,
-    overviewStatus: overviewRecovered ? ("ready" as const) : fixture.network.overviewStatus,
-    boundTotal: overviewRecovered && fixture.network.boundTotal === null ? 186 : fixture.network.boundTotal,
+    ...network,
+    overviewStatus: overviewRecovered ? ("ready" as const) : network.overviewStatus,
     onRetry: () => setNetworkRecovered(true),
     onRetryOverview: () => setOverviewRecovered(true),
-    stats: fixture.network.stats.map((stat) => {
+    stats: network.stats.map((stat) => {
       if (stat.key === "withdrawing" && stat.status === "error") {
         if (withdrawingRecovered) {
           return { ...stat, status: "ready" as const, count: 3, errorDetail: undefined, onRetry: undefined };
@@ -228,7 +227,7 @@ function PersonalPreviewSample({ stateName }: { stateName: PersonalStateName }) 
       return stat;
     }),
     bindings: {
-      ...fixture.network.bindings,
+      ...network.bindings,
       range,
       onRangeChange: setRange,
       days: activeDays,

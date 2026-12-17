@@ -81,15 +81,14 @@ function PersonalOverview({ home, scope }: { home: SupportHomeEntryProps; scope:
   const zone = useSyncExternalStore(subscribeBusinessZone, businessZone, businessZone);
   const loadedAt = useMemo(() => Date.now(), [home.refreshKey]);
   const boards = usePersonalBoards(scope);
-  const network = useSupportNetwork(scope);
+  const network = useSupportNetwork(scope, home.replace);
   const current = network.network;
   const { drawer, openQuickView, outNotice, loading: drawerLoading } = usePersonalDrawer(scope);
   const customers = useSupportCustomers(scope, openQuickView, businessListTime);
   const opportunities = useSupportOpportunities(scope, opportunity => home.replace({ opportunity }), openQuickView);
   const queue = usePersonalQueue(scope, home, openQuickView);
   const account = usePersonalProfile(scope, home.session);
-  const loading = home.operationsLoading || boards?.loading || network.overview.retrying || network.retryingWithdrawing
-    || current?.devices.retrying || customers?.retrying || opportunities?.retrying || queue.loading || account.loading || drawerLoading;
+  const loading = home.operationsLoading || boards?.loading || network.loading || customers?.retrying || opportunities?.retrying || queue.loading || account.loading || drawerLoading;
   const cards = [<Maintenance key="maintenance" {...network} />];
   if (queue.recent) cards.push(<PersonalRecentSessionsCard key="recent" {...queue.recent} />);
   cards.push(<PersonalProfileCard key={`profile:${account.avatarVersion}`} {...account.profile} />);
@@ -108,12 +107,7 @@ function PersonalOverview({ home, scope }: { home: SupportHomeEntryProps; scope:
       <PersonalRankCard {...boards.rank} />
       <PersonalPerformanceCard {...boards.performance} />
     </div>}
-    {current && <SupportCustomerNetwork {...current} overviewStatus={network.overview.status} currentAsOf={network.overviewAsOf}
-      onRetryOverview={network.overview.onRetry} retryingOverview={network.overview.retrying} overviewErrorDetail={network.overview.errorDetail}
-      devices={{ ...current.devices, asOf: network.deviceAsOf !== network.overviewAsOf ? network.deviceAsOf : undefined }}
-      stats={current.stats.map(stat => stat.key !== "withdrawing" ? stat : { ...stat, status: network.withdrawingStatus,
-        asOf: network.withdrawingAsOf !== network.overviewAsOf ? network.withdrawingAsOf : undefined,
-        onRetry: network.retryWithdrawing, retrying: network.retryingWithdrawing, errorDetail: network.withdrawingError })} />}
+    {current && <SupportCustomerNetwork {...current} />}
     {customers && <SupportCustomerListPreview {...customers} />}
     {opportunities && <SupportOpportunities {...opportunities} />}
     <PersonalTodoPanel {...queue.panel} inviteCode={account.profile.inviteCode} />
