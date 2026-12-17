@@ -107,9 +107,19 @@ export function f1PolicyEdits(editor: F1PolicyEditor, form: F1PolicyForm): Parti
   return { rtype: form.rtype, [key]: form[key] };
 }
 
+export const F1_AMOUNT_INVALID = "金额须大于 0，整数最多 12 位，小数最多 6 位。";
 /** 读不到当前金额或估值时的阻断，不是金额填错：确认框里常显（OP-126）。 */
 export const F1_AMOUNT_UNAVAILABLE = "当前奖励精确金额不可用，请重新加载。";
 export const F1_VALUATION_UNAVAILABLE = "UVT 估值价格暂不可用，无法切换资金币种。请重新加载后再试。";
+
+/** 换币缺估值或当前精确金额读不到：独立于新金额是否合法的业务阻断，供确认框一直常显在组尾（OP-126）。 */
+export function f1PolicyFundReadBlock(editor: F1PolicyEditor, form: F1PolicyForm): string | undefined {
+  if (editor.action === "reward_remove" || editor.action === "threshold" || !isF1FundReward(form.rtype)) return undefined;
+  if (isF1FundReward(editor.reward?.type) && amountUnits(editor.reward?.amountText ?? "") === null) return F1_AMOUNT_UNAVAILABLE;
+  if (isF1FundReward(editor.reward?.type) && (amountUnits(editor.reward?.amountText ?? "") ?? ZERO) > ZERO && editor.reward!.type !== form.rtype
+    && (!editor.valuation || !DECIMAL.test(editor.valuation) || !/[1-9]/.test(editor.valuation))) return F1_VALUATION_UNAVAILABLE;
+  return undefined;
+}
 
 export function f1PolicyInputError(editor: F1PolicyEditor, form: F1PolicyForm, voucherOptions: string[], skuOptions: string[]): string | undefined {
   if (!editor.row.policyRevision || !/^[0-9a-f]{64}$/.test(editor.row.policyRevision)) return "当前等级版本不可用，请关闭弹窗并重新加载。";
@@ -138,10 +148,9 @@ export function f1PolicyInputError(editor: F1PolicyEditor, form: F1PolicyForm, v
   if (!["usdt", "uvt", "voucher", "sku", "custom"].includes(form.rtype)) return "请选择奖励类型。";
   if (isF1FundReward(form.rtype)) {
     const amount = amountUnits(form.amount?.trim() ?? "");
-    if (amount === null || amount <= ZERO) return "金额须大于 0，整数最多 12 位，小数最多 6 位。";
-    if (isF1FundReward(editor.reward?.type) && amountUnits(editor.reward?.amountText ?? "") === null) return F1_AMOUNT_UNAVAILABLE;
-    if (isF1FundReward(editor.reward?.type) && (amountUnits(editor.reward?.amountText ?? "") ?? ZERO) > ZERO && editor.reward!.type !== form.rtype
-      && (!editor.valuation || !DECIMAL.test(editor.valuation) || !/[1-9]/.test(editor.valuation))) return F1_VALUATION_UNAVAILABLE;
+    if (amount === null || amount <= ZERO) return F1_AMOUNT_INVALID;
+    const readBlock = f1PolicyFundReadBlock(editor, form);
+    if (readBlock) return readBlock;
   }
   if (form.rtype === "voucher" && !voucherOptions.includes(form.voucherId)) return "当前代金券不可用，请重新选择。";
   if (form.rtype === "sku" && !skuOptions.includes(form.skuId)) return "当前商品不可用，请重新选择。";
@@ -325,7 +334,7 @@ export async function submitF1Policy(
       const restoreDraft = query.conclusion === "rejected" || query.conclusion === "not-executed";
       const status = { pending: " · 等另一位超级管理员批准，当前配置未变", approved: " · 已批准", rejected: " · 已驳回", withdrawn: " · 已撤回", expired: " · 已过期" };
       acknowledgement = `审批单 ${ticket.id}${status[ticket.status]}`;
-      return { active: await fetchF1VRankOverview().catch(() => null), resolved: true, acknowledgement, restoreDraft };
+      return { active: await fetchF1VRankOverview().catch(() => null), resolved: true, acknowledgement, restoreDraft, pendingTicketId: ticket.status === "pending" ? ticket.id : undefined };
 
     } else {
       if (!previous?.received) {

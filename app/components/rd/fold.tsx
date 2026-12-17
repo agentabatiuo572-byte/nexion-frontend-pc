@@ -19,9 +19,11 @@ import { Explain } from "./explain";
 import { IconTile } from "./icon-tile";
 import type { StateTone, Tone } from "./tone";
 
-export function Fold({ title, summary, explain, alert = false, alertTone = "warn", icon: Icon, tone, inset, actions, defaultOpen = false, open, onOpenChange, children }: {
+export function Fold({ title, summary, closedReason, explain, alert = false, alertTone = "warn", icon: Icon, tone, inset, actions, defaultOpen = false, open, onOpenChange, children }: {
   title: ReactNode;
   summary: ReactNode;
+  /** 收起时顶替摘要的原因（填错的字段收在里面时，写错在哪）；展开后原因已在组里，不再写。 */
+  closedReason?: ReactNode;
   /** 这组是什么、怎么算：收进标题旁的提示图标，不铺在折叠里（DP-06）。 */
   explain?: ReactNode;
   alert?: boolean;
@@ -57,7 +59,7 @@ export function Fold({ title, summary, explain, alert = false, alertTone = "warn
           : <IconTile tone={tone ?? "role-other"} icon={Icon} />)}
         <span className="rd-fold-title">{title}</span>
         {explain && <Explain label={`${typeof title === "string" ? title : "这一组"}的说明`} content={explain} />}
-        <span className="rd-fold-summary" data-alert={alert ? "" : undefined} data-tone={alert ? alertTone : undefined}>{summary}</span>
+        <span className="rd-fold-summary" data-alert={alert ? "" : undefined} data-tone={alert ? alertTone : undefined}>{!isOpen && closedReason || summary}</span>
         {actions && <span className="rd-fold-actions">{actions}</span>}
       </summary>
       <div className="rd-fold-body">{children}</div>

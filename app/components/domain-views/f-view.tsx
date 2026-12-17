@@ -92,6 +92,7 @@ import { f4Confirmation, leaderboardState } from "./f-tabs/f4-confirmations";
 import { equalF4PolicyValue, f4PolicyValues } from "./f-tabs/f4-policy-confirm";
 import { F4Ops } from "./f-tabs/f4-ops";
 import { F5Audit } from "./f-tabs/f5-audit";
+import { ROBOT_WRITE_BLOCKED } from "./c7/robot-badge";
 import { announcePermissionDenied, isPermissionDenied, operationConfirmPlainMessage } from "@/lib/admin/operation-confirm-error";
 import { directReferralAmplifies, directReferralHasChanges, directReferralSplitIssue, directReferralSummary, directReferralVersionMatches, F2DirectPolicyReadRequired, validateDirectReferralUpdate, type DirectReferralPolicy } from "@/lib/admin/direct-referral-policy";
 import { F1_EMPTY_SALARY_FILTERS } from "@/lib/admin/f-overview-contract";
@@ -1070,7 +1071,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
     const snapshot = f5Submission.current;
     const targets = f5ProposalCommissionRows(spec, snapshot, events);
     const targetIds = new Set(targets.map(target => target.id));
-    if (events.some(row => row.robot && targetIds.has(row.id)) || snapshot?.row?.robot || snapshot?.rows?.some(row => row.robot)) return;
+    if (events.some(row => row.robot && targetIds.has(row.id)) || snapshot?.row?.robot || snapshot?.rows?.some(row => row.robot)) throw new Error(ROBOT_WRITE_BLOCKED);
     const originals = listF5Proposals(owner);
     const pending = f5ApprovalRows.some(row => spec.command.op === "f5_commission_suspension"
       ? row.status === "pending" && row.operationCode === spec.command.op && row.obj === spec.obj

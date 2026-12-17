@@ -218,16 +218,33 @@ export function confirmH4RaffleReadback(records: H4Command[], details: ReadonlyM
   }
   records.forEach(forget);
 }
-export const recoveredH4Uploads = () => pendingH4Commands().filter(r => r.scope.includes("/h4_media/") && !!r.asset).map(r => ({ ...r,
+/** 这一页正在等结果的上传：成功由发起的字段自己接，不当成待恢复的图片。 */
+const uploading = new Set<string>();
+export const recoveredH4Uploads = () => pendingH4Commands().filter(r => r.scope.includes("/h4_media/") && !!r.asset && !uploading.has(r.commandKey)).map(r => ({ ...r,
   restoration: r.restoration ?? { canAutoRestore: !!r.uploadTarget, restored: false, reason: r.uploadTarget ? "等待在原对象中恢复" : "旧记录未保存目标对象，请重新选择" },
 }));
-/** Restore only the original field. This changes the draft, never saves it. */
-export async function restoreH4Uploads(target: H4UploadTarget, writable: boolean, apply: (assetId: string) => void, restored: Set<string>) {
+function keepRestoration(record: ReturnType<typeof recoveredH4Uploads>[number], restoration: H4UploadRestoration) {
+  if (record.restoration.canAutoRestore === restoration.canAutoRestore && record.restoration.restored === restoration.restored && record.restoration.reason === restoration.reason) return;
+  h4CommandStores[record.store].remember(record.fingerprint, record.commandKey, { ...record, restoration });
+  notify();
+}
+/** 处理过的图片现在还在不在字段里：移除或换掉后，页面上方不再让人去保存它。 */
+export function trackH4RestoredAsset(handled: Set<string>, assetId: string | null | undefined) {
+  for (const record of recoveredH4Uploads()) {
+    if (!handled.has(record.commandKey)) continue;
+    const restored = record.asset!.assetId === assetId;
+    if (restored !== record.restoration.restored) keepRestoration(record, { canAutoRestore: restored, restored, reason: restored ? "" : assetId ? "原位置已另选图片" : "填回后已移除" });
+  }
+}
+/** Restore only the original field. This changes the draft, never saves it.
+ * fill 返回 false 表示字段里已有后来选的图片：以后来的为准，这条不再填。 */
+export async function restoreH4Uploads(target: H4UploadTarget, writable: boolean, field: { mounted: () => boolean; fill: (assetId: string) => boolean }, handled: Set<string>) {
   const results: Array<{ commandKey: string } & H4UploadRestoration> = [];
   for (const record of recoveredH4Uploads()) {
     const saved = record.uploadTarget;
     if (!saved || saved.kind !== target.kind || saved.objectId !== target.objectId || saved.position !== target.position) continue;
-    if (restored.has(record.commandKey)) { results.push({ commandKey: record.commandKey, ...record.restoration }); continue; }
+    // 移除过的不再自动填回，离开再进来也一样。
+    if (handled.has(record.commandKey) || record.restoration.reason === "填回后已移除") { results.push({ commandKey: record.commandKey, ...record.restoration }); continue; }
     let reason = "";
     if (!writable) reason = "原对象当前不允许修改";
     else if (saved.revision !== target.revision || saved.kind === "banner" && target.kind === "banner" && saved.version !== target.version
@@ -244,12 +261,15 @@ export async function restoreH4Uploads(target: H4UploadTarget, writable: boolean
         }
       } catch { reason = "无法确认原对象是否仍存在且允许修改"; }
     }
-    const restoration = { canAutoRestore: !reason, restored: !reason, reason };
-    if (!reason) { apply(record.asset!.assetId); restored.add(record.commandKey); }
-    if (record.restoration.canAutoRestore !== restoration.canAutoRestore || record.restoration.restored !== restoration.restored || record.restoration.reason !== restoration.reason) {
-      h4CommandStores[record.store].remember(record.fingerprint, record.commandKey, { ...record, restoration });
-      notify();
+    // 读取期间字段可能已换掉，这条也可能已被填回或移除。
+    if (!field.mounted()) return results;
+    if (handled.has(record.commandKey) || !originalFor(record.fingerprint, record.commandKey)) continue;
+    if (!reason) {
+      if (!field.fill(record.asset!.assetId)) reason = "原位置已另选图片";
+      handled.add(record.commandKey);
     }
+    const restoration = { canAutoRestore: !reason, restored: !reason, reason };
+    keepRestoration(record, restoration);
     results.push({ commandKey: record.commandKey, ...restoration });
   }
   return results;
@@ -618,6 +638,7 @@ export async function uploadH4Media(file: File, params: URLSearchParams, uploadT
     createdAt: now, expiresAt: now + 86400000, action: params.get("usage") === "promotion-banner" ? "上传宣传图" : "上传处置证据", reason: "", uploadTarget,
     restoration: { canAutoRestore: !!uploadTarget, restored: false, reason: uploadTarget ? "等待在原对象中恢复" : "旧记录未保存目标对象，请重新选择" },
     request: { path: `/media/uploads?${params}`, method: "POST", body: JSON.stringify({ reason: "", fileName: file.name, contentType: file.type, size: file.size, multipartContentType, params: params.toString() }) } };
+  uploading.add(key);
   try { await saveH4UploadFile(key, savedFile); return await send(record, false) as UploadedAsset; }
-  finally { if (!pendingH4Commands().some(r => r.commandKey === key)) await deleteH4UploadFile(key); }
+  finally { uploading.delete(key); if (!pendingH4Commands().some(r => r.commandKey === key)) await deleteH4UploadFile(key); }
 }

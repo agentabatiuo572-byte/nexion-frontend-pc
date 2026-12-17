@@ -25,7 +25,7 @@ import {
 } from "@/app/components/rd";
 import type { LucideIcon } from "lucide-react";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
-import { useDataListPager } from "../design-kit";
+import { multiFieldIssues, useDataListPager } from "../design-kit";
 import { F3_AUTO_SETTLE_KEY, f3PayoutControlAuthority, f3PauseState, f3SpilloverState, isF3PayoutControlKey, validF3Threshold } from "@/lib/admin/f3-policy";
 import { F3_GV_RESET_PARAM_KEY, type F3Settlement } from "@/lib/admin/f1-client";
 import { fetchBusinessCalendar } from "@/lib/admin/business-calendar-client";
@@ -263,6 +263,10 @@ export function F3Binary({ ctx }: { ctx: FViewCtx }) {
     setSelectedUser("");
     setLookupText("");
   };
+  const realDay = (text: string) => {
+    const day = new Date(`${text}T00:00:00Z`);
+    return Number.isFinite(day.valueOf()) && day.toISOString().slice(0, 10) === text;
+  };
   const openSettlement = (draft?: FDomainAttempt) => {
     const originalSnapshot = (draft ? undefined : settlePending?.f3Snapshot) ?? snapshot;
     const intended = draft?.request?.command.params.values as { ownerUserId?: number; settlementDate?: string } | undefined;
@@ -270,8 +274,10 @@ export function F3Binary({ ctx }: { ctx: FViewCtx }) {
     const periodEff = originalSnapshot?.config.settlePeriod ?? "";
     const zone = originalSnapshot?.zoneLabel ?? "业务时区尚未确认";
     const fields = [
-      { key: "ownerUserId", label: "用户编号", current: intended?.ownerUserId == null ? undefined : String(intended.ownerUserId), inputKind: "number", min: 1, step: 1, pattern: "^[0-9]+$" },
-      { key: "settlementDate", label: `结算日（${zone}）`, current: intended?.settlementDate, inputKind: "text", pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", patternMessage: "结算日格式应为 YYYY-MM-DD", placeholder: "YYYY-MM-DD" },
+      { key: "ownerUserId", label: "用户编号", current: intended?.ownerUserId == null ? undefined : String(intended.ownerUserId), inputKind: "number", min: 1, step: 1,
+        validate: (raw: string) => /^[0-9]+$/.test(raw) && Number.isSafeInteger(Number(raw)) && Number(raw) > 0 ? undefined : "用户编号要填大于 0 的整数" },
+      { key: "settlementDate", label: `结算日（${zone}）`, current: intended?.settlementDate, inputKind: "text",
+        validate: (raw: string) => !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(raw) ? "结算日格式应为 YYYY-MM-DD" : realDay(raw) ? undefined : "没有这一天，请核对结算日", placeholder: "YYYY-MM-DD" },
     ] as const;
     ctx.openActionConfirm({ briefKind: "funds",
       name: "手动结算团队平衡奖励",
@@ -283,25 +289,34 @@ export function F3Binary({ ctx }: { ctx: FViewCtx }) {
           heading: `${SETTLE_APPROVER}批准后执行`,
           completionCopy: "批准前不记账、不发钱；申请登记了不等于已经发放。",
         }),
-        renderForm: (value, change, locked) => <div className="f3-settle-form">
-          <Facts>
-            <Fact k="发给谁">只给填的这一位邀请人、这一个结算日结算（1 人）</Fact>
-            <Fact k="发多少">批准时按当时的两组订单额、门槛、比例和每期上限算；提交时算不出来</Fact>
-            <Fact k="钱从哪出">记成这位邀请人的团队平衡奖励，冷却期满才能提现；计入平台应付款，批准时按这笔实际金额查兑付覆盖率，<span className="f3-nowrap">低于红线就拦下</span></Fact>
-            <Fact k="每期上限">每日上限 {capText ?? "—"}，{PERIOD_TEXT[periodEff]?.cap ?? "按结算周期算天数"}；这一天已记账的先扣掉，用完就拦下不发</Fact>
-            <Fact k="全平台封顶">和自动结算共用这一期的额度，超出时按比例缩减</Fact>
-            <Fact k="已经结算过">查回原记录，不重复发，也不按新设置重算</Fact>
-          </Facts>
-          <Field id="ownerUserId" label="邀请人用户编号" required>
-            <Input id="ownerUserId" name="ownerUserId" inputMode="numeric" autoComplete="off" disabled={locked} readOnly={!!draft} required value={value.ownerUserId ?? ""}
-              onChange={(event) => change({ ...value, ownerUserId: event.target.value })} />
-          </Field>
-          <Field id="settlementDate" label="结算日" required
-            help={`按${zone}已经结束的一天；不是周期结算日的，批准时会被拦下`}>
-            <Input id="settlementDate" name="settlementDate" placeholder="YYYY-MM-DD" autoComplete="off" disabled={locked} readOnly={!!draft} required value={value.settlementDate ?? ""}
-              onChange={(event) => change({ ...value, settlementDate: event.target.value })} />
-          </Field>
-        </div>,
+        renderForm: (value, change, locked, _approval, shown, check) => {
+          const issues = multiFieldIssues({ kind: "multi-field", fields: [...fields] }, value);
+          const errorOf = (key: string, emptyText: string) => {
+            const issue = check.shows(key) ? issues[key] : undefined;
+            if (issue) shown(issue);
+            return issue ?? check.empty(key, emptyText);
+          };
+          return <div className="f3-settle-form">
+            <Facts>
+              <Fact k="发给谁">只给填的这一位邀请人、这一个结算日结算（1 人）</Fact>
+              <Fact k="发多少">批准时按当时的两组订单额、门槛、比例和每期上限算；提交时算不出来</Fact>
+              <Fact k="钱从哪出">记成这位邀请人的团队平衡奖励，冷却期满才能提现；计入平台应付款，批准时按这笔实际金额查兑付覆盖率，<span className="f3-nowrap">低于红线就拦下</span></Fact>
+              <Fact k="每期上限">每日上限 {capText ?? "—"}，{PERIOD_TEXT[periodEff]?.cap ?? "按结算周期算天数"}；这一天已记账的先扣掉，用完就拦下不发</Fact>
+              <Fact k="全平台封顶">和自动结算共用这一期的额度，超出时按比例缩减</Fact>
+              <Fact k="已经结算过">查回原记录，不重复发，也不按新设置重算</Fact>
+            </Facts>
+            <Field id={check.id("ownerUserId")} label="邀请人用户编号" required error={errorOf("ownerUserId", "请填写邀请人用户编号")}>
+              {(control) => <Input {...control} name="ownerUserId" inputMode="numeric" autoComplete="off" disabled={locked} readOnly={!!draft} required value={value.ownerUserId ?? ""}
+                onChange={(event) => change({ ...value, ownerUserId: event.target.value })} />}
+            </Field>
+            <Field id={check.id("settlementDate")} label="结算日" required
+              help={`按${zone}已经结束的一天；不是周期结算日的，批准时会被拦下`}
+              error={errorOf("settlementDate", "请填写结算日")}>
+              {(control) => <Input {...control} name="settlementDate" placeholder="YYYY-MM-DD" autoComplete="off" disabled={locked} readOnly={!!draft} required value={value.settlementDate ?? ""}
+                onChange={(event) => change({ ...value, settlementDate: event.target.value })} />}
+            </Field>
+          </div>;
+        },
       },
       run: async (reason, value) => {
         const ownerUserId = Number(value?.ownerUserId);
@@ -310,10 +325,7 @@ export function F3Binary({ ctx }: { ctx: FViewCtx }) {
           throw new Error("请从原草稿继续处理同一邀请人和结算日。");
         }
         if (!Number.isSafeInteger(ownerUserId) || ownerUserId <= 0) throw new Error("请输入有效用户编号");
-        const utcDate = new Date(`${settlementDate}T00:00:00Z`);
-        if (!Number.isFinite(utcDate.valueOf()) || utcDate.toISOString().slice(0, 10) !== settlementDate) {
-          throw new Error("请输入有效的结算日");
-        }
+        if (!realDay(settlementDate)) throw new Error("请输入有效的结算日");
         await ctx.submitTeamApproval("F3", { ownerUserId, settlementDate }, reason);
       },
     });

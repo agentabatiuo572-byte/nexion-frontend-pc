@@ -539,7 +539,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
       : delay ? "不改奖励金额和生效时间。"
       : isEnabled
       ? "生效时间不变；以后再启用，批准时改成那一刻。"
-      : numeric ? "调低或不变：确认后立即保存。"
+      : numeric ? "调低：确认后立即保存。"
         : "改回「先过风险检查再发」：确认后立即保存。";
     const loosenName = isEnabled ? "启用" : delay ? "缩短" : numeric ? "调高" : "放宽";
     const tightenName = isEnabled ? "停用" : delay ? "延长" : numeric ? "调低" : "改回";
@@ -551,10 +551,9 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
     if (!pending && queueError && toggle && enabling) return;
     const directionTag = (value: string) => {
       const dir = direction(value);
-      // 只写方向（VS-103）：放宽橙黄开锁、收紧灰色锁；要不要批准看生效标签。
+      // 只写方向，改了才出现（VS-103）：放宽橙黄开锁、收紧灰色锁；要不要批准看生效标签，没改动只在按钮说。
       if (dir === "loosen") return <StatusTag tone="warn" icon={LockOpen}>{loosenName}</StatusTag>;
       if (dir === "tighten") return <StatusTag tone="neutral" icon={Lock}>{tightenName}</StatusTag>;
-      if (dir === "same") return <StatusTag tone="neutral">和现在一样</StatusTag>;
       return undefined;
     };
     const autoSettleAction = enabling ? "开启自动结算" : "关闭自动结算";
@@ -588,7 +587,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
           ? "启用要提交审批；批准前奖励保持关闭，App 不显示奖励金额，也不发新的奖励。"
           : "停用后 App 仍能分享邀请码。"
         : delay ? "缩短（含改成 0）提交审批，延长确认后立即保存。只管自动结算，手动结算不受到账时效限制。"
-          : numeric ? `${param.label} 现在的基础额是 ${current} ${param.unit}。调高要提交审批，调低或不变直接保存。`
+          : numeric ? `${param.label} 现在的基础额是 ${current} ${param.unit}。调高要提交审批，调低直接保存。`
           : "改成「符合资格就直接发」要提交审批；改回「先过风险检查再发」直接保存。两种方式都照「新人礼首购解冻」冻结新人礼。",
       effect: delay ? (form: BusinessFormValue) => {
           const dir = direction(storedValue(form));
@@ -603,7 +602,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
           : <StatusTag tone="progress" filled>立即生效</StatusTag>
         : <StatusTag tone="neutral" icon={ArrowLeftRight} explain={<>
           <p>{`${loosenName}会让平台多付钱：`}先提交审批，{APPROVER}在「操作记录与审批」批准后才生效，你自己不能批。</p>
-          <p>{tightenName}或不变：确认后立即保存。</p>
+          <p>{tightenName}：确认后立即保存。</p>
         </>}>{numeric ? "调高要批准 · 调低立即生效" : "放宽要批准 · 改回立即生效"}</StatusTag>,
       facts: numeric || toggle || delay || otherChanges.length ? (_, form = {}) => {
         const delayDirection = delay ? direction(storedValue(form)) : undefined;
@@ -658,6 +657,9 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
       // 改一个值的框标题用滑杆（VS-101）；两个开关是确认，仍用盾牌。
       icon: toggle ? undefined : "sliders",
       businessForm: { kind: "multi-field", amplifies: delay ? form => direction(storedValue(form)) === "loosen" : undefined,
+        // 没改动不套审批提示也不标错，只在按钮说明（OP-18、VS-103）。
+        requireAnyChange: toggle || fixedValue !== undefined ? undefined : (form) => direction(storedValue(form)) !== "same",
+        unchangedMessage: "改后的值和现在一样，无需提交",
         // 填错（含基础额超上限）由字段校验挡住，不出审批提示（OP-15）。
         feedback: valueFormat ? (form) => {
           const value = storedValue(form);
@@ -681,9 +683,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
             heading: "请核对改后的值", disabledReason: "请选择一种发放方式。",
             completionCopy: "还没有提交，改成允许范围内的值再继续。",
           };
-          // 和现在一样：不提交，也不套「放宽配置 · 批准后生效」的默认说法（OP-126 原因常显）。
-          if (!pending && direction(value) === "same") return { heading: "改后的值和现在一样", disabledReason: "无需提交，改成不同的值再继续。", completionCopy: "" };
-          if (pending?.kind === "direct" || !pending && !h8RewardParamAmplifies(param.key, rawCurrent, value)) return undefined;
+          if (pending?.kind === "direct" || !pending && (direction(value) === "same" || !h8RewardParamAmplifies(param.key, rawCurrent, value))) return undefined;
           return {
             heading: delay ? `缩短到账时效要${APPROVER}批准`
               : autoSettle ? snapshot.enabled ? "开启后系统自动结算奖励，不再逐批审批" : "批准后自动结算打开，奖励启用后才自动结算" : `会让平台多付钱，要${APPROVER}批准`,
@@ -723,7 +723,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
               </Field>
               <Facts>
                 {!pending && tightenWarning && dir === "tighten" && <Fact k={pendingPolicy ? "已有待批" : "审批列表"} tone="warn">{tightenWarning}</Fact>}
-                <Fact k="改后">{directionTag(value) ?? "—"}</Fact>
+                {directionTag(value) && <Fact k="改后">{directionTag(value)}</Fact>}
                 <Fact k="改后怎么筛">{modeHelp(value) ?? modeHelp(rawCurrent)}</Fact>
                 <Fact k="生效时间"><Change from={gateNow} to={dir === "loosen" ? "批准那一刻" : "保存那一刻"} /></Fact>
                 <Fact k="等结算的注册"><KeepText text={resetFact(dir === "loosen" ? "批准" : "保存")} phrases={["仍按各人生效区间的金额结"]} /></Fact>
@@ -735,12 +735,11 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
             <DiffField id={check.id("value")} before={amountText(rawCurrent, decimals)} unit={unit} label="改后基础额"
               hint={`0–${param.max.toLocaleString("zh-CN")} ${unit}，最多 6 位小数`} error={error}
               state={directionTag(value)}
-              note={valid ? <span className="h8-preview">
+              note={valid && dir !== "same" ? <span className="h8-preview">
                 <span>改后实际发放 <b>{reference === null ? "—" : `${amountText(reference, decimals)} ${unit}`}</b> = {amountText(value, decimals)} × {multiplierName} {multiplierText(multiplier)}<Explain label="实际发放怎么算" content={dir === "loosen"
                   ? "这是提交时按现在的加成算的参考值；批准时按那时的当月加成重算，6 位小数四舍五入。"
                   : "按现在的当月加成算，6 位小数四舍五入；加成在运营阶段设置改。"} /></span>
                 {!pending && tightenWarning && dir === "tighten" && <span>{tightenWarning}</span>}
-                {dir === "same" && <span>和现在一样：保存后不会改动，生效时间不变。</span>}
               </span> : undefined}>
               {(control) => <NumberInput {...control} unit={unit} min={0} max={param.max} step={param.step} disabled={locked}
                 aria-label={`${param.label}基础额`} value={form.value ?? ""}
