@@ -13,12 +13,10 @@ import { fetchK1MultiAccountOverview, fetchK2ArbitrageOverview, fetchK3WithdrawR
 import { displayAdminError } from "@/lib/admin/error-messages";
 import { isPermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { KConfirmModal } from "./k-tabs/k-confirm-modal";
-import { K1MultiAccount } from "./k-tabs/k1-multiaccount";
-import { K2HeaderActions, K2Arbitrage } from "./k-tabs/k2-arbitrage";
-import { K3Rules } from "./k-tabs/k3-rules";
-import { K4HeaderActions, K4Scoring } from "./k-tabs/k4-scoring";
+import { tabs, K2HeaderActions, K4HeaderActions } from "./page-modules";
 import type { ConfirmReq, KCtx, ActionConfirmReq } from "./k-tabs/types";
 
+const { K1: K1MultiAccount, K2: K2Arbitrage, K3: K3Rules, K4: K4Scoring } = tabs;
 const FOLD: Record<string, string> = { K1: "K1", K2: "K2", K3: "K3", K4: "K4" };
 
 function errorText(error: unknown) {

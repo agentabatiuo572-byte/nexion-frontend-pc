@@ -17,21 +17,15 @@ import { RdPage } from "@/app/components/rd";
 import { OperationConfirmModal, useToast } from "./design-kit";
 import { DomainHeader, type DomainViewMeta } from "./domain-header";
 import { KConfirmModal } from "./k-tabs/confirm-modal";
-import H1Phase from "./h-tabs/h1-phase";
-import H2Trial from "./h-tabs/h2-trial";
-import H3QuestTasks from "./h-tabs/h3-quest-tasks";
-import H4LegacyCenter from "./h-tabs/h4-legacy-center";
-import H5DailyMilestones from "./h-tabs/h5-daily-milestones";
-import { H6CreateHost } from "./h-tabs/h6-create-host";
-import H7VoucherConfig from "./h-tabs/h7-voucher-config";
-import H8ReferralRewards from "./h-tabs/h8-referral-rewards";
-import H9PublicStats from "./h-tabs/h9-public-stats";
-import H4Promotions from "./h-tabs/h4-promotions";
+import { tabs, H4LegacyCenter } from "./page-modules";
 import type { ConfirmReq, HCtx, H6Ctx, ActionConfirmReq } from "./h-tabs/types";
 import { describeH1Schedule, h6ReasonLength, type H1RhythmOverview } from "@/lib/admin/h-client";
 import { h6Access } from "@/lib/admin/h6-contract";
 import { displayAdminError } from "@/lib/admin/error-messages";
 import { useAdminAuth } from "@/lib/store/admin-auth";
+
+const { H1: H1Phase, H2: H2Trial, H3: H3QuestTasks, H4: H4Promotions, H5: H5DailyMilestones,
+  H6: H6CreateHost, H7: H7VoucherConfig, H8: H8ReferralRewards, H9: H9PublicStats } = tabs;
 
 /** L2 映射:H3/H4 分别渲染高保真里的任务分段/活动分段;H5 承载签到与里程碑。 */
 const FOLD: Record<string, string> = { H1: "H1", H2: "H2", H3: "H3", H4: "H4", H5: "H5", H6: "H6", H7: "H7", H8: "H8", H9: "H9" };

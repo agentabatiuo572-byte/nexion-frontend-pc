@@ -17,6 +17,7 @@ import { createPortal } from "react-dom";
 import { ChevronDown, LoaderCircle, X, type LucideIcon } from "lucide-react";
 import type { DomainTone } from "@/app/components/rd/tone";
 import "./page-tabs.css";
+import { usePagePrefetch } from "./use-page-prefetch";
 
 /** 标签栏上给运营看、给读屏读的文字（文案表一到六节），一字不改。 */
 export const PAGE_TABS_TEXT = {
@@ -121,6 +122,7 @@ type FocusTarget = { key: string } | { current: true } | { pinned: true } | { ro
 let pendingFocus: FocusTarget = null;
 
 export function PageTabs({ tabs, currentKey, onOpen, onClose, onCloseOthers, onCloseRight, onCloseAll, onRefresh }: PageTabsProps) {
+  const prefetch = usePagePrefetch();
   const rootRef = useRef<HTMLElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const allRef = useRef<HTMLButtonElement>(null);
@@ -407,7 +409,7 @@ export function PageTabs({ tabs, currentKey, onOpen, onClose, onCloseOthers, onC
           event.preventDefault();
           void closeTab(tab.key);
         }}
-        onMouseEnter={(event) => showTip(tab, event.currentTarget)}
+        onMouseEnter={(event) => { showTip(tab, event.currentTarget); prefetch(tab.href); }}
         onMouseLeave={() => setTip(null)}
       >
         <a
@@ -519,6 +521,7 @@ export function PageTabs({ tabs, currentKey, onOpen, onClose, onCloseOthers, onC
               return (
                 <li key={tab.key} className="rd-tabbar-row" data-tone={tab.tone} data-current={current ? "" : undefined}>
                   <button type="button" className="rd-tabbar-row-main" data-row={tab.key} aria-current={current ? "page" : undefined}
+                    onMouseEnter={() => prefetch(tab.href)}
                     onClick={(event) => { const from = event.currentTarget; setAllOpen(null); void onOpen(tab.key).then((outcome) => backToAll(outcome, from)); }}>
                     <span className="rd-ptab-icon"><Icon size={14} aria-hidden /></span>
                     <span className="rd-tabbar-row-name">{fullName(tab)}</span>

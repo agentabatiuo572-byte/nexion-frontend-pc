@@ -10,6 +10,9 @@ import { Loader2, LockKeyhole, LogIn, ShieldCheck, UserRound } from "lucide-reac
 import { ThemeToggle } from "@/app/components/rd/theme-switch";
 import { changeAdminPassword, currentAdminSession, loginAdmin, verifyAdminMfa, type AdminMfaChallenge, type LoginResult } from "@/lib/admin/auth-client";
 import { completeInteractiveLogin } from "@/lib/admin/login-completion";
+import { canAccessResolvedPath, resolveVisibleDomains } from "@/lib/nav/console-nav";
+import { B0_SUPPORT_TODO_PATH } from "@/lib/admin/b0-access";
+import { preloadPage } from "../domain-views/page-modules";
 import { createTotpEnrollmentQrDataUrl } from "@/lib/admin/mfa-enrollment-qr";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 
@@ -63,6 +66,10 @@ export function LoginGate({ onAuthenticated }: { onAuthenticated?: () => void } 
     await completeInteractiveLogin(signIn, result, {
       readAuthoritativeSession: currentAdminSession,
     });
+    const { session } = useAdminAuth.getState();
+    if (session?.authorities.includes("service_m1_read") && canAccessResolvedPath(resolveVisibleDomains(session), B0_SUPPORT_TODO_PATH)) {
+      preloadPage("M1");
+    }
     setError("");
     onAuthenticated?.();
   }

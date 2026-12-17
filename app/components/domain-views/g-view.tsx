@@ -14,13 +14,10 @@ import "./g-domain.css";
 import { OperationConfirmModal, useToast } from "./design-kit";
 import { DomainHeader, type DomainViewMeta } from "./domain-header";
 import { KConfirmModal } from "./k-tabs/confirm-modal";
-import { G1Staking } from "./g-tabs/g1-staking";
-import { G2Exchange } from "./g-tabs/g2-exchange";
-import { G3Market } from "./g-tabs/g3-market";
-import { G4Genesis } from "./g-tabs/g4-genesis";
-import { G7Repurchase } from "./g-tabs/g7-repurchase";
+import { tabs } from "./page-modules";
 import type { ConfirmReq, GCtx, ActionConfirmReq } from "./g-tabs/types";
 
+const { G1: G1Staking, G2: G2Exchange, G3: G3Market, G4: G4Genesis, G7: G7Repurchase } = tabs;
 const FOLD: Record<string, string> = { G1: "G1", G2: "G2", G3: "G3", G4: "G4", G7: "G7" };
 
 

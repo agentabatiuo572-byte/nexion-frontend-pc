@@ -120,6 +120,10 @@ export function canAccessA2Write(authorities: readonly string[]): boolean {
   return authorities.includes("platform_a2_write");
 }
 
+export const isRetiredExportApproval = (operationCode?: string) => operationCode === "l5_task_approve";
+export const isActivePendingApproval = (ticket: { status: string; operationCode?: string }) =>
+  ticket.status === "pending" && !isRetiredExportApproval(ticket.operationCode);
+
 // A dedicated lookup, independent of the audit log filters and the maker-only key lookup.
 export function isH6ProposalId(value: unknown): value is string {
   return typeof value === "string" && /^[A-Za-z0-9_-]+$/.test(value);

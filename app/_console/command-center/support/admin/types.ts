@@ -88,7 +88,7 @@ export interface AdminSupportPerformanceSection {
   people: AdminSupportPeopleSection;
 }
 
-/** 分区 2：覆盖（当前五类互斥，不相加、不可点；B315 交付前为 unavailable）。 */
+/** 分区 2：覆盖（当前五类互斥，不相加、不可点；B315 明确不支持时为 unavailable）。 */
 export interface AdminSupportCoverageSection {
   status: SupportBlockStatus;
   /** 截至时间，如「当前 · 截至 13:05」。 */

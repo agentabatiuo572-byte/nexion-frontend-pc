@@ -10,7 +10,7 @@
  * D3、D5–D7 的首次发送也用这一条决定命令号是否保留。
  */
 import { isA2OutcomeUncertainError } from "./a2-client";
-import { isDOutcomeUnknownError } from "./d-client";
+import { isDOutcomeUnknownError } from "./d-outcome";
 import { isOutcomeUnknownError } from "./outcome-classification";
 
 const NOT_A_VERDICT = new Set([401, 403, 408, 425, 429]);

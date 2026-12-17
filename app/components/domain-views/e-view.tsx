@@ -69,17 +69,15 @@ import {
 import { useCustomerFilter } from "@/lib/admin/use-customer-filter";
 import type { E4PendingCommand, E6SkuCandidates, Mc, EOp, EViewCtx, EOrder } from "./e-tabs/types";
 import { DevicePoolChoices, FIXED_DEVICE_LEVELS } from "./e-tabs/task-type-policy";
-import { E1Area } from "./e-tabs/hosting-centers";
-import { E2Tasks } from "./e-tabs/e2-tasks";
+import { tabs } from "./page-modules";
 import { useE3Proposals } from "./e-tabs/e3-proposals";
-import { E3Lifecycle, E3_APPROVER_BATCH, E3_APPROVER_SINGLE, E3_COVERAGE_CHECK } from "./e-tabs/e3-lifecycle";
+import { E3_APPROVER_BATCH, E3_APPROVER_SINGLE, E3_COVERAGE_CHECK } from "./e-tabs/e3-confirm-copy";
 import { usePageRead } from "./use-page-read";
-import { E4Orders } from "./e-tabs/e4-orders";
-import { E5Ops } from "./e-tabs/e5-ops";
 import { eReadError } from "./e-tabs/e-command-check";
-import { E6ComputeConfig as E6ComputeConfigComp } from "./e-tabs/e6-compute-config";
 import { eDomainCommandAttempts as commandAttempts, isRedesignedELegacyCommand } from "@/lib/admin/e-domain-commands";
 import "./e-domain.css";
+
+const { E1: E1Area, E2: E2Tasks, E3: E3Lifecycle, E4: E4Orders, E5: E5Ops, E6: E6ComputeConfigComp } = tabs;
 
 /** E 域 A2 提交稳定命令号:槽位=动作 op|目标对象,指纹=终值+结构化命令+目标锁(**不含 reason**)。
  *  落 sessionStorage,结果未知后哪怕刷新页面,同弹窗同业务输入重试仍复用同一命令号被后端去重。 */

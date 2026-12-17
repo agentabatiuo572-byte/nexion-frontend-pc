@@ -1,4 +1,5 @@
 import type { CapabilityStatus } from "./support-home-capabilities";
+import { isBindingSource, type BindingSource } from "./support-binding-sources.ts";
 import { checkOpportunityRow, customerOrderMetadata, fixedOrderKeys, payableVersion, type FixedOrder, type PayableMetadata } from "./support-opportunities.ts";
 import { checkTeamSort, parseTeamContext, parseListTeamRow, teamGrowthParams, type TeamContext, type TeamDirection, type TeamRow, type TeamSort, type TeamWindow } from "./team-statistics";
 import { parseCustomerPhoneFields, type CustomerPhoneFields } from "./customer-phone";
@@ -48,6 +49,7 @@ export type PerformanceFact = { id: string; customerId: string; agentId: string;
 export type PerformanceDetails = SupportPage<PerformanceFact> & { visibleCount: number; restrictedCount: number; windowFrom: string; windowTo: string; timeZone: string; queryVersion: string };
 export type SupportWorkbenchSnapshot = PayableMetadata & { team?: TeamContext; overview: SupportOverview; customers: SupportPage<SupportCustomer> & { evaluatedAt: string; available: boolean; filter: SupportCustomerFilter }; completeness: { unknownCount: number; unknownWindowCount: number; coverageStartAt: string; observedThroughAt: string; observationLagMillis: number; activitySource: "INTERACTIVE_LOGIN" } };
 export type SupportCustomer = TeamRow & {
+  deviceCounts?: ReturnType<typeof parseCustomerDeviceCounts>;
   customerId: string;
   assignmentId: string | null;
   assignmentVersion: number;
@@ -480,7 +482,33 @@ export function parseSupportListFunds(value: unknown, strict = false): SupportLi
     return FUNDS_UNREADABLE;
   }
 }
-function customer(value: unknown, evaluatedAt: string, team?: TeamContext): SupportCustomer {
+// 两条 team-stats 路由共用正式设备口径。连接不明总数已包含持有不明。
+export function parseCustomerDeviceCounts(value: unknown) {
+  const row = object(value, "deviceCounts");
+  const statuses = object(row.fieldStatuses, "deviceCounts.fieldStatuses");
+  const fields = ["observedHeldCount", "observedOnlineCount", "unknownHoldingCount", "telemetryUnknownCount", "heldCount", "onlineCount", "fieldStatuses"];
+  if (Object.keys(row).some(key => !fields.includes(key)) || Object.keys(statuses).some(key => key !== "heldCount" && key !== "onlineCount")) malformed("deviceCounts");
+  const observedHeld = count(row.observedHeldCount, "deviceCounts.observedHeldCount");
+  const observedOnline = count(row.observedOnlineCount, "deviceCounts.observedOnlineCount");
+  const unknown = count(row.unknownHoldingCount, "deviceCounts.unknownHoldingCount");
+  const uncertain = count(row.telemetryUnknownCount, "deviceCounts.telemetryUnknownCount");
+  if (uncertain < unknown || observedOnline + (uncertain - unknown) > observedHeld) malformed("deviceCounts");
+  function exact(field: "heldCount" | "onlineCount", observed: number, missing: number) {
+    const result = nullableCount(row[field], `deviceCounts.${field}`);
+    if (statuses[field] !== (missing ? "UNKNOWN" : "READY") || result !== (missing ? null : observed)) malformed(`deviceCounts.${field}`);
+    return result;
+  }
+  return { heldCount: exact("heldCount", observedHeld, unknown), onlineCount: exact("onlineCount", observedOnline, uncertain),
+    unknownHoldingCount: unknown, telemetryUnknownCount: uncertain };
+}
+
+export function customerDeviceValues(counts: ReturnType<typeof parseCustomerDeviceCounts>) {
+  const holding = counts.unknownHoldingCount ? "持有情况不明" : undefined;
+  return { deviceHeldCount: counts.heldCount, deviceHeldReason: holding, deviceOnlineCount: counts.onlineCount,
+    deviceOnlineReason: counts.telemetryUnknownCount > counts.unknownHoldingCount ? "连接不明" : holding };
+}
+
+function customer(value: unknown, evaluatedAt: string, team?: TeamContext, includeDeviceCounts = false): SupportCustomer {
   const row = object(value, "customer");
   const enabled = bool(row.enabled, "customer.enabled");
   const due = row.due === null ? null : bool(row.due, "customer.due");
@@ -503,6 +531,7 @@ function customer(value: unknown, evaluatedAt: string, team?: TeamContext): Supp
     customerNo: optionalString(row.customerNo, "customer.customerNo"),
     displayName: nullableString(row.nickname, "customer.nickname") ?? undefined,
     ...parseListTeamRow(row, team),
+    ...(includeDeviceCounts && row.robot !== true && { deviceCounts: parseCustomerDeviceCounts(row.deviceCounts) }),
     ...(row.invitationCounts === undefined ? {} : { invitationCounts: parseInvitationCounts(row.invitationCounts) }),
     ...(row.inviter === undefined ? {} : { inviter: parseInvitationInviter(object(row.inviter, "customer.inviter")) }),
     ...(row.funds === undefined ? {} : { funds: parseSupportListFunds(row.funds) }),
@@ -562,7 +591,7 @@ function detail(value: unknown): SupportCustomerDetail {
     maintenanceVersion: parsed.version,
   };
 }
-function workbenchSnapshot(value: unknown, team?: TeamContext): SupportWorkbenchSnapshot {
+function workbenchSnapshot(value: unknown, team?: TeamContext, includeDeviceCounts = false): SupportWorkbenchSnapshot {
   const row = object(value, "workbench");
   const scope = object(row.scope, "workbench.scope");
   const mode = enumValue(scope.mode, ["PERSONAL", "MANAGED", "ALL"] as const, "workbench.scope.mode");
@@ -605,7 +634,7 @@ function workbenchSnapshot(value: unknown, team?: TeamContext): SupportWorkbench
   };
   const available = bool(rawPage.available, "workbench.customers.available");
   // B153：「提现中」算不出时 available=false、total=null；旧后端其他不可用的筛选给 0。不可用时页面不读总数（名单区是可重试的错误卡，总数写「—」），按 0 记。
-  const customers = { ...page(!available && rawPage.total === null ? { ...rawPage, total: 0 } : rawPage, value => customer(value, overview.evaluatedAt, team)), evaluatedAt: overview.evaluatedAt, available, filter: enumValue(rawPage.filter, FILTERS, "workbench.customers.filter") };
+  const customers = { ...page(!available && rawPage.total === null ? { ...rawPage, total: 0 } : rawPage, value => customer(value, overview.evaluatedAt, team, includeDeviceCounts)), evaluatedAt: overview.evaluatedAt, available, filter: enumValue(rawPage.filter, FILTERS, "workbench.customers.filter") };
   if (!customers.available && (customers.total !== 0 || customers.records.length !== 0)) malformed("workbench.customers.records");
   if (!customers.available && ["TODO", "WAITING_REPLY", "SEVERE_OVERDUE", "FIRST_CONTACT"].includes(customers.filter)) malformed("workbench.customers.available");
   const completenessValue = {
@@ -723,25 +752,27 @@ export function supportSessionBusy(error: unknown): SupportSessionHold | null {
 }
 
 export type SupportTeamOrder = { teamSort?: TeamSort; teamDirection?: TeamDirection; teamWindow?: TeamWindow; opportunity?: FixedOrder };
-export type SupportTeamQuery = SupportTeamOrder & { growthCapability?: CapabilityStatus; expectedTeamVersion?: string; expectedPayableVersion?: string };
+export type SupportTeamQuery = SupportTeamOrder & { includeDeviceCounts?: boolean; bindingSource?: BindingSource; growthCapability?: CapabilityStatus; expectedTeamVersion?: string; expectedPayableVersion?: string };
 
-export function supportTeamParams({ teamSort, teamDirection, teamWindow, expectedTeamVersion, growthCapability, opportunity, expectedPayableVersion }: SupportTeamQuery, pageNum: number) {
+export function supportTeamParams({ teamSort, teamDirection, teamWindow, expectedTeamVersion, growthCapability, opportunity, expectedPayableVersion, bindingSource, includeDeviceCounts }: SupportTeamQuery, pageNum: number) {
   if (expectedTeamVersion !== undefined) nonempty(expectedTeamVersion, "expectedTeamVersion");
-  const growth = teamGrowthParams(growthCapability, teamSort, teamWindow);
+  if (bindingSource !== undefined && !isBindingSource(bindingSource)) malformed("bindingSource");
+  const selection = { ...teamGrowthParams(growthCapability, teamSort, teamWindow), bindingSource,
+    includeDeviceCounts: includeDeviceCounts ? "true" : undefined };
   if (expectedPayableVersion !== undefined && opportunity !== "PAYABLE_ONLY") malformed("expectedPayableVersion");
   if (opportunity !== undefined) {
     if (!fixedOrderKeys.includes(opportunity) || teamSort || teamDirection) malformed("team.opportunity");
     if (opportunity === "PAYABLE_ONLY") {
       if (pageNum > 1 || expectedPayableVersion !== undefined) payableVersion(expectedPayableVersion);
-      return { payableOnly: "true" as const, expectedPayableVersion, expectedTeamVersion, ...growth };
+      return { payableOnly: "true" as const, expectedPayableVersion, expectedTeamVersion, ...selection };
     }
-    if (opportunity === "FASTEST_GROWTH" && !growth.includeTeamGrowth) malformed("team.opportunity");
-    return { opportunity, expectedTeamVersion, ...growth };
+    if (opportunity === "FASTEST_GROWTH" && !selection.includeTeamGrowth) malformed("team.opportunity");
+    return { opportunity, expectedTeamVersion, ...selection };
   }
-  if (!teamSort || teamSort === "DEFAULT") return { expectedTeamVersion, ...growth };
+  if (!teamSort || teamSort === "DEFAULT") return { expectedTeamVersion, ...selection };
   const direction = teamDirection ?? "ASC";
   checkTeamSort(teamSort, direction);
-  return { teamSort, teamDirection: direction, expectedTeamVersion, ...growth };
+  return { teamSort, teamDirection: direction, expectedTeamVersion, ...selection };
 }
 
 export function missingSupportTeamRoute(error: unknown) {
@@ -763,15 +794,15 @@ async function teamCustomers(options: PersonalCustomersQuery, team: SupportTeamQ
       const root = object(value, "workbench");
       const metadata = customerOrderMetadata(root, team.opportunity, team.expectedPayableVersion);
       const context = parseTeamContext(root, team.expectedTeamVersion, team.growthCapability);
-      const result = workbenchSnapshot(value, context);
-      if (team.opportunity) {
+      const result = workbenchSnapshot(value, context, team.includeDeviceCounts);
+      if (team.opportunity || team.bindingSource) {
         const { records, total } = result.customers;
-        if (team.opportunity !== "PAYABLE_ONLY" && context.mode !== "PUBLISHED"
+        if (team.opportunity && team.opportunity !== "PAYABLE_ONLY" && context.mode !== "PUBLISHED"
           || records.length !== Math.min(pageSize, Math.max(0, total - (pageNum - 1) * pageSize))
           || new Set(records.map(row => row.customerId)).size !== records.length) malformed("team.opportunity");
         for (const row of records) {
           if (row.robot || row.agentAdminId !== result.overview.scope.actorId) malformed("team.customer");
-          checkOpportunityRow(team.opportunity, row);
+          if (team.opportunity) checkOpportunityRow(team.opportunity, row);
         }
       }
       if (result.overview.scope.mode !== "PERSONAL" || result.customers.filter !== options.filter
@@ -782,7 +813,7 @@ async function teamCustomers(options: PersonalCustomersQuery, team: SupportTeamQ
     // cd70b4faf 把这个固定路径匹配到 /customers/{customerId: Long}。新入口的类型参数均由上方固定或校验。
     const oldDetailBinding = error instanceof SupportClientError && error.status === 400
       && error.apiCode === 400 && error.backendMessage === "REQUEST_PARAMETER_INVALID";
-    if (team.opportunity || team.growthCapability === "supported" || !oldDetailBinding && !missingSupportTeamRoute(error)) throw error;
+    if (team.includeDeviceCounts || team.bindingSource || team.opportunity || team.growthCapability === "supported" || !oldDetailBinding && !missingSupportTeamRoute(error)) throw error;
     const result = await supportClient.snapshot({ ...options, mode: "PERSONAL", includeFunds });
     return { ...result, team: { mode: "LEGACY" } };
   }

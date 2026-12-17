@@ -19,9 +19,11 @@ import { PERFORMANCE_EXPORT_DETAIL, PERFORMANCE_EXPORT_SUMMARY, sameCoveredPerfo
 import { isSupportScopeDenial, isSupportSessionExpired, SupportClientError, supportClient, supportCustomerNotFound, SUPPORT_SESSION_ROLE_LABEL, type SupportSessionHold, type SupportTeamOrder } from "@/lib/admin/m-support-client";
 import { formatBusinessTimeCompact, parseBusinessTime } from "@/lib/admin/business-time";
 import { todoListHref, todoSessionsHref } from "@/lib/admin/support-todo-route";
+import { useCustomerDeviceRead } from "@/lib/admin/use-customer-device-read";
 import { useCanSeeHome } from "@/app/components/shell/console-menu";
 import { fixedOrderFor, fixedOrders } from "@/lib/admin/support-opportunities";
-import { consumeSupportHomeM1Entry, isSupportHomeM1Entry, supportHomeHref, supportHomeReturnHref } from "@/lib/nav/support-home";
+import { bindingSourceLabels, isBindingSource, type BindingSource } from "@/lib/admin/support-binding-sources";
+import { consumeSupportHomeM1Entry, isSupportHomeM1Entry, readM1BindingSource, supportHomeHref, supportHomeReturnHref } from "@/lib/nav/support-home";
 import { ServicePendingCount } from "@/app/components/shell/use-service-badges";
 import { adminShellSessionKey } from "@/lib/admin/shell-authorities";
 import { useAdminAuth } from "@/lib/store/admin-auth";
@@ -30,7 +32,7 @@ import { AdminIdentityInline, adminIdentityFullText, ListTime, Button, BlockStat
 import { canAccessResolvedPath, resolveVisibleDomains } from "@/lib/nav/console-nav";
 import { HDSelect, type HDOption } from "./hd-ui";
 import { M1PersonalWorkbench, SupportSeatRolesButton, maintenanceCommands } from "./m1-personal-workbench";
-import { useM1CustomerColumns } from "./m1-customer-columns";
+import { deviceCell, deviceColumns, useM1CustomerColumns, visibleDeviceColumns } from "./m1-customer-columns";
 import { teamGrowthColumns } from "@/app/components/invitation/team-columns";
 import { M1StatisticDetails, fundAmount, fundLabels, type FundMetric, type StatisticSource } from "./m1-statistic-details";
 import { M1LiveService } from "./m1-live-service";
@@ -74,7 +76,7 @@ import { teamFreshness } from "@/lib/admin/team-display";
 import { readTeamWindow } from "@/lib/admin/team-filter-url";
 import { teamTriggerElement } from "../c-tabs/c1-team-return";
 import { readSupportFirstPage, teamReadFailure } from "@/lib/admin/team-members-client";
-import { useCapabilities } from "@/lib/admin/support-home-capabilities";
+import { capabilityStatus, useCapabilities } from "@/lib/admin/support-home-capabilities";
 import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { DEFAULT_TEAM_WINDOW, TEAM_GROWTH_SORTS, teamInvitationCounts, type TeamContext, type TeamRelation, type TeamSort, type TeamWindow } from "@/lib/admin/team-statistics";
 import { effectiveTeamOrder, readTeamOrder, teamForbidden, useM1Team, useMissingCustomerNotice, type M1Invitees, type TeamFailure } from "./m1-team";
@@ -112,7 +114,7 @@ const ANALYTICS_VIEW_LABEL: Record<SupportAnalyticsView, string> = {
   CUSTOMERS: "客户统计",
   ACTIVITY: "活跃统计",
 };
-export type AnalyticsQueryState = Omit<SupportAnalyticsQuery, "signal" | "pageNum"> & SupportTeamOrder & { month: string; pageNum: number };
+export type AnalyticsQueryState = Omit<SupportAnalyticsQuery, "signal" | "pageNum"> & SupportTeamOrder & { bindingSource?: BindingSource; month: string; pageNum: number };
 const DATASETS: Array<{ value: SupportAnalyticsView; label: string }> = [{ value: "OVERVIEW", label: "总览" }, { value: "AGENTS", label: "客服" }, { value: "CUSTOMERS", label: "客户" }, { value: "FINANCE", label: "资金" }, { value: "DEVICES", label: "设备" }, { value: "ACTIVITY", label: "活跃" }];
 const BASIS_OPTIONS: Array<{ value: Basis; label: string }> = [{ value: "PERIOD_EVENT", label: "按发生时归属" }, { value: "CURRENT_CUSTOMER_HISTORY", label: "按现在的客户" }, { value: "CURRENT_ASSET", label: "按当前设备" }];
 const FIRST_OPTIONS: Array<{ value: NonNullable<SupportAnalyticsQuery["firstState"]>; label: string }> = [{ value: "ALL", label: "全部首充状态" }, { value: "CONFIRMED", label: "有" }, { value: "NONE", label: "无" }, { value: "UNKNOWN", label: "历史未同步" }];
@@ -134,7 +136,8 @@ function allowsPerformanceSort(queryState: AnalyticsQueryState, scope: SupportAn
 }
 function analyticsFields(state: AnalyticsQueryState) {
   const { view, basis, currency, month, groupId, agentId, category, firstState, filter, sortKey, direction, teamSort, teamDirection } = state;
-  return { dataset: view, basis, currency, month, groupId, agentId, category, firstState, filter, sortKey, direction, teamSort, teamDirection,
+  return { dataset: view, mode: state.mode, basis, currency, month, groupId, agentId, category, firstState, filter, sortKey, direction, teamSort, teamDirection,
+    bindingSource: view === "CUSTOMERS" ? state.bindingSource : undefined,
     opportunity: view === "CUSTOMERS" && state.opportunity ? fixedOrders[state.opportunity].key : undefined,
     teamWindow: view === "CUSTOMERS" ? state.teamWindow : undefined };
 }
@@ -170,6 +173,7 @@ export function analyticsEntryAgent(search: string): string | undefined {
 export function changeAnalyticsQuery(state: AnalyticsQueryState, changes: Partial<AnalyticsQueryState>): AnalyticsQueryState {
   const next = { ...state, ...changes, pageNum: 1, expectedVersion: undefined };
   if (next.view !== state.view) next.pageSize = ANALYTICS_SIZES[0];
+  if (next.view !== "CUSTOMERS" || next.category !== "BOUND") next.bindingSource = undefined;
   if (next.view !== "CUSTOMERS" || next.category !== "BOUND" || Object.hasOwn(changes, "sortKey") || changes.teamSort) next.opportunity = undefined;
   if (changes.groupId !== undefined || Object.hasOwn(changes, "groupId")) next.agentId = undefined;
   if (changes.view !== undefined || changes.basis !== undefined || changes.firstState !== undefined || changes.filter !== undefined || changes.category !== undefined) next.sortKey = undefined;
@@ -197,8 +201,8 @@ export function changeAnalyticsQuery(state: AnalyticsQueryState, changes: Partia
   return next;
 }
 export function analyticsWireQuery(state: AnalyticsQueryState, calendar: readonly SupportAnalyticsMonth[]): SupportAnalyticsQuery {
-  const { month, teamSort, teamDirection, teamWindow, opportunity, ...query } = state;
-  return { ...query, pageSize: state.view === "OVERVIEW" ? 1 : state.pageSize ?? ANALYTICS_SIZES[0], ...(state.basis === "PERIOD_EVENT" ? analyticsMonthWindow(month, calendar) : {}) };
+  const { month, mode, teamSort, teamDirection, teamWindow, opportunity, bindingSource, ...query } = state;
+  return { ...query, mode, pageSize: state.view === "OVERVIEW" ? 1 : state.pageSize ?? ANALYTICS_SIZES[0], ...(state.basis === "PERIOD_EVENT" ? analyticsMonthWindow(month, calendar) : {}) };
 }
 export function nextAnalyticsPage(state: AnalyticsQueryState, data: SupportAnalyticsResponse, pageNum: number): AnalyticsQueryState | null {
   if (!Number.isSafeInteger(pageNum) || pageNum < 1 || Math.abs(pageNum - state.pageNum) !== 1 || data.versionState !== "READY" || !data.queryVersion || pageNum > state.pageNum && !data.canContinue) return null;
@@ -206,6 +210,7 @@ export function nextAnalyticsPage(state: AnalyticsQueryState, data: SupportAnaly
 }
 function activeAnalyticsConditions(state: AnalyticsQueryState, groups: SupportAnalyticsResponse["scopeSummary"]["groups"], defaultBasis: Basis, personal = false) {
   const conditions: Array<{ key: string; label: string; remove: Partial<AnalyticsQueryState> }> = [];
+  if (state.bindingSource) conditions.push({ key: "bindingSource", label: `绑定来源：${bindingSourceLabels[state.bindingSource]}`, remove: { bindingSource: undefined } });
   if (state.opportunity) conditions.push({ key: "opportunity", label: fixedOrders[state.opportunity].label, remove: { opportunity: undefined } });
   // 统计规则在「更多筛选」里时，不是默认的「按现在的客户」就写成条件条，收起时也看得见（ST-15）。总览和客户统计的统计规则露在主区域，不另写。
   if (state.view !== "OVERVIEW" && state.view !== "CUSTOMERS" && state.basis && state.basis !== defaultBasis) conditions.push({ key: "basis", label: `统计规则：${BASIS_OPTIONS.find(option => option.value === state.basis)?.label ?? "未知"}`, remove: { basis: defaultBasis } });
@@ -778,7 +783,8 @@ function CustomerStatisticsTable({
   const recentTeamAmountVisible = isTeamShell && showInviteCounts && columns.isVisible("recentTeamAmount");
   const recentDirectAmountVisible = isTeamShell && showInviteCounts && columns.isVisible("recentDirectAmount");
   const recentDirectPaidVisible = isTeamShell && showInviteCounts && columns.isVisible("recentDirectPaidCount");
-  const extraCount = [
+  const visibleDevices = visibleDeviceColumns(columns);
+  const extraCount = visibleDevices.length + [
     teamAmountVisible, directTeamVisible, indirectTeamVisible, firstSevenTeamVisible, selfPaymentVisible,
     recentTeamAmountVisible, recentDirectAmountVisible, recentDirectPaidVisible,
   ].filter(Boolean).length;
@@ -921,6 +927,7 @@ function CustomerStatisticsTable({
               <TeamTh align="right" main={`${activeWinLabel} 直接新付费人数`} sub={<span className="m1-th-lock"><Lock size={11} aria-hidden /><span>第 1 层</span></span>} />
             </Th>
           )}
+          {visibleDevices.map(column => <Th key={column.key} align="right" className="m1-cust-c-team-num">{column.label}</Th>)}
           <Th
             align="right"
             className="m1-cust-c-perf"
@@ -1138,6 +1145,7 @@ function CustomerStatisticsTable({
               {recentTeamAmountVisible && <Td align="right" className="m1-cust-c-team-num"><TeamRecentAmountListCell row={teamRow} group="total" teamWindow={activeTeamWindow} lead={query.teamSort === "RECENT_TEAM_AMOUNT_USDT"} /></Td>}
               {recentDirectAmountVisible && <Td align="right" className="m1-cust-c-team-num"><TeamRecentAmountListCell row={teamRow} group="direct" teamWindow={activeTeamWindow} /></Td>}
               {recentDirectPaidVisible && <Td align="right" className="m1-cust-c-team-num"><TeamRecentDirectPaidListCell row={teamRow} teamWindow={activeTeamWindow} /></Td>}
+              {visibleDevices.map(column => <Td key={column.key} align="right" className="m1-cust-c-team-num">{deviceCell(column.key, row.deviceCounts)}</Td>)}
               <Td align="right" className="m1-cust-c-perf">
                 {isCurrentAsset ? (
                   <TeamDash reason="按当前设备口径不统计历史累计业绩额，切回「按现在的客户」或「按发生时归属」可看。" />
@@ -1261,7 +1269,10 @@ export function beginOverviewOpening(epoch: number, navigation: AbortSignal) {
 
 export function M1AnalyticsWorkbench(props: { permission: Permission; ctx: MCtx }) {
   const session = useAdminAuth(state => state.session), epoch = useAdminAuth(state => state.authEpoch);
-  return <ResolvedAnalyticsWorkbench key={adminShellSessionKey(session, epoch)} {...props} />;
+  // 兼任的「我的数据」从首次核对起就用本人范围，不复用管理表的查询和翻页版本。
+  const params = useSearchParams();
+  const personalData = props.permission === "supervisor" && params.get("view") === "my-data";
+  return <ResolvedAnalyticsWorkbench key={`${adminShellSessionKey(session, epoch)}|${personalData}`} {...props} personalData={personalData} />;
 }
 // 分页保留总数未知、版本不可用的表现；有数据才显示，加载中保持显示但禁用（ST-13 / ST-14 / CP-36）。
 function paginationFor(data: SupportAnalyticsResponse) {
@@ -1301,7 +1312,7 @@ function AnalyticsPagination({ data, page, pageSize, sizes, loading = false, onP
   );
 }
 
-function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permission; ctx: MCtx }) {
+function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permission: Permission; ctx: MCtx; personalData: boolean }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const canSeeHome = useCanSeeHome();
@@ -1323,7 +1334,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
   const openEvents = () => { eventPairRetried.current = false; setEventError(""); setEventPage({ number: 1, size: ANALYTICS_SIZES[0] }); setEventsOpen(true); };
   useEffect(() => { const update = () => setRecoveryRevision(n => n + 1); window.addEventListener("m1-pending-changed", update); window.addEventListener("nexion-payment-security-updated", update); return () => { window.removeEventListener("m1-pending-changed", update); window.removeEventListener("nexion-payment-security-updated", update); }; }, []);
   const authSession = useAdminAuth(state => state.session);
-  const canManageTodo = permission !== "agent" && Boolean(authSession?.authorities.includes("service_m1_read"));
+  const canManageTodo = !personalData && permission !== "agent" && Boolean(authSession?.authorities.includes("service_m1_read"));
   const tabIds = useTabIds();
   const pendingTabFocus = useRef<M1Tab | null>(null);
   const [scope, setScope] = useState<SupportAnalyticsResponse | null>(null), [scopeError, setScopeError] = useState(""), [scopeDenied, setScopeDenied] = useState(false);
@@ -1347,12 +1358,13 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
   const [invitationProjection, setInvitationProjection] = useState<boolean>();
   const authorized = canReadSupportTeam(authSession);
   const capabilities = useCapabilities("support", !noStatisticsMode && !!authSession?.authorities.includes("service_m1_read"), scopeRetry);
+  const personalCapability = personalData && capabilities.data && !capabilities.retrying ? capabilityStatus("B314", capabilities.data) : undefined;
   const personalTeam = useM1Team("personal", authSession?.adminId, authorized, ctx.toast, capabilities);
   const teamList = useM1Team("analytics", authSession?.adminId, authorized, ctx.toast, capabilities);
   const { growthEnabled, growthCapability } = teamList;
   const customerQuery = effectiveTeamOrder(queryState, growthEnabled);
   const deferredSort = customerQuery.teamSort !== queryState.teamSort;
-  const { waitingForOpportunity, opportunityError, capabilityFailed } = teamList.opportunityState(queryState.opportunity);
+  const { waitingForOpportunity, opportunityError, capabilityFailed } = teamList.opportunityState(queryState.opportunity, queryState.bindingSource);
   const payable = queryState.opportunity === "PAYABLE_ONLY";
   const customerGrowth = queryState.view === "CUSTOMERS" && growthEnabled;
   const dropGrowth = !teamList.allowed || growthCapability === "unsupported";
@@ -1373,6 +1385,9 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
   const isCustomerTeamLegacy = customerTeam?.mode === "LEGACY";
   const teamUnresolved = teamList.allowed && customerTeam === undefined;
   const isCustomerTeamShell = isCustomerTeamPublished || teamUnresolved;
+  const deviceRead = useCustomerDeviceRead();
+  const canRemoveDevices = deviceRead.requested && !!error && !opportunityError;
+  const columnsDisabled = cancelled || (!canRemoveDevices && (teamUnresolved || loading || !!error));
   const teamControlsDisabled = !isCustomerTeamPublished || loading || !!error || cancelled;
   const canOpenInvitees = teamList.allowed && (isCustomerStatistics
     ? !!customerTeam && !isCustomerTeamNoAccess && !error && !cancelled
@@ -1393,14 +1408,15 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
   const operatorName = useAdminAuth(state => state.session?.operator || state.session?.username || "本人账号");
   // 「返回负责组客户」 from M3 brings back the list view, filters and page saved when 发起会话 was clicked.
   const [savedSession] = useState(() => {
-    if (typeof window === "undefined" || todoActive || fromOverview || searchParams.get("restore") !== "customers") return null;
+    if (typeof window === "undefined" || personalData || todoActive || fromOverview || searchParams.get("restore") !== "customers") return null;
     let saved: { adminId?: number; query?: AnalyticsQueryState; teamVersion?: string; payableVersion?: string } | null = null;
     try { saved = JSON.parse(sessionStorage.getItem(SESSION_RETURN_KEY) ?? "null"); } catch { return null; }
-    if (saved?.adminId !== adminId || saved?.query?.view !== "CUSTOMERS") return null;
+    if (saved?.adminId !== adminId || saved?.query?.view !== "CUSTOMERS" || saved.query.mode !== undefined) return null;
     return saved;
   });
   const sessionReturn = savedSession?.query ?? null;
   const managementReturnQuery = useRef<AnalyticsQueryState | null>(sessionReturn);
+  const keywordKey = personalData ? `nexion-m1-my-data-keyword:${adminId}` : `nexion-m1-keyword:${adminId}`;
   const managementCustomerGroup = useRef<string | null>(null);
   const [keyword, setKeyword] = useState(sessionReturn?.keyword ?? "");
   const [transferCustomer, setTransferCustomer] = useState<string | null>(null), [transferRevision, setTransferRevision] = useState(0), [transferNotice, setTransferNotice] = useState("");
@@ -1442,14 +1458,18 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     { key: "firstSevenTeam", label: "第 1–7 层人数和订单额", extra: true, group: "团队" },
     { key: "selfPayment", label: "本人付费订单额", extra: true, group: "团队" },
     ...teamGrowthColumns(queryState.teamWindow, growthCapability, customerTeam),
+    ...(!isPersonal ? deviceColumns : []),
     { key: "perf", label: "累计业绩额", locked: "核心业绩列不能关" },
     { key: "first", label: "首充", locked: "首充状态不能关" },
     { key: "status", label: "服务状态 / 最近活动", locked: "服务状态列不能关" },
     { key: "actions", label: "操作", locked: "操作列不能关" },
   ], [isPersonal, custShowInviter, custShowInviteCounts, isCustomerTeamLegacy, queryState.teamWindow, growthCapability, customerTeam]);
-  const { columns: customerColumns, controls: customerPresets } = useM1CustomerColumns(
-    "m1-analytics-customers-v2", customerColumnDefs, isCustomerTeamShell && custShowInviteCounts, teamControlsDisabled,
+  const { columns: customerColumns, controls: customerPresets, columnsReady } = useM1CustomerColumns(
+    "m1-analytics-customers-v3", customerColumnDefs, isCustomerTeamShell && custShowInviteCounts, teamList.deviceCapability, columnsDisabled,
     fromOverview && searchParams.get("view") === "customers" ? searchParams.get("preset") : null);
+  const waitingForColumns = isCustomerStatistics && !columnsReady;
+  const includeDeviceCounts = isCustomerStatistics && visibleDeviceColumns(customerColumns).length > 0;
+  const deviceReadKey = deviceRead.keyFor(includeDeviceCounts);
   useEffect(() => {
     if (!isCustomerStatistics || !isCustomerTeamPublished) return;
     const id = window.setInterval(() => setFreshNow(Date.now()), 15_000);
@@ -1480,12 +1500,12 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
   const statisticsCalendar = queryState.basis === "PERIOD_EVENT" ? monthCalendar : null;
   const fundSource = useMemo<StatisticSource | null>(() => {
     if (periodDetail && personalPeriod && monthCalendar) return { kind: "fund", metric: "net", detailView: periodDetail, origin: personalPeriod,
-      query: { view: "OVERVIEW", basis: "PERIOD_EVENT", ...analyticsMonthWindow(queryState.month, monthCalendar), currency: queryState.currency ?? "USDT" } };
+      query: { mode: queryState.mode, view: "OVERVIEW", basis: "PERIOD_EVENT", ...analyticsMonthWindow(queryState.month, monthCalendar), currency: queryState.currency ?? "USDT" } };
     return data && fundMetric && (queryState.basis !== "PERIOD_EVENT" || statisticsCalendar)
       ? { kind: "fund", metric: fundMetric, origin: data, query: analyticsWireQuery(queryState, statisticsCalendar ?? []) } : null;
   }, [periodDetail, personalPeriod, monthCalendar, data, fundMetric, queryState, statisticsCalendar]);
   // A session hint only chooses the requested projection. The response still resolves current authority.
-  const entryReadMode = readModes?.includes("ALL") ? "ALL" : readModes?.includes("MANAGED") ? "MANAGED" : readModes?.includes("PERSONAL") ? "PERSONAL" : "ALL";
+  const entryReadMode = personalData ? "PERSONAL" : readModes?.includes("ALL") ? "ALL" : readModes?.includes("MANAGED") ? "MANAGED" : readModes?.includes("PERSONAL") ? "PERSONAL" : "ALL";
   const showPersonalPeriod = isPersonal && showStatistics;
   const needsCalendar = isPersonal ? showPersonalPeriod : Boolean(scope && !noScopedContent && !todoActive && queryState.basis === "PERIOD_EVENT");
   // Only overlap the default entry reads. Apply the calendar after the current scope is confirmed.
@@ -1501,7 +1521,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     const controller = new AbortController();
     setPersonalPeriod(null); setPersonalPeriodError("");
     if (!showPersonalPeriod || !scope || !monthCalendar?.some(month => month.month === queryState.month)) return () => controller.abort();
-    void analytics.query({ view: "OVERVIEW", basis: "PERIOD_EVENT", ...analyticsMonthWindow(queryState.month, monthCalendar), currency: queryState.currency ?? "USDT", pageSize: 1, signal: controller.signal }, scope.generation)
+    void analytics.query({ mode: queryState.mode, view: "OVERVIEW", basis: "PERIOD_EVENT", ...analyticsMonthWindow(queryState.month, monthCalendar), currency: queryState.currency ?? "USDT", pageSize: 1, signal: controller.signal }, scope.generation)
       .then(next => {
         if (controller.signal.aborted) return;
         if (next.scopeSummary.mode !== "PERSONAL") { setScope(null); setScopeRetry(n => n + 1); return; }
@@ -1513,7 +1533,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
         else setPersonalPeriodError(analyticsErrorText(cause));
       });
     return () => controller.abort();
-  }, [showPersonalPeriod, scope, queryState.month, queryState.currency, monthCalendar, personalPeriodRetry]);
+  }, [showPersonalPeriod, scope, queryState.mode, queryState.month, queryState.currency, monthCalendar, personalPeriodRetry]);
   useEffect(() => {
     const controller = new AbortController();
     setMonthCalendar(null); setCalendarGeneration(undefined); setCalendarError(""); setCalendarDenied(false);
@@ -1547,6 +1567,8 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
   }, [needsCalendar, scopeRetry, calendarRetry]);
   useEffect(() => {
     if (noStatisticsMode) return;
+    if (personalData && !canMine) { setScopeDenied(true); return; }
+    if (personalData && !personalCapability) return;
     setPendingPager(null);
     const controller = new AbortController(); scopeControllerRef.current = controller; entryStatistics.current = null; if (!targetedRefresh.current) setScope(null); targetedRefresh.current = false; setScopeError(""); setScopeDenied(false); setData(null); setProfileId(null);
     const params = new URLSearchParams(window.location.search);
@@ -1570,8 +1592,14 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       period = readEntryPeriod(entryMonth, overviewCalendar.months, controller.signal);
     }
     (async () => {
-      const agentId = analyticsEntryAgent(window.location.search);
-      let query = analyticsWireQuery(initialAnalyticsQuery(entryReadMode), []);
+      if (personalData && personalCapability !== "supported") {
+        throw new AnalyticsEntryError(personalCapability === "unsupported" ? "暂未开放" : ADMIN_ERROR_MESSAGES.SUPPORT_CONTRACT_MALFORMED);
+      }
+      const agentId = personalData ? undefined : analyticsEntryAgent(window.location.search);
+      const initial = initialAnalyticsQuery(entryReadMode);
+      if (personalData) initial.mode = "PERSONAL";
+      let query = analyticsWireQuery(personalData && params.get("dataset") === "DEVICES"
+        ? changeAnalyticsQuery(initial, { view: "DEVICES", basis: "CURRENT_ASSET" }) : initial, []);
       let next: SupportAnalyticsResponse;
       try {
         if (early) {
@@ -1581,7 +1609,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
         } else next = await analytics.query({ ...query, signal: controller.signal });
       } catch (cause) {
         // A stale seat/supervisor hint can request a projection no longer allowed to this operator.
-        if (controller.signal.aborted || query.view === "OVERVIEW" || !(cause instanceof SupportClientError) || cause.status !== 403) throw cause;
+        if (personalData || controller.signal.aborted || query.view === "OVERVIEW" || !(cause instanceof SupportClientError) || cause.status !== 403) throw cause;
         query = analyticsWireQuery(initialAnalyticsQuery("ALL"), []);
         next = await analytics.query({ ...query, signal: controller.signal });
       }
@@ -1621,7 +1649,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
         teamList.version.current = savedSession.teamVersion;
         teamList.known.current = true;
       }
-      const requestedGroup = remembered ? remembered.groupId : params.get("groupId");
+      const requestedGroup = personalData ? undefined : remembered ? remembered.groupId : params.get("groupId");
       const personal = next.scopeSummary.mode === "PERSONAL";
       const groupId = requestedGroup && !personal && next.scopeSummary.groups.some(group => group.groupId === String(requestedGroup)) ? requestedGroup : undefined;
       if (customerGroup && String(groupId) !== customerGroup) throw new SupportClientError(403, undefined, undefined);
@@ -1642,6 +1670,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
           Object.assign(changes, { [key === "dataset" ? "view" : key]: value });
         }
         if (next.scopeSummary.mode === "PERSONAL" && (changes.view === "AGENTS" || changes.view === "OVERVIEW")) changes.view = "CUSTOMERS";
+        if (personalData && changes.view === "DEVICES" && !changes.basis) changes.basis = "CURRENT_ASSET";
         if (groupId !== undefined) changes.groupId = groupId;
         const month = params.get("month"); if (month && /^\d{4}-(0[1-9]|1[0-2])$/.test(month)) changes.month = month;
         // 切组会清客服，恢复时先核对组，再还原同一组下的客服。
@@ -1650,10 +1679,20 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
         if (params.get("view") === "customers" && !personal) restored.view = "CUSTOMERS";
         if (!freshEntry) {
           try {
-            const savedKeyword = sessionStorage.getItem(`nexion-m1-keyword:${adminId}`);
+            const savedKeyword = sessionStorage.getItem(keywordKey);
             if (savedKeyword && savedKeyword.length <= 200) { restored.keyword = savedKeyword; setKeyword(savedKeyword); }
           } catch { /* Search remains usable without memory. */ }
         }
+      }
+      if (personalData) {
+        restored.mode = "PERSONAL";
+        restored.groupId = restored.agentId = undefined;
+      }
+      const bindingSource = remembered ? remembered.bindingSource : analyticsEntry ? readM1BindingSource(params) : undefined;
+      restored.bindingSource = restored.view === "CUSTOMERS" && isBindingSource(bindingSource) ? bindingSource : undefined;
+      if (restored.bindingSource) {
+        restored.category = "BOUND";
+        if (freshEntry) { restored.basis = "CURRENT_ASSET"; restored.filter = "ALL"; }
       }
       // 切视角时重置排序，恢复时按该视角实际提供的选项重新配对。
       const sortKey = remembered ? remembered.sortKey : params.get("sortKey");
@@ -1701,7 +1740,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
           return value === undefined ? !params.has(key) : params.getAll(key).length === 1 && params.get(key) === String(value);
         });
         const validVersion = version && /^saq-v1:[0-9a-f]{64}$/.test(version) ? version : undefined;
-        if (Number.isSafeInteger(page) && page > 1 && (sameQuery && validVersion
+        if (Number.isSafeInteger(page) && page > 1 && (!personalData || params.get("mode") === "PERSONAL") && (sameQuery && validVersion
           || restored.view === "CUSTOMERS" && (!params.has("teamSort") || restored.teamSort))) {
           restored.pageNum = page;
           restored.expectedVersion = sameQuery ? validVersion : undefined;
@@ -1744,11 +1783,13 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       setScope(null);
       // 兼任的本人名单独立读取，不依赖负责组的客户统计可用。
       if (canMine && new URLSearchParams(window.location.search).get("view") === "mine") setSection("mine");
-      if (cause instanceof SupportClientError && analyticsResponseStatus(cause) === 403) setScopeDenied(true);
-      else setScopeError(analyticsErrorText(cause));
+      if (cause instanceof SupportClientError && analyticsResponseStatus(cause) === 403) {
+        setScopeDenied(true);
+        if (personalData) announcePermissionDenied({ silent: true });
+      } else setScopeError(analyticsErrorText(cause));
     });
     return () => controller.abort();
-  }, [scopeRetry, entryReadMode, noStatisticsMode, canManageTodo, canMine, authorized]);
+  }, [scopeRetry, entryReadMode, personalData, personalCapability, noStatisticsMode, canManageTodo, canMine, authorized]);
   useEffect(() => {
     const invalidate = (event: Event) => {
       if (todoActive) { clearSessionFeedback(); setTodoRevision(n => n + 1); }
@@ -1812,7 +1853,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     // 提示中的刷新只递增 retry。条件或页码改变后不能沿用之前的行。
     if (loadedCustomers.current?.query !== queryState || loadedCustomers.current?.sort !== customerQuery.teamSort) setData(null);
     setProfileId(null); setError(""); setLoading(true); setCancelled(false);
-    if (waitingForOpportunity) return () => controller.abort();
+    if (waitingForColumns || waitingForOpportunity) return () => controller.abort();
     let bootstrapPage = false;
     (async () => {
       const query = analyticsWireQuery(queryState, statisticsCalendar ?? []);
@@ -1832,11 +1873,12 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       // 范围探测永远走原接口，不能充当带团队统计的客户表结果。
       if (query.view === "CUSTOMERS") {
         if (opportunityError) throw new AnalyticsEntryError(opportunityError);
+        deviceRead.start(includeDeviceCounts);
         const read = (pageNum: number, expectedVersion?: string, expectedTeamVersion?: string) =>
           analytics.teamCustomers({ ...query, pageNum, expectedVersion, signal: controller.signal },
             { ...(teamList.allowed && { teamSort: customerQuery.teamSort, teamDirection: customerQuery.teamDirection,
                 teamWindow: customerQuery.teamWindow, growthCapability, expectedTeamVersion }),
-              opportunity: queryState.opportunity, expectedPayableVersion: payable && (pageNum > 1 || expectedVersion) ? teamList.payableVersion.current : undefined }, scope?.generation);
+              includeDeviceCounts, bindingSource: queryState.bindingSource, opportunity: queryState.opportunity, expectedPayableVersion: payable && (pageNum > 1 || expectedVersion) ? teamList.payableVersion.current : undefined }, scope?.generation);
         // 近期排序也参与查询签名。临时的默认顺序不能借用原签名，续页用它自己的第一页取版。
         if (deferredSort) {
           const first = await read(1, undefined, teamList.version.current);
@@ -1849,7 +1891,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
           return read(queryState.pageNum, first.queryVersion, first.team.teamVersion);
         }
         const version = query.expectedVersion ?? teamList.returnedQuery.current;
-        if (queryState.pageNum === 1 && payable && !version && !teamList.version.current) {
+        if (queryState.pageNum === 1 && (payable || queryState.bindingSource) && !version && !teamList.version.current) {
           return readSupportFirstPage(() => read(1), controller.signal);
         }
         if (queryState.pageNum === 1 || version && teamList.known.current && (!payable || teamList.payableVersion.current)) {
@@ -1906,6 +1948,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
           return;
         }
       }
+      if (next.view === "CUSTOMERS") deviceRead.complete();
       loadedCustomers.current = next.view === "CUSTOMERS" ? { query: queryState, sort: customerQuery.teamSort } : null;
       setPendingPager(null);
       setData(next);
@@ -1932,7 +1975,10 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
         }
       } else if (cause instanceof SupportClientError && (cause.status === 409 || cause.apiCode === 409)) {
         setEventsOpen(false); setFundMetric(null); setProfileId(null);
-        if (queryState.expectedVersion) setQueryState(previous => changeAnalyticsQuery(previous, {}));
+        if (queryState.expectedVersion) {
+          if (queryState.mode === "PERSONAL") setRestoreNotice(analyticsErrorText(cause));
+          setQueryState(previous => changeAnalyticsQuery(previous, {}));
+        }
       }
       // 已经进来以后查看权限被收回：和首次读取一样显示无权限，不说成加载失败（ST-38）。
       if (cause instanceof SupportClientError && analyticsResponseStatus(cause) === 403) {
@@ -1941,14 +1987,14 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       }
     }).finally(() => { if (!controller.signal.aborted && current === generation.current) setLoading(false); });
     return () => { controller.abort(); generation.current++; };
-  }, [showStatistics, waitingForGroup, queryState, retry, scope?.scopeSummary.mode, scope?.generation, statisticsCalendar, customerGrowth, clearGrowth, waitingForOpportunity, opportunityError]);
+  }, [showStatistics, waitingForGroup, queryState, retry, scope?.scopeSummary.mode, scope?.generation, statisticsCalendar, customerGrowth, waitingForColumns, deviceReadKey, clearGrowth, waitingForOpportunity, opportunityError]);
   useEffect(() => {
     const origin = personalPeriod?.performance;
     const period = origin?.period?.totals;
     if (!eventsOpen || !origin || !period || !monthCalendar?.some(entry => entry.month === queryState.month)) return;
     const controller = new AbortController();
     const calendar = analyticsMonthWindow(queryState.month, monthCalendar);
-    void analytics.events({ ...calendar, pageNum: eventPage.number, pageSize: eventPage.size, expectedVersion: eventPage.version, signal: controller.signal }).then(next => {
+    void analytics.events({ ...calendar, mode: queryState.mode, pageNum: eventPage.number, pageSize: eventPage.size, expectedVersion: eventPage.version, signal: controller.signal }).then(next => {
       if (controller.signal.aborted) return;
       if (!samePerformanceWindow(next.window, period.window)) throw new SupportClientError(409, undefined, "SUPPORT_ANALYTICS_QUERY_CHANGED");
       if (!samePerformanceWindow(next.window, origin.window)
@@ -1969,7 +2015,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       setEventError(analyticsErrorText(cause));
     });
     return () => controller.abort();
-  }, [eventsOpen, eventPage, personalPeriod, monthCalendar, queryState.month]);
+  }, [eventsOpen, eventPage, personalPeriod, monthCalendar, queryState.month, queryState.mode]);
   useEffect(() => {
     if (!scope || noScopedContent || exportsPorts === undefined) return;
     if (restoreExports.current) {
@@ -2104,13 +2150,13 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       : { expectedVersion: undefined };
     const fields = { ...paging, ...analyticsFields(queryState), agentId: section === "stats" ? queryState.agentId : undefined, groupId: unavailableGroupId ?? queryState.groupId };
     for (const [key, value] of Object.entries(fields)) {
-      if (section !== "stats" && ["filter", "teamSort", "teamDirection", "teamWindow", "opportunity"].includes(key)) continue;
+      if (section !== "stats" && ["filter", "teamSort", "teamDirection", "teamWindow", "opportunity", "bindingSource"].includes(key)) continue;
       if (value === undefined || (key === "teamWindow" && value === DEFAULT_TEAM_WINDOW)) url.searchParams.delete(key);
       else url.searchParams.set(key, String(value));
     }
     teamList.replaceQuery(url, queryState.keyword);
-    try { sessionStorage.setItem(`nexion-m1-keyword:${adminId}`, queryState.keyword ?? ""); } catch { /* Search remains usable without memory. */ }
-  }, [scope, noScopedContent, section, todoActive, currentTab, queryState, unavailableGroupId, adminId, exportsPorts]);
+    try { sessionStorage.setItem(keywordKey, queryState.keyword ?? ""); } catch { /* Search remains usable without memory. */ }
+  }, [scope, noScopedContent, section, todoActive, currentTab, queryState, unavailableGroupId, keywordKey, exportsPorts]);
   useLayoutEffect(() => {
     if ((!scope && !canManageTodo) || !pendingTabFocus.current) return;
     document.getElementById(tabIds.tab(pendingTabFocus.current))?.focus();
@@ -2184,11 +2230,17 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     restoreExports.current = false;
     closeEvents();
     if (tab === "todo" && todoActive) return;
-    const url = new URL(tab === "todo" ? todoListHref() : todoActive ? "/service/overview" : window.location.href, window.location.origin);
+    const leavingPersonal = personalData && tab !== "my-data";
+    const url = new URL(tab === "todo" ? todoListHref() : todoActive || leavingPersonal ? "/service/overview" : window.location.href, window.location.origin);
     if (home) url.searchParams.set("returnTo", home);
+    if (leavingPersonal) {
+      url.searchParams.set("view", tab === "my-customers" ? "mine" : tab);
+      window.history.replaceState(null, "", url);
+      return;
+    }
     if (tab !== "todo") {
       if (url.searchParams.get("view") !== tab) {
-        for (const key of ["page", "pageSize", "expectedVersion", "agentId", "filter", "teamSort", "teamDirection", "teamWindow", "opportunity"]) url.searchParams.delete(key);
+        for (const key of ["page", "pageSize", "expectedVersion", "agentId", "filter", "teamSort", "teamDirection", "teamWindow", "opportunity", "bindingSource"]) url.searchParams.delete(key);
       }
       url.searchParams.set("view", tab);
     }
@@ -2448,7 +2500,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
           onChange={change}
         />
         {!isPersonal && customerPresets}
-        {isCustomerTeamShell && (
+        {(isCustomerTeamShell || !isPersonal && teamList.deviceCapability === "supported") && (
           <ColumnPicker
             columns={customerColumns}
             title="显示更多列"
@@ -2456,7 +2508,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
             groupHints={{ 团队: "只显示，不能点" }}
             groupNotes={{ 团队: "累计 USDT，不随月份、统计规则、币种变" }}
             showLockedAsNote
-            disabled={teamControlsDisabled}
+            disabled={columnsDisabled && !(loading && deviceRead.adding && custRecords)}
           />
         )}
       </> : undefined}

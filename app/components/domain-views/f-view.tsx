@@ -79,19 +79,15 @@ import { findHighOp, isFFundAmplifyingKey } from "@/lib/admin/high-ops-registry"
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import type { F4VoteProjectionRead } from "@/lib/admin/f4-vote-projection";
 import type { Mc, McSpec, FViewCtx } from "./f-tabs/types";
-import { F1Vrank } from "./f-tabs/f1-vrank";
+import { tabs } from "./page-modules";
 import { rewardKind } from "./f-tabs/f1-shared";
 import { F1_VOUCHER_REISSUE, F1_VOUCHER_REISSUE_UNAVAILABLE, F1_VOUCHER_REVERSE_CLAWBACK, F1_VOUCHER_REVERSE_KEEP } from "@/lib/admin/config-help/f1-voucher";
 import { BlockState, RdPage } from "@/app/components/rd";
-import { F2Page } from "./f-tabs/f2-page";
 import { changedF2Rates, f2L1NexSplitReadonlyReason, F2_RATE_UNCHANGED } from "./f-tabs/f2-shared";
 import { ConfirmReadConflict } from "@/lib/admin/h-conflict-review";
 
-import { F3Binary } from "./f-tabs/f3-binary";
 import { f4Confirmation, leaderboardState } from "./f-tabs/f4-confirmations";
 import { equalF4PolicyValue, f4PolicyValues } from "./f-tabs/f4-policy-confirm";
-import { F4Ops } from "./f-tabs/f4-ops";
-import { F5Audit } from "./f-tabs/f5-audit";
 import { ROBOT_WRITE_BLOCKED } from "./c7/robot-badge";
 import { announcePermissionDenied, isPermissionDenied, operationConfirmPlainMessage } from "@/lib/admin/operation-confirm-error";
 import { directReferralAmplifies, directReferralHasChanges, directReferralSplitIssue, directReferralSummary, directReferralVersionMatches, F2DirectPolicyReadRequired, validateDirectReferralUpdate, type DirectReferralPolicy } from "@/lib/admin/direct-referral-policy";
@@ -102,6 +98,7 @@ import { B_DASHBOARD_READ_AUTHORITIES } from "@/lib/admin/shell-authorities";
 import type { F1SalaryClaimsState, F1SalaryFilters, F1V8ReviewState } from "./f-tabs/f1-rank-types";
 import "./f-tabs/f2-design.css";
 
+const { F1: F1Vrank, F2: F2Page, F3: F3Binary, F4: F4Ops, F5: F5Audit } = tabs;
 const FOLD: Record<string, string> = { F1: "F1", F2: "F2", F3: "F3", F4: "F4", F5: "F5" };
 const ADMIN_OPERATOR = currentAdminOperator;
 

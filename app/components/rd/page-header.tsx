@@ -21,7 +21,7 @@
  *   facts 另起一行，标签在上、值在下，按项数等分占满一行，项多时列数跟着项数走（后加的事实自然排进去）。
  */
 import type { ReactNode } from "react";
-import type { PageGuideContent } from "@/lib/admin/page-guides";
+import type { PageGuideContent, PageGuideExtra } from "@/lib/admin/page-guides";
 import { useConsoleMenuTitle } from "@/app/components/shell/console-menu";
 import { PageGuide } from "./page-guide";
 
@@ -35,7 +35,7 @@ export function PageHeader({ title, summary, pageId, useMenuName = true, guideId
   meta?: ReactNode;
   readOnly?: ReactNode;
   back?: ReactNode;
-  guideExtra?: ReactNode;
+  guideExtra?: PageGuideExtra;
   guideContent?: PageGuideContent;
   /** 可选受控指南开关，让页头入口与空态「先看运营指南」共用同一个开关。 */
   guideOpen?: boolean;

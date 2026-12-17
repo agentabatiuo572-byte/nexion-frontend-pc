@@ -505,10 +505,15 @@ export const ADMIN_ERROR_MESSAGES: Record<string, string> = {
   SUPPORT_ANALYTICS_VERSION_REQUIRED: "缺少统计查询版本，请从第一页重新查询。",
   SUPPORT_ID_INVALID: "客户、客服或组编号无效，请从原名单重新选择。",
   SUPPORT_ANALYTICS_QUERY_CHANGED: "统计范围或条件已变化，需要从第一页重新加载。",
+  SUPPORT_BINDING_SOURCES_CHANGED: "统计范围或条件已变化，需要从第一页重新加载。",
+  SUPPORT_BINDING_SOURCES_QUERY_INVALID: "读取请求格式不正确，请重试；持续失败请联系值班人员。",
+  SUPPORT_BINDING_SOURCES_NOT_READY: "榜单还没有可读取的发布版本，请稍后刷新。",
+  SUPPORT_BINDING_SOURCE_UNAVAILABLE: "统计来源暂不可用，请稍后重试。",
   SUPPORT_PAYABLE_VERSION_CHANGED: "统计范围或条件已变化，需要从第一页重新加载。",
   SUPPORT_PAYABLE_QUERY_INVALID: "读取请求格式不正确，请重试；持续失败请联系值班人员。",
   SUPPORT_CUSTOMER_FILTER_INVALID: "读取请求格式不正确，请重试；持续失败请联系值班人员。",
   SUPPORT_ANALYTICS_SOURCE_UNAVAILABLE: "统计来源暂不可用，请稍后重试。",
+  SUPPORT_DEVICE_HOLDING_UNAVAILABLE: "统计来源暂不可用，请稍后重试。",
   SUPPORT_ANALYTICS_HISTORY_INCOMPLETE: "业绩历史还在同步，稍后再看。",
   SUPPORT_ANALYTICS_DETAIL_MISMATCH: "明细和已确认的金额或笔数对不上，先不显示；一直这样请联系值班人员。",
   SUPPORT_ANALYTICS_DETAIL_QUERY_INVALID: "这项统计明细不支持当前查询，请返回原统计重新打开。",
@@ -4250,8 +4255,12 @@ export const ADMIN_ERROR_MESSAGES: Record<string, string> = {
   GIFT_CODE_USER_INVALID: "用户编码或系统编号格式不对，请核对后重新查询。",
 };
 
-const ERROR_MESSAGES_BY_CODE_LENGTH = Object.entries(ADMIN_ERROR_MESSAGES)
-  .sort(([left], [right]) => right.length - left.length);
+// Exact codes are direct lookups. Build the longest-match fallback only on first use.
+let byCodeLength: [string, string][] | undefined;
+function messagesByCodeLength() {
+  return byCodeLength ??= Object.entries(ADMIN_ERROR_MESSAGES)
+    .sort(([left], [right]) => right.length - left.length);
+}
 
 /**
  * 机器码兜底判据:裸码,或**带 `:明细` 后缀**的码(`H9_CONFIG_VERSION_CONFLICT:v7`)。
@@ -4372,7 +4381,7 @@ export function formatAdminApiError(
   const exact = ADMIN_ERROR_MESSAGES[raw];
   if (exact) return operation === "read" ? ADMIN_READ_ERROR_MESSAGES[raw] ?? exact : exact;
 
-  for (const [code, translated] of ERROR_MESSAGES_BY_CODE_LENGTH) {
+  for (const [code, translated] of messagesByCodeLength()) {
     if (raw.includes(code)) return operation === "read" ? ADMIN_READ_ERROR_MESSAGES[code] ?? translated : translated;
   }
 

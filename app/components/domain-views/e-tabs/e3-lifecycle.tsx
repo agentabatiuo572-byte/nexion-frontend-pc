@@ -24,11 +24,7 @@ import { E3Manual } from "./e3-manual";
 import { PROPOSAL_END, RECOVERY_LINE, RecoveryPanel, eReadError, recoveryTitle, type RecoveryItem } from "./e-command-check";
 import { amountDisplay } from "@/lib/format";
 
-/** 批准资格的真实路径（后端 A2：不同于发起人、有批准权、能访问 E 域；单项另要 E3 读权）。 */
-export const E3_APPROVER_SINGLE = "另一位超级管理员（需有审批批准权限和这页的查看权限）在「操作记录与审批」批准后生效，发起人不能自批；批准前规则不变。";
-export const E3_APPROVER_BATCH = "另一位超级管理员（需有审批批准权限）在「操作记录与审批」批准后整组一起生效，发起人不能自批；批准前规则不变。";
-/** 覆盖率和任务奖励上限在批准执行时检查，提交时不查。 */
-export const E3_COVERAGE_CHECK = "提交时不查；批准时再查兑付覆盖率，产能类修改还查各商品的任务奖励上限，不通过就不执行。";
+import { E3_APPROVER_BATCH, E3_APPROVER_SINGLE } from "./e3-confirm-copy";
 
 export const REQUIRED_E3_KEYS = [
   "E.device.capacity.band1DeltaPct",

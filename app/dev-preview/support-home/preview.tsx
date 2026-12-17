@@ -14,6 +14,7 @@ import { Sidebar } from "@/app/components/shell/sidebar";
 import { TopBar } from "@/app/components/shell/topbar";
 import { CONSOLE_NAV } from "@/lib/nav/console-nav";
 import { previewQuickView } from "./opportunity-fixtures";
+import { customerViewAllLabel } from "@/app/_console/command-center/support/use-support-customers";
 import {
   SupportCardsSection,
   SupportConclusionBanner,
@@ -203,14 +204,13 @@ function PersonalPreviewSample({ stateName }: { stateName: PersonalStateName }) 
   };
 
   const activeDays = range === "30d" ? fixture.bindingsDays30d : fixture.bindingsDays7d;
+  const network = useMemo(() => networkRecovered ? buildPersonalFixture("peak").network : fixture.network, [networkRecovered, fixture]);
   const networkProps = {
-    ...fixture.network,
-    status: networkRecovered ? ("ready" as const) : fixture.network.status,
-    overviewStatus: overviewRecovered ? ("ready" as const) : fixture.network.overviewStatus,
-    boundTotal: overviewRecovered && fixture.network.boundTotal === null ? 186 : fixture.network.boundTotal,
+    ...network,
+    overviewStatus: overviewRecovered ? ("ready" as const) : network.overviewStatus,
     onRetry: () => setNetworkRecovered(true),
     onRetryOverview: () => setOverviewRecovered(true),
-    stats: fixture.network.stats.map((stat) => {
+    stats: network.stats.map((stat) => {
       if (stat.key === "withdrawing" && stat.status === "error") {
         if (withdrawingRecovered) {
           return { ...stat, status: "ready" as const, count: 3, errorDetail: undefined, onRetry: undefined };
@@ -228,17 +228,14 @@ function PersonalPreviewSample({ stateName }: { stateName: PersonalStateName }) 
       return stat;
     }),
     bindings: {
-      ...fixture.network.bindings,
+      ...network.bindings,
       range,
       onRangeChange: setRange,
       days: activeDays,
     },
   };
 
-  const activeViewAll =
-    fixture.customers?.viewAll && combo === "team"
-      ? { ...fixture.customers.viewAll, label: "查看全部 · 带上「裂变」这组列" }
-      : fixture.customers?.viewAll;
+  const activeViewAll = fixture.customers?.viewAll && { ...fixture.customers.viewAll, label: customerViewAllLabel(combo) };
 
   const customerProps = fixture.customers && {
     ...fixture.customers,
@@ -488,10 +485,7 @@ function ManagedPreviewSample({ stateName }: { stateName: ManagedStateName }) {
     },
   };
 
-  const activeViewAll =
-    fixture.customers?.viewAll && combo === "team"
-      ? { ...fixture.customers.viewAll, label: "查看全部 · 带上「裂变」这组列" }
-      : fixture.customers?.viewAll;
+  const activeViewAll = fixture.customers?.viewAll && { ...fixture.customers.viewAll, label: customerViewAllLabel(combo) };
 
   const customerProps = fixture.customers && {
     ...fixture.customers,

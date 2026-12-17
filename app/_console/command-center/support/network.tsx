@@ -185,6 +185,7 @@ export function SupportCustomerNetwork({
   sourcesEmptyText = "还没有绑定客户，分享你的邀请码开始",
   sourcesErrorDetail,
   onRetrySources,
+  retryingSources,
   sourcesUnavailableText = "暂未开放",
   stats,
   activityVerifying,
@@ -280,20 +281,20 @@ export function SupportCustomerNetwork({
     );
   }
 
-  /* ── 绑定客户总数（有 href/onClick 且概况正常时才可点） ── */
+  /* 绑定总数和来源同读，独立于活跃、沉睡概况。 */
   let boundEl;
-  if (effectiveOverviewStatus === "loading") {
+  if (sourcesStatus === "loading") {
     boundEl = (
       <div className="sh-bound-num" aria-busy="true">
         <span className="sh-bound-k">绑定客户</span>
         <div className="sh-skl" style={{ height: 34, width: 72 }} />
       </div>
     );
-  } else if (effectiveOverviewStatus === "error") {
+  } else if (sourcesStatus === "error") {
     boundEl = (
       <div className="sh-bound-num">
         <span className="sh-bound-k">绑定客户</span>
-        <SupportCount value={null} unit="位" size="hero" unavailableReason={boundUnavailableReason ?? overviewErrorMsg} />
+        <SupportCount value={null} unit="位" size="hero" unavailableReason={boundUnavailableReason ?? sourcesErrorDetail} />
       </div>
     );
   } else {
@@ -335,14 +336,14 @@ export function SupportCustomerNetwork({
   } else if (sourcesStatus === "error") {
     sourceBody = (
       <div className="sh-src">
-        <div className="sh-src-list">
-          <span className="sh-nil" title={sourcesErrorDetail ?? "绑定来源加载失败"}>
-            来源加载失败
+        <div className="sh-src-list" role="alert">
+          <span className="sh-nil">
+            {sourcesErrorDetail ? `来源加载失败 · ${sourcesErrorDetail.replace(/[。.]+$/, "")}` : "来源加载失败"}
           </span>
           {onRetrySources && (
-            <button type="button" className="sh-btn" data-size="sm" onClick={onRetrySources}>
+            <button type="button" className="sh-btn" data-size="sm" disabled={retryingSources} aria-busy={retryingSources || undefined} onClick={onRetrySources}>
               <RefreshCw size={11} aria-hidden />
-              <span>重试</span>
+              <span>{retryingSources ? "重试中…" : "重试"}</span>
             </button>
           )}
         </div>

@@ -12,21 +12,17 @@ import "./l-domain.css";
 import { RdPage } from "@/app/components/rd";
 import { OperationConfirmModal, useToast } from "./design-kit";
 import type { DomainViewMeta } from "./domain-header";
-import { L1Kpi } from "./l-tabs/l1-kpi";
+import { tabs } from "./page-modules";
 import type { L1ExportSource } from "./l-tabs/l1-export-contract";
-import { L2Funnel, isReadableL2Overview } from "./l-tabs/l2-funnel";
-import { L3Finance } from "./l-tabs/l3-finance";
-import { L4Ops } from "./l-tabs/l4-ops";
+import { isReadableL2Overview } from "./l-tabs/l2-overview-contract";
 import { readL4Operations } from "./l-tabs/l4-live-data";
-import { L5Export } from "./l-tabs/l5-export";
-import { L6BehaviorHeatmap } from "./l-tabs/l6-behavior-heatmap";
-import { L7ClientDownloads } from "./l-tabs/l7-client-downloads";
 import type { LCtx, ActionConfirmReq } from "./l-tabs/types";
 import { allowedAggregateExportOptions, canAccessBiReportType, canExportBiReports } from "./l-tabs/l1-l2-live-data";
 import { fetchLBiOverview, isLOutcomeUnknownError, lBiActions, type L2FunnelQuery, type L3FinanceQuery, type L4OperationsQuery, type LBiData, type LModuleCode } from "@/lib/admin/l-client";
 import { displayAdminError, displayAdminReadError, formatAdminApiError } from "@/lib/admin/error-messages";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 
+const { L1: L1Kpi, L2: L2Funnel, L3: L3Finance, L4: L4Ops, L5: L5Export, L6: L6BehaviorHeatmap, L7: L7ClientDownloads } = tabs;
 const FOLD: Record<string, string> = { L1: "L1", L2: "L2", L3: "L3", L4: "L4", L5: "L5", L6: "L6", L7: "L7" };
 
 export function LDomainView({ meta }: { meta: DomainViewMeta }) {
