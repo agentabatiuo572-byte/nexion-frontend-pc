@@ -6,7 +6,7 @@ import { nexGridBrandText } from "@/lib/admin/brand-copy";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { BellRing } from "lucide-react";
 import { useAdminAuth } from "@/lib/store/admin-auth";
-import { supportEnhancements, parseBulkJob, type BulkFilters, type BulkCandidatePage, type BulkPreview, type BulkContent, type BulkJob, type BulkRecipient, type SupportProfile } from "@/lib/admin/m-support-enhancements";
+import { supportEnhancements, bulkCandidateSizes, parseBulkJob, type BulkFilters, type BulkCandidatePage, type BulkPreview, type BulkContent, type BulkJob, type BulkRecipient, type SupportProfile } from "@/lib/admin/m-support-enhancements";
 import { supportClient, SupportClientError, supportStrongReminderRejection, isSupportScopeDenial, isSupportSessionExpired } from "@/lib/admin/m-support-client";
 import { RETRY_EXPIRED_TEXT, createPendingMutationStore, isRetryExpired, type PendingMutationRecord } from "@/lib/admin/pending-mutation-store";
 import { explicitRejectionCode, isExplicitRejection, SUPPORT_STRONG_REMINDER_NOT_ALLOWED } from "@/lib/admin/explicit-rejection";
@@ -103,6 +103,8 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
   const [strongReminder,setStrongReminder]=useState(false);
   const [strongNotice,setStrongNotice]=useState("");
   const [image,setImage]=useState<{file:File;url:string;id:string;key:string;hash:string;assetId?:string;ttlSeconds:number|null;assetExpiresAt?:number}|null>(null),[uploading,setUploading]=useState(false),[uploadError,setUploadError]=useState("");
+  const [candidatePageSize, setCandidatePageSize] = useState(10);
+  const [candidatePager, setCandidatePager] = useState<{total:number;page:number;pageSize:number;scope:string}|null>(null);
   const [jobsPageSize, setJobsPageSize] = useState(10);
   const [job,setJob]=useState<ReadBulkJob|null>(null),[jobs,setJobs]=useState<ReadBulkJob[]|null>(null),[jobsPager,setJobsPager]=useState<{total:number;page:number;pageSize:number;scope:string}|null>(null),[jobsPage,setJobsPage]=useState(1),[jobsError,setJobsError]=useState("");
   const [recoveryBatchId,setRecoveryBatchId]=useState<string|null>(null),[mutationFailure,setMutationFailure]=useState("");
@@ -120,7 +122,7 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
   const releaseFrom=useRef<HTMLElement|null>(null),releaseBox=useRef<HTMLElement>(null),wasReleasing=useRef(false);
   const generation=useRef(0),stamp=useRef("");stamp.current=`${scopeKey}:${generation.current}`;
   const resultReadSequence=useRef(0),recipientsScope=useRef<string|null>(null);
-  const queryKey=JSON.stringify([scopeKey,filters,page]),requestKey=useRef(queryKey);requestKey.current=queryKey;
+  const queryKey=JSON.stringify([scopeKey,filters,page,candidatePageSize]),requestKey=useRef(queryKey);requestKey.current=queryKey;
   const query=storedQuery?.requestKey===queryKey?storedQuery:null;
   const imageRef=useRef(image);imageRef.current=image;
   const imageSelection=useRef(0);
@@ -232,16 +234,25 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
   useEffect(()=>{
     if(!canSubmit)return;
     const controller=new AbortController(),saved=queryKey,owner=stamp.current;setQuery(null);setCandidateError("");setPreviewDenied(false);
-    supportEnhancements.bulkCandidates(filters,page,controller.signal).then(v=>{if(controller.signal.aborted||saved!==requestKey.current||owner!==stamp.current)return;if(v.actorId!==actorId)throw new SupportClientError(403,403,"SUPPORT_SCOPE_FORBIDDEN");if(v.pageNum!==page)throw new Error("SUPPORT_CANDIDATE_PAGE_INVALID");if(page>1&&page>Math.max(1,Math.ceil(v.total/10))){setPage(Math.max(1,Math.ceil(v.total/10)));return;}setQuery({...v,requestKey:saved});setIdentities(old=>({...old,...Object.fromEntries(v.records.map(c=>[c.id,{nickname:c.nickname,userNo:c.userNo}]))}));}).catch(e=>{
+    supportEnhancements.bulkCandidates(filters,page,controller.signal,candidatePageSize).then(v=>{
+      if(controller.signal.aborted||saved!==requestKey.current||owner!==stamp.current)return;
+      if(v.actorId!==actorId)throw new SupportClientError(403,403,"SUPPORT_SCOPE_FORBIDDEN");
+      const lastPage=Math.max(1,Math.ceil(v.total/v.pageSize));
+      if(page>lastPage){setPage(lastPage);return;}
+      setCandidatePager({total:v.total,page:v.pageNum,pageSize:v.pageSize,scope:scopeKey});
+      setQuery({...v,requestKey:saved});
+      setIdentities(old=>({...old,...Object.fromEntries(v.records.map(c=>[c.id,{nickname:c.nickname,userNo:c.userNo}]))}));
+    }).catch(e=>{
       if(controller.signal.aborted||saved!==requestKey.current||owner!==stamp.current)return;
       if(isBulkAccessFailure(e)){
         setPreviewDenied(true);setSelected(new Set());setIdentities({});setProfiles({});setSelection(null);
         refreshSupportAccess(e);
       }
+      setCandidatePager(null);
       setCandidateError(bulkPreviewError(e));
     });
     return()=>controller.abort();
-  },[filters,page,retry,scopeKey,canSubmit]);
+  },[filters,page,candidatePageSize,retry,scopeKey,canSubmit]);
   useEffect(() => { window.dispatchEvent(new Event("m1-pending-changed")); }, [pending]);
   const reasonRule=useReasonRule(step>=3&&!pending);
   const moreCount=(["level","currency","registeredFrom","registeredTo","activityFrom","activityTo","depositMin","depositMax","withdrawalMin","withdrawalMax"] as const).filter(key=>filters[key]!==undefined&&filters[key]!=="").length+(filters.tagIds?.length?1:0)+(filters.includeUnknown?1:0);
@@ -673,7 +684,8 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
       {selected.size>0&&<Fold inset title={`查看已选客户 ${selected.size} 位`} open={previewList === "selected"} onOpenChange={open=>setPreviewList(open ? "selected" : "included")} summary={`当前页外 ${Array.from(selected).filter(id=>!pageRows.some(c=>c.id===id)).length} 位`}><RecordList label="已选客户" records={Array.from(selected).map(id=>({id,value:listName(id),reference:userCode(id),status:<Button size="sm" disabled={busy} aria-label={`移除已选客户 ${id}`} onClick={()=>{if(selected.size===1)setPreviewList("included");setSelected(old=>{const next=new Set(old);next.delete(id);return next;});}}>移除</Button>}))}/></Fold>}
       {previewList !== "selected" && <>{!query?previewDenied?<p role="status"/>:candidateError?<BlockState state="error" title="客户名单加载失败" detail={candidateError} onRetry={()=>setRetry(n=>n+1)}/>:<p role="status">正在加载名单…</p>:<><div className="m-bulk-row"><span>当前筛选可选 {selectableCount} 位 · 匹配 {query.total} 位 · 可选的都是你本人的客户（已核对）</span><span className="m-bulk-row-tools"><Button size="sm" disabled={busy||!candidateRows.some(c=>!c.block)} onClick={()=>setSelected(old=>new Set([...old,...candidateRows.filter(c=>!c.block).map(c=>c.id)]))}>选择本页</Button><Button size="sm" disabled={busy||!selectableCount} onClick={()=>void selectAll()}>选择当前全部筛选结果</Button></span></div>
       {!candidateRows.length?<p role="status">没有匹配的客户，已选名单保留。</p>:<ul className="ui-contact-list ui-bulk-contact-list">{candidateRows.map(c=><li key={c.id}><label><input type="checkbox" aria-label={`选择客户 ${c.id}`} checked={selected.has(c.id)} disabled={busy||Boolean(c.block)} onChange={e=>setSelected(old=>{const n=new Set(old);if(e.target.checked)n.add(c.id);else n.delete(c.id);return n;})}/><span className="ui-contact-identity"><strong>{userNicknameText(c.nickname,undefined)}</strong><small>{c.userNo}</small>{c.block&&<small>{c.block}</small>}</span></label></li>)}</ul>}
-      {query.total>0&&<Pager label="客户名单" total={query.total} page={page} pageSize={10} sizes={[10]} loading={busy} onPage={setPage} onPageSize={()=>undefined}/>}</>}
+      </>}
+      {candidatePager?.scope===scopeKey&&<Pager label="客户名单" total={candidatePager.total} hideTotal={!!query} page={candidatePager.page} pageSize={candidatePager.pageSize} sizes={bulkCandidateSizes} loading={busy||!query} onPage={setPage} onPageSize={size=>{setCandidatePageSize(size);setPage(1);}}/>}
       {selection&&excluded(selection)}
     </>}</>}
     {step===2&&selection&&<><p className="m-bulk-head">名单已确定，共 {selection.count} 位 <Explain label="返回修改" content="内容返回修改时保留。"/></p>{!picking&&<Field label="本条消息用途" explain="普通服务不计维护；联系维护仅在消息成功提交后计一次，后续新的有效活动才形成成功维护。群发不清待回复。">{control=><Select {...control} aria-label="本条消息用途" value={intent} onChange={value=>setIntent(value as "SERVICE"|"MAINTENANCE")} options={[{value:"SERVICE",label:"普通服务"},{value:"MAINTENANCE",label:"联系维护"}]}/>}</Field>}{!picking&&<Check label="本条设为强提醒" explain="客户可能看到弹窗或顶部提醒条，只提醒最新一条。" explainSide="top" explainAlign="start" help={strongBlocked?"带图片、商品或页面链接时不能设为强提醒，移除图片或取消推荐后可勾选":undefined} checked={strongOn} disabled={strongBlocked} onChange={e=>setStrongReminder(e.target.checked)}/>}<SupportContentTools ctx={ctx} inline onPanelChange={setPicking} closeRef={closePicker} disabled={uploading || Boolean(uploadPending)} onInsert={insert} onSelect={v=>{if(image)URL.revokeObjectURL(image.url);setImage(null);setStrongReminder(false);setChoice(v);if(!content)setText(v.kind==="SKU"?"推荐商品："+v.name:"查看："+v.name);}}/>{choice&&!picking&&<div className="m-bulk-row"><span>已选：{choice.name}</span><Button size="sm" onClick={()=>setChoice(null)}>取消推荐</Button></div>}<div hidden={picking}><Field label="发送文案" error={content.length>2000?"发送文案最多 2,000 字，请删减后再继续":undefined}>{control=><Textarea {...control} ref={composerRef} aria-label="群发文案" rows={4} value={text} count={`${content.length.toLocaleString("en-US")}/2,000`} onChange={e=>setText(e.target.value)}/>}</Field></div>{!picking&&<Field label="群发图片">{control=><><input {...control} ref={fileRef} type="file" hidden accept="image/jpeg,image/png" disabled={uploading} onChange={e=>{void chooseFile(e.target.files?.[0]);e.target.value="";}}/><div><Button size="sm" disabledReason={uploading?"图片正在上传，上传完再换图":undefined} onClick={()=>fileRef.current?.click()}>选择图片</Button></div></>}</Field>}{image&&!picking&&<div><img src={image.url} alt="群发图片预览" className="rd-thumb"/><p>{image.assetId?"已上传，尚未发送":uploading?"正在上传，上传完才能关闭或换图":"尚未上传"}</p><div className="m-bulk-row-tools"><Button size="sm" disabledReason={uploading?"图片正在上传":image.assetId?"这张图片已上传":undefined} onClick={()=>void upload()}>上传或重试图片</Button><Button size="sm" disabledReason={uploading?"图片正在上传，上传完再移除":uploadPending?"先核对原图片上传结果":undefined} onClick={()=>{URL.revokeObjectURL(image.url);setImage(null);}}>移除图片</Button></div></div>}{uploadError&&!picking&&<p role="alert">{uploadError}</p>}{!picking&&excluded(selection)}</>}
