@@ -16,7 +16,7 @@ import { AlertTriangle, Ban, CheckCircle2, ChevronRight, CircleHelp, ClipboardLi
 import { AutoGloss } from "@/app/components/kit/gloss";
 import { AdvisorCell, AdvisorName, AdvisorNone } from "@/app/components/support-advisor-view";
 import {
-  BatchBar, BlockState, Button, Cell, Checkbox, ColumnPicker, Decision, Drawer, Explain, Change, Fact, Facts, FilterBar, FilterField, Fold, IconButton, Input, IrreversibleTag,
+  AdminIdentityCell, AdminIdentityInline, BatchBar, BlockState, Button, Cell, Checkbox, ColumnPicker, Decision, Drawer, Explain, Change, Fact, Facts, FilterBar, FilterField, Fold, IconButton, Input, IrreversibleTag,
   JudgmentPoints, Modal, MoreMenu, Notice, PageHeader, Pager, Panel, RecordList, Select, StatusTag, Table, Timeline,
   TableLoading, TableMessage, Td, Th, Tr, useTableColumns, type JudgmentRow, type RecordListEntry, type StateTone, type TableColumn, type TimelineEntry, ListTime,
 } from "@/app/components/rd";
@@ -2954,7 +2954,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     <Fact k="核对结论" tone={conflict.review ? undefined : "warn"}>{conflict.review ? LATE_CONCLUSION_LABEL[conflict.review.conclusion] : "还没登记"}</Fact>
     {conflict.review && <>
       <Fact k="核对理由">{conflict.review.reason}</Fact>
-      <Fact k="登记人">{conflict.review.operator}</Fact>
+      <Fact k="登记人"><AdminIdentityInline identity={conflict.review.operatorIdentity} fallback={conflict.review.operator} /></Fact>
       <Fact k="登记时间">{conflictTime(conflict.review.reviewedAt)}</Fact>
     </>}
   </>;
@@ -3380,7 +3380,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
                       <Td sticky="start" className={showSelection ? "d2-no-sticky" : undefined}><Cell mono full main={<button type="button" className="rd-cell-link" title={row.withdrawalNo} aria-label={`打开提现单 ${row.withdrawalNo} 的详情`} onClick={() => { if (!submitting) void openDetail(row); }}>{shortNo(row.withdrawalNo)}</button>} sub={<ListTime value={row.createdAt} />} /></Td>
                       {columns.isVisible("user") && <Td><CustomerCell row={row} href={canReadUserDetail ? `/users/search/${encodeURIComponent(row.userNo)}` : undefined} /></Td>}
                       {advisorVisible && <Td className="d2-advisor-cell">{row.supportAdvisorName || row.supportAdvisorAccount
-                        ? <AdvisorCell name={row.supportAdvisorName ?? ""} account={row.supportAdvisorAccount} />
+                        ? <AdminIdentityCell identity={row.supportAdvisorIdentity} fallback={<AdvisorCell name={row.supportAdvisorName ?? ""} account={row.supportAdvisorAccount} />} />
                         : <Cell main={<AdvisorNone />} />}</Td>}
                       {columns.isVisible("amount") && <Td align="right"><Cell num main={
                         <span className="d2-amt-row">
@@ -3534,7 +3534,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
             <Fact k="昵称">{shown.nickname.trim() ? operatorNicknameText(shown.nickname.trim()) : <span className="rd-weak">—</span>}</Fact>
             {/* 专属客服（B181）不回答「这笔要不要处理」，不进判断要点（DP-16），和用户资料放一起；旧后端没有这两个键时不写。 */}
             {scope !== "personal" && shown.supportAdvisorName !== undefined && <Fact k="专属客服">{shown.supportAdvisorName || shown.supportAdvisorAccount
-              ? <AdvisorName name={shown.supportAdvisorName ?? ""} account={shown.supportAdvisorAccount} />
+              ? <AdminIdentityInline identity={shown.supportAdvisorIdentity} fallback={<AdvisorName name={shown.supportAdvisorName ?? ""} account={shown.supportAdvisorAccount} />} />
               : <span className="rd-weak">无</span>}</Fact>}
             <Fact k="用户等级">{shown.userLevel || "—"}</Fact>
             <Fact k="手机号"><CustomerPhone row={shown} /></Fact>

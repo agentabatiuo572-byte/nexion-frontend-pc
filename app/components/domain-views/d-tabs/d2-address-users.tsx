@@ -7,7 +7,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { Link2, Search } from "lucide-react";
-import { BlockState, Button, Cell, Drawer, Explain, FilterBar, FilterField, Input, ListTime, Pager, StatusTag, Table, Td, Th, Tr } from "@/app/components/rd";
+import { AdminIdentityCell, BlockState, Button, Cell, Drawer, Explain, FilterBar, FilterField, Input, ListTime, Pager, StatusTag, Table, Td, Th, Tr } from "@/app/components/rd";
 import { DListBand } from "./d-list-band";
 import { businessListTime, businessZone, parseBusinessTime } from "@/lib/admin/business-time";
 import { DRequestError, fetchD2WithdrawalAddressUsers } from "@/lib/admin/d-client";
@@ -84,10 +84,17 @@ function RelationCell({ record }: { record: WithdrawalAddressUser }) {
 function AdvisorCell({ record }: { record: WithdrawalAddressUser }) {
   if (!record.supportAdvisorName) return <span className="rd-note">无</span>;
   const account = advisorAccountShown(record.supportAdvisorName, record.supportAdvisorAccount);
-  return <span className="d2-addr-adv">
-    <span>{record.supportAdvisorName}</span>
-    {account && <span className="d2-addr-adv-account">{account}</span>}
-  </span>;
+  return (
+    <AdminIdentityCell
+      identity={record.supportAdvisorIdentity}
+      fallback={
+        <span className="d2-addr-adv">
+          <span>{record.supportAdvisorName}</span>
+          {account && <span className="d2-addr-adv-account">{account}</span>}
+        </span>
+      }
+    />
+  );
 }
 
 export function D2AddressUsers({ open, onClose, scope, canReadUserDetail, onFilterUser }: {

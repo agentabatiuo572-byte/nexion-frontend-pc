@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { User } from "lucide-react";
 import { useRef } from "react";
-import { Cell, Th } from "@/app/components/rd";
+import { AdminIdentityCell, AdminIdentityInline, Cell, Th } from "@/app/components/rd";
+import type { AdminIdentity } from "@/lib/admin/admin-identity";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
 import type { D1UserIdentity } from "@/lib/admin/d1-user-identity";
 import { AdvisorCell, AdvisorName, AdvisorNone } from "@/app/components/support-advisor-view";
@@ -60,10 +61,10 @@ export function D1AdvisorTh({ account }: { account?: boolean }) {
 
 /** 名字一行、账号下面一行弱色（照列表样板），只在末尾省略，悬停看全文（ST-04、look-d1c）。
  *  name 是 undefined（这一行没有用户，或用户信息没读到）写「—」，不说成「无」（TX-31）。 */
-export function D1AdvisorCell({ name, account }: { name?: string | null; account?: string | null }) {
+export function D1AdvisorCell({ name, account, identity }: { name?: string | null; account?: string | null; identity?: AdminIdentity | null }) {
   if (name === undefined) return <Cell main={<NoNick />} />;
   if (!name) return <Cell main={<AdvisorNone />} />;
-  return <AdvisorCell name={name} account={account} />;
+  return <AdminIdentityCell identity={identity} fallback={<AdvisorCell name={name} account={account} />} />;
 }
 
 /** 确认框和别处一行写用户：新后端「昵称 手机号 · 用户编码」（PRD 第 5 条，同 D2），旧后端用户号；编号一律等宽（TX-28）。
@@ -99,7 +100,7 @@ export function D1UserBlock({ row, href }: { row: D1UserRow; href?: string }) {
           <span className="d1-user-block-sub">{phone && <><span data-mono>{phone}</span>{" · "}</>}<span data-mono>{row.userNo}</span>
             {/* 专属客服在编码下面单起一行，放在同一个第二行块里（不是并排的独立块）；名字折行时留在标签右边。 */}
             {scope !== "personal" && row.supportAdvisorName !== undefined && <span className="d1-user-block-advisor">{row.supportAdvisorName
-              ? <><span className="d1-user-block-label">专属客服</span><AdvisorName name={row.supportAdvisorName} account={row.supportAdvisorAccount} /></>
+              ? <><span className="d1-user-block-label">专属客服</span><AdminIdentityInline identity={row.supportAdvisorIdentity} fallback={<AdvisorName name={row.supportAdvisorName} account={row.supportAdvisorAccount} />} /></>
               : <><span className="d1-user-block-label">专属客服</span><AdvisorNone /></>}</span>}</span>
         </span>
       </div>}

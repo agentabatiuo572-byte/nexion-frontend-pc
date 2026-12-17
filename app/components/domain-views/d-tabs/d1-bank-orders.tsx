@@ -241,7 +241,7 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
                   return <Tr key={order.intentNo} selected={order.intentNo === selected} onOpen={() => setSelected(order.intentNo)}>
                     <Td sticky="start" className="d1-col-id"><Cell mono full title={order.intentNo} main={<MidId value={order.intentNo} />} /></Td>
                     <Td><D1UserCell row={order} href={userHref(order)} /></Td>
-                    {advisor && <Td className="d1-col-advisor"><D1AdvisorCell name={order.supportAdvisorName} account={order.supportAdvisorAccount} /></Td>}
+                    {advisor && <Td className="d1-col-advisor"><D1AdvisorCell name={order.supportAdvisorName} account={order.supportAdvisorAccount} identity={order.supportAdvisorIdentity} /></Td>}
                     <Td align="right"><Cell num main={fixedCatAmount(order.payableVnd, "flow", { decimals: 0, currency: "₫" })} sub={<>申请 {fixedCatAmount(order.requestedUsdt, "flow")} USDT</>} /></Td>
                     <Td align="right"><Cell num main={order.receivedVnd === null ? "—" : fixedCatAmount(order.receivedVnd, "flow", { decimals: 0, currency: "₫" })} sub={done ? <>入账 {fixedCatAmount(order.creditedUsdt, "flow")} USDT</> : order.receivedVnd === null ? undefined : <ListTime value={order.receivedAt} timeZone={BANK_RECEIPT_ZONE} />} /></Td>
                     <Td className="d-judge"><Cell main={<StatusTag filled tone={orderTone(order)}>{orderStatusText(order.status)}</StatusTag>} sub={actions.blocked(order) ? "有入账结果未知" : order.settlementStatus === "MANUAL_REVIEW" ? "本地待人工核对" : order.providerStatus == null ? "—" : `支付商：${providerStatusText(order.providerStatus, "未知")}`} /></Td>

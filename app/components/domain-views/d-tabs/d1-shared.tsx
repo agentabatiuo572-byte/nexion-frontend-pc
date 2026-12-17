@@ -5,7 +5,8 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Copy, PowerOff } from "lucide-react";
-import { Button, Explain, IconButton, KeepText, Notice, ReleaseModal, StatusTag } from "@/app/components/rd";
+import { AdminIdentityInline, adminIdentityFullText, Button, Explain, IconButton, KeepText, Notice, ReleaseModal, StatusTag } from "@/app/components/rd";
+import type { AdminIdentity } from "@/lib/admin/admin-identity";
 import { businessZone } from "@/lib/admin/business-time";
 import { isDOutcomeUnknownError } from "@/lib/admin/d-client";
 import { ADMIN_ERROR_MESSAGES, displayAdminError } from "@/lib/admin/error-messages";
@@ -96,6 +97,22 @@ export type D1Activity = readonly string[];
 
 export function d1MakerLabel(name: string | null | undefined, fallback: string, own = false): string {
   return `${name ?? fallback}${own ? "（你）" : ""}`;
+}
+
+export function d1MakerText(identity: AdminIdentity | null | undefined, name: string | null | undefined, fallback: string, own = false): string {
+  return `${adminIdentityFullText(identity, d1MakerLabel(name, fallback, false))}${own ? "（你）" : ""}`;
+}
+
+export function D1MakerInline({ identity, name, fallback, own = false, clip = false, wrap = true, showTitle }: {
+  identity?: AdminIdentity | null;
+  name: string | null | undefined;
+  fallback: string;
+  own?: boolean;
+  clip?: boolean;
+  wrap?: boolean;
+  showTitle?: boolean;
+}) {
+  return <><AdminIdentityInline identity={identity} fallback={d1MakerLabel(name, fallback, false)} clip={clip} wrap={wrap} showTitle={showTitle} />{own ? "（你）" : ""}</>;
 }
 
 /** USDT 金额按全站写法（amountDisplay）：千分位，后端给的十进制照写、去掉末尾 0，整数不写小数点，不舍入；数字保留原来的上限 6 位。 */

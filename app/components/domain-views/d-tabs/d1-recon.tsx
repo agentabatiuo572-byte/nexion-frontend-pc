@@ -853,7 +853,7 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
                     return <Tr key={item.depositNo} selected={item.depositNo === flowSelected} onOpen={() => setFlowSelected(item.depositNo)}>
                       <Td sticky="start"><Cell mono full main={item.depositNo} sub={<ListTime value={item.createdAt} />} /></Td>
                       <Td><D1UserCell row={item} href={userHref(item)} /></Td>
-                      {flowAdvisor && <Td className="d1-col-advisor"><D1AdvisorCell name={item.supportAdvisorName} account={item.supportAdvisorAccount} /></Td>}
+                      {flowAdvisor && <Td className="d1-col-advisor"><D1AdvisorCell name={item.supportAdvisorName} account={item.supportAdvisorAccount} identity={item.supportAdvisorIdentity} /></Td>}
                       <Td><Cell main={depositChannelText(item.channel)} /></Td>
                       <Td align="right"><Cell num main={<>{fixedCatAmount(item.amount, "flow", { currency: assetUnit })} <span className="rd-weak">{assetUnit}</span></>} sub={receivedDiffers ? <>实收 {fixedCatAmount(item.providerReceived, "flow", { currency: assetUnit })}</> : "实收一致"} /></Td>
                       <Td className="d-judge"><Cell main={<StatusTag filled tone={flowTone(item.status)}>{d1StatusText(item.status)}</StatusTag>} sub={item.creditedAt ? <>入账 <ListTime value={item.creditedAt} /></> : "尚未入账"} /></Td>

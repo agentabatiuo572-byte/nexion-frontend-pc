@@ -18,7 +18,7 @@ import { EXCEPTION_STATE as STATE, ExceptionPageInvalidError, feeApprovalStateLa
 import { d1UserIdFromInput } from "@/lib/admin/d1-user-identity";
 import { compareEditDecimals, type OperatorBriefKind } from "../design-kit";
 import type { DCtx } from "./types";
-import { D1ErrorInfo, LongValue, d1MakerLabel, fixedCatAmount, usdt, zoneLabel, type LongValueKind } from "./d1-shared";
+import { D1ErrorInfo, D1MakerInline, LongValue, d1MakerText, fixedCatAmount, usdt, zoneLabel, type LongValueKind } from "./d1-shared";
 import { formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, D1UserText, useAdvisorColumn } from "./d1-user";
 import { useD1UserDetailHref } from "@/lib/nav/use-d1-user-detail-href";
@@ -433,7 +433,7 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
     const own = isMaker(row, session?.adminId);
     const net = <Fact k="净额" lead tone="role-1" unit="USDT">{amount(row.netAmount)}</Fact>;
     const makerFacts = <>
-      <Fact k="发起人">{d1MakerLabel(row.makerName, label(row.makerId), own)}</Fact>
+      <Fact k="发起人"><D1MakerInline identity={row.makerIdentity} name={row.makerName} fallback={label(row.makerId)} own={own} /></Fact>
       {row.reason != null && row.reason !== "" && <Fact k="发起理由">{label(row.reason)}</Fact>}
     </>;
     const actions: { key: string; label: string; danger?: boolean; primary?: boolean; run: () => void }[] = [];
@@ -518,7 +518,7 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
         <tbody>{page.records.map(row => { const user = getCregisUser(row); return <Tr key={String(row.id)} selected={opened?.kind === kind && opened.id === String(row.id)} onOpen={() => setOpened({ kind, id: String(row.id) })}>
           <Td><Cell mono main={`#${label(row.id)}`} sub={kind === "incident" || kind === "reorg" ? (ACTION[String(row.action)] ?? undefined) : undefined} /></Td>
           <Td className="d1-col-user"><D1UserCell row={user} href={user ? userHref(user) : undefined} /></Td>
-          {advisorColumn[kind] && <Td className="d1-col-advisor"><D1AdvisorCell name={user?.supportAdvisorName} account={user?.supportAdvisorAccount} /></Td>}
+          {advisorColumn[kind] && <Td className="d1-col-advisor"><D1AdvisorCell name={user?.supportAdvisorName} account={user?.supportAdvisorAccount} identity={user?.supportAdvisorIdentity} /></Td>}
           <Td align="right"><Cell num main={row.netAmount == null ? "—" : fixedCatAmount(String(row.netAmount), "flow")} /></Td>
           <Td><Cell main={<StatusTag tone={stateTone(row)}>{STATE[stateOf(row)] ?? "未知"}</StatusTag>} sub={waitsReview(row) && isMaker(row, session?.adminId) ? "你发起的" : kind === "refund" && riskHeld(row) ? "发送被挡住"
             : kind === "refund" && stateOf(row) === "APPROVED" && row.lastError === "CREGIS_REFUND_PAYOUT_GATE_CLOSED" ? "出款总闸已关闭" : undefined} /></Td>
@@ -586,20 +586,26 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
             <thead><tr><Th>提案</Th><Th>改成</Th><Th>状态</Th><Th sticky="end" align="right">操作</Th></tr></thead>
             <tbody>{policyCases.map(row => {
               const own = isMaker(row, session?.adminId);
-              const maker = d1MakerLabel(row.makerName, label(row.makerId), own);
+              const makerText = d1MakerText(row.makerIdentity, row.makerName, label(row.makerId), own);
+              const makerNode = <D1MakerInline identity={row.makerIdentity} name={row.makerName} fallback={label(row.makerId)} own={own} />;
               const stale = waitsReview(row) && feePolicyChanged(row, policy);
               const staleNote = canRefund && !own ? "手续费规则已改，请拒绝这条申请" : "手续费规则已改，这条申请已过期";
-              const proposalNote = stale ? staleNote : `发起人 ${maker}`;
+              const proposalTitle = stale ? staleNote : `发起人 ${makerText}`;
+              const proposalNote = stale
+                ? staleNote
+                : row.makerIdentity
+                  ? <span className="d1-sub-maker"><span>发起人{"\u00a0"}</span><D1MakerInline identity={row.makerIdentity} name={row.makerName} fallback={label(row.makerId)} own={own} clip wrap={false} showTitle={false} /></span>
+                  : proposalTitle;
               const path = `${feeCasesPath}/${row.id}/decision`;
               const pending = d1PendingObjectReason(`/cregis${path}`);
               const decisionBlock = pending ?? readBlock;
               const facts = <Facts>
                 <Fact k="费用方式"><Change from={MODE[String(policy.mode)]} to={MODE[String(row.mode)]} /></Fact>
                 <Fact k="固定费"><Change from={`${policy.mode === "FIXED_USDT" ? amount(policy.feeUsdt) : "0"} USDT`} to={`${amount(row.feeUsdt)} USDT`} /></Fact>
-                <Fact k="发起人">{maker}</Fact>
+                <Fact k="发起人">{makerNode}</Fact>
                 <Fact k="申请理由">{label(row.reason)}</Fact></Facts>;
               return <tr key={label(row.id)}>
-                <Td><Cell mono main={`#${label(row.id)}`} sub={proposalNote} title={proposalNote} /></Td>
+                <Td><Cell mono full={Boolean(!stale && row.makerIdentity && !row.makerIdentity.alias)} main={`#${label(row.id)}`} sub={proposalNote} title={proposalTitle} /></Td>
                 <Td><Cell main={MODE[String(row.mode)]} sub={`固定费 ${amount(row.feeUsdt)} USDT`} /></Td>
                 {/* 「状态」列不认识的状态写「未知」（TX-40）；共用默认值「状态未知」留给提示句。 */}
                 <Td><Cell main={<StatusTag tone={stateTone(row)}>{Object.hasOwn(STATE, stateOf(row)) ? feeApprovalStateLabel(stateOf(row)) : "未知"}</StatusTag>} sub={pending} /></Td>
@@ -625,7 +631,7 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
         primary={openedActions.actions.filter(item => item.primary).map(item => <Button key={item.key} variant="primary" disabledReason={actionBlock} onClick={item.run}>{item.label}</Button>)} />}>
       {openedRow && <>
         <JudgmentPoints rows={[
-          { label: "状态", state: stateTone(openedRow) === "progress" ? undefined : stateTone(openedRow), value: STATE[stateOf(openedRow)] ?? "未知", reason: openedRow.makerId != null ? `发起人 ${d1MakerLabel(openedRow.makerName, label(openedRow.makerId), isMaker(openedRow, session?.adminId))}` : undefined },
+          { label: "状态", state: stateTone(openedRow) === "progress" ? undefined : stateTone(openedRow), value: STATE[stateOf(openedRow)] ?? "未知", reason: openedRow.makerId != null ? <>发起人 <D1MakerInline identity={openedRow.makerIdentity} name={openedRow.makerName} fallback={label(openedRow.makerId)} own={isMaker(openedRow, session?.adminId)} /></> : undefined },
           { label: "净额", icon: Coins, tone: "money", value: openedRow.netAmount == null ? "—" : `${usdt(String(openedRow.netAmount))} USDT`, reason: openedRow.grossAmount != null ? `毛额 ${usdt(String(openedRow.grossAmount))} · 费用 ${openedRow.feeAmount == null ? "—" : usdt(String(openedRow.feeAmount))}` : undefined },
           ...(openedRow.lastError ? [{ label: "待核查", state: "warn" as const, value: <CaseFailure code={label(openedRow.lastError)} unknownHold={unknownHold} /> }] : []),
           ...holdLines.map((line, index) => ({ label: index === 0 ? "挡住发送" : "", value: line })),

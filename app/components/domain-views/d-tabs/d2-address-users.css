@@ -7,6 +7,9 @@
 /* 专属客服两行：全名、弱灰小字的登录账号，固定列宽里换行，不截断（B180、B181）。 */
 .d2-addr-adv { display: grid; gap: 2px; width: 76px; white-space: normal; overflow-wrap: anywhere; }
 .d2-addr-adv-account { color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
+.d2-addr-col-adv > .rd-aid-cell:not([data-no-alias]) > .rd-cell { max-width: 120px; }
+.d2-addr-col-adv > .rd-aid-cell[data-no-alias] > .rd-cell { max-width: 120px; }
+.d2-addr-col-adv > .rd-aid-cell[data-no-alias] .rd-aid-sub-account { white-space: normal; overflow-wrap: anywhere; }
 /* 关系列只拿剩下的宽度，长的一行省略、悬停看全文，不把用户列挤窄（ST-04）。 */
 .d2-addr-col-rel > .rd-cell { width: 0; min-width: 100%; }
 .d2-addr-user { display: flex; align-items: baseline; gap: 6px; min-width: 0; }

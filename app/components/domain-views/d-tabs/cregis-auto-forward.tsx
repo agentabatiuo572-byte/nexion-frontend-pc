@@ -11,7 +11,7 @@ import { FUNDS_NETWORKS,exceptionRead,exceptionList,exceptionCommand,exceptionId
 import { d1PendingObjectReason } from "@/lib/admin/d-client";
 import { autoForwardStatus,autoForwardPage,AUTO_STATES,AUTO_ERRORS,type AutoNetwork } from "@/lib/admin/cregis-auto-forward";
 import { autoForwardFlagOn, opensTrc20AutoForward, TRC20_CLOSED } from "@/lib/admin/trc20-closed";
-import { LongValue, SwitchTag, catAmount, d1MakerLabel, usdt, useD1Network } from "./d1-shared";
+import { D1MakerInline, LongValue, SwitchTag, catAmount, usdt, useD1Network } from "./d1-shared";
 import type { DCtx } from "./types";
 type Props={canManage:boolean;openActionConfirm:DCtx["openActionConfirm"];onChanged?:()=>void};
 const ROOT="/auto-forward",EMPTY:ExceptionPage={records:[],hasMore:false,nextBeforeId:null};
@@ -102,7 +102,7 @@ function Owned({canManage,openActionConfirm,onChanged,owner,epoch,network,onNetw
         <Fact k="网络">{network}</Fact>
         <Fact k="自动归集到 Cregis"><Change from={current.collectionEnabled?"现在开":"现在关"} to={autoForwardFlagOn(current.pendingCollection)?"开":"关"}/></Fact>
         <Fact k="自动 Cregis 转平台收款钱包"><Change from={current.paymentEnabled?"现在开":"现在关"} to={autoForwardFlagOn(current.pendingPayment)?"开":"关"}/></Fact>
-        <Fact k="发起人">{d1MakerLabel(current.makerName,String(current.makerId),String(current.makerId)===String(owner))}</Fact>
+        <Fact k="发起人"><D1MakerInline identity={current.makerIdentity} name={current.makerName} fallback={String(current.makerId)} own={String(current.makerId)===String(owner)}/></Fact>
       </Facts>;
       const proposalReadiness=(collect:boolean,pay:boolean)=>trc20&&(collect||pay)?trc20KeepOn:undefined;
       openActionConfirm({ briefKind: "config",action:action==="PAUSE"?"暂停本网络自动资金流程":action==="PROPOSE"?"提交自动流程开关提案":action==="APPROVE"?"复核自动流程开关":cancelName,
@@ -187,7 +187,7 @@ function Owned({canManage,openActionConfirm,onChanged,owner,epoch,network,onNetw
               <Button size="sm" disabledReason={String(status.makerId)===String(owner)?"发起人不能复核自己的提案":approvalBlock??pendingApproval??block} onClick={()=>policy("APPROVE")}>复核自动流程开关</Button>
               <Button size="sm" variant="ghost" disabledReason={policyPending("CANCEL") ?? block} onClick={()=>policy("CANCEL")}>{String(status.makerId)===String(owner)?"撤回自动流程开关提案":"取消自动流程开关提案"}</Button>
             </>:undefined}>
-            待复核提案：归集 {autoForwardFlagOn(status.pendingCollection)?"开":"关"} · 付款 {autoForwardFlagOn(status.pendingPayment)?"开":"关"} · 发起人 {d1MakerLabel(status.makerName,String(status.makerId),String(status.makerId)===String(owner))} · 理由 {String(status.reason)}{trc20Opens?` · TRC20 ${TRC20_CLOSED}，不能复核通过`:approvalBlock&&` · ${approvalBlock}`}{canWrite&&pendingApproval&&` · ${pendingApproval}`}
+            待复核提案：归集 {autoForwardFlagOn(status.pendingCollection)?"开":"关"} · 付款 {autoForwardFlagOn(status.pendingPayment)?"开":"关"} · 发起人 <D1MakerInline identity={status.makerIdentity} name={status.makerName} fallback={String(status.makerId)} own={String(status.makerId)===String(owner)}/> · 理由 {String(status.reason)}{trc20Opens?` · TRC20 ${TRC20_CLOSED}，不能复核通过`:approvalBlock&&` · ${approvalBlock}`}{canWrite&&pendingApproval&&` · ${pendingApproval}`}
           </Notice>}
           <ConfigList label="自动流程开关">
             <ConfigRow name="运行总开关" what="本环境部署时设定，一个开关同时管 BEP20、ERC20、TRC20" when="改部署配置后生效，后台不能改"
