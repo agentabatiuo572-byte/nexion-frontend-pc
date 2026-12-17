@@ -191,8 +191,10 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
       throw new Error("登录身份或权限已变化，请重新打开异常处置后核对");
   }, [owner, ownerEpoch, lifecycleEpoch, canManage]);
   const owns = useCallback(() => { try { assertOwner(); return true; } catch { return false; } }, [assertOwner]);
+  const pageReads = useRef<AbortController | null>(null);
   const scopeFor = useCallback((write = false, refund = false): ExceptionRequestScope => ({
     authEpoch: lifecycleEpoch, assertOwner: () => assertOwner(write, refund),
+    signal: write ? undefined : pageReads.current?.signal,
   }), [assertOwner, lifecycleEpoch]);
   const [data, setData] = useState(EMPTY_READS);
   const { fee: policy, feeCases: policyCases, refund: refunds, claim: claims, incident: incidents, reorg: reorgCases } = data;
@@ -228,8 +230,9 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
     epoch === refreshEpoch.current && owns() && adminAuthLifecycleEpoch() === lifecycleEpoch, [owns, lifecycleEpoch]);
 
   const limits = useRef<Record<CaseKind, number>>({ claim: 20, refund: 20, incident: 20, reorg: 20 });
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (readback = false) => {
     const scope = scopeFor(); scope.assertOwner();
+    if (readback) scope.signal = undefined;
     const epoch = ++refreshEpoch.current;
     refreshing.current = true;
     setLoading(true); setError(""); setMoreErrors({});
@@ -245,7 +248,12 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
     setLoading(false);
     if (p.value !== null && pc.error === undefined) return { policy: p.value, cases: pc.value };
   }, [scopeFor, ownsRead]);
-  useEffect(() => { live.current = true; void refresh(); return () => { live.current = false; refreshEpoch.current++; }; }, [refresh]);
+  useEffect(() => {
+    live.current = true;
+    pageReads.current = new AbortController();
+    void refresh();
+    return () => { live.current = false; refreshEpoch.current++; pageReads.current?.abort(); };
+  }, [refresh]);
 
   const retrySection = async (section: ReadSection, size?: number) => {
     if (refreshing.current || activeRetries.current.has(section) || !owns()) return;
@@ -288,12 +296,12 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
       }
     } finally {
       mutationLock.current = false;
-      if (owns()) { setBusy(false); onChanged(); refreshed = await refresh(); }
+      if (owns()) { setBusy(false); onChanged(); refreshed = await refresh(true); }
     }
     if (feeConflict === "pending") {
       const refreshNote = refreshed ? "页面已刷新，等那一条处理完再改" : "页面没刷新成功，请手动刷新后核对";
       throw new ConfirmReadConflict({
-        readLatest: async () => { await refresh(); },
+        readLatest: async () => { await refresh(true); },
         preserveReason: true,
         disabledReason: "已有待复核的手续费调整，等那一条处理完再改",
         renderNotice: () => <Notice tone="warn">已有待复核的手续费调整，这次没有提交；{refreshNote}</Notice>,

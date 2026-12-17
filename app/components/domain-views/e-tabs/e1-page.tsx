@@ -12,7 +12,7 @@ import { operationConfirmErrorMessage } from "@/lib/admin/operation-confirm-erro
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { datacenterNameText } from "@/lib/admin/brand-copy";
 import { businessClock, businessZone } from "@/lib/admin/business-time";
-import { fetchE1Products, fetchE1GenerationGates, fetchE1Discount, inspectE1StoreDisplayControls, type E1BundleDiscount, type E1GenerationGateData } from "@/lib/admin/e1-client";
+import { fetchE1CatalogProducts, fetchE1GenerationGates, fetchE1Discount, inspectE1StoreDisplayControls, type E1BundleDiscount, type E1GenerationGateData } from "@/lib/admin/e1-client";
 import { fetchE3Params } from "@/lib/admin/e3-client";
 import { A2OutcomeUncertainError, A2ProposalReceiptIncompleteError, createA2CommandKey, createA2OperationProposal, fetchA2ProposalByKey, isA2OutcomeUncertainError, type A2OperationRow } from "@/lib/admin/a2-client";
 import { approvedE1CreateSkuId, e1CreateNumberLabel, E1_CREATE_NUMBER_UNREAD, isE1CreateRequestId, legacyE1CreateSkuId } from "@/lib/admin/e1-create-receipt";
@@ -295,7 +295,7 @@ export function E1Page({ onOpenHosting, onOpenSeries }: { onOpenHosting?: () => 
   const [busy, setBusy] = useState("");
   const sending = useRef("");
   const policy = { allowed: canRead, checkingReceipts, confirming: !!confirmation, sending, busy };
-  const productRead = useCatalogSource(fetchE1Products, policy);
+  const productRead = useCatalogSource(fetchE1CatalogProducts, policy);
   const gateRead = useCatalogSource(fetchE1GenerationGates, policy);
   const discountRead = useCatalogSource(fetchE1Discount, policy);
   const earlyRead = useCatalogSource(fetchE3Params, { ...policy, allowed: canRead && canReadE3 });
@@ -314,7 +314,7 @@ export function E1Page({ onOpenHosting, onOpenSeries }: { onOpenHosting?: () => 
     return { products, gates, discount, early, ok: ![products, gates, discount, early].includes(null) };
   }, [readProducts, readGates, readDiscount, readEarly, canReadE3]);
   const pageSources = canReadE3 ? ALL_SOURCES : E1_SOURCES;
-  useEffect(() => { if (canRead) void reloadCatalog(pageSources); }, [canRead, pageSources, reloadCatalog]);
+  useEffect(() => { if (canRead) void reloadCatalog(pageSources, { pageRead: true }); }, [canRead, pageSources, reloadCatalog]);
 
   const readAt = productRead.readAt && businessClock(productRead.readAt);
   const { skus, invalidSkus: invalid } = useMemo(() => inspectE1StoreDisplayControls(products ?? { skus: [], invalidSkus: [] }, gates), [products, gates]);
@@ -463,7 +463,7 @@ export function E1Page({ onOpenHosting, onOpenSeries }: { onOpenHosting?: () => 
     setCheckingReceipts(true);
     try { await Promise.all(waitingReceipts.map(row => refreshReceipt(row))); }
     finally { setCheckingReceipts(false); }
-    return reloadCatalog(pageSources);
+    return reloadCatalog(pageSources, { pageRead: true });
   };
   const requestHeaderRefresh = () => {
     const refresh = () => { void refreshFromHeader(); };
@@ -899,7 +899,7 @@ export function E1Page({ onOpenHosting, onOpenSeries }: { onOpenHosting?: () => 
   const currentPending = mc ? pending.find(r => r.commandKey === attemptKey || (currentSkuObject ? e1Object(r.spec) === currentSkuObject : mc.generationGateId ? e1Object(r.spec) === `device_generation_gate|${mc.generationGateId}` : mc.phaseId ? e1Object(r.spec) === `device_phase|${mc.phaseId}` : mc.op === "bundle-discount" ? e1Object(r.spec) === "store_bundle_discount|canonical" : mc.op === "early-access" ? e1Object(r.spec) === "device_release_early_access|trade-in" : false)) : undefined;
   const ctx: E1CatalogContext = {
     skus, canWriteE1: canWrite, e1InvalidSkus: invalid, e1Loading: loading, e1Error: error, catalogIncomplete, e1InitialLoading: loading && (!products || catalogIncomplete), skuReadbackPending,
-    e1Gates: gates, e1BundleDiscount: discount, currentPhase, refreshE1: source => reloadCatalog([source]),
+    e1Gates: gates, e1BundleDiscount: discount, currentPhase, refreshE1: source => reloadCatalog([source], { pageRead: true }),
     pE: k => early[k] ?? "—", earlyReady, earlyLoading, earlyError,
     gatesLoading, gatesError, discountLoading, discountError, writeBlockedReason: readBlock,
     pendingProposal: id => receipts.find(row => row.status === "pending" && ["device_sku", "device_generation_gate"].some(type => row.object === `${type}|${id}`)),

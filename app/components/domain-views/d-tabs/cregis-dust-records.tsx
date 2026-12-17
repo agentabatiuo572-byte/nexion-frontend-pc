@@ -34,6 +34,7 @@ import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { useD1UserDetailHref } from "@/lib/nav/use-d1-user-detail-href";
 import { isBusinessDay } from "../advisor-scope";
 import "../advisor-scope.css";
+import { usePageRead } from "../use-page-read";
 import { catAmount, LongValue, useD1Params, writeParams, zoneLabel } from "./d1-shared";
 import { D1UserText, type D1UserRow } from "./d1-user";
 
@@ -522,9 +523,11 @@ const INITIAL_READ: DustReadState = { status: "loading", items: [] };
 
 export function CregisDustRecords({
   reloadKey,
+  writeKey,
   onOpenExceptions,
 }: {
   reloadKey?: number;
+  writeKey: number;
   onOpenExceptions: () => void;
 }) {
   const userHref = useD1UserDetailHref();
@@ -536,15 +539,16 @@ export function CregisDustRecords({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [read, setRead] = useState(INITIAL_READ);
   const requestId = useRef(0);
+  const dustRead = usePageRead();
 
-  const load = useCallback(async (cursor: string | null = null) => {
+  const load = useCallback(async (cursor: string | null = null, readback = false) => {
     const current = ++requestId.current;
     setRead(previous => {
       if (previous.status !== "ready") return INITIAL_READ;
       return { ...previous, refreshing: cursor === null, loadingMore: cursor !== null, loadMoreError: undefined };
     });
     try {
-      const page = await fetchD1CregisDustRecords(applied, cursor);
+      const page = await fetchD1CregisDustRecords(applied, cursor, dustRead.start(readback));
       if (current !== requestId.current) return;
       setRead(previous => {
         const items = new Map((cursor === null ? [] : previous.items).map(row => [row.observationId, row]));
@@ -572,16 +576,18 @@ export function CregisDustRecords({
         && (failure.reasonCode === "FINANCE_ROUTE_NOT_FOUND" || failure.reasonCode === "RESOURCE_NOT_FOUND");
       setRead(unavailable ? { status: "unavailable", items: [] } : { status: "error", items: [], error });
     }
-  }, [applied]);
+  }, [applied, dustRead]);
 
   useEffect(() => {
     writeParams({ dustNetwork: applied.network, dustFrom: applied.from, dustTo: applied.to });
   }, [applied]);
 
+  const lastWrite = useRef(writeKey);
   useEffect(() => {
-    void load();
-    return () => { requestId.current++; };
-  }, [load, reloadKey]);
+    void load(null, lastWrite.current !== writeKey);
+    lastWrite.current = writeKey;
+    return () => { requestId.current++; dustRead.cancel(); };
+  }, [load, reloadKey, writeKey, dustRead]);
 
   function apply(next: DustRecordsFilter) {
     if (next.network === applied.network && next.from === applied.from && next.to === applied.to) {

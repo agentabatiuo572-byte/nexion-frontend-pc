@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type RefObject } from "react";
 import { displayAdminReadError } from "@/lib/admin/error-messages";
 
 export type CatalogSource = "products" | "gates" | "discount" | "early";
-export type CatalogReadOptions = { readback?: { commandKey: string; object: string }; conflict?: boolean };
+export type CatalogReadOptions = { pageRead?: boolean; readback?: { commandKey: string; object: string }; conflict?: boolean };
 type Request<T> = CatalogReadOptions & { resolve: (value: T | null) => void };
 
 type ReadPolicy = {
@@ -14,7 +14,7 @@ type ReadPolicy = {
 };
 
 // Each instance owns one source. All arrivals during an active read share its next read.
-export function useCatalogSource<T>(fetchValue: () => Promise<T>, policy: ReadPolicy) {
+export function useCatalogSource<T>(fetchValue: (signal?: AbortSignal) => Promise<T>, policy: ReadPolicy) {
   const { allowed, checkingReceipts, confirming, sending, busy } = policy;
   const [state, setState] = useState<{
     queued: Request<T>[]; active: Request<T>[] | null;
@@ -36,16 +36,19 @@ export function useCatalogSource<T>(fetchValue: () => Promise<T>, policy: ReadPo
 
   useEffect(() => {
     if (!active) return;
+    const controller = active.every(r => r.pageRead) ? new AbortController() : null;
     const read = async () => {
       let value: T | null = null;
       let error: string | null = null;
-      try { value = await fetchValue(); }
+      try { value = await fetchValue(controller?.signal); }
       catch (failure) { error = displayAdminReadError(failure); }
+      if (controller?.signal.aborted) return;
       const readAt = Date.now();
       setState(current => ({ ...current, active: null, value, error, readAt: error ? current.readAt : readAt }));
       active.forEach(r => r.resolve(value));
     };
     void read();
+    return () => controller?.abort();
   }, [active, fetchValue]);
 
   return {

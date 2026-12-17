@@ -42,8 +42,8 @@ export function pendingPolicyText(values?: Record<string, unknown>): string {
   return `最低 ${amountDisplay(minDepositUsdt)} USDT；手续费 ${amountDisplay(feeUsdt)} USDT；确认数 ${confirmations}`;
 }
 
-export function useCregisDepositPolicy({ owner, epoch, operator, canManage, onActivityChange, refreshTick }: {
-  owner: number; epoch: number; operator: string; canManage: boolean; onActivityChange?: (activity: DepositProposalActivity) => void; refreshTick?: number;
+export function useCregisDepositPolicy({ opened = true, owner, epoch, operator, canManage, onActivityChange, refreshTick }: {
+  opened?: boolean; owner: number; epoch: number; operator: string; canManage: boolean; onActivityChange?: (activity: DepositProposalActivity) => void; refreshTick?: number;
 }) {
   const [policy, setPolicy] = useState<Policy | null>(null);
   const [pending, setPending] = useState<Pending | null>(null), [busy, setBusy] = useState(false), [loading, setLoading] = useState(true), [error, setError] = useState(""), [message, setMessage] = useState("");
@@ -52,15 +52,23 @@ export function useCregisDepositPolicy({ owner, epoch, operator, canManage, onAc
   const live = useRef(true), sequence = useRef(0), mutation = useRef(false);
   const owns = useCallback(() => live.current && useAdminAuth.getState().isAuthenticated && useAdminAuth.getState().session?.adminId === owner && useAdminAuth.getState().authEpoch === epoch, [owner, epoch]);
   const syncPending = useCallback(() => setPending(proposals.list().find(row => row.owner === owner) ?? null), [owner]);
-  const refresh = useCallback(async () => {
+  const policyRead = useRef<AbortController | null>(null);
+  const refresh = useCallback(async (readback = false) => {
+    policyRead.current?.abort();
+    policyRead.current = readback ? null : new AbortController();
     const current = ++sequence.current; setLoading(true); setError(""); setPolicy(null);
     try {
-      const next = parsePolicy(await financeAdminRequest<unknown>("/cregis/deposit-policy"));
+      const next = parsePolicy(await financeAdminRequest<unknown>("/cregis/deposit-policy", { signal: policyRead.current?.signal }));
       if (owns() && current === sequence.current) setPolicy(next);
     } catch (failure) { if (owns() && current === sequence.current) setError(displayAdminReadError(failure)); }
     finally { if (owns() && current === sequence.current) setLoading(false); }
   }, [owns]);
-  useEffect(() => { live.current = true; syncPending(); void refresh(); return () => { live.current = false; sequence.current++; }; }, [refresh, syncPending, refreshTick]);
+  useEffect(() => {
+    live.current = true;
+    syncPending(); // The cross-area proposal reminder is local, independent of the policy GET.
+    if (opened) void refresh();
+    return () => { live.current = false; sequence.current++; policyRead.current?.abort(); };
+  }, [opened, refresh, syncPending, refreshTick]);
   useEffect(() => {
     if (!pending || pending.ticketId || pending.terminal || !retryWindowOpen(pending)) return;
     const timer = window.setTimeout(() => updateRetryWindow(value => value + 1), retryDeadline(pending) - Date.now());
@@ -117,7 +125,7 @@ export function useCregisDepositPolicy({ owner, epoch, operator, canManage, onAc
       const status = result.status.toLowerCase();
       const terminal = ["approved", "rejected", "withdrawn", "expired"].includes(status) ? status : undefined;
       proposals.remember(pending.fingerprint, pending.commandKey, { owner, input: pending.input, beforePolicy: pending.beforePolicy, ticketId: result.id, terminal });
-      if (terminal === "approved") await refresh();
+      if (terminal === "approved") await refresh(true);
       syncPending(); setMessage(terminal === "approved" ? "提案已批准，请刷新生效规则并核对。" : terminal ? "提案已结束，请核对审批记录。" : "提案仍待处理，尚未确认生效。");
     } catch { if (owns()) setError("查询提案失败，请稍后重试或前往操作记录与审批。"); }
     finally { mutation.current = false; if (owns()) setBusy(false); }
@@ -142,13 +150,13 @@ export function useCregisDepositPolicy({ owner, epoch, operator, canManage, onAc
           || (rejection?.status === 422 && rejection.backendMessage === "CREGIS_DEPOSIT_POLICY_INVALID")) {
           proposals.forget(pending.fingerprint, pending.commandKey);
           syncPending();
-          await refresh();
+          await refresh(true);
           if (owns()) setMessage("原提案未创建，请核对最新规则后重新提交。");
         } else setError("原提案结果仍待核实，请查询原提案；恢复记录已保留。");
       }
     } finally { mutation.current = false; if (owns()) setBusy(false); }
   }
-  const clear = () => { if (pending?.terminal) { proposals.forget(pending.fingerprint, pending.commandKey); syncPending(); void refresh(); } };
+  const clear = () => { if (pending?.terminal) { proposals.forget(pending.fingerprint, pending.commandKey); syncPending(); void refresh(true); } };
   const retryBlock = pending && (!retryWindowOpen(pending) ? RETRY_EXPIRED : missingProposalKey !== pending.commandKey ? CHECK_FIRST : undefined);
   return { policy, pending, busy, loading, error, message, refresh, submit, check, retry, clear, retryBlock };
 }

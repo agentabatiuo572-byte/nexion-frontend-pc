@@ -5,6 +5,7 @@ import { useReach } from "@/lib/nav/use-reach";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { MapPin, RefreshCw } from "lucide-react";
 import { BlockState, Button, ConfigList, ConfigRow, Notice, Panel, StatusTag } from "@/app/components/rd";
+import { usePageRead } from "../use-page-read";
 import { d1PendingObjectReason, financeAdminRequest } from "@/lib/admin/d-client";
 import { displayAdminReadError } from "@/lib/admin/error-messages";
 import { useAdminAuth } from "@/lib/store/admin-auth";
@@ -34,13 +35,14 @@ export function CregisPoolPolicy({canManage,openActionConfirm,onChanged,trc20Dep
   const sequence=useRef(0),live=useRef(true),owner=useAdminAuth(s=>s.session?.adminId),epoch=useAdminAuth(s=>s.authEpoch);
   const owns=useCallback(()=>live.current && useAdminAuth.getState().isAuthenticated
     && useAdminAuth.getState().session?.adminId===owner && useAdminAuth.getState().authEpoch===epoch,[owner,epoch]);
-  const refresh=useCallback(async()=>{
+  const policyRead=usePageRead();
+  const refresh=useCallback(async(readback=false)=>{
     const at=++sequence.current;setLoading(true);setError("");
-    try {const next=parsePoolPolicy(await financeAdminRequest<unknown>("/cregis/addresses/policy"));
+    try {const next=parsePoolPolicy(await financeAdminRequest<unknown>("/cregis/addresses/policy",{signal:policyRead.start(readback)}));
       if(owns() && at===sequence.current)setSaved(next);}
     catch(e){if(owns() && at===sequence.current){setSaved(null);setError(displayAdminReadError(e));}}
     finally{if(owns() && at===sequence.current)setLoading(false);}
-  },[owns]);
+  },[owns,policyRead]);
   useEffect(()=>{live.current=true;void refresh();return()=>{live.current=false;sequence.current++;};},[refresh]);
   const save=()=>{
     if(!saved || busy || !canManage || !owns() || d1PendingObjectReason("/cregis/addresses/policy"))return;
@@ -71,7 +73,7 @@ export function CregisPoolPolicy({canManage,openActionConfirm,onChanged,trc20Dep
         setBusy(true);
         try{const next=parsePoolPolicy(await financeAdminRequest<unknown>("/cregis/addresses/policy",{method:"POST",body:JSON.stringify({...selected,reason}),idempotencyPrefix:"cregis-pool-policy"}));
           if(owns())setSaved(next);}
-        catch(e){if(owns())void refresh();throw e;}
+        catch(e){if(owns())void refresh(true);throw e;}
         finally{if(owns())setBusy(false);onChanged?.();}
       }});
   };
