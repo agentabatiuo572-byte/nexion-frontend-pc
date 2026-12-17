@@ -748,17 +748,40 @@
     width: 10.6%;
   }
 
-  /* 提交、批准分两行时（有身份数据），1181–1420 宽批次列让宽：其余 9 列合计 86.5%，每张内容列自适应余量约 13.5%，金额、有效期、状态与操作完整可读、零溢出 */
-  .h6-batch-table:has(.h6-actors-wrap) .h6-col-batch { width: 26.0%; }
+  /* 提交、批准分两行时（有身份数据），1181–1420 宽批次列让宽并兼顾已领/未领五、六位数与张数次行可读（ST-04、ST-75）：其余 9 列合计 87.9%，每张内容列自适应余量约 12.1% */
+  .h6-batch-table:has(.h6-actors-wrap) .h6-col-batch { width: 25.6%; }
   .h6-batch-table:has(.h6-actors-wrap) .h6-col-reward { width: auto; }
-  .h6-batch-table:has(.h6-actors-wrap) .h6-col-qty { width: 8.0%; }
-  .h6-batch-table:has(.h6-actors-wrap) .h6-col-claimed { width: 4.3%; }
-  .h6-batch-table:has(.h6-actors-wrap) .h6-col-unclaimed { width: 4.3%; }
-  .h6-batch-table:has(.h6-actors-wrap) .h6-col-voided { width: 4.8%; }
-  .h6-batch-table:has(.h6-actors-wrap) .h6-col-expired { width: 4.8%; }
-  .h6-batch-table:has(.h6-actors-wrap) .h6-col-expiry { width: 14.9%; }
-  .h6-batch-table:has(.h6-actors-wrap) .h6-col-status { width: 8.8%; }
+  .h6-batch-table:has(.h6-actors-wrap) .h6-col-qty { width: 9.6%; }
+  .h6-batch-table:has(.h6-actors-wrap) .h6-col-claimed { width: 5.5%; }
+  .h6-batch-table:has(.h6-actors-wrap) .h6-col-unclaimed { width: 5.5%; }
+  .h6-batch-table:has(.h6-actors-wrap) .h6-col-voided { width: 4.4%; }
+  .h6-batch-table:has(.h6-actors-wrap) .h6-col-expired { width: 4.4%; }
+  .h6-batch-table:has(.h6-actors-wrap) .h6-col-expiry { width: 14.1%; }
+  .h6-batch-table:has(.h6-actors-wrap) .h6-col-status { width: 8.2%; }
   .h6-batch-table:has(.h6-actors-wrap) .h6-col-actions { width: 10.6%; }
+
+  .h6-batch-table:has(.h6-actors-wrap) .h6-col-claimed > span {
+    display: inline-flex;
+    justify-content: flex-end;
+    max-width: 100%;
+    white-space: nowrap;
+  }
+
+  .h6-batch-table:has(.h6-actors-wrap) .h6-col-qty .rd-cell-sub {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+  }
+
+  .h6-batch-table:has(.h6-actors-wrap) .h6-col-qty .h6-prog {
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
+  }
+
+  .h6-batch-table:has(.h6-actors-wrap) .h6-col-qty .h6-prog-track {
+    width: 44px;
+  }
 
   /* ≤1420 领取记录表提前执行 F13 折列：折叠批次（并入码次行）与直发 USDT（并入整组内容次行），保证 1280 下金额单行与跨年试用时间完整可读 */
   .h6-claims-table .h6-claim-col-batch,
@@ -965,14 +988,18 @@
     width: 14.2%;
   }
 
-  /* 提交、批准分两行时（有身份数据），批次列让宽，行高不超过约 105px（look-re2 R2-2，1024 实测）。 */
-  .h6-batch-table:has(.h6-actors-wrap) .h6-col-batch { width: 33%; }
-  .h6-batch-table:has(.h6-actors-wrap) .h6-col-reward { width: 17%; }
-  .h6-batch-table:has(.h6-actors-wrap) .h6-col-qty { width: 8%; }
-  .h6-batch-table:has(.h6-actors-wrap) .h6-col-claimed { width: 6.5%; }
-  .h6-batch-table:has(.h6-actors-wrap) .h6-col-unclaimed { width: 9.5%; }
-  .h6-batch-table:has(.h6-actors-wrap) .h6-col-status { width: 15.5%; }
-  .h6-batch-table:has(.h6-actors-wrap) .h6-col-actions { width: 10.5%; }
+  /* 提交、批准分两行时（有身份数据），批次列让宽并兼顾已领/未领五、六位数、张数次行与操作按钮完整（ST-04、ST-75）：其余 6 列合计 83.8%，每张内容列自适应余量约 16.2% */
+  .h6-batch-table:has(.h6-actors-wrap) .h6-col-batch { width: 33.3%; }
+  .h6-batch-table:has(.h6-actors-wrap) .h6-col-reward { width: auto; }
+  .h6-batch-table:has(.h6-actors-wrap) .h6-col-qty { width: 9.3%; }
+  .h6-batch-table:has(.h6-actors-wrap) .h6-col-claimed { width: 7.4%; }
+  .h6-batch-table:has(.h6-actors-wrap) .h6-col-unclaimed { width: 7.4%; }
+  .h6-batch-table:has(.h6-actors-wrap) .h6-col-status { width: 12.2%; }
+  .h6-batch-table:has(.h6-actors-wrap) .h6-col-actions { width: 14.2%; }
+
+  .h6-batch-table:has(.h6-actors-wrap) .h6-col-qty .h6-prog-track {
+    width: 36px;
+  }
 
   /* 领取记录表 5 列：其余 4 列合计 78.6%，整组内容列自适应余量约 21.4%（≥160px），总宽严格贴合 100%，零溢出 */
   .h6-claims-table .h6-claim-col-time {
