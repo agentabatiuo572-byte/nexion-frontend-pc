@@ -52,7 +52,7 @@ export function H4SampleAccountSelect({ value, onChange, allowed, disabled }: {
         }
         setQuery({ [mode]: keyword, pageNum: 1, pageSize: query?.pageSize ?? 20 });
     };
-    const page = current && last && last.pageNum <= lastPage ? last : null;
+    const page = last ?? null;
     const changing = disabled || accounts.loading || !allowed;
     return <fieldset className="form-section" disabled={disabled || !allowed}>
         <legend>选择授权账户样本（可选）</legend>
@@ -66,8 +66,8 @@ export function H4SampleAccountSelect({ value, onChange, allowed, disabled }: {
             {!!accounts.error && <Notice title="搜索结果尚未更新" kind="warn">保留上次结果和原选择，请重试；试算时将重新检查账户访问权限。</Notice>}
             {!page.items.length && !accounts.loading && !accounts.error && <p className="help">没有符合条件的可读账户，可调整搜索内容后重试。</p>}
         </>}
-        {query && last && !accounts.error && <Pager label="样本账户" total={last.total} page={Math.min(last.pageNum, lastPage)} pageSize={last.pageSize}
-            sizes={sampleSizes} loading={changing || !page} onPage={pageNum => setQuery({ ...query, pageNum })}
+        {query && last && <Pager label="样本账户" total={last.total} page={Math.min(last.pageNum, lastPage)} pageSize={last.pageSize}
+            sizes={sampleSizes} loading={changing || !!accounts.error || !current} onPage={pageNum => setQuery({ ...query, pageNum })}
             onPageSize={pageSize => setQuery({ ...query, pageNum: 1, pageSize })}/>}
         {value && <Button kind="link" onClick={() => { onChange(''); setSelectedLabel(''); }}>取消选择</Button>}
     </fieldset>;
