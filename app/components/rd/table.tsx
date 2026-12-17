@@ -148,7 +148,8 @@ export function Cell({ main, sub, mono, num, title, full }: { main: ReactNode; s
   const ref = useRef<HTMLSpanElement>(null);
   const [cut, setCut] = useState(false);
   const [focused, setFocused] = useState(false);
-  /** Esc 或点外面收起后，这次聚焦不再显示；焦点离开再回来才重新显示（WCAG 1.4.13 可关闭，CP-45）。 */
+  /** Esc 或点外面收起后，这次聚焦不再显示；焦点离开再回来才重新显示（WCAG 1.4.13 可关闭，CP-45）。
+   *  Radix 在格子的祖先滚动时也会关提示，Tab 聚焦把格子滚进视野的那次滚动也算；滚动不算用户收起，焦点还在就继续显示（BUG-1060）。 */
   const [dismissed, setDismissed] = useState(false);
   /** 格子里自己有按钮或链接时，焦点落在它上面就显示全文，格子不再多一个 Tab 停靠点。 */
   const [ownControl, setOwnControl] = useState(false);
@@ -174,7 +175,7 @@ export function Cell({ main, sub, mono, num, title, full }: { main: ReactNode; s
   if (!title) return cell;
   return (
     <Tooltip.Provider>
-      <Tooltip.Root open={cut && focused && !dismissed} onOpenChange={(open) => { if (!open) setDismissed(true); }}>
+      <Tooltip.Root open={cut && focused && !dismissed} onOpenChange={(open) => { if (!open && window.event?.type !== "scroll") setDismissed(true); }}>
         {/* 这个提示只跟焦点开（open 由 focused 控制）。焦点和指针都不走 Radix 自己的打开：它会发「有提示打开」的广播，把格子里按钮自己的提示关掉（I07）；指针移过格子不走 Radix 的悬停计时：不然 700ms 后它会发「有提示打开」的广播，把格子里按钮悬停开着的提示关掉（BUG-885 复现位，WCAG 1.4.13）。 */}
         <Tooltip.Trigger asChild onPointerMove={(event) => event.preventDefault()} onFocus={(event) => event.preventDefault()}>{cell}</Tooltip.Trigger>
         {/* 格子提示只跟焦点开（鼠标走原生 title），按键盘提示处理、不接指针：盖住旁边的按钮也不挡鼠标那一下（BUG-885）。 */}
