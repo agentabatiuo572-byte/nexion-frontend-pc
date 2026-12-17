@@ -910,11 +910,11 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
   const fundErrorRows = listRecords.filter(row => row.funds?.status === "ERROR").length;
   const clearFilters = () => { if (teamOrder.opportunity) changeTeamOrder({}); setFilter("TODO"); setKeyword(""); setKeywordDraft(""); setPage(1); };
   const hasCustomersBodyMessage = rowsLoading || (rowsFilterRejected && withdrawingFilter) || Boolean(rowsError) || listRecords.length === 0;
-  const personalEmptyTitle = keyword ? "没有符合条件的客户。"
+  const personalEmptyTitle = keyword || teamOrder.opportunity ? "没有符合条件的客户。"
     : filter === "TODO" ? "当前没有待办客户。"
     : filter === "ALL" ? "暂无本人客户。主管分配后会显示在这里。"
     : withdrawingFilter ? "没有提现中的客户。" : "没有符合条件的客户。";
-  const personalEmptyCanClear = Boolean(keyword) || (filter !== "TODO" && filter !== "ALL");
+  const personalEmptyCanClear = Boolean(keyword) || Boolean(teamOrder.opportunity) || (filter !== "TODO" && filter !== "ALL");
   const drawerProfile = detailActorKey === sessionKey ? detail?.profile : undefined;
   const drawerInviter = inviterDetailView(drawerProfile?.identity.data?.inviter, true, reach);
   const drawerStats = drawerProfile?.statistics;
