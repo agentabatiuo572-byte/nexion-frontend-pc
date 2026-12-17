@@ -3,7 +3,7 @@ import { restoreH4Uploads, type H4UploadTarget } from "@/lib/admin/h4-mutations"
 import { isRetryExpired } from "@/lib/admin/pending-mutation-store";
 import { nexGridBrandText } from "@/lib/admin/brand-copy";
 import { amountDisplay } from "@/lib/format";
-import { cloneElement, isValidElement, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type DependencyList, type ReactNode, type ReactElement } from 'react';
+import { cloneElement, isValidElement, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type DependencyList, type ReactNode, type ReactElement, type RefObject } from 'react';
 import { displayAdminError } from '@/lib/admin/error-messages';
 import { fetchA2ReasonPolicy } from '@/lib/admin/a2-client';
 import { PROMOTION_RECEIPT_ADVANCED, PromotionApiError, promotionFieldLabel, acknowledgePromotionCommand, pendingPromotionCommands, promotionCommand, recoverPromotionCommand, verifyPromotionLocalizedReceipt, type PromotionCommandIntent } from '@/lib/admin/promotion-client';
@@ -173,31 +173,37 @@ export function Dialog({ title, children, onClose, footer, wide = false, drawer 
     return <Modal title={title} sub={sub} icon={danger ? TriangleAlert : icon ?? ShieldCheck} tone={danger ? 'danger' : 'neutral'} wide={wide} busy={busy} onClose={onClose} footer={foot}><div className="h4-dialog-body">{children}</div></Modal>;
 }
 export const PROMOTION_COMMAND_PERMISSIONS: Record<string, string> = {createPromotion: 'edit', saveDraft: 'edit', copyPromotion: 'edit', createDraftVersion: 'edit', submitPromotion: 'submit', withdrawPromotion: 'submit', approvePromotion: 'approve', rejectPromotion: 'approve', publishPromotion: 'publish', pausePromotion: 'pause', resumePromotion: 'pause', endPromotion: 'end', archivePromotion: 'archive', deletePromotion: 'archive', retryReward: 'reward_retry', reconcileReward: 'reward_reconcile', cancelReward: 'reward_cancel', reverseReward: 'reward_reverse', resolveReward: 'reward_resolve', createExport: 'metrics_export', createPolicy: 'policy_write', approvePolicy: 'policy_approve', revokePolicy: 'policy_approve'};
+/** 处理过的原上传，和后来对这个字段的选择。 */
+export type UploadRestoreMemory = { handled: Set<string>; count: number; open: boolean };
+export const uploadRestoreMemory = (): UploadRestoreMemory => ({ handled: new Set(), count: 0, open: false });
 /** 原上传恢复成功后填回它的字段。version 给字段做 key：填回后重开字段，不留着「上传结果待确认」。
- *  读取期间又动过这个字段，或里面放着没传成功的另一张图时不填，以后来选的为准。 */
-export function useUploadRestore(target: H4UploadTarget | null, writable: boolean, fill: (assetId: string) => void) {
-    const handled = useRef(new Set<string>()), choice = useRef({ count: 0, open: false });
+ *  读取期间又动过这个字段，或里面放着没传成功的另一张图时不填，以后来选的为准。
+ *  字段会随步骤收起再打开时，memory 由整个编辑器拿着：同一张图只填一次，填回后被移除或换掉的不再填。 */
+export function useUploadRestore(target: H4UploadTarget | null, writable: boolean, fill: (assetId: string) => void, memory?: RefObject<UploadRestoreMemory>) {
+    const own = useRef(uploadRestoreMemory());
+    const kept = (memory ?? own).current;
     const [version, setVersion] = useState(0);
     useEffect(() => {
         if (!target) return;
         let mounted = true;
         const restore = () => {
-            const before = choice.current.count;
+            const before = kept.count;
             void restoreH4Uploads(target, writable, {
                 mounted: () => mounted,
                 fill: assetId => {
-                    if (choice.current.open || choice.current.count !== before) return false;
+                    if (kept.open || kept.count !== before) return false;
                     setVersion(current => current + 1);
                     fill(assetId);
                     return true;
                 },
-            }, handled.current);
+            }, kept.handled);
         };
         restore(); window.addEventListener("admin-h4-pending-changed", restore);
         return () => { mounted = false; window.removeEventListener("admin-h4-pending-changed", restore); };
     }, [JSON.stringify(target), writable]);
     return { version, onUploadState: (state: 'uploading' | 'failed' | undefined, outcomeUnknown?: boolean) => {
-        choice.current = { count: choice.current.count + 1, open: !!state && !outcomeUnknown };
+        kept.count += 1;
+        kept.open = !!state && !outcomeUnknown;
     } };
 }
 export function ConfirmCommand({ title, intent, body, prepareBody, children, onClose, onSettled, onSuccess, onSaveInterrupted, onReload, onVersionConflict, conflictReview, writeAllowed, blockedReason, evidenceOptions = [], requireEvidence = false, evidenceMode = 'upload', confirmLabel = '确认操作', danger = false, sub, evidenceNote, extraAction }: {

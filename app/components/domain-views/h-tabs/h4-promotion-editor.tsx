@@ -17,7 +17,7 @@ import { Amount, EditorSummary } from './h4-promotion-board';
 import { LeaveDialog, useNavigationLeaveGuard } from '../i-tabs/i5-writes';
 import type { LeaveIntent } from '@/lib/nav/leave-navigation';
 import { newPurchaseRule, changeRewardType, promotionRewardTypes, changeTemplate, dateInput, limitText, policyKey, policyLabel, policyRef, utcInput, parsePromotionNumericInput, promotionInputText, promotionChoiceError, promotionBudgetComparison, promotionDraftForRequest, promotionPublicText, type PromotionNumericKind } from '@/lib/admin/promotion-form';
-import { Button, Card, ConfirmCommand, Dialog, Field, Notice, PromotionSteps, ReadError, Summary, Table, TEMPLATE_LABELS, text, labelState, rewardText, promotionAssetText, formatTime, countCell, weakDash, zoneLabel } from './h4-promotion-ui';
+import { uploadRestoreMemory, Button, Card, ConfirmCommand, Dialog, Field, Notice, PromotionSteps, ReadError, Summary, Table, TEMPLATE_LABELS, text, labelState, rewardText, promotionAssetText, formatTime, countCell, weakDash, zoneLabel } from './h4-promotion-ui';
 import { permName } from '@/lib/admin/rbac-labels';
 function dayRangeText(range?: { minDays?: number | null; maxDays?: number | null } | null) {
     const min = range?.minDays, max = range?.maxDays;
@@ -268,6 +268,7 @@ export default function PromotionEditor({ activity: requestedActivity, catalog, 
     const [bannerUpload, setBannerUpload] = useState<'uploading' | 'failed' | 'unknown'>(), bannerUploading = bannerUpload === 'uploading';
     // 上传被拒时不能保存，免得以为新图一起存了（CP-63）；结果未知时图片要去恢复原上传，别的改动照样能存，只写明不含它。
     const bannerFailedReason = bannerUpload === 'failed' ? '宣传图没有上传成功，先重新上传或放弃这张图片' : undefined;
+    const bannerRestore = useRef(uploadRestoreMemory()); // 宣传图字段只在第一步挂着，它的恢复记录跟着编辑器走
     const discardRequest = useRef<object | null>(null);
     useEffect(() => () => { discardRequest.current = null; }, [exitTarget]);
     useEffect(() => { void getRequiredContentLanguages().then(setRequiredLanguages); }, []);
@@ -422,7 +423,7 @@ export default function PromotionEditor({ activity: requestedActivity, catalog, 
     }
     catch (f) {
         setError(f);
-    } }}/>)}</div></fieldset>}</Card><Card title="公开说明" body action={<Button onClick={() => setPublicOpen(true)}>公开说明预览</Button>}><PromotionBanner target={{ kind: "banner", objectId: activity.activityId, version: version.version, revision: version.revision, position: "bannerAssetId" }} assetId={draft.bannerAssetId} readOnly={readOnly} onChange={bannerAssetId => { patch({ bannerAssetId }); setBannerUpload(undefined); }} upload={bannerUpload} onUpload={setBannerUpload}/><div className="tabs">{(['zh', 'en', 'vi'] as const).map((l, i) => <button key={l} className={language === l ? 'active' : ''} onClick={() => setLanguage(l)}>{['中文', '英语', '越南语'][i]}</button>)}</div>{readOnly ? <Summary rows={[
+    } }}/>)}</div></fieldset>}</Card><Card title="公开说明" body action={<Button onClick={() => setPublicOpen(true)}>公开说明预览</Button>}><PromotionBanner target={{ kind: "banner", objectId: activity.activityId, version: version.version, revision: version.revision, position: "bannerAssetId" }} assetId={draft.bannerAssetId} readOnly={readOnly} onChange={bannerAssetId => { patch({ bannerAssetId }); setBannerUpload(undefined); }} upload={bannerUpload} onUpload={setBannerUpload} memory={bannerRestore}/><div className="tabs">{(['zh', 'en', 'vi'] as const).map((l, i) => <button key={l} className={language === l ? 'active' : ''} onClick={() => setLanguage(l)}>{['中文', '英语', '越南语'][i]}</button>)}</div>{readOnly ? <Summary rows={[
         ['展示标题', draft.title?.[language] || '未填写'],
         ['活动规则', <span key="terms" className="h4-pre-text">{draft.terms?.[language] || '未填写'}</span>],
         ['客户端范围', draft.minimumClientCapabilities ? '仅向支持促销报价、购买数量及奖励清单的客户端开放' : '不限客户端版本'],

@@ -1,9 +1,9 @@
 "use client";
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type RefObject } from 'react';
 import type { H4UploadTarget } from "@/lib/admin/h4-mutations";
 import { refreshAdminMediaPreviewUrl } from '@/lib/admin/media-client';
 import { BusinessFormBlock } from '../design-kit';
-import { Button, ReadError, Summary, useRead, useUploadRestore } from './h4-promotion-ui';
+import { Button, ReadError, Summary, useRead, useUploadRestore, type UploadRestoreMemory } from './h4-promotion-ui';
 
 export function PromotionBannerPreview({ assetId }: { assetId: string | null | undefined }) {
     const preview = useRead(() => assetId ? refreshAdminMediaPreviewUrl(assetId) : Promise.resolve(null), [assetId]);
@@ -14,8 +14,9 @@ export function PromotionBannerPreview({ assetId }: { assetId: string | null | u
     return assetId ? preview.loading ? <p role="status">正在加载宣传图…</p> : preview.error || imageFailed ? <ReadError target="活动宣传图" error={preview.error || new Error('图片暂时无法显示，请重试。')} retry={retry}/> : src ? <img key={assetId} src={src} alt="当前活动宣传图" onError={() => setImageFailed(true)} style={{ display: 'block', maxWidth: '100%', maxHeight: 220, objectFit: 'contain', marginTop: 12 }}/> : <Button onClick={retry}>读取宣传图</Button> : null;
 }
 
-export function PromotionBanner({ assetId, readOnly, onChange, upload, onUpload, target }: {
+export function PromotionBanner({ assetId, readOnly, onChange, upload, onUpload, target, memory }: {
     target: H4UploadTarget;
+    memory: RefObject<UploadRestoreMemory>;
     assetId: string | null | undefined;
     readOnly: boolean;
     onChange: (assetId: string | null) => void;
@@ -23,7 +24,7 @@ export function PromotionBanner({ assetId, readOnly, onChange, upload, onUpload,
     upload: 'uploading' | 'failed' | 'unknown' | undefined;
     onUpload: (state: 'uploading' | 'failed' | 'unknown' | undefined) => void;
 }) {
-    const restore = useUploadRestore(target, !readOnly, onChange);
+    const restore = useUploadRestore(target, !readOnly, onChange, memory);
     if (readOnly && !upload) {
         return <div className="form-section">
             <Summary rows={[['活动宣传图', assetId ? '已设置' : '未设置（仅展示活动文字）']]}/>

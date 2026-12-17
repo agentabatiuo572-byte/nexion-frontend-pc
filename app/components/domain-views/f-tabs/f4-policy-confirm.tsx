@@ -6,7 +6,7 @@ import { formatF4AmbassadorBucketTitle } from "@/lib/admin/f4-ambassador-display
 import type { F4AmbassadorPolicy, F4AmbassadorPolicyUpdate } from "@/lib/admin/f1-client";
 import { isF1OutcomeUncertainError } from "@/lib/admin/f1-stable-write";
 import { isA2OutcomeUncertainError } from "@/lib/admin/a2-client";
-import { multiFieldIssues, type BusinessFormSpec, type BusinessFormValue } from "../design-kit";
+import { compareEditDecimals, multiFieldIssues, type BusinessFormSpec, type BusinessFormValue } from "../design-kit";
 import { decimalText, moneyText } from "./f4-shared";
 import type { FViewCtx, McSpec } from "./types";
 import type { F4ConfirmationSnapshot } from "@/lib/admin/f4-approval";
@@ -23,24 +23,26 @@ export function f4PolicyValues(policy: F4AmbassadorPolicy): BusinessFormValue {
 
 const isAmount = (key: string) => key === "defaultBudgetUsdt" || /\.(min|max)$/.test(key);
 export const equalF4PolicyValue = (a: string, b: string, key: string) => a.trim() === b.trim()
-  || isAmount(key) && a.trim() !== "" && b.trim() !== "" && Number(a) === Number(b);
+  || isAmount(key) && compareEditDecimals(a, b) === 0;
 
 export function f4PolicyConfirmation(ctx: FViewCtx, policy: F4AmbassadorPolicy, conflict?: F4ConfirmationSnapshot["policyConflict"]): McSpec {
   let baselineReady = true;
   type Field = Extract<BusinessFormSpec, { kind: "multi-field" }>["fields"][number];
-  const amount = (raw?: string) => /^[0-9]+(?:\.[0-9]+)?$/.test(raw?.trim() ?? "") ? Number(raw) : undefined;
-  const budget = (label: string, cross?: (value: number, values: BusinessFormValue) => string | undefined) => ({ label, inputKind: "number", min: 100, max: 10_000,
+  // 金额按十进制原文比较，和服务端一致：转成 Number 会把 99.999999999999999 当成 100。
+  const amount = (raw?: string) => /^[0-9]+(?:\.[0-9]+)?$/.test(raw?.trim() ?? "") ? raw!.trim() : undefined;
+  const below = (a: string, b: string) => compareEditDecimals(a, b)! < 0;
+  const budget = (label: string, cross?: (value: string, values: BusinessFormValue) => string | undefined) => ({ label, inputKind: "number", min: 100, max: 10_000,
     validate: (raw: string, values: BusinessFormValue) => {
       const value = amount(raw);
-      return value === undefined ? "预算须填写十进制金额" : value < 100 || value > 10_000 ? `${label}要填 100–10,000 USDT` : cross?.(value, values);
+      return value === undefined ? "预算须填写十进制金额" : below(value, "100") || below("10000", value) ? `${label}要填 100–10,000 USDT` : cross?.(value, values);
     } } as const);
   const mainFields: Field[] = [
     { key: "policyVersion", label: "规则版本", current: policy.policyVersion, pattern: "^[A-Za-z0-9][A-Za-z0-9._-]{2,63}$" },
     { key: "defaultBudgetUsdt", current: String(policy.defaultBudgetUsdt), ...budget("默认预算", (value, values) => {
       const ranges = policy.buckets.map(({ id }) => [amount(values[`${id}.min`]), amount(values[`${id}.max`])] as const);
       // 有一类的上下限还没填好时先改那一项，不在这里判断。
-      if (ranges.some(([min, max]) => min === undefined || max === undefined || min > max)) return undefined;
-      return ranges.some(([min, max]) => value >= min! && value <= max!) ? undefined : "默认预算要落在某一类的预算范围里";
+      if (ranges.some(([min, max]) => min === undefined || max === undefined || below(max, min))) return undefined;
+      return ranges.some(([min, max]) => !below(value, min!) && !below(max!, value)) ? undefined : "默认预算要落在某一类的预算范围里";
     }) },
   ];
   const bucketRows = policy.buckets.map((bucket) => {
@@ -52,7 +54,7 @@ export function f4PolicyConfirmation(ctx: FViewCtx, policy: F4AmbassadorPolicy, 
       { key: `${bucket.id}.min`, current: String(bucket.minBudgetUsdt), ...budget(`${name} 最低预算`) },
       { key: `${bucket.id}.max`, current: String(bucket.maxBudgetUsdt), ...budget(`${name} 最高预算`, (value, values) => {
         const min = amount(values[`${bucket.id}.min`]);
-        return min !== undefined && min > value ? `${name} 最高预算不能低于最低预算` : undefined;
+        return min !== undefined && below(value, min) ? `${name} 最高预算不能低于最低预算` : undefined;
       }) },
     ];
     return { bucket, name, fields };
@@ -63,9 +65,9 @@ export function f4PolicyConfirmation(ctx: FViewCtx, policy: F4AmbassadorPolicy, 
   ];
   const changedLimits = (values: BusinessFormValue) => limits().flatMap((limit) => {
     const after = values[limit.key]?.trim();
-    return after && Number.isFinite(Number(after)) && Number(after) !== limit.before ? [{ ...limit, after }] : [];
+    return after && compareEditDecimals(after, String(limit.before)) ? [{ ...limit, after }] : [];
   });
-  const requiresApproval = (changes: ReturnType<typeof changedLimits>) => changes.some(({ before, after }) => Number(after) > before);
+  const requiresApproval = (changes: ReturnType<typeof changedLimits>) => changes.some(({ before, after }) => below(String(before), after));
   const formatAmount = (value: string | number) => `${decimalText(value)} USDT`;
   const baseline = f4PolicyValues(policy);
   const changed = (values: BusinessFormValue) => Object.keys(baseline).some(key => !equalF4PolicyValue(values[key] ?? "", baseline[key], key));
@@ -125,8 +127,11 @@ export function f4PolicyConfirmation(ctx: FViewCtx, policy: F4AmbassadorPolicy, 
       },
       renderForm: (values, change, locked, _approval, shown, check) => {
         const issues = multiFieldIssues({ kind: "multi-field", fields: allFields }, values);
+        // 改下限会让同类的上限、改任一上下限会让默认预算变得不合规：离开改的那一项就报，不等到没碰过的那一项（OP-15）。
+        const comparedWith = (key: string) => key === "defaultBudgetUsdt" ? policy.buckets.flatMap(({ id }) => [`${id}.min`, `${id}.max`])
+          : key.endsWith(".max") ? [key.replace(/max$/, "min")] : [];
         const errorOf = (field: Field) => {
-          const issue = check.shows(field.key) ? issues[field.key] : undefined;
+          const issue = [field.key, ...comparedWith(field.key)].some(key => check.shows(key)) ? issues[field.key] : undefined;
           if (issue) shown(issue);
           return issue ?? check.empty(field.key);
         };
@@ -145,7 +150,7 @@ export function f4PolicyConfirmation(ctx: FViewCtx, policy: F4AmbassadorPolicy, 
           </div>
           {bucketRows.map(({ bucket, name, fields }) => {
             const bucketErrors = fields.map(errorOf), wrong = bucketErrors.filter(Boolean);
-            return <Fold key={bucket.id} inset alert={wrong.length > 0} closedReason={wrong.length > 1 ? `${wrong.length} 项要改，展开查看` : wrong[0]?.replace(`${name} `, "")} title={name} summary={`${moneyText(values[`${bucket.id}.min`] ?? "")}–${moneyText(values[`${bucket.id}.max`] ?? "")} USDT`}>
+            return <Fold key={bucket.id} inset alert={wrong.length > 0} closedReason={wrong.map(message => message!.replace(`${name} `, "")).join("；") || undefined} title={name} summary={`${moneyText(values[`${bucket.id}.min`] ?? "")}–${moneyText(values[`${bucket.id}.max`] ?? "")} USDT`}>
               <fieldset className="f4-policy-bucket" aria-label={`${name}（${bucket.id}）`}>
               <Field id={check.id(fields[0].key)} label="名称" hint="≤ 80 字" error={bucketErrors[0]}>{(control) => input(fields[0], control)}</Field>
               <Field id={check.id(fields[2].key)} label="显示范围" hint="≤ 80 字" error={bucketErrors[2]}>{(control) => input(fields[2], control)}</Field>
@@ -178,11 +183,10 @@ export function f4PolicyConfirmation(ctx: FViewCtx, policy: F4AmbassadorPolicy, 
           maxBudgetUsdt: values[`${id}.max`].trim(),
         })),
       };
-      const requestedDefault = Number(payload.defaultBudgetUsdt);
-      if (payload.buckets.some(({ minBudgetUsdt, maxBudgetUsdt }) => Number(minBudgetUsdt) > Number(maxBudgetUsdt))) {
+      if (payload.buckets.some(({ minBudgetUsdt, maxBudgetUsdt }) => below(maxBudgetUsdt, minBudgetUsdt))) {
         throw new Error("最低预算不能高于最高预算");
       }
-      if (!payload.buckets.some(({ minBudgetUsdt, maxBudgetUsdt }) => requestedDefault >= Number(minBudgetUsdt) && requestedDefault <= Number(maxBudgetUsdt))) {
+      if (!payload.buckets.some(({ minBudgetUsdt, maxBudgetUsdt }) => !below(payload.defaultBudgetUsdt, minBudgetUsdt) && !below(maxBudgetUsdt, payload.defaultBudgetUsdt))) {
         throw new Error("默认预算须落在至少一个分类的预算范围内");
       }
       try {

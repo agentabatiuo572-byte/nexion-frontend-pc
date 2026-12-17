@@ -2273,7 +2273,7 @@ export function BusinessFormBlock({ spec, value, attempted = false, onChange, on
                     const accepted = (f.accept ?? "image/jpeg,image/png,image/webp").split(",");
                     // 格式和大小分开说（OP-110）。
                     const unfit = !accepted.includes(file.type) ? `只能上传 ${accepted.map((type) => ({ "image/jpeg": "JPEG", "image/png": "PNG", "image/webp": "WebP" })[type] ?? type).join("、")} 图片，这个文件的格式不对。`
-                      : file.size > 10 * 1024 * 1024 ? `图片不能超过 10 MB，这张是 ${(file.size / 1024 / 1024).toFixed(1)} MB。` : undefined;
+                      : file.size > 10 * 1024 * 1024 ? `图片不能超过 10 MB，这张是 ${(Math.ceil(file.size / 1024 / 1024 * 100) / 100).toFixed(2)} MB。` : undefined;
                     if (unfit) {
                       onUploadStateChange(f.key, "failed");
                       setAssetErrors((current) => ({ ...current, [f.key]: unfit }));

@@ -140,7 +140,8 @@ export default function H4Promotions({ ctx, legacy }: {
         history.pushState({}, '', url);
     });
     // 页面上方提示里的去处不在编辑器里，先过编辑器的离开确认；去的就是正在编辑的活动时只换步骤，草稿还在，不用问。
-    const leaveTo = (next: Screen, target: string, step?: number) => screen === next && target === id
+    // 有抽屉没保存时 navigate 自己会问，不再过一遍页面的离开确认：问两次，放弃之后就去不了了。
+    const leaveTo = (next: Screen, target: string, step?: number) => screen === next && target === id || edit.otherDirty('')
         ? navigate(next, target, step) : requestPageDeparture(() => navigate(next, target, step), 'leave');
     useEffect(() => { if (!id || !canReadPromotion) {
         setActivity(null);
