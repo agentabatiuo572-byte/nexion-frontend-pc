@@ -16,6 +16,7 @@ import { ConsoleMenuContext } from "./console-menu";
 const RETAINED_ROUTES = new Map<string, Record<string, string>>([
   ["/users/search", {}],
   ["/finance/withdrawals", {}],
+  ["/finance/recon", { domain: "finance", module: "recon" }],
   ["/service/sessions", { domain: "service", module: "sessions" }],
 ]);
 const PAGE_LIMIT = 5; // 含当前页；淘汰内容不关闭标签。

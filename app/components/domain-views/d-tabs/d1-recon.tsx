@@ -7,7 +7,7 @@ import { financeChannelHref } from "@/lib/nav/finance-channel-link";
 import Link from "next/link";
 import { useReach } from "@/lib/nav/use-reach";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Coins, FileText, RefreshCw, Scale, Settings2, ShieldAlert } from "lucide-react";
 import {
   BlockState, Button, Cell, Change, ConfigList, IrreversibleTag, ConfigRow, Conclusion, Drawer, Fact, Facts, FilterBar, FilterField, Fold, InlineRetry, Input, JudgmentPoints, KeyValues,
@@ -23,7 +23,7 @@ import { CregisDepositHistory, CregisStatus, DUST_EXPLANATION, DUST_LABEL } from
 import { D1BankOrders, orderStatusText } from "./d1-bank-orders";
 import { D1OrderPayments } from "./d1-order-payments";
 import { usePageRead } from "../use-page-read";
-import { CrossAreaNotice, useD1Opened, D1_SECTIONS, D1_SECTION_NAME, PendingNotices, withD1Recovery, SwitchTag, countText, fixedCatAmount, useD1Params, usdt, vnd, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem, type D1Section } from "./d1-shared";
+import { CrossAreaNotice, D1Reading, D1RetryReadBlock, useD1Reading, useD1Visit, useD1Opened, D1_SECTIONS, D1_SECTION_NAME, PendingNotices, withD1Recovery, SwitchTag, countText, fixedCatAmount, useD1Params, usdt, vnd, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem, type D1Section } from "./d1-shared";
 import { DListBand } from "./d-list-band";
 import { formatFixedAmount } from "./d-amount";
 import { useAdminAuth } from "@/lib/store/admin-auth";
@@ -38,6 +38,7 @@ import {
   listD1PendingCommands,
   loadD1VietQrOverview,
   manualCreditD1BankOrder,
+  observeCregisReads,
   readD1BankManualCreditCoverage,
   releaseD1PendingCommand,
   retryD1PendingCommand,
@@ -260,7 +261,7 @@ function D1Workspace({ ctx }: { ctx: DCtx }) {
   const { readParam } = useD1Params();
   const [section, setSection] = useState<D1Section>(() => (readParam("tab", D1_SECTIONS) as D1Section | null) ?? "payments");
   const tabIds = useTabIds();
-  const paymentsOpened = useD1Opened(section === "payments");
+  const paymentsOpened = useD1Visit(section === "payments");
   const usdtOpened = useD1Opened(section === "usdt");
   const [counts, setCounts] = useState<Record<D1Section, D1Count>>({ payments: undefined, bank: undefined, usdt: undefined, ledger: undefined });
   const [activity, setActivity] = useState<Record<D1Section, D1Activity>>({ payments: [], bank: [], usdt: [], ledger: [] });
@@ -268,12 +269,39 @@ function D1Workspace({ ctx }: { ctx: DCtx }) {
   const [unconfiguredFees, setUnconfiguredFees] = useState(0);
   const [reloadTick, setReloadTick] = useState(0);
   const [readAt, setReadAt] = useState<number | null>(null);
-  useEffect(() => { if (Object.values(counts).some(value => value !== undefined)) setReadAt(Date.now()); }, [counts, reloadTick]);
+  const [reads, setReads] = useState(0);
+  const reportReading = useCallback((change: number) => setReads(value => value + change), []);
+  const [usdtReads, setUsdtReads] = useState(0);
+  useLayoutEffect(() => {
+    let active = true;
+    setUsdtReads(0);
+    const stop = observeCregisReads(request => {
+      setUsdtReads(value => value + 1);
+      const finish = () => { if (active) setUsdtReads(value => value - 1); };
+      void request.then(finish, finish);
+    });
+    return () => { active = false; stop(); };
+  }, []);
+  const refreshing = reads > 0 || usdtReads > 0;
+  const usdtBlock = usdtReads || !counts.usdt ? "正在加载最新数据" : counts.usdt === "failed" ? "收款状态没读到，刷新后再试" : undefined;
+  useEffect(() => { if (!refreshing && Object.values(counts).some(value => value && value !== "failed")) setReadAt(Date.now()); }, [counts, refreshing]);
+  // The domain owns the modal. Never revive an action captured against a previous visit.
+  const closeConfirmation = useRef(ctx.closeExportConfirmation);
+  useLayoutEffect(() => {
+    const close = closeConfirmation.current;
+    close?.();
+    return close;
+  }, []);
   const report = useMemo(() => Object.fromEntries(D1_SECTIONS.map(key => [key, {
     count: (count: D1Count) => setCounts(current => current[key] === count ? current : { ...current, [key]: count }),
     activity: (lines: D1Activity) => setActivity(current => current[key].join("|") === lines.join("|") ? current : { ...current, [key]: lines }),
   }])) as Record<D1Section, { count: (count: D1Count) => void; activity: (lines: D1Activity) => void }>, []);
-  const select = (next: D1Section) => { setSection(next); writeParams({ tab: next }); };
+  const lastSub = useRef<string | null>(null);
+  const select = (next: D1Section) => {
+    if (section === "usdt") lastSub.current = readParam("sub");
+    setSection(next);
+    writeParams({ tab: next, sub: !scoped && next === "usdt" ? lastSub.current : null });
+  };
   const invalidTab = readParam("tab") !== null && !readParam("tab", D1_SECTIONS);
   useEffect(() => {
     if (!canRead) return;
@@ -331,7 +359,7 @@ function D1Workspace({ ctx }: { ctx: DCtx }) {
         <dl>{USDT_HOLD_STATES.map(([name, text]) => <div key={name}><dt>{name}：</dt><dd>{text}</dd></div>)}</dl></section>}
       meta={<span className="rd-toolbar">
         {readAt !== null && <span title="打开和点「刷新」时加载，不自动刷新。">{`${businessClock(readAt)} 加载（${businessZone().label}）`}</span>}
-        <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} onClick={() => setReloadTick(value => value + 1)}>刷新</Button></span>}
+        <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={refreshing} onClick={() => setReloadTick(value => value + 1)}>刷新</Button></span>}
       readOnly={scope ? scopeReadOnlyText(scope) : canWriteAny ? undefined : `你只能查看；修改需要「${permName("finance_d1_reconcile")}」等权限`} />
     {/* 处理摘要和跨区提醒都是要处理的事，客服视图不显示（B215）。 */}
     {!scoped && conclusion}
@@ -341,13 +369,17 @@ function D1Workspace({ ctx }: { ctx: DCtx }) {
         // 有未解除告警时页签上标出来；告警不加进数字（产品已定，告警可能和异常是同一件事）。
         // 客服视图的这两区只有列表：充值流水没有对账，USDT 只有入金记录（B215）。
         label: scoped && key === "ledger" ? "充值流水" : key === "usdt" && usdtAlert ? <>{D1_SECTION_NAME[key]}<ShieldAlert size={14} color="var(--rd-danger)" aria-label="有未解除告警" /></> : D1_SECTION_NAME[key] }))} />
+    <D1Reading value={reportReading}>
     <div {...tabIds.panel("payments")} hidden={section !== "payments"} className="rd-tab-pane">
       <D1OrderPayments opened={paymentsOpened} ctx={ctx} advisors={advisors} onCount={report.payments.count} onActivity={report.payments.activity} onUnconfigured={setUnconfiguredFees} reloadTick={reloadTick} />
     </div>
     <RechargeAreas ctx={ctx} advisors={advisors} section={section} tabIds={tabIds} onGo={select} reloadTick={reloadTick}
       onBankCount={report.bank.count} onBankActivity={report.bank.activity}
       onLedgerCount={report.ledger.count} onLedgerActivity={report.ledger.activity}
-      usdt={scoped ? usdtOpened && <CregisDepositHistory advisors={advisors} reloadKey={reloadTick} /> : <CregisStatus active={section === "usdt"} ctx={ctx} advisors={advisors} onCount={report.usdt.count} onActivity={report.usdt.activity} onAlert={setUsdtAlert} reloadTick={reloadTick} />} />
+      usdt={scoped ? usdtOpened && <CregisDepositHistory advisors={advisors} reloadKey={reloadTick} /> : <D1RetryReadBlock value={usdtBlock}>
+        <CregisStatus active={section === "usdt"} ctx={ctx} advisors={advisors} onCount={report.usdt.count} onActivity={report.usdt.activity} onAlert={setUsdtAlert} reloadTick={reloadTick} />
+      </D1RetryReadBlock>} />
+    </D1Reading>
   </>;
 }
 
@@ -406,8 +438,10 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
   const [pending, setPending] = useState<D1PendingCommand[]>([]);
   const [bankPending, setBankPending] = useState(() => scoped ? [] : listD1PendingBankOrderCommands());
   usePendingReplayDeadline(nextRecoveryDeadline([...pending, ...bankPending]));
-  const bankOpened = useD1Opened(section === "bank");
-  const ledgerOpened = useD1Opened(section === "ledger");
+  const bankOpened = useD1Visit(section === "bank");
+  const ledgerOpened = useD1Visit(section === "ledger");
+  const [bankReadBlock, setBankReadBlock] = useState<string | undefined>("正在加载最新数据");
+  useD1Reading((!scoped && platformData && overviewLoading) || (ledgerOpened && flowsLoading));
   const [bankWriteKey, setBankWriteKey] = useState(0);
   const [flowSelected, setFlowSelected] = useState<string | null>(null);
   const userHref = useD1UserDetailHref();
@@ -436,14 +470,19 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
     return nextOverview.status === "fulfilled" ? nextOverview.value : undefined;
   }, [platformData, syncPending, overviewRead]);
 
+  const flowRequest = useMemo(() => ({ status, keyword: query, pageNum: page, pageSize, ...flowFilters, ...customerParams }),
+    [status, query, page, pageSize, flowFilters, customerParams]);
+  const lastFlowRequest = useRef<typeof flowRequest | null>(null);
   const loadFlows = useCallback(async (readback = false) => {
     if (!ledgerOpened) return;
     if (!customerParams) { setFlows(null); setFlowsLoading(false); return; }
     if (flowWaiting) return;
     const current = ++flowSeq.current;
     setFlowsLoading(true); setFlowsError("");
+    if (lastFlowRequest.current !== flowRequest) setFlows(null);
+    lastFlowRequest.current = flowRequest;
     try {
-      const next = await fetchD1TopupFlows({ status, keyword: query, pageNum: page, pageSize, ...flowFilters, ...customerParams }, flowRead.start(readback));
+      const next = await fetchD1TopupFlows(flowRequest, flowRead.start(readback));
       if (current === flowSeq.current) {
         const lastPage = Math.max(1, Math.ceil(next.total / pageSize));
         if (page > lastPage) setPage(lastPage);
@@ -454,11 +493,11 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
     } finally {
       if (current === flowSeq.current) setFlowsLoading(false);
     }
-  }, [ledgerOpened, status, query, page, pageSize, flowFilters, flowWaiting, customerParams, flowRead]);
+  }, [ledgerOpened, flowRequest, page, pageSize, flowWaiting, customerParams, flowRead]);
 
   // 客服视图不读平台概览和银行卡参数（B215 第 4 条；/vietqr/overview 的读取还会顺带做全局过期和关闭）。
-  useEffect(() => { if (!scoped) void loadOverview(); return () => { overviewSeq.current++; overviewRead.cancel(); }; }, [loadOverview, scoped, reloadTick, overviewRead]);
-  useEffect(() => { void loadFlows(); return () => { flowSeq.current++; flowRead.cancel(); }; }, [loadFlows, reloadTick, flowRead]);
+  useLayoutEffect(() => { if (!scoped) void loadOverview(); return () => { overviewSeq.current++; overviewRead.cancel(); }; }, [loadOverview, scoped, reloadTick, overviewRead]);
+  useLayoutEffect(() => { void loadFlows(); return () => { flowSeq.current++; flowRead.cancel(); }; }, [loadFlows, reloadTick, flowRead]);
   useEffect(() => { writeParams({ flowStatus: status || null, flowQ: query || null, flowPage: page > 1 ? page : null, flowPageSize: pageSize !== 10 ? pageSize : null }); }, [status, query, page, pageSize]);
   useEffect(() => { onLedgerCount(overviewLoading && !overview ? undefined : overview ? { n: overview.diffCount } : "failed"); }, [onLedgerCount, overview, overviewLoading]);
 
@@ -592,11 +631,12 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
 
   /** 读回这条命令改的对象现在是什么样，只给事实，不当成原命令的结果（OP-93、OP-95）。 */
   const verifyCommand = async (path: string) => {
+    const sequence = overviewSeq.current;
     const code = decodeURIComponent(path.split("/")[3] ?? "");
     const kept = "状态可能是别人改的，记录继续保留。";
     if (path === "/vietqr/config") {
       const current = await loadD1VietQrOverview("inflight");
-      setVietQr(current);
+      if (sequence === overviewSeq.current) setVietQr(current);
       return `读到：银行卡支付单笔上限现在是 ${current.config.perTxLimitUsd.toLocaleString("en-US")} USDT（第 ${current.config.version} 版）。${kept}`;
     }
     if (path.startsWith("/vietqr/orders/")) {
@@ -605,7 +645,7 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
       return order ? `读到：这笔现在是「${orderStatusText(order.status, "状态未知")}」${order.creditedUsdt > 0 ? `，已入账 ${usdt(order.creditedUsdt)} USDT` : "，还没入账"}。${kept}` : "读到：列表里暂时找不到这笔，记录继续保留。";
     }
     const current = await fetchD1TopupOverview();
-    setOverview(current);
+    if (sequence === overviewSeq.current) setOverview(current);
     const name = depositChannelText(code);
     if (path.startsWith("/topup/reconciliation/")) {
       const row = current.reconciliation.find(value => value.channel === code);
@@ -624,6 +664,8 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
     hint: command.commandOrigin ? "结论以查询原操作为准，现在的值只能参考。按原操作重试不会重复执行。" : "升级前留下的记录，查不了原结果。现在的值只能参考；按原操作重试不会重复执行。",
     blocked: command.expiresAt <= Date.now() ? command.commandOrigin ? "已超过 24 小时，不能再按原操作重试，先查询原操作" : D1_COMMAND_EXPIRED_TEXT : permitted ? undefined : "这个账号没有这项权限",
     expired: command.expiresAt <= Date.now(),
+    readBlock: command.path.startsWith("/vietqr/orders/") ? bankReadBlock
+      : overviewLoading ? "正在加载最新数据" : !(command.path === "/vietqr/config" ? vietQr : overview) ? "读取失败" : undefined,
     auditHref: "/platform/audit?domain=D",
     verify: () => verifyCommand(command.path),
     retry: async checked => { setBusy(true); try { await retry(checked); } finally { setBusy(false); } },
@@ -673,8 +715,8 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
   return <>
     <div {...tabIds.panel("bank")} hidden={section !== "bank"} className="rd-tab-pane">
       {!scoped && <PendingNotices items={bankItems} disabled={busy} />}
-      <D1BankOrders advisors={advisors} canManage={canBankReconcile} busyReason={busy ? "正在提交" : undefined} onCount={onBankCount}
-        allManualReviewCount={scoped ? undefined : overviewLoading ? undefined : overview ? overview.bankManualReviewCount : "failed"}
+      <D1BankOrders advisors={advisors} canManage={canBankReconcile} busyReason={busy ? "正在提交" : undefined} onCount={onBankCount} onReadBlock={setBankReadBlock}
+        allManualReviewCount={scoped ? undefined : overview ? overview.bankManualReviewCount : overviewLoading ? undefined : "failed"}
         onRefreshOverview={async () => { await loadOverview(); }}
         opened={bankOpened} refreshKey={reloadTick} writeKey={bankWriteKey}
         blocked={(order) => bankPending.some(command => command.path === `/vietqr/orders/${order.intentNo}/manual-credit`)}
@@ -844,7 +886,7 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
             </tr>
           </thead>
           <tbody>
-            {flowsLoading ? <TableLoading columns={flowColumns} rows={5} />
+            {flowsLoading && !flows ? <TableLoading columns={flowColumns} rows={5} />
               : flowsError ? <TableMessage columns={flowColumns} role="alert" title="充值流水加载失败">{flowsError} <Button size="sm" onClick={() => void loadFlows()}>重试</Button></TableMessage>
                 : flowRecords.length === 0 ? <TableMessage columns={flowColumns} role="status">{status || query || customerFilter.value || flowScope.narrows ? <>没有符合条件的充值流水。 <Button size="sm" onClick={clearFlowFilters}>清除筛选</Button></> : "暂无充值流水。用户链上充值或国际卡充值后会出现在这里。"}</TableMessage>
                   : flowRecords.map((item) => {

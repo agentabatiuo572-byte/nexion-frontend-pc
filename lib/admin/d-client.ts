@@ -1359,6 +1359,13 @@ export interface D2DevelopmentCapabilities {
   source: "server";
 }
 
+/** The D1 header observes Cregis display reads, including the independently loaded sub-tabs. */
+const cregisReaders = new Set<(request: Promise<unknown>) => void>();
+export function observeCregisReads(listener: (request: Promise<unknown>) => void) {
+  cregisReaders.add(listener);
+  return () => { cregisReaders.delete(listener); };
+}
+
 export function financeAdminRequest<T>(
   path: string,
   init?: FinanceRequestInit,
@@ -1367,7 +1374,11 @@ export function financeAdminRequest<T>(
     const unresolved = currentD1PendingCregisSwitchCommands().find(value => value.path === path);
     if (unresolved) throw new DOutcomeUnknownError(unresolved.commandKey);
   }
-  return apiRequest<T>("finance", path, init);
+  const request = apiRequest<T>("finance", path, init);
+  if (init?.signal && (init.method ?? "GET") === "GET" && path.startsWith("/cregis/")) {
+    for (const notify of cregisReaders) notify(request);
+  }
+  return request;
 }
 
 function normalizePage<T>(raw: Partial<PageResult<T>> | null | undefined, map: (row: T) => T): PageResult<T> {

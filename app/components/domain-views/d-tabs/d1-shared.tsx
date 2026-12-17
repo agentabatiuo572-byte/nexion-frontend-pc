@@ -1,7 +1,7 @@
 "use client";
 
 /** 充值与收款对账四个区共用的小件：网址参数、要处理的数、金额写法、结果未知的提醒条。 */
-import { useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Copy, PowerOff } from "lucide-react";
@@ -55,6 +55,26 @@ export function useD1Opened(active: boolean) {
   return active || opened;
 }
 
+/** Only the read trigger expires on Activity hide. The section, filters and rows stay mounted. */
+export function useD1Visit(active: boolean) {
+  const [visited, setVisited] = useState(active);
+  useLayoutEffect(() => () => setVisited(false), []);
+  useLayoutEffect(() => { if (active) setVisited(true); }, [active]);
+  return active || visited;
+}
+
+/** One header spinner, independent write gates for each read. */
+export const D1Reading = createContext<(change: number) => void>(() => {});
+export const D1RetryReadBlock = createContext<string | undefined>(undefined);
+export function useD1Reading(loading: boolean) {
+  const report = useContext(D1Reading);
+  useLayoutEffect(() => {
+    if (!loading) return;
+    report(1);
+    return () => report(-1);
+  }, [loading, report]);
+}
+
 export const D1_SECTIONS: readonly D1Section[] = ["payments", "bank", "usdt", "ledger"];
 export const D1_SECTION_NAME: Record<D1Section, string> = { payments: "订单付款", bank: "银行卡充值", usdt: "USDT 充值", ledger: "充值流水与对账" };
 const RETURN_LABEL: Record<D1Section, string> = { payments: "返回订单付款", bank: "返回银行卡充值", usdt: "返回 USDT 充值", ledger: "返回充值流水与对账" };
@@ -63,6 +83,7 @@ const RETURN_LABEL: Record<D1Section, string> = { payments: "返回订单付款"
 export function useD1Params() {
   const params = useSearchParams();
   function readParam(name: string, allowed?: readonly string[]): string | null {
+    if (name === "sub" && params?.get("tab") !== "usdt") return null;
     const value = params?.get(name) ?? null;
     return value !== null && (!allowed || allowed.includes(value)) ? value : null;
   }
@@ -90,6 +111,8 @@ export function writeParams(values: Record<string, string | number | null>) {
     if (value === null || value === "") url.searchParams.delete(name);
     else url.searchParams.set(name, String(value));
   });
+  // A retained USDT pane also reconnects its URL effect when another section is visible.
+  if ("sub" in values && url.searchParams.get("tab") !== "usdt") url.searchParams.delete("sub");
   // Let Next synchronize useSearchParams and copy its own history state.
   if (url.href !== window.location.href) window.history.replaceState(null, "", url);
 }
@@ -223,6 +246,8 @@ export type D1PendingItem = {
   onlyCheck?: string;
   /** 现在不能重试的原因：过了时限、没有权限。 */
   blocked?: string;
+  /** 临时读取门槛不改变原操作的重试资格。 */
+  readBlock?: string;
   /** 过了 24 小时重试时限：标签写「已过期」，和别的页同一个说法。 */
   expired?: boolean;
   /** 首次发送时保存的可信来源；旧记录不按当前登录人补造。 */
@@ -318,6 +343,7 @@ export type D1ConcludedRow = { key: string; label: string; text: string; action?
  */
 export function PendingNotices({ items, disabled, concluded = [], hideBlockedRetry }: { items: readonly D1PendingItem[]; disabled?: boolean; concluded?: readonly D1ConcludedRow[]; hideBlockedRetry?: boolean }) {
   const reach = useReach();
+  const sectionReadBlock = useContext(D1RetryReadBlock);
   const [running, setRunning] = useState("");
   const [releasable, setReleasable] = useState<readonly string[]>([]);
   const [notes, setNotes] = useState<Record<string, ReactNode>>({});
@@ -326,6 +352,10 @@ export function PendingNotices({ items, disabled, concluded = [], hideBlockedRet
   const [outcomes, setOutcomes] = useState<Record<string, FundInvestigationOutcome>>({});
   const [settled, setSettled] = useState<FundSettled[]>([]);
   const [hiddenConcluded, setHiddenConcluded] = useState<readonly string[]>([]);
+  useLayoutEffect(() => () => {
+    setReleasing(null);
+    setClosing(null);
+  }, []);
   const shownConcluded = concluded.filter(row => !hiddenConcluded.includes(row.key));
   if (!items.length && !releasing && !settled.length && !shownConcluded.length) return null;
   const note = (key: string, text: ReactNode) => setNotes((current) => ({ ...current, [key]: text }));
@@ -351,7 +381,7 @@ export function PendingNotices({ items, disabled, concluded = [], hideBlockedRet
   };
   const retry = async (item: D1PendingItem) => {
     const checked = missingKey(item);
-    if (!item.retry || item.blocked || d1RetryQueryBlock(item.record, checked)) return;
+    if (!item.retry || item.blocked || item.readBlock || sectionReadBlock || d1RetryQueryBlock(item.record, checked)) return;
     setRunning(item.key);
     setReleasable((current) => current.filter((key) => key !== item.key));
     try {
@@ -433,7 +463,7 @@ export function PendingNotices({ items, disabled, concluded = [], hideBlockedRet
                 onCheck={() => void check(item)} onClose={() => setClosing(item)} />}
               {item.queryOriginal && <Button size="sm" loading={running === `query:${item.key}`} disabled={disabled || (!!running && running !== `query:${item.key}`)} onClick={() => void query(item)}>查询原操作</Button>}
               {item.verify && <Button size="sm" disabled={disabled || !!running} onClick={() => void verify(item)}>读取现在的值</Button>}
-              {item.retry && !(hideBlockedRetry && item.blocked) && <Button size="sm" loading={running === item.key} disabled={disabled || (!!running && running !== item.key)} disabledReason={retryBlock} onClick={() => void retry(item)}>按原操作重试</Button>}
+              {item.retry && !(hideBlockedRetry && item.blocked) && <Button size="sm" loading={running === item.key} disabled={disabled || (!!running && running !== item.key)} disabledReason={retryBlock ?? item.readBlock ?? sectionReadBlock} onClick={() => void retry(item)}>按原操作重试</Button>}
               {(item.releaseExplanation || refused && !canClose && !stillRunning) && <Button size="sm" disabled={disabled || !!running} onClick={() => setReleasing(item)}>核实后解除</Button>}
             </>,
             detail: <p><KeepText text="可能已经生效。" />{typeof hint === "string" ? <KeepText text={/[。；]$/.test(hint) ? hint : `${hint}。`} /> : hint}</p>,
