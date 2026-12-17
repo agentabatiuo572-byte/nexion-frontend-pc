@@ -100,7 +100,6 @@ import {
 } from "@/lib/admin/withdrawal-config-approval";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { tightenCommands, TIGHTEN_SCOPE, sendD5Tighten, queryD5DirectCommand, type TightenRecord } from "@/lib/admin/d5-params-commands";
-import type { A2OperationRow } from "@/lib/admin/a2-client";
 import type { DCtx } from "./types";
 
 const OPERATOR = currentAdminOperator;
@@ -1229,13 +1228,13 @@ export function D5Params({ ctx, channelView, refreshTick }: {
     { id: "phase", label: "运营阶段" },
   ];
   const nav = useSectionNav(sections, { ready: !channelView && !!params, onReveal: (id) => { if (id === "phase") setPhaseOpen(true); } });
-  const approvalLine = (row: PendingWithdrawalRow & Partial<Pick<A2OperationRow, "operatorIdentity">>) => {
+  const approvalLine = (row: PendingWithdrawalRow) => {
     if (!row.operator) return `审批单 ${row.id}`;
     const time = businessListTime(row.rawTs);
     const submittedAt = time.iso ? `${time.short}（${zone}）提交` : time.short;
     return <>审批单 {row.id} · <AdminIdentityInline identity={row.operatorIdentity} fallback={row.operator} /> · {submittedAt}</>;
   };
-  const approvalLines = (rows: readonly (PendingWithdrawalRow & Partial<Pick<A2OperationRow, "operatorIdentity">>)[]) =>
+  const approvalLines = (rows: readonly (PendingWithdrawalRow)[]) =>
     rows.map((row, index) => <Fragment key={row.id}>{index > 0 && "；"}{approvalLine(row)}</Fragment>);
   const queueReadNotice = canQuery && (approvals.queueState === "failed" || approvals.queueRetrying) && (
     <Notice tone="neutral" title="待批列表加载失败" action={<InlineRetry onRetry={() => void loadApprovals()} retrying={approvals.queueRetrying} />}>{approvals.queueError}{auditLink && <> {auditLink}</>}</Notice>
