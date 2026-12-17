@@ -41,6 +41,7 @@ function restoreReason(reason: string, kind: 'banner' | 'evidence') {
         '原奖励义务已变化': '这笔奖励已被处理或改过',
         '无法确认原对象是否仍存在且允许修改': '没读到原处的现状，下次打开时再试',
         '原位置已另选图片': '原处已经另选了图片',
+        '填回后已移除': '填回后又移除了',
     };
     return known[reason] ?? reason;
 }
@@ -248,9 +249,9 @@ export default function H4Promotions({ ctx, legacy }: {
     {screen !== 'list' && currentActivity?.deleted && <Notice tone="warn" title="活动已删除">活动配置仅供历史查阅，不能编辑、复制、试算或重新发布。历史订单和奖励继续履行，仍可查看奖励台账与活动效果。</Notice>}
     <PendingList items={pendingItems} onOpen={setPending}/>
     {recoveredUploads.length > 0 && <Notice tone="neutral" title={`${recoveredUploads.length} 张图片已经上传成功，还没保存`} actionBelow action={<ul className="h4-pending">{recoveredUploads.map(record => {
-        const file = uploadFile(record), target = record.uploadTarget, state = record.restoration;
+        const file = uploadFile(record), target = record.uploadTarget, state = record.restoration, removed = state.reason === '填回后已移除';
         const place = !target ? '' : target.kind === 'banner' ? `「${activityName(target.objectId)}」v${target.version} 草稿的宣传图` : `奖励「${EVIDENCE_OP[target.operation] ?? '处置'}」的证据`;
-        const tag = !target ? <StatusTag tone="neutral">要重新选</StatusTag> : state.restored ? <StatusTag tone="ok">已填回草稿</StatusTag> : state.canAutoRestore ? <StatusTag tone="progress">等你打开</StatusTag> : <StatusTag tone="warn">没能填回</StatusTag>;
+        const tag = !target ? <StatusTag tone="neutral">要重新选</StatusTag> : state.restored ? <StatusTag tone="ok">已填回草稿</StatusTag> : state.canAutoRestore ? <StatusTag tone="progress">等你打开</StatusTag> : target.kind === 'banner' && (removed || state.reason === '原位置已另选图片') ? <StatusTag tone="neutral">不在草稿里</StatusTag> : <StatusTag tone="warn">没能填回</StatusTag>;
         const line = !target ? '旧记录没记下用在哪，回原处重新选这个文件。'
             : state.restored ? (target.kind === 'banner' ? '已填回，还没保存；去草稿里保存后再移除这条。' : '已填回，还没提交；提交后再移除这条。')
             : state.canAutoRestore ? (target.kind === 'banner' ? '打开这个草稿时自动填回，填回后要保存。' : '打开这个确认框、选上传证据时自动填回。')
@@ -259,7 +260,7 @@ export default function H4Promotions({ ctx, legacy }: {
         <span className="h4-pending-what"><b>{record.action}{place && ` · ${place}`}</b><span className="h4-pending-change">{file.name}{file.size && ` · ${file.size}`}</span><span className="h4-pending-change">{line}</span></span>
         <span className="h4-pending-when">提交于 <ListTime value={record.createdAt} /></span>
         {tag}
-        <span className="h4-pending-actions">{target?.kind === 'banner' && (state.restored || state.canAutoRestore) && <Button size="sm" onClick={() => leaveTo('edit', target.objectId, 0)}>{state.restored ? '去保存 →' : '去填回 →'}</Button>}<Button size="sm" variant={target?.kind === 'banner' && (state.restored || state.canAutoRestore) ? 'ghost' : undefined} onClick={() => acknowledgeUpload(record)}>{state.restored ? '已保存，移除' : !target || !state.canAutoRestore ? '已重新选好，移除' : '不用了，移除'}</Button></span>
+        <span className="h4-pending-actions">{target?.kind === 'banner' && (state.restored || state.canAutoRestore) && <Button size="sm" onClick={() => leaveTo('edit', target.objectId, 0)}>{state.restored ? '去保存 →' : '去填回 →'}</Button>}<Button size="sm" variant={target?.kind === 'banner' && (state.restored || state.canAutoRestore) ? 'ghost' : undefined} onClick={() => acknowledgeUpload(record)}>{state.restored ? '已保存，移除' : !removed && (!target || !state.canAutoRestore) ? '已重新选好，移除' : '不用了，移除'}</Button></span>
     </li>; })}</ul>}>填回只进草稿，保存后才算用上。时间为{businessZone().label}。</Notice>}
     {screen === 'list' && !old && legacyUnknown > 0 && <Notice tone="warn" title={uploadUnknown === legacyUnknown ? `${legacyUnknown} 张图片上传结果未知` : uploadUnknown > 0 ? `${legacyUnknown} 个操作结果未知（含 ${uploadUnknown} 张图片上传）` : `既有活动和转盘有 ${legacyUnknown} 个操作结果未知`} action={<Button size="sm" onClick={() => chooseTab('legacy-events')}>{uploadUnknown === legacyUnknown ? '去恢复原上传' : uploadUnknown > 0 ? '查看原操作' : '去查询原操作'}</Button>}>{uploadUnknown > 0 ? '原操作和恢复入口在「既有活动」页签顶部。' : '原操作和查询入口在「既有活动」页签顶部。'}</Notice>}
     {notice && <Notice tone="neutral" title="操作反馈" action={deletedId ? <Button size="sm" onClick={() => leaveTo('detail', deletedId)}>查看历史记录</Button> : undefined}>{notice}</Notice>}

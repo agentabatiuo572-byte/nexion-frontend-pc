@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState, type RefObject } from 'react';
-import type { H4UploadTarget } from "@/lib/admin/h4-mutations";
+import { trackH4RestoredAsset, type H4UploadTarget } from "@/lib/admin/h4-mutations";
 import { refreshAdminMediaPreviewUrl } from '@/lib/admin/media-client';
 import { BusinessFormBlock } from '../design-kit';
 import { Button, ReadError, Summary, useRead, useUploadRestore, type UploadRestoreMemory } from './h4-promotion-ui';
@@ -25,6 +25,7 @@ export function PromotionBanner({ assetId, readOnly, onChange, upload, onUpload,
     onUpload: (state: 'uploading' | 'failed' | 'unknown' | undefined) => void;
 }) {
     const restore = useUploadRestore(target, !readOnly, onChange, memory);
+    useEffect(() => { trackH4RestoredAsset(memory.current.handled, assetId); }, [assetId]);
     if (readOnly && !upload) {
         return <div className="form-section">
             <Summary rows={[['活动宣传图', assetId ? '已设置' : '未设置（仅展示活动文字）']]}/>

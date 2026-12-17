@@ -223,6 +223,19 @@ const uploading = new Set<string>();
 export const recoveredH4Uploads = () => pendingH4Commands().filter(r => r.scope.includes("/h4_media/") && !!r.asset && !uploading.has(r.commandKey)).map(r => ({ ...r,
   restoration: r.restoration ?? { canAutoRestore: !!r.uploadTarget, restored: false, reason: r.uploadTarget ? "等待在原对象中恢复" : "旧记录未保存目标对象，请重新选择" },
 }));
+function keepRestoration(record: ReturnType<typeof recoveredH4Uploads>[number], restoration: H4UploadRestoration) {
+  if (record.restoration.canAutoRestore === restoration.canAutoRestore && record.restoration.restored === restoration.restored && record.restoration.reason === restoration.reason) return;
+  h4CommandStores[record.store].remember(record.fingerprint, record.commandKey, { ...record, restoration });
+  notify();
+}
+/** 处理过的图片现在还在不在字段里：移除或换掉后，页面上方不再让人去保存它。 */
+export function trackH4RestoredAsset(handled: Set<string>, assetId: string | null | undefined) {
+  for (const record of recoveredH4Uploads()) {
+    if (!handled.has(record.commandKey)) continue;
+    const restored = record.asset!.assetId === assetId;
+    if (restored !== record.restoration.restored) keepRestoration(record, { canAutoRestore: restored, restored, reason: restored ? "" : assetId ? "原位置已另选图片" : "填回后已移除" });
+  }
+}
 /** Restore only the original field. This changes the draft, never saves it.
  * fill 返回 false 表示字段里已有后来选的图片：以后来的为准，这条不再填。 */
 export async function restoreH4Uploads(target: H4UploadTarget, writable: boolean, field: { mounted: () => boolean; fill: (assetId: string) => boolean }, handled: Set<string>) {
@@ -255,10 +268,7 @@ export async function restoreH4Uploads(target: H4UploadTarget, writable: boolean
       handled.add(record.commandKey);
     }
     const restoration = { canAutoRestore: !reason, restored: !reason, reason };
-    if (record.restoration.canAutoRestore !== restoration.canAutoRestore || record.restoration.restored !== restoration.restored || record.restoration.reason !== restoration.reason) {
-      h4CommandStores[record.store].remember(record.fingerprint, record.commandKey, { ...record, restoration });
-      notify();
-    }
+    keepRestoration(record, restoration);
     results.push({ commandKey: record.commandKey, ...restoration });
   }
   return results;

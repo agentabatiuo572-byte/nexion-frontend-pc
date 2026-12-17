@@ -12,11 +12,11 @@ export function completeH4Uploads(intent: { operation: string; targetId: string;
     const record = raw as H4Command;
     if (owner === undefined || record.owner !== owner || !record.asset) continue;
     const target = record.uploadTarget;
-    if (!target || target.objectId !== intent.targetId || target.revision !== body.expectedRevision) continue;
+    if (!target || target.objectId !== intent.targetId) continue;
     const saved = target.kind === "banner"
       ? intent.operation === "saveDraft" && body.draft?.bannerAssetId === record.asset?.assetId
         && receipt.resource?.type === "VERSION" && receipt.resource.id === `${target.objectId}:${target.version}`
-      : intent.operation === target.operation && body.evidenceRefs?.includes(record.asset!.assetId)
+      : target.revision === body.expectedRevision && intent.operation === target.operation && body.evidenceRefs?.includes(record.asset!.assetId)
         && receipt.resource?.type === "REWARD" && receipt.resource.id === target.objectId;
     if (saved) {
       storage.forget(record.fingerprint, record.commandKey);
