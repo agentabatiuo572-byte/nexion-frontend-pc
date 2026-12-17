@@ -222,7 +222,7 @@ function MatrixVersionReview({ ticket }: { ticket: A2OperationRow }) {
     }, () => {
       if (active) setLoaded({ key: readKey });
     });
-    return () => { active = false; };
+    return () => { active = false; setLoaded(undefined); };
   }, [canRead, currentVersion, jurisdiction, readKey, targetVersion]);
 
   if (!binding) return <Facts><Fact k="适用国家/地区">未提供</Fact></Facts>;

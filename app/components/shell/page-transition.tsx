@@ -15,6 +15,7 @@ import { ConsoleMenuContext } from "./console-menu";
 // 只登记能由 RetainedDomain 按路径直接挂载的域入口。显式路由参数为空，通用路由传 [domain]/[module]。
 const RETAINED_ROUTES = new Map<string, Record<string, string>>([
   ["/users/search", {}],
+  ["/platform/audit", { domain: "platform", module: "audit" }],
   ["/finance/withdrawals", {}],
   ["/service/sessions", { domain: "service", module: "sessions" }],
 ]);

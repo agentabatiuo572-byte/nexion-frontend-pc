@@ -29,6 +29,11 @@ const publish = () => { version += 1; listeners.forEach((listener) => listener()
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
 const snapshot = () => version;
 
+// The next visit must not join a display read started before A2 was hidden.
+export function detachA2RewardReads() {
+  readings = new Map();
+}
+
 useAdminAuth.subscribe((auth) => {
   const nextEpoch = f5ReaderEpoch(auth);
   if (nextEpoch === readerEpoch) return;

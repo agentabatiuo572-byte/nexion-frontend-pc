@@ -1,7 +1,7 @@
 import { adminAlias, parseAdminIdentity, type AdminIdentity } from "./admin-identity";
 import { ADMIN_ERROR_MESSAGES, formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
 import { assertAdminExportSession, captureAdminExportSession, parseExportMaskingHeader } from "@/lib/admin/export-masking";
-import { AdminAuthEpochChangedError } from "@/lib/admin/auth-lifecycle";
+import { adminWriteRevision, AdminAuthEpochChangedError } from "@/lib/admin/auth-lifecycle";
 import { resetAdminSession } from "@/lib/admin/auth-session";
 import { auditActionFieldLabel } from "./audit-action-names";
 import { isFirstA2DisclosurePublish } from "./disclosure-publication-diagnostic";
@@ -788,40 +788,60 @@ function roleGrantsReview(diff: A2RoleGrantsDiff, permissions?: ReadonlyMap<stri
   };
 }
 
+type GrantCatalogues = {
+  permissions?: Promise<Map<string, A8Permission>>;
+  menus?: Promise<Map<number, A7MenuTreeNode>>;
+};
+
 /** Optional names never add an A2 read/approval permission requirement or invalidate a ticket receipt. */
-async function withRoleGrantsNames(rows: A2OperationRow[], signal?: AbortSignal): Promise<A2OperationRow[]> {
+async function withRoleGrantsNames(rows: A2OperationRow[], signal?: AbortSignal, names: GrantCatalogues = {}): Promise<A2OperationRow[]> {
   const diffs = rows.flatMap(row => row.roleGrantsDiff ? [row.roleGrantsDiff] : []);
   if (!diffs.length) return rows;
   const authorities = useAdminAuth.getState().session?.authorities ?? [];
   const [permissions, menus] = await Promise.allSettled([
     (async () => {
       if (!authorities.includes("platform_a8_read") || !diffs.some(diff => diff.permissionCodesAdded.length || diff.permissionCodesRemoved.length)) return undefined;
-      const catalogue = new Map<string, A8Permission>();
-      let total = Infinity;
-      for (let pageNum = 1; catalogue.size < total; pageNum++) {
-        signal?.throwIfAborted();
-        const page = await fetchA8Permissions({ pageNum, pageSize: 100 }, signal);
-        total = page.total;
-        if (!page.records.length && catalogue.size < total) throw new Error("A8_CATALOG_TRUNCATED");
-        for (const permission of page.records) {
-          if (catalogue.has(permission.permissionCode)) throw new Error("A8_CATALOG_DUPLICATE_PAGE");
-          catalogue.set(permission.permissionCode, permission);
-        }
-        if (pageNum >= 1000 || catalogue.size > total) throw new Error("A8_CATALOG_INCOMPLETE");
-      }
-      return catalogue;
+      if (names.permissions) return names.permissions;
+      const read = readPermissionNames(signal);
+      names.permissions = read;
+      try { return await read; } catch (error) { delete names.permissions; throw error; }
     })(),
     (async () => {
       if (!authorities.includes("platform_a7_read") || !diffs.some(diff => diff.menuIdsAdded.length || diff.menuIdsRemoved.length)) return undefined;
-      const catalogue = new Map<number, A7MenuTreeNode>();
-      const walk = (node: A7MenuTreeNode) => { catalogue.set(node.id, node); node.children.forEach(walk); };
-      (await fetchA7MenusOverview()).tree.forEach(walk);
-      return catalogue;
+      if (names.menus) return names.menus;
+      const read = readMenuNames();
+      names.menus = read;
+      try { return await read; } catch (error) { delete names.menus; throw error; }
     })(),
   ]);
+  signal?.throwIfAborted();
   return rows.map(row => row.roleGrantsDiff ? { ...row, roleGrantsReview: roleGrantsReview(row.roleGrantsDiff,
     permissions.status === "fulfilled" ? permissions.value : undefined,
     menus.status === "fulfilled" ? menus.value : undefined) } : row);
+}
+
+async function readPermissionNames(signal?: AbortSignal) {
+  const catalogue = new Map<string, A8Permission>();
+  let total = Infinity;
+  for (let pageNum = 1; catalogue.size < total; pageNum++) {
+    signal?.throwIfAborted();
+    const page = await fetchA8Permissions({ pageNum, pageSize: 100 }, signal);
+    total = page.total;
+    if (!page.records.length && catalogue.size < total) throw new Error("A8_CATALOG_TRUNCATED");
+    for (const permission of page.records) {
+      if (catalogue.has(permission.permissionCode)) throw new Error("A8_CATALOG_DUPLICATE_PAGE");
+      catalogue.set(permission.permissionCode, permission);
+    }
+    if (pageNum >= 1000 || catalogue.size > total) throw new Error("A8_CATALOG_INCOMPLETE");
+  }
+  return catalogue;
+}
+
+async function readMenuNames() {
+  const catalogue = new Map<number, A7MenuTreeNode>();
+  const walk = (node: A7MenuTreeNode) => { catalogue.set(node.id, node); node.children.forEach(walk); };
+  (await fetchA7MenusOverview()).tree.forEach(walk);
+  return catalogue;
 }
 
 /** The bell shows the added permissions' names unless the ticket also changes menus. */
@@ -1251,10 +1271,10 @@ function fromLog(log: BackendAuditLog): A2AuditLogRow {
   };
 }
 
-async function normalizeOverview(data: BackendOverview | null | undefined, validatedQueue?: A2OperationRow[]): Promise<A2Overview> {
+async function normalizeOverview(data: BackendOverview | null | undefined, validatedQueue?: A2OperationRow[], signal?: AbortSignal, names?: GrantCatalogues): Promise<A2Overview> {
   if (!data || !Array.isArray(data.operationQueue)) throw new Error("F2_APPROVAL_RESPONSE_INVALID");
   const stats = data?.stats ?? {};
-  const operationQueue = await withRoleGrantsNames(validatedQueue ?? data.operationQueue.map(ticket => fromTicket(ticket, true)));
+  const operationQueue = await withRoleGrantsNames(validatedQueue ?? data.operationQueue.map(ticket => fromTicket(ticket, true)), signal, names);
   // History has no giftCodeBatch. The overview queue also includes processed tickets.
   const h6Batches = new Map(operationQueue.filter(ticket => ticket.giftCodeBatch).map(ticket => [ticket.id, ticket.giftCodeBatch]));
   return {
@@ -1427,9 +1447,40 @@ function downloadBlob(blob: Blob, fileName: string) {
   URL.revokeObjectURL(url);
 }
 
+// Only the synchronous call to the shell's forced reload can join this request.
+// Never reuse a previous bell read (including one still in flight) for an A2 decision.
+let overviewForBell: Promise<BackendOverview> | undefined;
+
+/** One retained A2 page owns the optional dictionaries, never the tickets or their diffs. */
+export function createA2PageReader() {
+  let revision = adminWriteRevision();
+  let names: GrantCatalogues = {};
+  return async (filter: A2AuditFilter, signal?: AbortSignal, reloadBell?: () => void) => {
+    const query = buildA2FilterQuery(filter).toString();
+    const shared = !query && reloadBell;
+    const request = a2Request<BackendOverview>(`/overview${query ? `?${query}` : ""}`, { signal: shared ? undefined : signal });
+    if (shared) {
+      overviewForBell = request;
+      try { shared(); } finally { overviewForBell = undefined; }
+    }
+    const data = await request;
+    signal?.throwIfAborted();
+    if (!Array.isArray(data?.operationQueue) || !data.operationQueue.every(hasProposalTicketFacts)
+      || !Array.isArray(data.operationHistory) || !Array.isArray(data.mechanismParams) || !Array.isArray(data.recentLogs)
+      || !Array.isArray(data.confirmCategories) || !data.stats) {
+      throw new Error("A2_TICKET_DECISION_CAPABILITY_INVALID");
+    }
+    if (revision !== adminWriteRevision()) {
+      names = {};
+      revision = adminWriteRevision();
+    }
+    return normalizeOverview(data, undefined, signal, names);
+  };
+}
+
 /** The bell and home need ticket facts, not A2's permission and menu catalogues. */
 export async function readPendingApprovals(signal: AbortSignal): Promise<A2OperationRow[]> {
-  const data = await a2Request<BackendOverview>("/overview", { signal, priority: "low" });
+  const data = await (overviewForBell ?? a2Request<BackendOverview>("/overview", { signal, priority: "low" }));
   signal.throwIfAborted();
   if (!Array.isArray(data?.operationQueue)) throw new Error("F2_APPROVAL_RESPONSE_INVALID");
   return data.operationQueue.filter(ticket => {
@@ -1643,8 +1694,8 @@ function normalizeRetentionPreview(value: unknown): RetentionPreview {
   };
 }
 
-export async function fetchA2RetentionPreview(): Promise<RetentionPreview> {
-  return normalizeRetentionPreview(await a2Request<RetentionPreview>("/retention-preview"));
+export async function fetchA2RetentionPreview(signal?: AbortSignal): Promise<RetentionPreview> {
+  return normalizeRetentionPreview(await a2Request<RetentionPreview>("/retention-preview", { signal }));
 }
 
 /** 理由的可见字符数（OP-21）：去掉空白、控制符、格式符和组合符号后再数，和后端一致。 */
@@ -1835,9 +1886,9 @@ function normalizeRetentionExecution(value: unknown): RetentionExecution {
   };
 }
 
-export async function fetchA2RetentionLatest(): Promise<RetentionExecution | null> {
+export async function fetchA2RetentionLatest(signal?: AbortSignal): Promise<RetentionExecution | null> {
   // Only an empty successful read means no manual run; unreadable stored rows reject the request.
-  const response = await a2Request<unknown>("/retention-runs/latest");
+  const response = await a2Request<unknown>("/retention-runs/latest", { signal });
   return response == null ? null : normalizeRetentionExecution(response);
 }
 
