@@ -223,25 +223,29 @@ export function formatClaimRewards(rewards: H6Rewards): string {
 }
 
 /** 提交与批准次行文字。自动驳回写「提交 {提交人} · 未批准」，人工驳回保留「驳回 {人}」。 */
-export function formatBatchActors(batch: H6Batch): string {
+/** 「提交」和「批准 / 驳回 / 未批准」两段；列表有后台账号身份时分两行写（look-eh EH-2），其余地方用 formatBatchActors 连成一行。 */
+export function batchActorLines(batch: H6Batch): readonly [string, string] {
   const maker = adminIdentityFullText(batch.makerIdentity, batch.maker ?? `管理员 #${batch.makerId}`);
   const checker = batch.checkerIdentity
     ? adminIdentityFullText(batch.checkerIdentity)
     : batch.checker ?? null;
+  const makerLine = `提交 ${maker}`;
   if (batch.state === "REJECTED") {
     const isAutoReject = batch.checkResult !== null
       && (H6_REJECT_REASONS as readonly string[]).includes(batch.checkResult);
-    if (isAutoReject) return `提交 ${maker} · 未批准`;
-    if (checker) return `提交 ${maker} · 驳回 ${checker}`;
-    if (batch.checkerId) return `提交 ${maker} · 驳回 #${batch.checkerId}`;
-    return `提交 ${maker} · 未批准`;
+    if (isAutoReject) return [makerLine, "未批准"];
+    if (checker) return [makerLine, `驳回 ${checker}`];
+    if (batch.checkerId) return [makerLine, `驳回 #${batch.checkerId}`];
+    return [makerLine, "未批准"];
   }
-  if (batch.state === "PENDING" || batch.state === "WITHDRAWN") {
-    return `提交 ${maker} · 未批准`;
-  }
-  if (checker) return `提交 ${maker} · 批准 ${checker}`;
-  if (batch.checkerId) return `提交 ${maker} · 批准 #${batch.checkerId}`;
-  return `提交 ${maker} · 未批准`;
+  if (batch.state === "PENDING" || batch.state === "WITHDRAWN") return [makerLine, "未批准"];
+  if (checker) return [makerLine, `批准 ${checker}`];
+  if (batch.checkerId) return [makerLine, `批准 #${batch.checkerId}`];
+  return [makerLine, "未批准"];
+}
+
+export function formatBatchActors(batch: H6Batch): string {
+  return batchActorLines(batch).join(" · ");
 }
 
 /** 批次是否已进入生成（用于判断已领/未领/已作废/已过期列是否显示数字还是「—」）。 */

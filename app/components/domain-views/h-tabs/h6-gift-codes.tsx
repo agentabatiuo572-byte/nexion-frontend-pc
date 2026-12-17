@@ -19,7 +19,6 @@ import {
   Search,
 } from "lucide-react";
 import {
-  adminIdentityFullText,
   BlockState,
   Button,
   Cell,
@@ -58,7 +57,6 @@ import {
   H6_GROUPS,
   H6_PAGE_SIZE,
   H6_PERMISSIONS,
-  H6_REJECT_REASONS,
   type H6Batch,
   type H6BatchPage,
   type H6BatchState,
@@ -77,6 +75,7 @@ import {
   H6_STATE_META,
   MaskedGiftCode,
   MiddleIdText,
+  batchActorLines,
   batchHasGeneratedCodes,
   formatBatchActors,
   formatBatchRewards,
@@ -135,29 +134,6 @@ function parsePositiveInt(raw: string | null, fallback: number): number {
 function parsePageSize(raw: string | null): number {
   const n = Number(raw);
   return (H6_PAGE_SIZES as readonly number[]).includes(n) ? n : H6_PAGE_SIZE;
-}
-
-/** 有后台账号身份时把「提交」「批准/驳回/未批准」拆成两行，避免 1440 横向滚动（look-eh EH-2）。 */
-function splitBatchActorLines(batch: H6Batch): readonly [string, string] {
-  const maker = adminIdentityFullText(batch.makerIdentity, batch.maker ?? `管理员 #${batch.makerId}`);
-  const checker = batch.checkerIdentity
-    ? adminIdentityFullText(batch.checkerIdentity)
-    : batch.checker ?? null;
-  const makerLine = `提交 ${maker}`;
-  if (batch.state === "REJECTED") {
-    const isAutoReject = batch.checkResult !== null
-      && (H6_REJECT_REASONS as readonly string[]).includes(batch.checkResult);
-    if (isAutoReject) return [makerLine, "未批准"];
-    if (checker) return [makerLine, `驳回 ${checker}`];
-    if (batch.checkerId) return [makerLine, `驳回 #${batch.checkerId}`];
-    return [makerLine, "未批准"];
-  }
-  if (batch.state === "PENDING" || batch.state === "WITHDRAWN") {
-    return [makerLine, "未批准"];
-  }
-  if (checker) return [makerLine, `批准 ${checker}`];
-  if (batch.checkerId) return [makerLine, `批准 #${batch.checkerId}`];
-  return [makerLine, "未批准"];
 }
 
 function readInitialRoute(search: string): {
@@ -1235,7 +1211,7 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
                         const reward = formatBatchRewards(batch);
                         const actorsText = formatBatchActors(batch);
                         const hasActorIdentity = Boolean(batch.makerIdentity || batch.checkerIdentity);
-                        const actorLines = hasActorIdentity ? splitBatchActorLines(batch) : null;
+                        const actorLines = hasActorIdentity ? batchActorLines(batch) : null;
                         return (
                           <Tr
                             key={batch.batchId}
