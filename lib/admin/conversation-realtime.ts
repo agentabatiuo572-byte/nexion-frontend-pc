@@ -9,7 +9,7 @@ export interface RealtimePresence { conversationNo:string; online:boolean; typin
 interface Options {
   fallbackPolling?:boolean;
   url:string; ticket:(signal:AbortSignal)=>Promise<{ticket:string}>; socket:(url:string)=>RealtimeSocket;
-  reconcile:(signal:AbortSignal)=>Promise<void>; onEvent?:(no:string,signal:AbortSignal)=>Promise<true|void>;
+  reconcile:(signal:AbortSignal,handshake?:boolean)=>Promise<void>; onEvent?:(no:string,signal:AbortSignal)=>Promise<true|void>;
   state?:(ready:boolean,terminal:boolean,reason:string|undefined,reconnecting:boolean)=>void;
   presence?:(value:RealtimePresence|null)=>void;
   scopeInvalidated?:(conversationNo?:string,customerId?:string)=>void;
@@ -97,7 +97,7 @@ export class ConversationRealtime {
             case 'ready':
               clearTimeout(this.deadline);this.fallback.abort();this.authenticated=true;this.lastPong=Date.now();this.watch(this.watched);
               this.connectedOnce=true;this.reconnecting=false;this.setReady(false);
-              this.dirty=true;void this.sync(epoch);this.heartbeat(epoch);break;
+              this.dirty=true;void this.sync(epoch,true);this.heartbeat(epoch);break;
             case 'pong':this.lastPong=Date.now();break;
             case 'ack':{const p=this.pending.get(f.requestId);if(p){this.pending.delete(f.requestId);p.resolve(f.result)}break;}
             case 'event':
@@ -140,11 +140,15 @@ export class ConversationRealtime {
     clearTimeout(this.eventTimer);
     this.eventTimer=setTimeout(()=>void this.sync(epoch),delay);
   }
-  private async sync(epoch:number){
+  private async sync(epoch:number,handshake=false){
     if(this.syncing||!this.authenticated)return;
     this.syncing=true;const signal=this.controller.signal;
     try{
-      do{this.dirty=false;await this.options.reconcile(signal);}while(this.dirty&&epoch===this.epoch&&!signal.aborted);
+      do{
+        this.dirty=false;
+        await this.options.reconcile(signal,handshake);
+        handshake=false; // 后续补读来自推送，不是连接建立时的核对。
+      }while(this.dirty&&epoch===this.epoch&&!signal.aborted);
       if(epoch===this.epoch&&!signal.aborted){
         const wasReady=this.ready;this.setReady(true);
         if(!wasReady)this.stableTimer=setTimeout(()=>{if(epoch===this.epoch)this.attempts=0;},30000);

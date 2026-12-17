@@ -1,7 +1,7 @@
 "use client";
 
 import { useLayoutEffect, useRef, type RefObject } from "react";
-import { updatePageTabRecord } from "@/lib/nav/page-tab-record";
+import { tabPath, updatePageTabRecord } from "@/lib/nav/page-tab-record";
 
 type TabVisit = { adminId: number; key: string; href: string; scroll?: number; visit: number };
 
@@ -27,7 +27,8 @@ export function usePageTabScroll(
     const position = active.current;
     if (!position) return;
     const { adminId, key, href } = position.visit;
-    const top = capture && current.current === position.visit ? main.current?.scrollTop ?? position.top : position.top;
+    if (capture && current.current === position.visit) position.top = main.current?.scrollTop ?? position.top;
+    const top = position.top;
     updatePageTabRecord(adminId, entries => entries.map(entry => entry.key === key && entry.href === href
       ? { ...entry, scroll: top } : entry));
   };
@@ -38,7 +39,10 @@ export function usePageTabScroll(
     if (!pane || !entry || entry.adminId !== adminId) return;
     const position = { visit: entry, top: 0 };
     active.current = position;
-    const recordScroll = () => { position.top = pane.scrollTop; };
+    const recordScroll = () => {
+      // 保留页已切到较短的内容，旧监听可能先于 Next 的路径更新收到浏览器自动归零的滚动事件。
+      if (tabPath(location.pathname) === tabPath(entry.href)) position.top = pane.scrollTop;
+    };
     const onPageHide = () => remember();
     pane.addEventListener("scroll", recordScroll, { passive: true });
     window.addEventListener("pagehide", onPageHide);

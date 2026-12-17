@@ -37,8 +37,21 @@ export function isCommandPaletteBlockedByModal() {
   return !!document.querySelector('dialog:modal, [aria-modal="true"]:not([data-state="closed"]), [data-slot="dialog-content"][data-state="open"]');
 }
 
+// 命令面板、标签和被离开保护拦下的链接，都在放行后才尝试显示保留页。
+let reveal: ((href: string, replace?: boolean) => boolean) | undefined;
+
+export function registerPageReveal(handler: NonNullable<typeof reveal>) {
+  reveal = handler;
+  return () => { reveal = undefined; };
+}
+
+export function revealPage(href: string, replace?: boolean) {
+  return reveal?.(href, replace) ?? false;
+}
+
 export function pageNavigation(router: PageRouter, path: string): PageNavigation {
   return (replace) => {
+    if (revealPage(path, replace)) return;
     if (replace) router.replace(path);
     else router.push(path);
   };

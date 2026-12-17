@@ -1,17 +1,24 @@
 "use client";
 
-import { Activity, memo, useContext, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { Activity, memo, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { motion, useReducedMotion } from "framer-motion";
 import dynamic from "next/dynamic";
 import { usePathname, useSearchParams } from "next/navigation";
+// 隐藏页的导航 hooks 要读自己的地址；升级 Next 时核对模块路径和三个 hooks 消费的 Context 实例。
 import { PathnameContext, PathParamsContext, SearchParamsContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
+import { registerPageReveal } from "@/lib/nav/leave-navigation";
 import { findByPath, type NavDomain, type NavL2 } from "@/lib/nav/console-nav";
 import { DomainModuleBoundary, DomainModuleLoading } from "../domain-views/domain-module-state";
 import { ConsoleMenuContext } from "./console-menu";
 
-const PILOTS = ["/users/search", "/finance/withdrawals", "/service/sessions"];
-const RETAINED_PAGE_LIMIT = 3; // Includes the visible pilot, independent of the tab limit.
+// 只登记能由 RetainedDomain 按路径直接挂载的域入口。显式路由参数为空，通用路由传 [domain]/[module]。
+const RETAINED_ROUTES = new Map<string, Record<string, string>>([
+  ["/users/search", {}],
+  ["/finance/withdrawals", {}],
+  ["/service/sessions", { domain: "service", module: "sessions" }],
+]);
+const PAGE_LIMIT = 5; // 含当前页；淘汰内容不关闭标签。
 const RetainedDomain = dynamic(() => import("../domain-views/registry").then(m => m.RetainedDomain), { loading: DomainModuleLoading });
 type Jump = { from: string; url: URL; replace?: boolean };
 
@@ -25,9 +32,8 @@ function CommitAddress({ jump }: { jump: Jump }) {
   return null;
 }
 
-export function PageTransition({ children, reveal, domains, denied }: {
+export function PageTransition({ children, domains, denied }: {
   children: React.ReactNode; domains: NavDomain[]; denied: boolean;
-  reveal: RefObject<((href: string, replace?: boolean) => boolean) | null>;
 }) {
   const pathname = usePathname();
   const search = useSearchParams();
@@ -36,32 +42,34 @@ export function PageTransition({ children, reveal, domains, denied }: {
   if (jump && pathname !== jump.from) setJump(null);
   const active = jump?.url.pathname ?? pathname;
   const query = (jump?.url.searchParams ?? search).toString();
-  const pilot = !denied && PILOTS.includes(active);
+  const retained = !denied && RETAINED_ROUTES.has(active);
   const [recent, setRecent] = useState<string[]>([]);
   const open = recent.filter(path => path === active || rememberedHrefs?.has(path));
-  if (pilot && open.at(-1) !== active) {
-    setRecent([...open.filter(path => path !== active), active].slice(-RETAINED_PAGE_LIMIT));
+  if (retained && open.at(-1) !== active) {
+    setRecent([...open.filter(path => path !== active), active].slice(-PAGE_LIMIT));
+  } else if (!retained && open.length >= PAGE_LIMIT) {
+    setRecent(open.slice(1 - PAGE_LIMIT));
   } else if (open.length !== recent.length) setRecent(open);
 
-  useImperativeHandle(reveal, () => (href, replace) => {
+  useLayoutEffect(() => registerPageReveal((href, replace) => {
     const url = new URL(href, location.origin);
-    if (jump || !open.includes(url.pathname) || rememberedHrefs?.get(url.pathname) !== href) return false;
+    if (jump || pathname === url.pathname || !open.includes(url.pathname) || rememberedHrefs?.get(url.pathname) !== href) return false;
     flushSync(() => setJump({ from: pathname, url, replace }));
     return true;
-  });
+  }));
 
   return <>
     {jump && <CommitAddress jump={jump} />}
-    {PILOTS.map(path => open.includes(path) && <PageSlot key={path} path={path} canSeeHome={canSeeHome}
+    {[...RETAINED_ROUTES].map(([path, segments]) => open.includes(path) && <PageSlot key={path} path={path} segments={segments} canSeeHome={canSeeHome}
       menu={findByPath(path, domains)?.l2} query={active === path ? query : null} />)}
-    {!pilot && <PageTransitionInner key={pathname}>{children}</PageTransitionInner>}
+    {!retained && <PageTransitionInner key={pathname}>{children}</PageTransitionInner>}
   </>;
 }
 
 // Don't retain Next's children: the layout router follows the latest RSC tree.
 // Each slot instead owns the same domain entry point and its navigation hooks.
-const PageSlot = memo(function PageSlot({ path, query, menu, canSeeHome }: {
-  path: string; query: string | null; menu?: NavL2; canSeeHome: boolean;
+const PageSlot = memo(function PageSlot({ path, segments, query, menu, canSeeHome }: {
+  path: string; segments: Record<string, string>; query: string | null; menu?: NavL2; canSeeHome: boolean;
 }) {
   const visible = query !== null;
   const traversal = useRef(false);
@@ -80,7 +88,6 @@ const PageSlot = memo(function PageSlot({ path, query, menu, canSeeHome }: {
     setVisit({ visible, query: query ?? visit.query, revision: visit.revision + Number(incoming) });
   }
   const params = useMemo(() => new URLSearchParams(visit.query), [visit.query]);
-  const segments = useMemo(() => path === "/service/sessions" ? { domain: "service", module: "sessions" } : {}, [path]);
   const page = useMemo(() => (
     <ConsoleMenuContext value={{ current: menu, canSeeHome }}>
       <PageTransitionInner key={visit.revision}>

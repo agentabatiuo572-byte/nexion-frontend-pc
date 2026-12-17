@@ -15,7 +15,7 @@ export type M3PagesState = { key: string; page: M3MessagePage | null; messages: 
 const empty = (key: string): M3PagesState => ({ key, page: null, messages: [], hasMore: false, cursor: null, loading: false, error: "", failed: "reset", change: "reset", revision: 0, gap: false });
 
 /** Pages are private to the current identity/customer/assignment and never persisted. */
-export function useM3MessagePages(summary: SessionConvo | null, scope: string, opening: number, onDenied: (no: string, customer?: string) => void, loadDetail: MCtx["loadConversationDetail"]) {
+export function useM3MessagePages(summary: SessionConvo | null, scope: string, opening: number, connectionRevision: number, onDenied: (no: string, customer?: string) => void, loadDetail: MCtx["loadConversationDetail"]) {
   const key = summary ? `${scope}:${summary.id}:${summary.customerId}:${summary.ownerAdminId}:${summary.assignmentId}:${opening}` : "";
   const keyRef = useRef(key); keyRef.current = key;
   const summaryRef = useRef(summary); summaryRef.current = summary;
@@ -29,7 +29,8 @@ export function useM3MessagePages(summary: SessionConvo | null, scope: string, o
   const stateRef = useRef(state); stateRef.current = state.key === key ? state : empty(key);
   const controller = useRef<AbortController | null>(null), serial = useRef(0);
   const readCursor = useRef<number | undefined>(undefined);
-  const version = summary ? `${summary.id}:${summary.version}:${summary.lastPublicMessageId ?? ""}:${summary.status}:${summary.unread}` : "";
+  // A reconnect must catch up the open thread even if the inbox version did not advance.
+  const version = summary ? `${connectionRevision}:${summary.id}:${summary.version}:${summary.lastPublicMessageId ?? ""}:${summary.status}:${summary.unread}` : "";
   const versionRef = useRef(version);
   const invalidateWriteState = useCallback((no: string) => {
     if (summaryRef.current?.id !== no) return;

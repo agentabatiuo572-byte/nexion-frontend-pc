@@ -7,7 +7,7 @@ import { isAdminAuthFailure,resetAdminSession } from './auth-session';
 export interface UseConversationStreamOptions {
   fallbackPolling?:boolean;
   onEvent:(conversationNo:string,signal:AbortSignal)=>Promise<true|void>;
-  onReconnectSnapshot:(signal:AbortSignal)=>Promise<void>;enabled?:boolean;lifecycleSignal?:AbortSignal;
+  onReconnectSnapshot:(signal:AbortSignal,handshake?:boolean)=>Promise<void>;enabled?:boolean;lifecycleSignal?:AbortSignal;
   onScopeInvalidated?:(conversationNo?:string,customerId?:string)=>void;
 }
 /** Every connection first reconciles a full authorized snapshot, then consumes invalidations. */
@@ -35,7 +35,7 @@ export function useConversationStream({onEvent,onReconnectSnapshot,onScopeInvali
         return result.data;
       },
       fallbackPolling,
-      reconcile:signal=>reconcile.current(signal),
+      reconcile:(signal,handshake)=>reconcile.current(signal,handshake),
       onEvent:(no,signal)=>onConversation.current(no,signal),
       state:(value,terminal,reason,interrupted)=>{setReady(value);setReconnecting(interrupted);setExhausted(terminal||!!reason);setReconnectReason(reason??"");updateAdminRealtime(value);},
       presence:receiveAdminPresence,

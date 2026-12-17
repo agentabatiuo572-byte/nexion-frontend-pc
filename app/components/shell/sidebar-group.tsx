@@ -12,6 +12,7 @@ import { usePathname } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import { ChevronRight } from "lucide-react";
 import type { NavDomain } from "@/lib/nav/console-nav";
+import { revealPage } from "@/lib/nav/leave-navigation";
 import { IconTile } from "@/app/components/rd/icon-tile";
 import { DOMAIN_TONE } from "@/app/components/rd/tone";
 
@@ -101,6 +102,7 @@ export function SidebarGroup({
                 <li key={l2.id}>
                   <Link
                     href={savedHref(l2.path)}
+                    onNavigate={event => { if (revealPage(savedHref(l2.path))) event.preventDefault(); }}
                     prefetch={false}
                     className="rd-nav-sub"
                     aria-current={active ? "page" : undefined}

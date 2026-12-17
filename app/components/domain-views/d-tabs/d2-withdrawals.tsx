@@ -1451,7 +1451,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const [countsFailed, setCountsFailed] = useState(false);
   /** 分组数量读到的时刻（业务时区时分），读不到时为空。 */
   const [countsReadAt, setCountsReadAt] = useState("");
-  /** 提现总开关。null 是还没读到；读不到写 unknown，放行时后端还会再查。 */
+  /** 提现总开关。null 正在读，unknown 读取失败；只有 open 才允许放行。 */
   const [withdrawGate, setWithdrawGate] = useState<"open" | "closed" | "unknown" | null>(null);
   const [developmentCapabilities, setDevelopmentCapabilities] = useState<D2DevelopmentCapabilities | null>(null);
   const [loading, setLoading] = useState(true);
@@ -1645,6 +1645,8 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       if (next.page > lastPage) setQuery((current) => ({ ...current, page: lastPage }));
     } catch (cause) {
       if (seq !== requestSeq.current) return;
+      // 只有被拒的是新草稿才能回到原列表。已应用日期在翻页、刷新或写后被拒时，
+      // 走下方读失败：清旧结果并锁写，保留日期条件供修改或移除，不能恢复写前快照。
       if (submitted && cause instanceof DRequestError && cause.status === 400 && cause.reasonCode === DATE_RANGE_INVALID) {
         dateRejected = true;
         setDateError("invalid");
@@ -2803,7 +2805,8 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     await Promise.all([show ? openDetail(latest, false, true) : detailRef.current?.withdrawalNo === no ? reopenDetail() : undefined, refresh()]);
   };
 
-  const resultsUnavailable = loading || !writesEnabled;
+  const listBlock = loading ? "正在刷新列表" : !writesEnabled ? "列表读取失败，已暂停操作，请先刷新列表" : undefined;
+  const resultsUnavailable = !!listBlock;
   const refreshingSnapshot = loading && snapshot?.query === query && snapshot.advisor === supportAdminId
     && customerParams && snapshot.customer.customer === customerParams.customer && snapshot.customer.userId === customerParams.userId;
   const hideResults = resultsUnavailable && !refreshingSnapshot;
@@ -2821,7 +2824,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const retryBlockOf = (record: D2PendingCommand) => record.replayRejection === BANK_REPLAY_STALE
     ? record.fromStatus === "REFUNDED" ? "原查询不能再重试，请到打款方核对原单" : BANK_REPLAY_STALE_NOTE
     : record.expiresAt <= Date.now() ? RETRY_EXPIRED
-    : resultsUnavailable ? "列表读取失败，已暂停操作，请先刷新列表" : !canRetry(record) ? RETRY_NO_PERMISSION
+    : listBlock ? listBlock : !canRetry(record) ? RETRY_NO_PERMISSION
     : record.action === "APPROVE" ? approveGateReason : undefined;
 
   /** 抽屉盖住了页顶的待确认条：抽屉里的锁说明按底部给的按钮写下一步，不让人到页面上方（OP-93 第 3 步、DT-11）。和页顶那一行同一个判断。 */
@@ -2840,8 +2843,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     if (action === "REFUND" && erc20ConfirmationLost(row)) return "这笔 ERC20 提现已丢失链上确认，保持冻结并继续占提现额度，不能退款；原操作记录继续保留，请核对链上结果";
     if (pendingNos.has(row.withdrawalNo)) return inDrawer ? drawerLockText(row.withdrawalNo) : pendingChannelRecovery(row.withdrawalNo)
       ? "这笔有结果未知的操作，先到页面上方查看待确认操作" : "这笔有结果未知的操作，先到页面上方查询原操作";
-    if (loading) return "正在刷新列表";
-    if (!writesEnabled) return "列表读取失败，已暂停操作，请先刷新列表";
+    if (listBlock) return listBlock;
     if (roleBlock(action)) return roleBlock(action);
     if (action === "APPROVE" && !canReadD5) return "你没有「提现规则」的查看权限，读不到额度和覆盖率，不能放行";
     if (action === "APPROVE" && approveBlock(row)) return approveBlock(row);
@@ -3296,7 +3298,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
           ? <Link className="d2-rule-pill" href="/finance/params" prefetch={false} title="按「提现规则」现在的设置；已提交的提现按提交时的时限。">{rulePillContent}<ChevronRight size={14} aria-hidden /></Link>
           : <span className="d2-rule-pill" title={canReadD5 ? "按「提现规则」现在的设置；已提交的提现按提交时的时限。" : "你没有「提现规则」的查看权限，不能放行。"}>{rulePillContent}</span>)}
         {readAt && <span title="打开和点「刷新」时加载，不自动刷新。">{`${readAt} 加载（${businessZone().label}）`}</span>}
-        <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} onClick={() => void refresh(false)}>刷新</Button>
+        <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading || (!scoped && withdrawGate === null)} onClick={() => void refresh(false)}>刷新</Button>
       </span>}
       readOnly={scope ? scopeReadOnlyText(scope) : canWriteAny ? undefined : `你只能查看；审核需要「${permName("finance_d2_withdrawal_approve")}」等权限`} />
 
@@ -3404,7 +3406,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
             {batchSummary.manualText ? ` · ${batchSummary.manualText}` : ""}
           </span>}
           {selectedRows.length > 0 && <Button variant="ghost" size="sm" disabled={!!submitting} onClick={() => setSelected(new Set())}>取消勾选</Button>}
-          <Button variant="primary" disabled={!writesEnabled || !batchAction || submittableRows.length === 0 || !!submitting} disabledReason={batchAction === "APPROVE" ? approveGateReason : undefined} onClick={confirmBatch}>批量执行</Button>
+          <Button variant="primary" disabled={!batchAction || submittableRows.length === 0 || !!submitting} disabledReason={listBlock ?? (batchAction === "APPROVE" ? approveGateReason : undefined)} onClick={confirmBatch}>批量执行</Button>
         </BatchBar>
       )}
       <Table label="提现单列表" className="d-num-gap" aria-busy={loading}>

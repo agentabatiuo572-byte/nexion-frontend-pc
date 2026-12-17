@@ -322,7 +322,7 @@ function tabMatch(row: SessionConvo, tab: ListTab, adminId: number): boolean {
   return true;
 }
 
-export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, streamReady, reconnecting, reconnectExhausted }: { ctx: MCtx; snapshotRevision: number; back?: ReactNode; summary: string; banner?: ReactNode; streamReady: boolean; reconnecting: boolean; reconnectExhausted: boolean }) {
+export function M3DedicatedChat({ ctx, snapshotRevision, connectionRevision, back, summary, banner, streamReady, reconnecting, reconnectExhausted }: { ctx: MCtx; snapshotRevision: number; connectionRevision: number; back?: ReactNode; summary: string; banner?: ReactNode; streamReady: boolean; reconnecting: boolean; reconnectExhausted: boolean }) {
   const session = useAdminAuth((state) => state.session);
   const authEpoch = useAdminAuth((state) => state.authEpoch);
   const adminId = session?.adminId ?? 0;
@@ -606,7 +606,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
     setRestoredId(current => current === no ? "" : current);
     ctx.invalidateScope(no, customerId, notice ? { text: notice, page: "M3" } : undefined);
   }, [ctx.invalidateScope]);
-  const messagePages = useM3MessagePages(qualificationUnknown || !conversationsAvailable ? null : selectedSummary, pageScope, messageOpening, (no, customerId) => {
+  const messagePages = useM3MessagePages(qualificationUnknown || !conversationsAvailable ? null : selectedSummary, pageScope, messageOpening, connectionRevision, (no, customerId) => {
     leaveUnavailableConversation(no, customerId, CONTINUATION_REASSIGNED);
   }, ctx.loadConversationDetail);
   const pageConversation = messagePages.page?.conversation.id === selectedSummary?.id ? messagePages.page?.conversation : null;
