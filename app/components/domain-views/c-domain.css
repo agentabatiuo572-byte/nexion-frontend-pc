@@ -222,10 +222,8 @@
 /* 专属客服名的前段在共用件里一直可收窄（support-advisor-view.css），这里只管用户列。放不下时专属客服（次要）先让出宽度，用户昵称（主）尽量完整（ST-76）。 */
 .rd-table.c1-list[data-tight] td.c1-col-advisor > .rd-cell:not([data-full]),
 .rd-table.c1-list[data-tight] td.c1-col-advisor > .rd-aid-cell:not([data-no-alias]) { max-width: 160px; }
-/* 无花名账号登录名在 1024 宽下也不能截断（PRD 4.1 / ST-04），盖过 rd.css 1279 以下 data-tight .rd-cell 的 200px 上限。 */
-.rd-table.c1-list[data-tight] td.c1-col-advisor > .rd-cell[data-full],
-.rd-table[data-tight] td > .rd-aid-cell[data-no-alias] > .rd-cell[data-full],
-.rd-table[data-tight] td > .rd-cell[data-full]:has(.rd-aid-line) { max-width: none; }
+/* 无花名账号登录名在 1024 宽下也不能截断（PRD 4.1 / ST-04）：盖过上面 C1 专属客服列的 160px；通用的身份格规则在 rd.css。 */
+.rd-table.c1-list[data-tight] td.c1-col-advisor > .rd-cell[data-full] { max-width: none; }
 .rd-table.c1-list[data-tight] td.c1-col-inviter { max-width: 118px; }
 .rd-table.c1-list[data-tight] td.c1-col-user .rd-cell-main { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; white-space: normal; word-break: break-all; overflow: hidden; }
 /* 用户（主档）比专属客服先拿宽度：放不下时用户格按昵称全文占宽（最多 96，更长的省略、悬停和聚焦看全文），专属客服再分剩下的，「UVEL 0001」这类区分用的尾号不丢（评分表 17、31）；96 是 1440 下长昵称和全部列同时出现仍不横向滚动的上限。 */
