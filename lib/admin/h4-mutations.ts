@@ -243,7 +243,8 @@ export async function restoreH4Uploads(target: H4UploadTarget, writable: boolean
   for (const record of recoveredH4Uploads()) {
     const saved = record.uploadTarget;
     if (!saved || saved.kind !== target.kind || saved.objectId !== target.objectId || saved.position !== target.position) continue;
-    if (handled.has(record.commandKey)) { results.push({ commandKey: record.commandKey, ...record.restoration }); continue; }
+    // 移除过的不再自动填回，离开再进来也一样。
+    if (handled.has(record.commandKey) || record.restoration.reason === "填回后已移除") { results.push({ commandKey: record.commandKey, ...record.restoration }); continue; }
     let reason = "";
     if (!writable) reason = "原对象当前不允许修改";
     else if (saved.revision !== target.revision || saved.kind === "banner" && target.kind === "banner" && saved.version !== target.version
