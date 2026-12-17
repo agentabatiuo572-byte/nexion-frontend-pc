@@ -119,6 +119,11 @@ function inboxQuery(tab: string, adminId?: number) {
   return { summaryOnly: true, dock: readDockUi(adminId)[DOCK_LAST_KEY] };
 }
 
+// 索引行不带派单号；完整行里的 null 则明确表示没有派单。归属人始终要一致。
+function sameConversationOwner(row: SessionConvo, updated: SessionConvo) {
+  return row.ownerAdminId === updated.ownerAdminId && (row.assignmentId === undefined || row.assignmentId === updated.assignmentId);
+}
+
 function saveDockUi(adminId: number, params: Record<string, string>) {
   try {
     sessionStorage.setItem(dockUiStorageKey(adminId), JSON.stringify(Object.fromEntries(
@@ -518,7 +523,14 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
       if (signal) return true as const;
       await reconcileConversationSnapshot(new AbortController().signal);
     };
-    if (tab === "M1" || !row?.customerId) return requireSnapshot();
+    if (!row?.customerId) return requireSnapshot();
+    if (tab === "M1") {
+      // 小窗接待中，其他客户的消息只更新那个客户，避免整份快照打断正在输入的草稿。
+      const dock = uiParams[DOCK_LAST_KEY];
+      const open = uiParams[DOCK_OPEN_KEY] === "1" && dock && uiParams[DOCK_OFF_KEY] !== dock;
+      const active = open && mDataRef.current?.conversations.find(conversation => conversation.id === dock);
+      if (!active || active.customerId === row.customerId) return requireSnapshot();
+    }
     const customerId = row.customerId;
     const reads = customerReads.current;
     const running = reads.get(customerId);
@@ -536,15 +548,14 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
         const byNo = new Map(list?.map(conversation => [conversation.id, conversation]));
         if (!list || list.length !== original.length || original.some(conversation => {
           const updated = byNo.get(conversation.id);
-          return !updated || conversation.ownerAdminId !== updated.ownerAdminId || conversation.assignmentId !== updated.assignmentId;
+          return !updated || !sameConversationOwner(conversation, updated);
         })) return requireSnapshot();
         setMData(previous => previous && {
           ...previous,
           inbox: undefined,
           conversations: previous.conversations.map(conversation => {
             const updated = byNo.get(conversation.id);
-            return updated && conversation.customerId === customerId && conversation.ownerAdminId === updated.ownerAdminId
-              && conversation.assignmentId === updated.assignmentId && conversation.version <= updated.version
+            return updated && conversation.customerId === customerId && sameConversationOwner(conversation, updated) && conversation.version <= updated.version
               ? { ...conversation, ...updated, previewId: undefined, robot: Boolean(updated.robot ?? conversation.robot), messages: conversation.messages, profile: conversation.profile,
                 customer: conversation.customer, detailReady: conversation.id !== no && updated.version === conversation.version && conversation.detailReady,
                 writeState: conversation.status === updated.status ? conversation.writeState : undefined }
@@ -559,7 +570,7 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
     } finally {
       if (reads.get(customerId) === entry) reads.delete(customerId);
     }
-  }, [authEpoch, invalidateScope, reconcileConversationSnapshot, tab]);
+  }, [authEpoch, invalidateScope, reconcileConversationSnapshot, tab, uiParams]);
 
   const applyReplySnapshot = (no: string, receipt: unknown) => {
     const updated = parseM3ReplySnapshot(receipt);

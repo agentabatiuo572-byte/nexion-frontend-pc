@@ -485,8 +485,10 @@ function ELegacyDomainView({ meta }: { meta: DomainViewMeta }) {
   /** 列表或开着的详情在读、读失败时事实不是最新的，抽屉和确认框都不能提交（OP-150）。 */
   const e4Refreshing = e4Reading || e4DetailReading || e4CountsReading;
   const e4ReadBlock = e4Reading || e4DetailReading || e4DetailLoading || e4WaitingForDelivery ? "正在加载最新订单状态，读完才能操作"
-    : e4Error || !e4ReadAt ? "订单列表读取失败，重试成功后才能操作"
-      : e4DetailError ? "订单详情读取失败，重试成功后才能操作" : undefined;
+    : !e4CustomerParams && e4CustomerFilter.changed ? "点「查询」或按回车"
+      : e4Error || !e4ReadAt ? "订单列表读取失败，重试成功后才能操作"
+        // 详情失败且订单已离开当前页时，抽屉已不显示，不能用它锁住其他操作。
+        : e4DetailError && orders.some(order => order.id === selOrder?.id) ? "订单详情读取失败，重试成功后才能操作" : undefined;
   const e4EnteredAt = useRef(0);
   const e4OrderWriteBlock = (operation: string, retry?: E4PendingCommand) => e4ReadBlock
     ?? (!(operation === "e4_order_refund" ? canRefundE4 : canWriteE4) ? "当前账号没有这项订单操作权限" : undefined)
