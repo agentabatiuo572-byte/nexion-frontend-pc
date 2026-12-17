@@ -395,6 +395,15 @@ export interface SupportOpportunityGrowthRow extends ReturnType<typeof homeGrowt
   /** Clickable entry to member list when count > 0 and reachable per Phase 4 §5. */
   newMembersHref?: string;
   onOpenNewMembers?: () => void;
+  teamDirect?: number | null;
+  teamIndirect?: number | null;
+  teamDirectHref?: string;
+  teamIndirectHref?: string;
+  teamTotalHref?: string;
+  selfPaid?: boolean | null;
+  selfPaidUnavailableReason?: string;
+  teamPaidReason?: string;
+  teamAmountReason?: string;
   teamPaidCount: number | null;
   teamTotalCount: number | null;
   teamOrderAmountUsdt: string | null;

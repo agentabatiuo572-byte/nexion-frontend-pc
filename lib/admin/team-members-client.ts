@@ -16,9 +16,12 @@ import {
 import { isUserTimestamp, parseUserPresence, userPresenceLine } from "./user-presence-contract";
 import { canReadC1LoginIp, readLastLoginIp, usersRequest, UsersRequestError } from "./user360-client";
 
+import type { CapabilityStatus } from "./support-home-capabilities";
+
 type Scope = "c1" | "support";
 export interface TeamMembersQuery extends Omit<InviteesQuery, "relation"> {
   relation: TeamRelation;
+  growthCapability?: CapabilityStatus;
   paymentStatus?: "ALL" | "PAID" | "UNPAID";
   keyword?: string;
   layer?: number;
@@ -61,7 +64,9 @@ export function teamReadFailure(error: unknown) {
   const code = error instanceof UsersRequestError ? error.code : error instanceof SupportClientError ? error.backendMessage : undefined;
   const apiCode = error instanceof UsersRequestError ? error.businessStatus : error instanceof SupportClientError ? error.apiCode : undefined;
   const effective = status === 200 ? apiCode : status;
-  const kind = status === 409 && code === "TEAM_STATISTICS_CHANGED" ? "changed"
+  const kind = effective === 409 && code === "TEAM_STATISTICS_CHANGED" ? "changed"
+    : effective === 403 && code === "SUPPORT_SCOPE_FORBIDDEN" ? "out-of-scope"
+    : effective === 403 && code === "TEAM_READ_FORBIDDEN" ? error instanceof UsersRequestError ? "user-forbidden" : "support-forbidden"
     : effective === 403 && code === "USER_TEAM_READ_FORBIDDEN" ? "user-forbidden"
     : effective === 403 && code === "SUPPORT_TEAM_READ_FORBIDDEN" ? "support-forbidden"
     : effective === 404 && code === "SUPPORT_CUSTOMER_NOT_FOUND" ? "out-of-scope"
@@ -117,10 +122,10 @@ function parseMember(value: unknown, support: boolean, query: TeamMembersQuery,
     ...(query.relation === "DIRECT" ? {} : { inviter: memberInviter(row.inviter, support) }),
   };
   if (!navigable) {
-    const teamStats = parseTeamCountsOnly(row.teamStats);
+    const teamStats = parseTeamCountsOnly(row.teamStats, query.growthCapability);
     return { ...base, navigable, teamStats, invitationCounts: teamInvitationCounts(teamStats), fundsOutOfScope: visibility === "OWN_CUSTOMERS" };
   }
-  const team = parseTeamRow(row);
+  const team = parseTeamRow(row, query.growthCapability);
   const hasFunds = Object.hasOwn(row, "funds");
   if ((visibility === "ALL" && !hasFunds) || (visibility === "NONE" && hasFunds)) invalid();
   const hasIp = Object.hasOwn(row, "lastLoginIp");
@@ -140,7 +145,7 @@ function parseMembersPage(value: unknown, query: TeamMembersQuery, support: bool
   const { status, total, records, readAt, fundsVisibility } = row;
   if (row.relation !== relation || row.pageNum !== pageNum || row.pageSize !== pageSize || !Array.isArray(records)) invalid();
   const team = parseTeamPublication(row, query.expectedTeamVersion, true);
-  const teamStats = row.teamStats === null ? null : parseTeamStats(row.teamStats);
+  const teamStats = row.teamStats === null ? null : parseTeamStats(row.teamStats, query.growthCapability);
   if ((team.mode === "NO_STATS" || team.teamStatus === "PENDING") !== (teamStats === null)) invalid();
   const root = { team, teamStats, userNo: userCode(row.userNo), nickname: nullableText(row.nickname), relation, pageNum, pageSize };
   if (status === "UNAVAILABLE") {
@@ -180,7 +185,7 @@ function memberSearch(query: TeamMembersQuery) {
   }
   checkTeamSort(sortBy, sortDirection);
   return supportQuery({ relation, paymentStatus, keyword: query.keyword?.trim(), layer, vRank, sortBy, sortDirection, pageNum, pageSize, expectedTeamVersion,
-    ...teamGrowthParams(sortBy, query.teamWindow, query.registeredWithin) });
+    ...teamGrowthParams(query.growthCapability, sortBy, query.teamWindow, query.registeredWithin) });
 }
 
 export async function fetchTeamMembers(scope: Scope, targetId: string, query: TeamMembersQuery) {

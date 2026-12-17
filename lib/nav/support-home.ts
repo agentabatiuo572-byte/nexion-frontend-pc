@@ -125,7 +125,7 @@ export function supportHomeTeamHref(state: SupportHomeState, reach: Reach, custo
 
 export type SupportHomeM1Entry =
   | { view: "customers"; filter?: SupportCustomerFilter; customerId?: string; assignmentSource?: "ADVISOR_CODE" | "INHERITED" | "ASSIGNED" | "MIGRATED";
-      opportunity?: SupportOpportunity; preset?: "service" | "funds" | "team" | "devices" }
+      opportunity?: SupportOpportunity; expectedTeamVersion?: string; expectedVersion?: string; preset?: "service" | "funds" | "team" | "devices" }
   | { view: "todo"; filter?: TodoFilter; agentId?: string }
   | { view: "pool" | "team" | "my-data" };
 
@@ -133,10 +133,10 @@ export function isSupportHomeM1Entry(params: Params) {
   return single(params, "entry") === "overview" || single(params, "from") === "overview";
 }
 
-/** 保留已应用的筛选和回程。绑定来源和机会查询尚未开放，不交给名单接口。 */
+/** 保留已应用的筛选和回程；入口参数只消费一次，后续由各表写回生效的查询。 */
 export function consumeSupportHomeM1Entry(params: URLSearchParams) {
   if (!isSupportHomeM1Entry(params)) return;
-  for (const key of ["entry", "from", "preset", "assignmentSource", "opportunity"]) params.delete(key);
+  for (const key of ["entry", "from", "preset", "assignmentSource", "opportunity", "expectedTeamVersion"]) params.delete(key);
 }
 
 /** entry 只在这次进入时清空旧搜索、重置分页并应用临时列；returnTo 留给页头返回。 */
@@ -161,6 +161,10 @@ export function supportHomeM1Href(state: SupportHomeState, reach: Reach, entry: 
     if (entry.opportunity) {
       if (!team && entry.opportunity !== "pendingPayment") return null;
       params.set("opportunity", entry.opportunity);
+      if (entry.opportunity === "growth7d") {
+        if (entry.expectedTeamVersion) params.set("expectedTeamVersion", entry.expectedTeamVersion);
+        if (!personal && entry.expectedVersion) params.set("expectedVersion", entry.expectedVersion);
+      }
     }
     const preset = entry.opportunity ? "team" : entry.preset;
     if (preset === "devices" || (preset === "team" && team)) params.set("preset", preset);

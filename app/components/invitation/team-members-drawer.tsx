@@ -225,7 +225,7 @@ export function TeamMembersDrawer({
               <TeamGrowthSummaryStrip
                 growth={rootGrowth}
                 teamWindow={teamWindow}
-                onWindowChange={changeTeamWindow}
+                onWindowChange={growthEnabled ? changeTeamWindow : undefined}
                 loading={isFirstLoading}
                 subjectLabel={displayName || displayUserNo || "这位用户"}
                 onOpenTotal={(count) => showRecentMembers("total", count)}

@@ -1,6 +1,6 @@
 import { businessListTime, businessStamp, parseBusinessDateTimeInput } from "./business-time";
 import type { TeamMembersPage } from "./team-members-client";
-import { TEAM_GROWTH_SUPPORTED, type TeamContext, type TeamCounts, type TeamGroup, type TeamGrowthGroup,
+import { type TeamContext, type TeamCounts, type TeamGroup, type TeamGrowthGroup,
   type TeamNewMembers, type TeamPayment, type TeamRelation, type TeamStats, type TeamWindow } from "./team-statistics";
 
 const RELATION_REASON = "邀请关系数据有异常，团队数暂不显示；请联系值班人员核对。";
@@ -94,17 +94,17 @@ export function teamGrowthView(row: { robot?: boolean; teamStatus?: string; team
     if (stats.reason) return { state: "unavailable", reason: GROUP_REASONS[stats.reason] } as const;
     return teamGrowthSummaryView(stats.growth, window);
   }
-  if (!stats.growth) return missingGrowth();
+  if (!stats.growth) return missingGrowth(stats.growth);
   const { total, direct } = stats.growth[window];
   return { state: "restricted", total: { count: teamNewMembersView(total.count) }, direct: { count: teamNewMembersView(direct.count) } } as const;
 }
 
-function missingGrowth() {
-  return TEAM_GROWTH_SUPPORTED ? { state: "failed" } as const : { state: "unsupported", text: "暂未开放" } as const;
+function missingGrowth(growth: null | undefined) {
+  return growth === null ? { state: "failed" } as const : { state: "unsupported", text: "暂未开放" } as const;
 }
 
 export function teamGrowthSummaryView(growth: TeamStats["growth"], window: TeamWindow) {
-  if (!growth) return missingGrowth();
+  if (!growth) return missingGrowth(growth);
   const { total, direct } = growth[window];
   return { state: "ready", total: growthView(total), direct: growthView(direct) } as const;
 }

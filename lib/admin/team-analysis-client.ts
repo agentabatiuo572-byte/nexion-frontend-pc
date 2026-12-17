@@ -4,11 +4,11 @@ import { parseSupportId, supportObject, supportQuery, supportRequest } from "./m
 import { teamReadFailure, type TeamMembersPage, type TeamMembersQuery } from "./team-members-client";
 import {
   invalidTeamResponse as invalid, parseTeamGrowth, parseTeamNewMembers, parseTeamPublication, teamGrowthParams,
-  TEAM_GROWTH_SUPPORTED, TEAM_WINDOWS, type TeamGrowth, type TeamNewMembers, type TeamPublication, type TeamStats, type TeamWindow,
+  recentProjection, TEAM_WINDOWS, type TeamGrowth, type TeamNewMembers, type TeamPublication, type TeamStats, type TeamWindow,
 } from "./team-statistics";
 import { usersRequest } from "./user360-client";
 
-// 临时契约，待 B307 定稿后对齐。分析没有组单数、本人付款或固定七层的 levels。
+// 分析没有组单数、本人付款或固定七层的 levels。
 export type AnalysisScope = "c1" | "support";
 export type AnalysisTarget = { scope: AnalysisScope; targetId: string; scoped: boolean };
 export type AnalysisGroup = { count: number } & (
@@ -30,7 +30,7 @@ export type TeamAnalysis = { root: { userNo: string; sandbox: boolean }; team: T
   | { rootStatus: "NO_STATS" | "PENDING" }
   | { rootStatus: "RELATION_ERROR"; reason: NonNullable<TeamStats["reason"]>; chain: AnalysisChain }
   | { rootStatus: "READY"; chain: AnalysisChain; layers: AnalysisLayer[]; summary: {
-    total: AnalysisGroup; firstSeven: AnalysisBreakdown; beyondSeven: AnalysisBreakdown; maxDepth: number | null; growth?: TeamGrowth;
+    total: AnalysisGroup; firstSeven: AnalysisBreakdown; beyondSeven: AnalysisBreakdown; maxDepth: number | null; growth?: TeamGrowth | null;
   } }
 );
 
@@ -69,12 +69,15 @@ function checkedSum(sum: AnalysisBreakdown, layers: AnalysisLayer[]) {
 
 function breakdown(row: Record<string, unknown>): AnalysisBreakdown {
   const base = group(row);
-  if (!TEAM_GROWTH_SUPPORTED) return base;
-  const counts = supportObject(row.newMembers, "analysis.newMembers");
-  const week = parseTeamNewMembers(counts["7d"], base.count);
-  const month = parseTeamNewMembers(counts["30d"], base.count);
-  if ((week.value === null) !== (month.value === null) || (week.value !== null && week.value > month.value!)) invalid();
-  return { ...base, newMembers: { "7d": week, "30d": month } };
+  const newMembers = recentProjection(() => {
+    const counts = row.newMembers;
+    if (!counts || typeof counts !== "object" || Object.keys(counts).length !== 2 || !("7d" in counts) || !("30d" in counts)) invalid();
+    const week = parseTeamNewMembers(counts["7d"], base.count);
+    const month = parseTeamNewMembers(counts["30d"], base.count);
+    if ((week.value === null) !== (month.value === null) || (week.value !== null && week.value > month.value!)) invalid();
+    return { "7d": week, "30d": month };
+  });
+  return newMembers ? { ...base, newMembers } : base;
 }
 
 function checkNewMembers(window: TeamWindow, expected: TeamNewMembers, layers: AnalysisLayer[]) {
@@ -113,7 +116,7 @@ function chain(value: unknown, root: string, target: AnalysisTarget): AnalysisCh
   }) };
 }
 
-function parseAnalysis(value: unknown, target: AnalysisTarget, expectedTeamVersion?: string): TeamAnalysis {
+export function parseAnalysis(value: unknown, target: AnalysisTarget, expectedTeamVersion?: string): TeamAnalysis {
   const row = supportObject(value, "analysis");
   const { rootStatus, reason, layers } = row;
   const team = parseTeamPublication(row, expectedTeamVersion, true);
@@ -146,14 +149,19 @@ function parseAnalysis(value: unknown, target: AnalysisTarget, expectedTeamVersi
   const total = checkedSum(group(supportObject(summary.total, "analysis.group")), levels);
   const firstSeven = checkedSum(breakdown(supportObject(summary.firstSeven, "analysis.group")), first);
   const beyondSeven = checkedSum(breakdown(supportObject(summary.beyondSeven, "analysis.group")), rest);
-  const growth = TEAM_GROWTH_SUPPORTED ? parseTeamGrowth(summary.growth, total, levels[0] ?? { count: 0, paidCount: 0, amountUsdt: "0" }) : undefined;
-  if (growth) {
+  const growth = recentProjection(() => {
+    if (!firstSeven.newMembers || !beyondSeven.newMembers || levels.some(layer => !layer.newMembers)) invalid();
+    const growth = parseTeamGrowth(summary.growth, total, levels[0] ?? { count: 0, paidCount: 0, amountUsdt: "0" });
     for (const window of TEAM_WINDOWS) {
       checkNewMembers(window, growth[window].total.count, levels);
       checkNewMembers(window, growth[window].direct.count, levels.slice(0, 1));
       checkNewMembers(window, firstSeven.newMembers![window], first);
       checkNewMembers(window, beyondSeven.newMembers![window], rest);
     }
+    return growth;
+  });
+  if (!growth) {
+    for (const row of [...levels, firstSeven, beyondSeven]) delete row.newMembers;
   }
   return { root, team, rootStatus, chain: lineage, layers: levels, summary: { maxDepth, total, firstSeven, beyondSeven, growth } };
 }
@@ -161,7 +169,7 @@ function parseAnalysis(value: unknown, target: AnalysisTarget, expectedTeamVersi
 export async function fetchTeamAnalysis(target: AnalysisTarget, expectedTeamVersion?: string, signal?: AbortSignal) {
   const { targetId, scope } = target;
   if (expectedTeamVersion !== undefined && !expectedTeamVersion.trim()) invalid();
-  const search = supportQuery({ expectedTeamVersion, ...teamGrowthParams() });
+  const search = supportQuery({ expectedTeamVersion, ...teamGrowthParams("supported") });
   const timeout = AbortSignal.timeout(30_000);
   const init = { signal: signal ? AbortSignal.any([signal, timeout]) : timeout };
   const data = scope === "support"
@@ -180,7 +188,7 @@ export function checkAnalysisMembers(analysis: TeamAnalysis, page: TeamMembersPa
   if (analysis.rootStatus !== "READY") return;
   const { summary, layers } = analysis;
   if (summary.maxDepth !== (page.teamStats?.maxDepth ?? null) || summary.total.count !== page.teamStats?.total.count) invalid();
-  if (summary.growth) {
+  if (summary.growth && page.teamStats?.growth) {
     for (const window of TEAM_WINDOWS) {
       for (const group of ["direct", "total"] as const) {
         const expected = summary.growth[window][group], actual = page.teamStats?.growth?.[window][group];
@@ -212,15 +220,14 @@ export const analysisTerminalText = {
   deleted: "这位用户已删除，没有团队分析", robot: "机器人没有邀请团队", notfound: "没有找到这位用户", outscope: "客户不在你的范围",
 };
 export type AnalysisTerminal = keyof typeof analysisTerminalText | "denied" | "session";
-export function analysisFailure(failure: ReturnType<typeof teamReadFailure>, scoped: boolean, analysisRoute: boolean) {
+export function analysisFailure(failure: ReturnType<typeof teamReadFailure>, scoped: boolean) {
   const { status, apiCode, code, kind } = failure;
   const effective = status === 200 ? apiCode : status;
   if (effective === 401) return "session";
-  if (effective === 403) return "denied";
   if (kind === "out-of-scope") return "outscope";
+  if (effective === 403) return "denied";
   if (kind === "user-missing") return scoped ? "outscope" : "notfound";
   if (effective === 404 && code === "USER_DELETED") return scoped ? "outscope" : "deleted";
   if (effective === 422 && code === "ROBOT_NOT_SUPPORTED") return scoped ? "outscope" : "robot";
-  if (analysisRoute && kind === "route-missing") return "not-open";
   return kind === "changed" ? "changed" : "failed";
 }

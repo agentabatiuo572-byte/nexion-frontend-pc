@@ -2,12 +2,11 @@ import { supportContractMalformed } from "./m-support-read-contract";
 import { supportClient, type SupportOverview } from "./m-support-client";
 import { supportPerformanceAnalyticsClient, type SupportAnalyticsResponse } from "./support-analytics-client";
 import type { TeamGrowth } from "./team-statistics";
-import { supportHomeCapabilities, type SupportHomeCapability } from "./support-home-capabilities";
-export { supportHomeCapabilities, type SupportHomeCapability };
+import { capabilityStatus, type Capabilities, type SupportHomeCapability } from "./support-home-capabilities";
 
 /** 没拿到该能力的数据时，只有明确不支持才能显示「暂未开放」。 */
-export function missingHomeData(feature: SupportHomeCapability) {
-  return supportHomeCapabilities[feature] === "unsupported" ? "unavailable" : "error";
+export function missingHomeData(feature: SupportHomeCapability, signals?: Capabilities) {
+  return capabilityStatus(feature, signals) === "unsupported" ? "unavailable" : "error";
 }
 
 /** B316 目标契约：固定查询由服务端按近 7 天新付费、新增成员、编码排序后分页。只投影原统计，不筛本页。 */

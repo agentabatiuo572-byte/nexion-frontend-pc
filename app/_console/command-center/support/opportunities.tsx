@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRef, type KeyboardEvent } from "react";
 import { Loader2, Network, Users } from "lucide-react";
+import { TEAM_GROWTH_REASONS } from "@/lib/admin/team-display";
 import { fmtNum } from "@/lib/format";
 import {
   SupportActionButton,
@@ -319,7 +320,7 @@ export function SupportOpportunities({
                 );
                 const newMembersCell =
                   row.newMembers7d === null || row.newMembers7d === undefined ? (
-                    renderNil()
+                    renderNil(row.newMembersReason && TEAM_GROWTH_REASONS[row.newMembersReason])
                   ) : canOpenNewMembers && row.newMembersHref ? (
                     <Link href={row.newMembersHref} prefetch={false} className="sh-lnk" onClick={row.onOpenNewMembers}>
                       {fmtNum(row.newMembers7d)} 人
@@ -344,16 +345,18 @@ export function SupportOpportunities({
                     </td>
                     <td>{newMembersCell}</td>
                     <td>
-                      {row.teamPaidCount !== null && row.teamTotalCount !== null ? (
+                      {row.teamTotalCount !== null ? (
                         <span>
-                          付费 <b>{fmtNum(row.teamPaidCount)}</b> / 共 {fmtNum(row.teamTotalCount)} 人
+                          付费 <b>{row.teamPaidCount === null ? renderNil(row.teamPaidReason) : fmtNum(row.teamPaidCount)}</b> / 共 {row.teamTotalHref && row.teamTotalCount > 0 ? (
+                            <Link href={row.teamTotalHref} prefetch={false} className="sh-lnk">{fmtNum(row.teamTotalCount)}</Link>
+                          ) : fmtNum(row.teamTotalCount)} 人
                         </span>
                       ) : (
-                        renderNil()
+                        renderNil(row.teamPaidReason)
                       )}
                     </td>
                     <td data-align="right">
-                      <SupportMoney raw={row.teamOrderAmountUsdt} bare />
+                      <SupportMoney raw={row.teamOrderAmountUsdt} bare unavailableReason={row.teamAmountReason} />
                     </td>
                     <td>
                       <SupportListTimeText value={row.lastLoginAt} unavailableReason={row.lastLoginReason} />

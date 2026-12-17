@@ -3,9 +3,12 @@ import { drawerReturn, drawerSourceState, drawerSourceUrl, forgetDrawerSource, s
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import type { InviteesSubject, TeamMembersViewState } from "@/app/components/invitation/invitees-drawer";
 import type { SupportTeamOrder } from "@/lib/admin/m-support-client";
+import { ADMIN_ERROR_MESSAGES } from "@/lib/admin/error-messages";
+import { TEAM_GROWTH_UNSUPPORTED_TABLE_NOTE } from "@/app/components/invitation/team-cells";
 import { teamReadFailure } from "@/lib/admin/team-members-client";
 import { readTeamWindow } from "@/lib/admin/team-filter-url";
-import { TEAM_SORTS, type TeamContext } from "@/lib/admin/team-statistics";
+import type { CapabilityStatus } from "@/lib/admin/support-home-capabilities";
+import { teamSorts, type TeamContext } from "@/lib/admin/team-statistics";
 import { businessStamp } from "@/lib/admin/business-time";
 import { CUSTOMER_FILTER_NOT_RETAINED, CUSTOMER_FILTER_URL_MARKER } from "@/lib/admin/customer-phone";
 import { listKeyword, safeResume, teamResume, validResume, type TeamDrawerEntry, type TeamResume as Resume } from "../c-tabs/c1-team-return";
@@ -35,9 +38,12 @@ function sourceKeyword(value: unknown) {
   return typeof value === "string" && listKeyword(value, false) !== CUSTOMER_FILTER_URL_MARKER ? value : "";
 }
 
-export function readTeamOrder(params: URLSearchParams, source: Source): SupportTeamOrder {
-  const teamWindow = readTeamWindow(params);
-  const teamSort = TEAM_SORTS.find(sort => sort === params.get("teamSort"));
+export function readTeamOrder(params: URLSearchParams, source: Source, growthEnabled: boolean): SupportTeamOrder {
+  const teamWindow = growthEnabled ? readTeamWindow(params) : undefined;
+  if (params.getAll("opportunity").length === 1 && params.get("opportunity") === "growth7d") {
+    return { opportunity: "FASTEST_GROWTH", teamWindow };
+  }
+  const teamSort = teamSorts(growthEnabled).find(sort => sort === params.get("teamSort"));
   const teamDirection = params.get("teamDirection");
   if (!teamSort || teamSort === "DEFAULT" || source === "analytics" && teamSort === "TEAM_COUNT"
     || params.getAll("teamSort").length !== 1 || params.getAll("teamDirection").length > 1
@@ -64,7 +70,8 @@ function readReturn(key: string, source: Source, adminId: number): ReturnState |
 }
 
 // 每张表各自持有一次查看的版本。去完整档案或团队分析时只保存返回坐标，不保存客户行和金额。
-export function useM1Team(source: Source, adminId: number | undefined, authorized: boolean, toast: MCtx["toast"]) {
+export function useM1Team(source: Source, adminId: number | undefined, authorized: boolean, toast: MCtx["toast"],
+  capability: CapabilityStatus | undefined, retryCapability: () => void) {
   const key = "nexion-m1-team-return:" + source;
   const [inviteesView, setInviteesView] = useState<M1Invitees | null>(null);
   const [updated, setUpdated] = useState<string>();
@@ -78,6 +85,10 @@ export function useM1Team(source: Source, adminId: number | undefined, authorize
   const returnedKeyword = useRef<string | undefined>(undefined);
   const sourceQuery = useRef<string | undefined>(undefined);
   const allowed = authorized && !denied;
+  // 固定查询失去资格或能力时保留条件，绝不能把普通客户列表冒充机会名单。
+  const opportunityError = !allowed ? ADMIN_ERROR_MESSAGES.SUPPORT_TEAM_READ_FORBIDDEN
+    : capability === "unsupported" ? TEAM_GROWTH_UNSUPPORTED_TABLE_NOTE
+    : capability !== "supported" ? ADMIN_ERROR_MESSAGES.TEAM_GROWTH_READ_FAILED : undefined;
 
   // 两张表都会在初次读取时写回网址；仅更换已应用查询时解除这条历史的绑定。
   function replaceQuery(url: URL, keyword = "") {
@@ -191,10 +202,10 @@ export function useM1Team(source: Source, adminId: number | undefined, authorize
     onClose: close,
   };
   const dismissUpdated = () => setUpdated(undefined);
-  return { allowed, version, known, returnedQuery, returnedKeyword, replaceQuery, changing, updated, dismissUpdated, inviteesView, setInviteesView, drawer, remember, restore, reset, restart, accept };
+  return { allowed, opportunityError, retryCapability, growthCapability: allowed ? capability : undefined, growthEnabled: allowed && capability === "supported", version, known, returnedQuery, returnedKeyword, replaceQuery, changing, updated, dismissUpdated, inviteesView, setInviteesView, drawer, remember, restore, reset, restart, accept };
 }
 
 export type TeamFailure = ReturnType<typeof teamReadFailure>;
 export function teamForbidden(failure: TeamFailure) {
-  return failure.kind === "support-forbidden" || failure.status === 403 || failure.status === 200 && failure.apiCode === 403;
+  return failure.kind === "support-forbidden";
 }

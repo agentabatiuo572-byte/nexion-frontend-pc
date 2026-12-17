@@ -2,6 +2,7 @@ import { decimalValues } from "./b0-decimal";
 import { isInvitationCount, parseInvitationCoverage, type InvitationCounts } from "./invitation-read-contract";
 import { invalidTeamResponse as invalid, parseTeamPublication, parseTeamStats, type TeamPublication, type TeamStats } from "./team-statistics";
 import { isUserTimestamp } from "./user-presence-contract";
+import type { CapabilityStatus } from "./support-home-capabilities";
 import type { JsonRecord, User360Detail } from "./user360-client";
 
 type Published = Extract<TeamPublication, { mode: "PUBLISHED" }>;
@@ -47,7 +48,7 @@ function firstPhaseCounts(team: JsonRecord): InvitationCounts {
 }
 
 // 详情的异常根没有 teamStats，只有 countReasons。列表行仍由 parseTeamRow 严格校验。
-function readProjection(detail: JsonRecord, expected?: string): DetailTeam {
+function readProjection(detail: JsonRecord, expected?: string, growthCapability?: CapabilityStatus): DetailTeam {
   const { team, summary, referral } = detail;
   if (hidden(team) || hidden(referral)) return { mode: "NO_ACCESS" };
   if (!team && !referral && !accessKeys.some(key => detail[key] && !hidden(detail[key]))
@@ -82,21 +83,21 @@ function readProjection(detail: JsonRecord, expected?: string): DetailTeam {
     if (team.sourceStatus !== "UNAVAILABLE" || team.teamStats != null || team.teamVolumeUsd != null) invalid();
     return { mode: "NO_STATS", publication, counts: firstPhaseCounts(team) };
   }
-  const stats = parseTeamStats(team.teamStats);
+  const stats = parseTeamStats(team.teamStats, growthCapability);
   if (team.sourceStatus !== "READY" || stats.reason || team.countStatus !== "AVAILABLE"
       || !Array.isArray(countReasons) || countReasons.length || team.teamSize !== stats.total.count
       || team.directCount !== stats.direct.count || team.withinRewardRange !== stats.firstSeven.count
       || team.beyondRewardRange !== stats.beyondSeven.count || stats.firstSeven.count! + stats.beyondSeven.count! !== stats.total.count
       || !matchesAmount(team.teamVolumeUsd, stats.total.amountUsdt)
       || !Array.isArray(referral.countReasons) || referral.countReasons.length) invalid();
-  return { mode: "READY", publication, stats };
+  return { mode: "READY", publication: { ...publication, growthCapability }, stats };
 }
 
-export function parseDetailTeam(detail: User360Detail, support: boolean, expected?: string): DetailTeam {
+export function parseDetailTeam(detail: User360Detail, support: boolean, expected?: string, growthCapability?: CapabilityStatus): DetailTeam {
   if (detail.robot === true || detail.profile?.robot === true) return { mode: "NO_ACCESS" };
   if (support && detail.acquisition?.h5DownloadClicks?.notCounted === "SANDBOX") return { mode: "OUT_OF_SCOPE" };
   try {
-    return readProjection(detail, expected);
+    return readProjection(detail, expected, growthCapability);
   } catch {
     // 统计投影不完整只阻断推荐团队，档案其余字段仍走原有契约。
     return { mode: "ERROR" };

@@ -4,7 +4,8 @@ import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } fro
 import { useTeamTableColumns } from "./team-columns";
 import { fetchInviteesForTeam, teamReadFailure, type TeamMembersPage, type TeamMembersQuery, type MemberInviter, type TeamMember } from "@/lib/admin/team-members-client";
 import { teamFreshness, teamFreshUntil, teamGrowthView, teamMembersView, teamStatsView } from "@/lib/admin/team-display";
-import { DEFAULT_TEAM_WINDOW, TEAM_GROWTH_SUPPORTED, type TeamDirection, type TeamRelation, type TeamSort, type TeamStats, type TeamWindow } from "@/lib/admin/team-statistics";
+import type { CapabilityStatus } from "@/lib/admin/support-home-capabilities";
+import { DEFAULT_TEAM_WINDOW, teamSorts, type TeamDirection, type TeamRelation, type TeamSort, type TeamStats, type TeamWindow } from "@/lib/admin/team-statistics";
 import { DEFAULT_INVITEE_PAGE_SIZE, inviteesDenial, type InviteePageSize } from "@/lib/admin/invitees-client";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
 import { canSearchCustomerPhone, customerPhoneUnavailableReason, isPhoneKeyword, isPossibleCustomerPhone } from "@/lib/admin/customer-phone";
@@ -62,7 +63,7 @@ export type RecentMembersTarget = "total" | "direct" | { layer: number };
 /** 四期 §5：只给根的确数入口使用。成员自己的团队数、小计、新付费和金额没有入口。 */
 export function recentMembersView(target: RecentMembersTarget, count: number | null, teamWindow: TeamWindow,
   canReadList: boolean, current?: TeamMembersViewState): TeamMembersViewState | null {
-  if (!TEAM_GROWTH_SUPPORTED || !canReadList || count === null || !Number.isSafeInteger(count) || count <= 0) return null;
+  if (!canReadList || count === null || !Number.isSafeInteger(count) || count <= 0) return null;
   return {
     teamWindow, registeredWithin: teamWindow, relation: target === "direct" ? "DIRECT" : "ALL",
     layer: typeof target === "object" ? target.layer : undefined,
@@ -77,6 +78,7 @@ type MembersOptions = Pick<InviteesDrawerProps, "open" | "subject" | "scope" | "
   /** 分析页自行校验根和统计版本，未发布或没有分析接口也不退到一期。 */
   readAnalysisPage?: (query: TeamMembersQuery) => Promise<TeamMembersPage>;
   analysisDepth?: number | null;
+  growthCapability?: CapabilityStatus;
   identity?: string;
   paused?: boolean;
 };
@@ -84,6 +86,7 @@ type MembersOptions = Pick<InviteesDrawerProps, "open" | "subject" | "scope" | "
 export function useTeamMembers({
   open, subject, scope, initialRelation, initialPage = 1, initialViewState, initialFocus, scopedReader,
   onViewStateChange, onTeamReadFailure, onCustomerMissing, tableKey, identity = "", paused = false, readAnalysisPage, analysisDepth,
+  growthCapability = subject?.team?.mode === "PUBLISHED" ? subject.team.growthCapability : undefined,
 }: MembersOptions) {
   const analysis = tableKey === "analysis-team-members-v1";
   const embedded = tableKey === "detail-team-members-v2" || analysis;
@@ -93,9 +96,12 @@ export function useTeamMembers({
   const initKeyword = initialViewState?.keyword ?? "";
   const initLayer = initialViewState?.layer;
   const initVRank = initialViewState?.vRank ?? "";
-  const initWindow = TEAM_GROWTH_SUPPORTED ? initialViewState?.teamWindow ?? DEFAULT_TEAM_WINDOW : DEFAULT_TEAM_WINDOW;
-  const initRegistered = TEAM_GROWTH_SUPPORTED ? initialViewState?.registeredWithin : undefined;
-  const initSortBy = initialViewState?.sortBy ?? "DEFAULT";
+  // 分析首读和详情换版期间尚未得到能力，不提前把网址和当前条件写回默认值。
+  const growthEnabled = growthCapability === "supported";
+  const keepGrowth = growthEnabled || paused && !growthCapability;
+  const initWindow = keepGrowth ? initialViewState?.teamWindow ?? DEFAULT_TEAM_WINDOW : DEFAULT_TEAM_WINDOW;
+  const initRegistered = keepGrowth ? initialViewState?.registeredWithin : undefined;
+  const initSortBy = teamSorts(keepGrowth).find(key => key === initialViewState?.sortBy) ?? "DEFAULT";
   const initSortDir = initialViewState?.sortDirection ?? (initSortBy === "DEFAULT" ? "ASC" : "DESC");
   const initPage = initialViewState?.page ?? initialPage;
   const initPageSize = initialViewState?.pageSize ?? DEFAULT_INVITEE_PAGE_SIZE;
@@ -109,9 +115,11 @@ export function useTeamMembers({
   const [pickedLayer, setPickedLayer] = useState<number>();
   const [vRank, setVRank] = useState(initVRank);
   const [teamWindow, setTeamWindow] = useState(initWindow);
-  const [registeredWithin, setRegisteredWithin] = useState(initRegistered);
+  const [registration, setRegisteredWithin] = useState(initRegistered);
+  const registeredWithin = keepGrowth ? registration : undefined;
   const [draftRegisteredWithin, setDraftRegisteredWithin] = useState(initRegistered);
-  const [sortBy, setSortBy] = useState<TeamSort>(initSortBy);
+  const [selectedSort, setSortBy] = useState<TeamSort>(initSortBy);
+  const sortBy = teamSorts(keepGrowth).includes(selectedSort) ? selectedSort : "DEFAULT";
   const [sortDirection, setSortDirection] = useState<TeamDirection>(initSortDir);
   const [requestedPage, setPage] = useState(initPage);
   const [pageSize, setPageSize] = useState<InviteePageSize>(initPageSize);
@@ -153,8 +161,8 @@ export function useTeamMembers({
   // 重读不改变已应用条件。条件变化时只有分页器沿用上次成功的范围。
   const view = useMemo<TeamMembersViewState>(() => ({
     relation, paymentStatus, keyword, layer, vRank, sortBy, sortDirection, page, pageSize,
-    ...(TEAM_GROWTH_SUPPORTED ? { teamWindow, registeredWithin } : {}),
-  }), [relation, paymentStatus, keyword, layer, vRank, sortBy, sortDirection, page, pageSize, teamWindow, registeredWithin]);
+    ...(keepGrowth ? { teamWindow, registeredWithin } : {}),
+  }), [relation, paymentStatus, keyword, layer, vRank, sortBy, sortDirection, page, pageSize, teamWindow, registeredWithin, keepGrowth]);
   const data = !changingVersion && previous?.view === view ? previous.result : null;
 
   // 打开另一个对象或从另一个入口进入时重置抽屉状态。
@@ -162,7 +170,7 @@ export function useTeamMembers({
     setActiveKey(subjectKey);
     setLoading(false);
     const nextRel = initialViewState?.relation ?? initialRelation;
-    const nextSort = initialViewState?.sortBy ?? "DEFAULT";
+    const nextSort = initSortBy;
     const nextLayer = initialViewState?.layer;
     setRelation(nextRel);
     setPaymentStatus(initialViewState?.paymentStatus ?? "ALL");
@@ -266,7 +274,7 @@ export function useTeamMembers({
 
     const { page: pageNum, ...filters } = view;
     void read({
-      ...filters,
+      ...filters, growthCapability,
       keyword: filters.keyword || undefined,
       layer: filters.relation === "DIRECT" ? undefined : filters.layer,
       vRank: filters.vRank || undefined,
@@ -346,7 +354,7 @@ export function useTeamMembers({
     });
 
     return () => controller.abort();
-  }, [open, targetId, activeKey, subjectKey, outOfScope, scope, view, retryTick, paused, userNo, embedded, analysis, version]);
+  }, [open, targetId, activeKey, subjectKey, outOfScope, scope, view, retryTick, paused, userNo, embedded, analysis, version, growthCapability]);
 
   // 列配置（按账号记偏好；用户列固定首列不进勾选列表，标题副文案写明「用户列不能关」）。
   const columns = useTeamTableColumns(tableKey, [
@@ -433,7 +441,7 @@ export function useTeamMembers({
   };
 
   const changeTeamWindow = (next: TeamWindow) => {
-    if (!TEAM_GROWTH_SUPPORTED || next === teamWindow) return;
+    if (!growthEnabled || next === teamWindow) return;
     pendingFocusRef.current = null;
     setTeamWindow(next);
     setPage(1);
@@ -503,7 +511,7 @@ export function useTeamMembers({
   };
 
   const showRecentMembers = (target: RecentMembersTarget, count: number | null) => {
-    const next = recentMembersView(target, count, teamWindow, open && !forbidden && !outOfScope, view);
+    const next = recentMembersView(target, count, teamWindow, growthEnabled && open && !forbidden && !outOfScope, view);
     if (!next) return;
     clearFilters();
     setMoreOpen(false);
@@ -635,7 +643,7 @@ export function useTeamMembers({
   return {
     relation, paymentStatus, draftKeyword, keywordProblem, layer, vRank, changingVersion,
     teamWindow, changeTeamWindow, rootGrowth, showRecentMembers,
-    growthEnabled: TEAM_GROWTH_SUPPORTED && (previous?.result.team ?? team)?.mode !== "NO_STATS",
+    growthEnabled: growthEnabled && (previous?.result.team ?? team)?.mode !== "NO_STATS",
     registeredWithin, draftRegisteredWithin, setDraftRegisteredWithin, removeRegisteredWithin,
     canRetryPhone: keywordBlocked === "phone" && phoneAccess?.status === "failed",
     setDraftKeyword(value: string) {

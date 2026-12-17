@@ -1,10 +1,9 @@
-import { DEFAULT_TEAM_WINDOW, isTeamWindow, TEAM_GROWTH_SUPPORTED } from "./team-statistics";
+import { DEFAULT_TEAM_WINDOW, isTeamWindow } from "./team-statistics";
 import type { F5CommissionQuery } from "./f1-client";
 import { F5_KINDS, F5_STATUSES, teamUserId } from "./f-overview-contract";
 
 // 展示窗口和注册日期是两个条件。切展示窗口不改变已应用的注册筛选。
 export function readTeamWindow(params: URLSearchParams, key: "teamWindow" | "registeredWithin" = "teamWindow") {
-  if (!TEAM_GROWTH_SUPPORTED) return undefined;
   const values = params.getAll(key);
   return values.length === 1 && isTeamWindow(values[0]) ? values[0] : key === "teamWindow" ? DEFAULT_TEAM_WINDOW : undefined;
 }

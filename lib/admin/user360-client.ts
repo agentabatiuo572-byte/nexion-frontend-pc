@@ -26,8 +26,9 @@ import {
   parseInvitationCountReason, parseInvitationCounts, type InvitationCounts, parseInvitationInviter, parseInvitationInviterDetail, parseSupportInvitationInviterDetail,
   type InvitationCountReason, type InvitationInviter, type InvitationInviterDetail, type SupportInvitationInviterDetail,
 } from "./invitation-read-contract.ts";
+import type { CapabilityStatus } from "./support-home-capabilities";
 import {
-  checkTeamSort, invalidTeamResponse, parseTeamContext, parseTeamRow, teamGrowthParams, teamVersionQuery,
+  checkTeamSort, invalidTeamResponse, parseTeamContext, parseListTeamRow, teamGrowthParams, teamVersionQuery,
   type TeamContext, type TeamDirection, type TeamRow, type TeamSort, type TeamWindow,
 } from "./team-statistics";
 
@@ -69,6 +70,7 @@ export interface C1TeamProfilesPage extends UserProfilesPage {
 }
 
 export interface C1TeamProfilesQuery extends UserProfilePresenceQuery {
+  growthCapability?: CapabilityStatus;
   teamSort?: TeamSort;
   teamDirection?: TeamDirection;
   teamWindow?: TeamWindow;
@@ -1003,10 +1005,11 @@ export async function fetchTeamIdentity(targetId: string, support: boolean, sign
 }
 
 /** 两个新入口都返回整档。仅明确的 HTTP 缺路由才重读一期整档。 */
-export async function fetchTeamProfile(userKey: string, support: boolean, expectedTeamVersion?: string, signal?: AbortSignal): Promise<TeamProfile> {
+export async function fetchTeamProfile(userKey: string, support: boolean, expectedTeamVersion?: string, signal?: AbortSignal,
+  growthCapability?: CapabilityStatus): Promise<TeamProfile> {
   const timeout = AbortSignal.timeout(30_000);
   const init = { signal: signal ? AbortSignal.any([signal, timeout]) : timeout };
-  const query = queryString({ expectedTeamVersion, ...teamGrowthParams() });
+  const query = queryString({ expectedTeamVersion, ...teamGrowthParams(growthCapability) });
   const key = support ? parseSupportId(userKey, "customerId") : userKey;
   let raw: unknown;
   try {
@@ -1014,7 +1017,7 @@ export async function fetchTeamProfile(userKey: string, support: boolean, expect
   } catch (error) {
     const absent = error instanceof SupportClientError ? error.status === 404 && error.backendMessage === "RESOURCE_NOT_FOUND"
       : error instanceof UsersRequestError && error.status === 404 && error.code === "RESOURCE_NOT_FOUND";
-    if (!absent) throw error;
+    if (!absent || growthCapability === "supported") throw error;
     const legacy = support ? await fetchSupportCustomerFullProfile(key, init.signal) : await fetchUser360(key, init.signal);
     return withDetailTeam(legacy, { mode: support && legacy.acquisition?.h5DownloadClicks?.notCounted === "SANDBOX" ? "OUT_OF_SCOPE" : "LEGACY" });
   }
@@ -1025,7 +1028,7 @@ export async function fetchTeamProfile(userKey: string, support: boolean, expect
     throw new Error("USER360_RESPONSE_INVALID:profile");
   }
   // 在旧客户端归一 sourceStatus 和 countReasons 之前识别待统计、无首版及关系异常。
-  const projection = parseDetailTeam(raw, support, expectedTeamVersion);
+  const projection = parseDetailTeam(raw, support, expectedTeamVersion, growthCapability);
   const detail = withDetailTeam(raw, projection);
   if (support) return { ...normalizeSupportProfile(detail, key), detailTeam: projection };
   detail.profile = withCustomerPhoneFields(profile);
@@ -1275,26 +1278,26 @@ export async function fetchUserProfilesPage(query: UserProfilePresenceQuery = {}
 
 /** C1 主表独用。导出计数、C5 与 F1 保留原入口。 */
 export async function fetchC1TeamProfilesPage(query: C1TeamProfilesQuery = {}, previous?: TeamContext): Promise<C1TeamProfilesPage> {
-  const { teamSort = "DEFAULT", teamDirection = "ASC", teamWindow, expectedTeamVersion, ...base } = query;
+  const { teamSort = "DEFAULT", teamDirection = "ASC", teamWindow, expectedTeamVersion, growthCapability, ...base } = query;
   checkTeamSort(teamSort, teamDirection);
   const request = { ...base, teamSort, teamDirection, expectedTeamVersion: expectedTeamVersion ?? teamVersionQuery(previous).expectedTeamVersion,
-    ...teamGrowthParams(teamSort, teamWindow) };
+    ...teamGrowthParams(growthCapability, teamSort, teamWindow) };
   try {
     // 直接恢复深页时先取首页的版本，首屏结果不拼进目标页。
     if ((base.pageNum ?? 1) > 1 && !request.expectedTeamVersion && previous?.mode !== "NO_STATS" && previous?.mode !== "NO_ACCESS") {
-      const first = await readProfiles({ ...request, pageNum: 1 }, true);
+      const first = await readProfiles({ ...request, pageNum: 1 }, true, growthCapability);
       Object.assign(request, teamVersionQuery(first.team));
     }
-    return await readProfiles(request, true);
+    return await readProfiles(request, true, growthCapability);
   } catch (error) {
-    if (error instanceof UsersRequestError && error.status === 404 && isUsersRouteAbsent(error)) {
+    if (growthCapability !== "supported" && error instanceof UsersRequestError && error.status === 404 && isUsersRouteAbsent(error)) {
       return readProfiles(base, false);
     }
     throw error;
   }
 }
 
-async function readProfiles(query: C1TeamProfilesQuery, withTeam: boolean): Promise<C1TeamProfilesPage> {
+async function readProfiles(query: C1TeamProfilesQuery, withTeam: boolean, growthCapability?: CapabilityStatus): Promise<C1TeamProfilesPage> {
   const path = withTeam ? "/team-stats/profiles" : "/profiles";
   const pageNum = query.pageNum ?? 1;
   const pageSize = query.pageSize ?? 50;
@@ -1320,14 +1323,14 @@ async function readProfiles(query: C1TeamProfilesQuery, withTeam: boolean): Prom
     }
     exportOptions = { advisorColumns: options.advisorColumns, advisorAliasColumn: options.advisorAliasColumn === true, maskingSelectable: options.maskingSelectable };
   }
-  const team: TeamContext = withTeam ? parseTeamContext(page, query.expectedTeamVersion) : { mode: "LEGACY" };
+  const team: TeamContext = withTeam ? parseTeamContext(page, query.expectedTeamVersion, growthCapability) : { mode: "LEGACY" };
   const records = normalized.records.map(profile => {
     const inviter = profile?.inviter === undefined ? undefined : supportObject(profile.inviter, "profile.inviter");
     const { presence, invitationCounts, teamStatus, teamStats, ...fields } = profile;
     const robot = profile.robot === true;
     return {
       ...withCustomerPhoneFields(fields),
-      ...(team.mode === "PUBLISHED" && !robot ? parseTeamRow({ teamStatus, teamStats }) : {}),
+      ...parseListTeamRow({ teamStatus, teamStats, robot }, team),
       robot,
       ...(robot ? {} : { presence: parseUserPresence(presence) }),
       ...(invitationCounts === undefined ? {} : { invitationCounts: parseInvitationCounts(invitationCounts) }),

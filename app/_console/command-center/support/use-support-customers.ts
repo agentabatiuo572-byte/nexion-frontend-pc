@@ -9,7 +9,7 @@ import { supportClient, type SupportCustomer } from "@/lib/admin/m-support-clien
 import { supportContractMalformed } from "@/lib/admin/m-support-read-contract";
 import { supportPerformanceAnalyticsClient, type SupportAnalyticsCustomer } from "@/lib/admin/support-analytics-client";
 import { fundReasonText, type SupportListFunds } from "@/lib/admin/support-funds";
-import { checkHomeAnalytics, checkHomeOverview, missingHomeData, type HomeCustomerScope } from "@/lib/admin/support-home-client";
+import { checkHomeAnalytics, checkHomeOverview, homeGrowth7d, missingHomeData, type HomeCustomerScope } from "@/lib/admin/support-home-client";
 import { teamStatsView } from "@/lib/admin/team-display";
 import type { TeamRow } from "@/lib/admin/team-statistics";
 import { supportHomeM1Href } from "@/lib/nav/support-home";
@@ -128,6 +128,40 @@ async function readPreview(scope: HomeCustomerScope, team: boolean, signal: Abor
   }
   return { rows: result.records.map(row => managedRow(row, team && result.team?.mode !== "NO_ACCESS", listTime)),
     asOf: result.asOf, team: result.team, fundsError: false };
+}
+
+// 固定名单由服务端从完整客户范围选取，不能用首页预览行做二次筛选。
+export async function readGrowthLeaders(scope: HomeCustomerScope, signal: AbortSignal) {
+  const page = { pageNum: 1, pageSize: 5, filter: "ALL" as const, signal };
+  const order = { opportunity: "FASTEST_GROWTH", growthCapability: "supported" } as const;
+  function project(row: SupportCustomer | SupportAnalyticsCustomer, preview: SupportCustomerPreviewRow) {
+    if (!row.teamStats?.growth) supportContractMalformed("home.growth7d");
+    const { direct, indirect, total, payment } = teamStatsView(row.teamStats);
+    return { customer: preview.customer, advisor: preview.advisor, advisorId: preview.advisorId,
+      lastLoginAt: preview.lastLoginAt ?? null, lastLoginReason: preview.lastLoginReason,
+      teamDirect: direct.count.value, teamIndirect: indirect.count.value, teamTotalCount: total.count.value,
+      teamPaidCount: total.paidCount.value, teamPaidReason: total.paidCount.reason,
+      teamOrderAmountUsdt: total.amountUsdt.value, teamAmountReason: total.amountUsdt.reason,
+      selfPaid: payment?.status === "UNKNOWN" ? null : payment?.status === "PAID",
+      selfPaidUnavailableReason: payment?.reason ?? undefined, ...homeGrowth7d(row.teamStats.growth) };
+  }
+  if (scope.mode === "PERSONAL") {
+    const { overview, team, customers } = await supportClient.teamCustomers({ ...page, includeFunds: false }, order);
+    checkHomeOverview(scope, overview);
+    if (team?.mode !== "PUBLISHED" || !customers.available || customers.records.length !== Math.min(5, customers.total)
+      || customers.records.some(row => row.robot || row.agentAdminId !== scope.adminId)) supportContractMalformed("home.personalGrowth");
+    return { team, total: customers.total, queryVersion: undefined,
+      rows: customers.records.map(row => project(row, personalRow(row, true, businessListTime))) };
+  }
+  const result = await supportPerformanceAnalyticsClient.teamCustomers({ ...page, view: "CUSTOMERS", category: "BOUND",
+    groupId: scope.groupId, basis: "CURRENT_ASSET", currency: "USDT" }, order);
+  checkHomeAnalytics(scope, result);
+  if (result.view !== "CUSTOMERS" || result.team?.mode !== "PUBLISHED" || !result.records.length && result.total !== 0
+    || result.records.some(row => row.category !== "BOUND" || scope.groupId !== undefined && row.owner.groupId !== String(scope.groupId))) {
+    supportContractMalformed("home.managedGrowth");
+  }
+  return { team: result.team, total: result.total, queryVersion: result.queryVersion ?? undefined,
+    rows: result.records.map(row => project(row, managedRow(row, true, businessListTime))) };
 }
 
 export function useSupportCustomers(scope: SupportHomeScope, onOpen: (customer: SupportCustomerIdentity) => void, listTime?: ListTime,

@@ -10,7 +10,7 @@ import { isAdminAuthFailure, resetAdminSession } from "./auth-session";
 export type { InvitationCounts, InvitationCountsStatus } from "./invitation-read-contract";
 
 export function canReadSupportTeam(session: AdminSession | null) {
-  return session?.role === "super" || session?.role === "superadmin" || !!session?.authorities.includes("service_customer_team_read");
+  return !!session?.authorities.includes("service_customer_team_read");
 }
 
 export type InviteeRelation = "DIRECT" | "INDIRECT";

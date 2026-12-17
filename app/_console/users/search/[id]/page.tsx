@@ -61,7 +61,8 @@ import { isOriginalCommandOrigin } from "@/lib/admin/original-command-query";
 import type { FundCommandEvidence, FundCommandOrigin, FundInvestigationOutcome } from "@/lib/admin/fund-command-investigation";
 import { canInvestigateECommand } from "@/lib/admin/e-command-investigation";
 import { FAILED_EXPIRED_LINE, FundClosureModal, PROCESSING_LINE, UNKNOWN_LINE, closureKnown } from "@/app/components/domain-views/fund-command-check";
-import { roleLabel, type AdminRole } from "@/lib/nav/console-nav";
+import { readGrowthCapability } from "@/lib/admin/support-home-capabilities";
+import { roleLabel, userTeamQualification, type AdminRole } from "@/lib/nav/console-nav";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { ADMIN_ERROR_MESSAGES, displayAdminError, displayAdminReadError, supportContractReadError } from "@/lib/admin/error-messages";
 import { SupportClientError, supportCustomerNotFound } from "@/lib/admin/m-support-client";
@@ -985,7 +986,8 @@ export default function UserDetailPage() {
   const [detail, setDetail] = useState<TeamProfile | null>(null);
   const scoped = supportScope || (session?.supportScopedReader ?? session?.role === "support");
   // 切换页签或改名单条件不重新消费来源。账号、权限、入口、用户变化才开启另一次查看。
-  const teamEligible = !scoped || !!session?.authorities.includes("service_customer_team_read");
+  const teamEligible = scoped ? !!session?.authorities.includes("service_customer_team_read") : !!session && userTeamQualification(session) !== false;
+  const growthEligible = teamEligible && (scoped || !!session && userTeamQualification(session) === true);
   const teamRoute = `${pathname}${searchParams?.size ? `?${searchParams}` : ""}`;
   const visit = useMemo(() => createTeamVisit(session?.adminId ?? 0, scoped, teamRoute),
     [readKey, session?.adminId, scoped, pathname, requestedReturnTo]);
@@ -1110,12 +1112,21 @@ export default function UserDetailPage() {
   }, [visit]);
   const readProfile = useCallback(async (active: () => boolean, signal?: AbortSignal) => {
     let next: TeamProfile;
+    const growth = growthEligible && !visit.revoked ? await readGrowthCapability(supportScope ? "support" : "c1", signal) : undefined;
+    signal?.throwIfAborted();
     try {
-      next = await fetchTeamProfile(userKey, supportScope, visit.version, signal);
+      next = await fetchTeamProfile(userKey, supportScope, teamEligible && !visit.revoked ? visit.version : undefined, signal, growth);
     } catch (error) {
-      if (!active() || teamReadFailure(error).kind !== "changed" || visit.changing) throw error;
-      restartTeam();
-      next = await fetchTeamProfile(userKey, supportScope, undefined, signal);
+      const { kind } = teamReadFailure(error);
+      if (!active()) throw error;
+      if (growth && (kind === "support-forbidden" || kind === "user-forbidden")) {
+        revokeTeam();
+        next = await fetchTeamProfile(userKey, supportScope, undefined, signal);
+      } else {
+        if (kind !== "changed" || visit.changing) throw error;
+        restartTeam();
+        next = await fetchTeamProfile(userKey, supportScope, undefined, signal, growth);
+      }
     }
     if (!active()) return next;
     // 名单拒读后，整档重核期间仍不能靠旧权限或旧投影重新打开。
@@ -1135,7 +1146,7 @@ export default function UserDetailPage() {
       visit.changing = false;
     }
     return next;
-  }, [userKey, supportScope, teamEligible, visit, restartTeam, readKey]);
+  }, [userKey, supportScope, teamEligible, growthEligible, visit, restartTeam, revokeTeam, readKey]);
   const handleProfileDenial = useCallback((error: unknown) => {
     const failure = teamReadFailure(error);
     if (failure.kind === "out-of-scope") {
@@ -1765,8 +1776,7 @@ export default function UserDetailPage() {
       } else if (failure.kind === "user-missing") {
         denyRead(ADMIN_ERROR_MESSAGES.USER_NOT_FOUND);
         setDenied(false);
-      } else if (failure.kind === "support-forbidden" || failure.kind === "user-forbidden"
-          || (failure.status === 200 ? failure.apiCode : failure.status) === 403) {
+      } else if (failure.kind === "support-forbidden" || failure.kind === "user-forbidden") {
         revokeTeam();
         void load();
       }

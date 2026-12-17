@@ -37,7 +37,9 @@ export function readAnalysisVisit(adminId: number, pathname: string, search: str
     view.keyword = "";
     view.page = 1;
   }
-  return { view, lostPhone, lostPrivate, focus: resume?.focus, version: resume?.version };
+  const expected = params.getAll("expectedTeamVersion");
+  const version = resume?.version ?? (expected.length === 1 ? expected[0].trim() || undefined : undefined);
+  return { view, lostPhone, lostPrivate, focus: resume?.focus, version };
 }
 
 export function analysisAddress(pathname: string, view: TeamMembersViewState, returnTo?: string | null, tripId?: string) {

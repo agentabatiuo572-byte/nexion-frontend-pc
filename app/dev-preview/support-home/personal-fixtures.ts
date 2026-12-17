@@ -1,3 +1,4 @@
+import { previewLeader } from "./growth-fixtures";
 import {
   formatWaitMinutes,
   type SupportActionSpec,
@@ -502,36 +503,23 @@ function makeGrowthRows(sessionLabel?: string, hasTeam = true): SupportOpportuni
   return [
     {
       customer: { customerId: "1071234", name: "Le Hoang Nam", code: "U01071234", avatarTone: 1 },
-      newPaid7d: 5,
-      newMembers7d: 9,
+      ...previewLeader(34, 14, "8640.00", 9, 5),
       newMembersHref: "#members-1071234",
-      teamPaidCount: 14,
-      teamTotalCount: 34,
-      teamOrderAmountUsdt: "8640.00",
       lastLoginAt: listTime("12-16 13:52"),
       sessionAction: act("U01071234"),
       teamAction: teamAct("U01071234"),
     },
     {
       customer: { customerId: "1058812", name: "赵雅婷", code: "U01058812", avatarTone: 3 },
-      newPaid7d: 4,
-      newMembers7d: 7,
+      ...previewLeader(24, 11, "6215.50", 7, 4),
       newMembersHref: "#members-1058812",
-      teamPaidCount: 11,
-      teamTotalCount: 24,
-      teamOrderAmountUsdt: "6215.50",
       lastLoginAt: listTime("12-16 10:07"),
       sessionAction: act("U01058812"),
       teamAction: teamAct("U01058812"),
     },
     {
       customer: { customerId: "1048273", name: "陈嘉怡", code: "U01048273", avatarTone: 0 },
-      newPaid7d: 3,
-      newMembers7d: 6,
-      newMembersHref: "#members-1048273",
-      teamPaidCount: 9,
-      teamTotalCount: 31,
-      teamOrderAmountUsdt: "5120.00",
+      ...previewLeader(31, 9, "5120.00", null, 3),
       lastLoginAt: listTime("12-16 13:53"),
       sessionAction: act("U01048273"),
       teamAction: teamAct("U01048273"),
@@ -1034,7 +1022,7 @@ export function buildPersonalFixture(stateName: PersonalStateName): PersonalPrev
     { key: "teamUnpaid", label: "团队待转化", count: isNewbie ? 0 : 26, unavailable: isPre },
     { key: "paidNoInvites", label: "付费未邀请", count: isNewbie || stateName === "fission-empty" ? 0 : 9, unavailable: isPre },
     { key: "pendingPayment", label: "待付款订单", count: isNewbie ? 0 : 4, unavailable: isPre },
-    { key: "growth7d", label: "近 7 天团队增长最快", count: isNewbie ? 0 : 7, unavailable: isPre },
+    { key: "growth7d", label: "近 7 天团队增长最快", count: isNewbie ? 0 : 3, unavailable: isPre },
   ];
 
   const visibleTabs = hasTeamRead ? allTabs : allTabs.filter((t) => t.key === "pendingPayment");
@@ -1046,7 +1034,7 @@ export function buildPersonalFixture(stateName: PersonalStateName): PersonalPrev
 
   const teamRows = isNewbie ? [] : makeTeamRows(sessionLabel, hasTeamRead);
   const pendingRows = isNewbie ? [] : makePendingOrderRows(sessionLabel);
-  const growthRows = isNewbie ? [] : makeGrowthRows(sessionLabel, hasTeamRead);
+  const growthRows = isNewbie || !hasTeamRead || isPre ? [] : makeGrowthRows(sessionLabel, hasTeamRead);
 
   const oppEmptyTitle =
     stateName === "fission-empty"

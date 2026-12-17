@@ -319,7 +319,7 @@ export function DetailTeamSection({
             className="ud-team-growth"
             growth={team.growth}
             teamWindow={team.members.teamWindow}
-            onWindowChange={team.members.changeTeamWindow}
+            onWindowChange={team.members.growthEnabled ? team.members.changeTeamWindow : undefined}
             subjectLabel={supportScope ? "这位客户" : "这位用户"}
             onOpenTotal={(count) => team.members.showRecentMembers("total", count)}
             onOpenDirect={(count) => team.members.showRecentMembers("direct", count)}
