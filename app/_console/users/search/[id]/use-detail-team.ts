@@ -6,15 +6,17 @@ import { businessStamp } from "@/lib/admin/business-time";
 import { teamGroupView, teamGrowthSummaryView, teamStatsView } from "@/lib/admin/team-display";
 import type { TeamMember, MemberInviter, teamReadFailure } from "@/lib/admin/team-members-client";
 import type { DetailTeam } from "@/lib/admin/user360-team";
+import type { CapabilityStatus } from "@/lib/admin/support-home-capabilities";
 import { memberHref, inviterHref, useTeamMembers } from "@/app/components/invitation/use-team-members";
 import type { createTeamVisit } from "./detail-team-visit";
 
 export function useDetailTeam({
-  visit, route, projection, selected, pending, identity, userKey, userNo, nickname, support, scoped, onFailure,
+  visit, route, projection, selected, pending, identity, userKey, userNo, nickname, support, scoped, growthCapability, onFailure,
 }: {
   visit: ReturnType<typeof createTeamVisit>;
   route: string;
   projection?: DetailTeam;
+  growthCapability?: CapabilityStatus;
   selected: boolean;
   pending: boolean;
   identity: string;
@@ -35,6 +37,7 @@ export function useDetailTeam({
   const members = useTeamMembers({
     open: selected && !!subject, paused: pending || updating, identity, subject, scope, scopedReader: scoped,
     tableKey: "detail-team-members-v2", initialRelation: "ALL", initialViewState: visit.view,
+    growthCapability: growthCapability === "supported" ? undefined : growthCapability,
     onViewStateChange: visit.apply, onTeamReadFailure: onFailure,
   });
 
@@ -62,7 +65,10 @@ export function useDetailTeam({
   const stamp = canList && visit.updated ? projection.publication.teamAsOf.slice(0, 16) : null;
   return {
     mode: projection?.mode, stats, reason, canList, members,
-    growth: canList ? teamGrowthSummaryView(projection.stats.growth, members.teamWindow) : null,
+    growth: !canList || !growthCapability ? null
+      : growthCapability === "failed" ? teamGrowthSummaryView(null, members.teamWindow)
+      : growthCapability === "unsupported" || projection.publication.growthCapability === "supported"
+        ? teamGrowthSummaryView(projection.stats.growth, members.teamWindow) : null,
     counts: projection?.mode === "NO_STATS" ? projection.counts : null,
     updatedAt: stamp && (businessStamp(Date.now()).slice(0, 10) === stamp.slice(0, 10) ? stamp.slice(11) : stamp),
     lostPhone: visit.lostPhone, focus: visit.focus === "analysis" ? undefined : visit.focus, revoked: visit.revoked,

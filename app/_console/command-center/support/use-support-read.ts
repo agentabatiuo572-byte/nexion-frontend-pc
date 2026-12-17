@@ -8,6 +8,7 @@ import { isSupportSessionExpired, SupportClientError } from "@/lib/admin/m-suppo
 import { MContentReadError } from "@/lib/admin/m-support-read-contract";
 import { announcePermissionDenied, isPermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { adminShellSessionKey } from "@/lib/admin/shell-authorities";
+import { useCapabilities } from "@/lib/admin/support-home-capabilities";
 import type { HomeCustomerScope } from "@/lib/admin/support-home-client";
 import { teamFreshness, teamFreshUntil } from "@/lib/admin/team-display";
 import { teamReadFailure } from "@/lib/admin/team-members-client";
@@ -32,7 +33,8 @@ export function useSupportHomeScope(state: SupportHomeState, refreshKey: number,
   const customers: HomeCustomerScope | null = key && session && (mode === "PERSONAL" || mode === "MANAGED")
     ? { mode, groupId, adminId: session.adminId } : null;
   const personal = mode !== "ALL" && !!session?.supportReadModes?.includes("PERSONAL");
-  return { state, refreshKey, sessionKey, key, customers, reach, m1, m3, personal, adminId: session?.adminId,
+  const capabilities = useCapabilities("support", !!key, refreshKey);
+  return { state, refreshKey, sessionKey, key, customers, reach, capabilities, m1, m3, personal, adminId: session?.adminId,
     dual: personal && !!session?.supportReadModes?.includes("MANAGED"), team: can("service_customer_team_read"),
     write: m3 && can("service_m3_write"), assign: m1 && can("service_m1_write") };
 }

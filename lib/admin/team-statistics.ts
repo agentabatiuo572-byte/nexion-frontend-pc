@@ -1,10 +1,9 @@
 import { isInvitationCount, type InvitationCounts } from "./invitation-read-contract";
 import { isUserTimestamp } from "./user-presence-contract";
-import { supportHomeCapabilities } from "./support-home-capabilities";
+import type { CapabilityStatus } from "./support-home-capabilities";
 import { compareDecimal } from "./f1-rank-benefit";
 
-// B316 目标契约（字段名待后端定）。两窗同属 teamVersion / teamAsOf，业务日边界只由发布端计算。
-export const TEAM_GROWTH_SUPPORTED = supportHomeCapabilities.B316 === "supported";
+// 两窗同属 teamVersion / teamAsOf，业务日边界只由发布端计算。
 export const TEAM_WINDOWS = ["7d", "30d"] as const;
 export type TeamWindow = typeof TEAM_WINDOWS[number];
 export const DEFAULT_TEAM_WINDOW: TeamWindow = "7d";
@@ -15,12 +14,17 @@ export function isTeamWindow(value: unknown): value is TeamWindow {
 const cumulativeSorts = ["DEFAULT", "TEAM_COUNT", "TEAM_PAID_COUNT", "TEAM_AMOUNT_USDT", "DIRECT_PAID_COUNT"] as const;
 export const TEAM_GROWTH_SORTS = ["RECENT_TEAM_COUNT", "RECENT_TEAM_PAID_COUNT", "RECENT_TEAM_AMOUNT_USDT"] as const;
 export type TeamSort = typeof cumulativeSorts[number] | typeof TEAM_GROWTH_SORTS[number];
-export const TEAM_SORTS: readonly TeamSort[] = TEAM_GROWTH_SUPPORTED ? [...cumulativeSorts, ...TEAM_GROWTH_SORTS] : cumulativeSorts;
+export function teamSorts(growth: boolean): readonly TeamSort[] {
+  return growth ? [...cumulativeSorts, ...TEAM_GROWTH_SORTS] : cumulativeSorts;
+}
 
-export function teamGrowthParams(sort?: TeamSort, teamWindow: TeamWindow = DEFAULT_TEAM_WINDOW, registeredWithin?: TeamWindow): {
+export function teamGrowthParams(capability: CapabilityStatus | undefined, sort?: TeamSort, teamWindow: TeamWindow = DEFAULT_TEAM_WINDOW, registeredWithin?: TeamWindow): {
   includeTeamGrowth?: "true"; teamWindow?: TeamWindow; registeredWithin?: TeamWindow;
 } {
-  if (!TEAM_GROWTH_SUPPORTED) return {};
+  if (capability !== "supported") {
+    if (registeredWithin || TEAM_GROWTH_SORTS.some(key => key === sort)) throw new Error("TEAM_SORT_INVALID");
+    return {};
+  }
   if (!isTeamWindow(teamWindow) || (registeredWithin !== undefined && !isTeamWindow(registeredWithin))) throw new Error("INVITEE_QUERY_INVALID");
   return {
     includeTeamGrowth: "true",
@@ -34,7 +38,7 @@ export type TeamRelation = "ALL" | "DIRECT" | "INDIRECT";
 
 export type TeamPublication =
   | { mode: "NO_STATS"; teamStatus: "UNAVAILABLE"; teamVersion: null; teamAsOf: null; teamLastUpdateFailed: boolean }
-  | { mode: "PUBLISHED"; teamStatus: "READY" | "FAILED" | "DELAYED" | "PENDING"; teamVersion: string; teamAsOf: string; teamLastUpdateFailed: boolean };
+  | { mode: "PUBLISHED"; growthCapability?: CapabilityStatus; teamStatus: "READY" | "FAILED" | "DELAYED" | "PENDING"; teamVersion: string; teamAsOf: string; teamLastUpdateFailed: boolean };
 export type TeamContext = TeamPublication | { mode: "LEGACY" | "NO_ACCESS" };
 
 export function teamVersionQuery(team?: TeamContext) {
@@ -42,7 +46,7 @@ export function teamVersionQuery(team?: TeamContext) {
 }
 
 export function checkTeamSort(sort: TeamSort, direction: TeamDirection) {
-  if (!TEAM_SORTS.includes(sort) || (direction !== "ASC" && direction !== "DESC")) throw new Error("TEAM_SORT_INVALID");
+  if (!teamSorts(true).includes(sort) || (direction !== "ASC" && direction !== "DESC")) throw new Error("TEAM_SORT_INVALID");
 }
 
 type RelationFailure = "CYCLE" | "ENVIRONMENT_CONFLICT" | "UNKNOWN_ENVIRONMENT";
@@ -71,13 +75,13 @@ export type TeamGrowthGroup = TeamGrowthCounts & {
 export type TeamGrowth<T = TeamGrowthGroup> = Record<TeamWindow, { total: T; direct: T }>;
 
 export interface TeamCounts {
-  growth?: TeamGrowth<TeamGrowthCounts>;
+  growth?: TeamGrowth<TeamGrowthCounts> | null;
   direct: TeamGroup;
   indirect: TeamGroup;
   total: TeamGroup;
 }
 export interface TeamStats extends TeamCounts {
-  growth?: TeamGrowth;
+  growth?: TeamGrowth | null;
   payment: TeamPayment;
   firstSeven: TeamGroup;
   beyondSeven: TeamGroup;
@@ -116,9 +120,15 @@ export function parseTeamPublication(row: Row, expected?: string, memberPage = f
   return { mode: "PUBLISHED", teamVersion, teamStatus, teamAsOf, teamLastUpdateFailed };
 }
 
-export function parseTeamContext(row: Row, expected?: string): TeamContext {
+export function parseTeamContext(row: Row, expected?: string, growthCapability?: CapabilityStatus): TeamContext {
   const keys = ["teamVersion", "teamAsOf", "teamStatus", "teamLastUpdateFailed"];
-  return keys.some(key => Object.hasOwn(row, key)) ? parseTeamPublication(row, expected) : { mode: "NO_ACCESS" };
+  if (!keys.some(key => Object.hasOwn(row, key))) {
+    // 没有增长请求时，后端撤权会整块省略团队元数据（即使传了上次版本）。
+    if (growthCapability === "supported") invalidTeamResponse();
+    return { mode: "NO_ACCESS" };
+  }
+  const publication = parseTeamPublication(row, expected);
+  return publication.mode === "PUBLISHED" ? { ...publication, growthCapability } : publication;
 }
 
 function amount(value: unknown): value is string {
@@ -158,7 +168,9 @@ function parseGroup(value: unknown, failure?: RelationFailure): TeamGroup {
 }
 
 function growthMetric<T, R extends string>(input: unknown, valid: (v: unknown) => v is T, reasons: readonly R[]): GrowthMetric<T, R> {
-  const { value, reason } = object(input);
+  const metric = object(input);
+  if (Object.keys(metric).some(key => key !== "value" && key !== "reason")) invalidTeamResponse();
+  const { value, reason } = metric;
   if (valid(value) && reason === undefined) return { value };
   const known = reasons.find(key => key === reason);
   if (value === null && known) return { value, reason: known };
@@ -173,6 +185,7 @@ export function parseTeamNewMembers(input: unknown, size: number): TeamNewMember
 
 function growthGroup(input: unknown, base: TeamGroup): TeamGrowthGroup {
   const row = object(input);
+  if (Object.keys(row).some(key => !["count", "paidCount", "amountUsdt"].includes(key))) invalidTeamResponse();
   const count = parseTeamNewMembers(row.count, base.count!);
   const paidCount = growthMetric(row.paidCount, isInvitationCount,
     ["FIRST_PAYMENT_UNKNOWN", "ORDER_READ_INCOMPLETE", "ONLY_PENDING_ORDERS", "EARLIER_ORDER_POSSIBLE"]);
@@ -186,8 +199,10 @@ function growthGroup(input: unknown, base: TeamGroup): TeamGrowthGroup {
 function growthWindows<T extends TeamGrowthCounts & Partial<TeamGrowthGroup>>(input: unknown, total: TeamGroup, direct: TeamGroup,
   parse: (input: unknown, base: TeamGroup) => T): TeamGrowth<T> {
   const windows = object(input);
+  if (!Object.keys(windows).every(isTeamWindow)) invalidTeamResponse();
   const read = (window: TeamWindow) => {
     const groups = object(windows[window]);
+    if (Object.keys(groups).some(key => key !== "direct" && key !== "total")) invalidTeamResponse();
     return { total: parse(groups.total, total), direct: parse(groups.direct, direct) };
   };
   const week = read("7d"), month = read("30d");
@@ -208,7 +223,21 @@ export function parseTeamGrowth(input: unknown, total: TeamGroup, direct: TeamGr
   return growthWindows(input, total, direct, growthGroup);
 }
 
-export function parseTeamStats(value: unknown): TeamStats {
+// 未请求的扩展是契约错误。已请求的近期字段损坏只影响这份投影，null 表示读取失败。
+export function recentProjection<T>(read: () => T): T | null {
+  try { return read(); } catch (error) {
+    if (error instanceof Error && error.message === "INVITATION_RESPONSE_INVALID") return null;
+    throw error;
+  }
+}
+
+function growthProjection<T>(row: Row, capability: CapabilityStatus | undefined, read: () => T) {
+  if (capability === "supported") return recentProjection(read);
+  if (Object.hasOwn(row, "growth")) invalidTeamResponse();
+  return capability === "failed" ? null : undefined;
+}
+
+export function parseTeamStats(value: unknown, capability?: CapabilityStatus): TeamStats {
   const row = object(value);
   const { reason, levels, maxDepth } = row;
   if (reason !== undefined && reason !== "CYCLE" && reason !== "ENVIRONMENT_CONFLICT" && reason !== "UNKNOWN_ENVIRONMENT") invalidTeamResponse();
@@ -221,14 +250,14 @@ export function parseTeamStats(value: unknown): TeamStats {
   if (Boolean(total.count) !== (maxDepth !== undefined)) invalidTeamResponse();
   return {
     direct, indirect, total, payment: parsePayment(row.payment),
-    ...(TEAM_GROWTH_SUPPORTED && !reason ? { growth: parseTeamGrowth(row.growth, total, direct) } : {}),
+    growth: growthProjection(row, reason ? undefined : capability, () => parseTeamGrowth(row.growth, total, direct)),
     firstSeven: parseGroup(row.firstSeven, reason), beyondSeven: parseGroup(row.beyondSeven, reason),
     levels: levels.map(group => parseGroup(group, reason)), reason, maxDepth,
   };
 }
 
 // 范围外成员只读人数，不进入付款、层级、付款原因等字段的解析。
-export function parseTeamCountsOnly(value: unknown): TeamCounts {
+export function parseTeamCountsOnly(value: unknown, capability?: CapabilityStatus): TeamCounts {
   const row = object(value);
   const read = (group: unknown) => {
     const { count } = object(group);
@@ -237,22 +266,28 @@ export function parseTeamCountsOnly(value: unknown): TeamCounts {
   };
   const direct = read(row.direct), indirect = read(row.indirect), total = read(row.total);
   if (direct.count + indirect.count !== total.count) invalidTeamResponse();
-  if (!TEAM_GROWTH_SUPPORTED) return { direct, indirect, total };
-  const growth = growthWindows(row.growth, total, direct, (input, base) => {
+  const growth = growthProjection(row, capability, () => growthWindows(row.growth, total, direct, (input, base) => {
     const group = object(input);
     if (Object.keys(group).some(key => key !== "count")) invalidTeamResponse();
     return { count: parseTeamNewMembers(group.count, base.count!) };
-  });
+  }));
   return { direct, indirect, total, growth };
 }
 
-export function parseTeamRow(row: Row): TeamRow {
+export function parseTeamRow(row: Row, capability?: CapabilityStatus): TeamRow {
   const { teamStatus } = row;
   if (teamStatus === "PENDING" && row.teamStats === null) return { teamStatus, teamStats: null };
   if (teamStatus !== "READY" && teamStatus !== "UNAVAILABLE") invalidTeamResponse();
-  const teamStats = parseTeamStats(row.teamStats);
+  const teamStats = parseTeamStats(row.teamStats, capability);
   if ((teamStatus === "UNAVAILABLE") !== !!teamStats.reason) invalidTeamResponse();
   return { teamStatus, teamStats };
+}
+
+// 本人表与 C1 不是整行白名单；不投影的行也不能悄悄吞掉未请求的增长字段。
+export function parseListTeamRow(row: Row, team?: TeamContext): TeamRow {
+  if (team?.mode === "PUBLISHED" && row.robot !== true) return parseTeamRow(row, team.growthCapability);
+  if (row.teamStats && typeof row.teamStats === "object" && Object.hasOwn(row.teamStats, "growth")) invalidTeamResponse();
+  return {};
 }
 
 // 现有两行人数格只消费这两个确数。旧接口与无首版仍直接使用原 invitationCounts。

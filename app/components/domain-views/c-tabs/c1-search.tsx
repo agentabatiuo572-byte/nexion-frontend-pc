@@ -24,7 +24,7 @@ import { InvitationCountsCell, invitationCountsHeaderExplain, invitationCountsVi
 import { InviteesDrawer } from "@/app/components/invitation/invitees-drawer";
 import { recentMembersView } from "@/app/components/invitation/use-team-members";
 import {
-  TEAM_FIRST_SEVEN_HEADER_TITLE, TEAM_GROWTH_UNSUPPORTED_TABLE_NOTE, TEAM_INVITER_HEADER_TITLE,
+  GROWTH_FAILED_REASON, TEAM_FIRST_SEVEN_HEADER_TITLE, TEAM_GROWTH_UNSUPPORTED_TABLE_NOTE, TEAM_INVITER_HEADER_TITLE,
   TeamAmountListCell, TeamFirstSevenListCell, TeamListCell, TeamNoStatsCell, TeamPaidGroupListCell,
   TeamRecentAmountListCell, TeamRecentDirectPaidListCell, TeamSelfPaymentListCell,
   TeamSortControls, TeamSortMark, TeamTh, TeamWindowSwitch, teamWindowLabel,
@@ -34,7 +34,8 @@ import { teamFreshness } from "@/lib/admin/team-display";
 import { TEAM_GROWTH_COLUMNS, teamGrowthColumns, useTeamTableColumns } from "@/app/components/invitation/team-columns";
 import { readTeamWindow } from "@/lib/admin/team-filter-url";
 import { listKeyword, rememberTeamReturn, readTeamReturn, clearTeamReturn, teamResume, teamTriggerElement, type TeamDrawerEntry, type TeamResume, type TeamReturn } from "./c1-team-return";
-import { DEFAULT_TEAM_WINDOW, TEAM_GROWTH_SUPPORTED, TEAM_SORTS, teamInvitationCounts, type TeamContext, type TeamDirection, type TeamSort, type TeamWindow } from "@/lib/admin/team-statistics";
+import { useCapabilities } from "@/lib/admin/support-home-capabilities";
+import { DEFAULT_TEAM_WINDOW, teamSorts, teamInvitationCounts, type TeamContext, type TeamDirection, type TeamSort, type TeamWindow } from "@/lib/admin/team-statistics";
 import { teamReadFailure } from "@/lib/admin/team-members-client";
 import { AdvisorShortCell, BalanceCell, InviterIconCell, LoginCell, StatusLevelCell, TotalsCell, UnfinishedCell } from "./c1-user-cells";
 import { C1PresenceBar, type PresenceSummaryState } from "./c1-presence-bar";
@@ -362,7 +363,7 @@ function readQuery(params: URLSearchParams, canReadRisk: boolean, canReadTeam: b
   const page = Number(text(params.get("page")));
   const pageSize = Number(text(params.get("pageSize")));
   const includeRobots = text(params.get("includeRobots")) === "true";
-  const sort = TEAM_SORTS.find(value => value === params.get("teamSort"));
+  const sort = teamSorts(true).find(value => value === params.get("teamSort"));
   const direction = params.get("teamDirection");
   const teamSort = canReadTeam && sort && (direction === "ASC" || direction === "DESC") ? sort : "DEFAULT";
   const teamDirection: TeamDirection = teamSort !== "DEFAULT" && direction === "DESC" ? "DESC" : "ASC";
@@ -555,6 +556,12 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const listError = listFailure ? displayAdminReadError(listFailure) : "";
   const [listLoading, setListLoading] = useState(true);
   const [listReload, setListReload] = useState(0);
+  const { growth: growthCapability } = useCapabilities("c1", canRead && canReadTeam && !!teamQualified, listReload);
+  const growthEnabled = growthCapability === "supported";
+  // 未决或读取失败只影响本次请求和排序标记，不改已应用条件和返回地址。
+  const recentSort = !teamSorts(false).includes(applied.teamSort);
+  const listTeamSort = !growthEnabled && recentSort ? "DEFAULT" : applied.teamSort;
+  const dropGrowth = growthCapability === "unsupported" || !canReadTeam;
   const [presenceRead, setPresenceRead] = useState<{ scope: string; state: PresenceSummaryState; reading: boolean } | null>(null);
   const [presenceReload, setPresenceReload] = useState(0);
   const presenceSummaryState = presenceRead?.scope === scope ? presenceRead.state : INITIAL_PRESENCE_SUMMARY;
@@ -654,7 +661,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     sourceQuery.current = sourceFilters;
   }, [sourceFilters]);
   useEffect(() => { if (canReadTeam) setTeamProblem(null); }, [queryKey, canReadTeam]);
-  const listKey = JSON.stringify([scope, phoneEpoch, queryKey, activePresence]);
+  const listKey = JSON.stringify([scope, phoneEpoch, queryKey, activePresence, listTeamSort]);
   const exportCountKey = JSON.stringify(appliedQuery);
   useEffect(() => {
     if (!lostAppliedPhone) return;
@@ -792,13 +799,19 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     setListFailure(null);
     const previous = canReadTeam && teamView.current?.scope === scope && teamView.current.epoch === phoneEpoch ? teamView.current.team : undefined;
     if (!canReadTeam && applied.teamSort !== "DEFAULT") return;
+    if (dropGrowth && (applied.teamWindow || recentSort)) {
+      setApplied(current => ({ ...current, teamWindow: undefined,
+        ...(recentSort ? { teamSort: "DEFAULT", teamDirection: "ASC" } as const : {}) }));
+      if (recentSort) setPage(1);
+      return;
+    }
     void fetchC1TeamProfilesPage({
       ...appliedQuery,
       ...(includeRobots ? { includeRobots: true } : {}),
-      teamSort: applied.teamSort,
-      teamDirection: applied.teamDirection,
-      teamWindow: applied.teamWindow,
-      expectedTeamVersion: pendingTeam.current?.version,
+      teamSort: listTeamSort,
+      teamDirection: listTeamSort === "DEFAULT" ? "ASC" : applied.teamDirection,
+      teamWindow: growthEnabled ? applied.teamWindow : undefined, growthCapability,
+      expectedTeamVersion: canReadTeam ? pendingTeam.current?.version : undefined,
       pageNum: page,
       pageSize,
     }, previous).then((data) => {
@@ -806,6 +819,10 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       teamView.current = { scope, epoch: phoneEpoch, team: data.team };
       setLastTeam({ scope, team: data.team });
       const published = canReadTeam && data.team.mode === "PUBLISHED";
+      if (data.team.mode === "NO_ACCESS" && canReadTeam) {
+        setDeniedEpoch(phoneEpoch ?? undefined);
+        if (previous?.mode === "PUBLISHED") announcePermissionDenied({ silent: true });
+      }
       if (!published) resetSort();
       const resume = pendingTeam.current?.resume;
       const firstPublication = published && resume?.analysisEntry && !pendingTeam.current?.version;
@@ -876,7 +893,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
         onListTeamFailure(failure);
         return;
       }
-      if (failure.code === "TEAM_SORT_INVALID" && applied.teamSort !== "DEFAULT") {
+      if (failure.code === "TEAM_SORT_INVALID" && listTeamSort !== "DEFAULT") {
         resetSort();
         return;
       }
@@ -887,7 +904,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     return () => { listRequest.current += 1; };
     // listKey 已含 applied、page、pageSize 和实际发给接口的 presence。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canRead, canReadTeam, listKey, listReload, scope, phoneEpoch, lostAppliedPhone, requiresQuery, presenceWaiting]);
+  }, [canRead, canReadTeam, growthEnabled, dropGrowth, listKey, listReload, scope, phoneEpoch, lostAppliedPhone, requiresQuery, presenceWaiting]);
 
   // 含机器人时，导出范围仍永远不含机器人（PRD §6.5、OP-116、OP-119）：用同一已应用条件另取不含机器人的权威总数。
   useEffect(() => {
@@ -1379,7 +1396,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     { key: "indirectTeam", label: "间接邀请付费人数和订单额", extra: true, group: "团队" },
     { key: "firstSevenTeam", label: "第 1–7 层人数和订单额", extra: true, group: "团队" },
     { key: "selfPayment", label: "本人付费订单额", extra: true, group: "团队" },
-    ...teamGrowthColumns(applied.teamWindow),
+    ...teamGrowthColumns(applied.teamWindow, growthCapability, activeTeam),
     { key: "advisor", label: "专属客服", group: generalGroup },
     ...(canReadRisk ? [{ key: "risk", label: "风险", locked: "风险列不能关" }] : []),
     ...(showBalance ? [{ key: "balance", label: "可用余额", locked: "余额不能关" }] : []),
@@ -1405,11 +1422,11 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const teamSortOnTeamColumn = isTeamPublished && (
     applied.teamSort === "TEAM_COUNT"
     || applied.teamSort === "TEAM_PAID_COUNT"
-    || applied.teamSort === "RECENT_TEAM_COUNT"
-    || applied.teamSort === "RECENT_TEAM_PAID_COUNT"
+    || listTeamSort === "RECENT_TEAM_COUNT"
+    || listTeamSort === "RECENT_TEAM_PAID_COUNT"
     || (applied.teamSort === "TEAM_AMOUNT_USDT" && !teamAmountVisible)
     || (applied.teamSort === "DIRECT_PAID_COUNT" && !directTeamVisible)
-    || (applied.teamSort === "RECENT_TEAM_AMOUNT_USDT" && !recentTeamAmountVisible)
+    || (listTeamSort === "RECENT_TEAM_AMOUNT_USDT" && !recentTeamAmountVisible)
   );
   const inviteCountsVisible = showInviteCounts && (!teamColumnMode || columns.isVisible("inviteCounts") || teamSortOnTeamColumn);
   const teamExtraCount = Number(teamAmountVisible) + Number(directTeamVisible) + Number(indirectTeamVisible)
@@ -1417,6 +1434,8 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     + Number(recentTeamAmountVisible) + Number(recentDirectAmountVisible) + Number(recentDirectPaidVisible);
   const activeTeamWindow: TeamWindow = applied.teamWindow ?? DEFAULT_TEAM_WINDOW;
   const activeWinLabel = teamWindowLabel(activeTeamWindow);
+  const growthNote = growthCapability === "unsupported" ? TEAM_GROWTH_UNSUPPORTED_TABLE_NOTE
+    : growthCapability === "failed" || shown?.records.some(row => row.teamStats?.growth === null) ? GROWTH_FAILED_REASON : undefined;
   const advisorVisible = advisorData && columns.isVisible("advisor");
   const totalsVisible = showFunds && columns.isVisible("totals");
   const loginVisible = columns.isVisible("login");
@@ -1696,16 +1715,16 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
 
     <Panel flush className="c1-list-panel" title="用户"
       sub={inviteCountsVisible && isTeamPublished ? (
-        <>带<span className="tm-hint-u">下划线</span>的人数可点开名单，其余团队数和金额只显示 · 时间为{businessZone().label}{!TEAM_GROWTH_SUPPORTED && ` · ${TEAM_GROWTH_UNSUPPORTED_TABLE_NOTE}`}</>
+        <>带<span className="tm-hint-u">下划线</span>的人数可点开名单，其余团队数和金额只显示 · 时间为{businessZone().label}{growthNote && ` · ${growthNote}`}</>
       ) : inviteCountsVisible && isTeamNoStats ? (
         <>新注册的在前 · 带<span className="tm-hint-u">下划线</span>的人数可点开名单 · 时间为{businessZone().label}</>
       ) : showTeamExtra ? (
-        `${applied.teamSort === "DEFAULT" ? "新注册的在前 · " : ""}${teamExtraCount > 0 && teamFresh?.text ? `${teamFresh.text} · ` : ""}时间为${businessZone().label}${!TEAM_GROWTH_SUPPORTED ? ` · ${TEAM_GROWTH_UNSUPPORTED_TABLE_NOTE}` : ""}`
+        `${listTeamSort === "DEFAULT" ? "新注册的在前 · " : ""}${teamExtraCount > 0 && teamFresh?.text ? `${teamFresh.text} · ` : ""}时间为${businessZone().label}${growthNote ? ` · ${growthNote}` : ""}`
       ) : `新注册的在前 · 时间为${businessZone().label}`}
       explain={tableExplain}
       actions={(
         <>
-          {showTeamExtra && TEAM_GROWTH_SUPPORTED && (
+          {showTeamExtra && growthEnabled && (
             <TeamWindowSwitch
               compact
               value={activeTeamWindow}
@@ -1715,7 +1734,8 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
           )}
           {showTeamExtra && (
             <TeamSortControls
-              sort={applied.teamSort}
+              growthEnabled={growthEnabled}
+              sort={listTeamSort}
               direction={applied.teamDirection}
               disabled={listLoading}
               label="用户列表团队排序"
@@ -1894,7 +1914,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
                   <TeamTh
                     main="团队"
                     sortMark={
-                      teamSortOnTeamColumn && applied.teamSort !== "DEFAULT" ? <TeamSortMark sort={applied.teamSort} direction={applied.teamDirection} /> : undefined
+                      teamSortOnTeamColumn && listTeamSort !== "DEFAULT" ? <TeamSortMark sort={listTeamSort} direction={applied.teamDirection} /> : undefined
                     }
                     sub={teamFresh?.state === "delayed" ? "统计延迟" : teamFresh?.state === "failed" ? "更新失败" : teamFresh?.text ?? "统计截至 —"}
                     subTone={teamFresh?.state === "delayed" || teamFresh?.state === "failed" ? "warn" : undefined}
@@ -2048,9 +2068,9 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
                         canReadList={canOpenDetail && Boolean(userNo)}
                         subjectName={nickname || userNo}
                         triggerKey={userNo || undefined}
-                        activeSort={applied.teamSort}
+                        activeSort={listTeamSort}
                         teamWindow={activeTeamWindow}
-                        showGrowth
+                        showGrowth={growthEnabled}
                         onOpen={userNo ? (relation, trigger) => {
                           setTeamProblem(null);
                           inviteesTrigger.current = trigger;
@@ -2068,7 +2088,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
                           });
                         } : undefined}
                         onOpenRecent={userNo ? (target, count, trigger) => {
-                          const next = recentMembersView(target, count, activeTeamWindow, canOpenDetail && Boolean(userNo));
+                          const next = recentMembersView(target, count, activeTeamWindow, growthEnabled && canOpenDetail && Boolean(userNo));
                           if (!next) return;
                           setTeamProblem(null);
                           inviteesTrigger.current = trigger;

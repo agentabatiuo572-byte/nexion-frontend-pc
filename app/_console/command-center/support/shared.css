@@ -1341,6 +1341,41 @@
   width: 100%;
 }
 
+/* 列放不下时横向滚动（外层用 rd 的 TableScroll）：首列和操作列固定，两侧影子同 .rd-table（VS-66） */
+.rd-table-scroll:has(> .sh-grid-tab) {
+  scroll-padding-inline: 160px 136px;
+}
+
+.sh-ftab.sh-grid-tab :is(th, td)[data-sticky] {
+  position: sticky;
+  z-index: 1;
+  overflow: visible;
+  background: var(--rd-surface);
+}
+
+.sh-ftab.sh-grid-tab [data-sticky="start"] { left: 0; }
+.sh-ftab.sh-grid-tab [data-sticky="end"] { right: 0; }
+
+.rd-table-scroll[data-more-start] > .sh-grid-tab [data-sticky="start"]::after,
+.rd-table-scroll[data-more-end] > .sh-grid-tab [data-sticky="end"]::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 10px;
+  pointer-events: none;
+}
+
+.rd-table-scroll[data-more-start] > .sh-grid-tab [data-sticky="start"]::after {
+  right: -10px;
+  background: linear-gradient(to right, var(--rd-table-edge), transparent);
+}
+
+.rd-table-scroll[data-more-end] > .sh-grid-tab [data-sticky="end"]::after {
+  left: -10px;
+  background: linear-gradient(to left, var(--rd-table-edge), transparent);
+}
+
 .sh-cell-clip {
   min-width: 0;
   overflow: hidden;

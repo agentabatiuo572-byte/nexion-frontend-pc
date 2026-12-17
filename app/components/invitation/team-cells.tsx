@@ -17,7 +17,7 @@ import { operatorNicknameText } from "@/lib/admin/brand-copy";
 import { teamCellView, teamGrowthSummaryView, teamGrowthView, teamStatsView } from "@/lib/admin/team-display";
 import type { MemberInviter } from "@/lib/admin/team-members-client";
 import {
-  DEFAULT_TEAM_WINDOW, TEAM_GROWTH_SORTS, TEAM_SORTS,
+  DEFAULT_TEAM_WINDOW, teamSorts,
   type TeamCounts, type TeamDirection, type TeamRelation, type TeamSort, type TeamStats, type TeamWindow,
 } from "@/lib/admin/team-statistics";
 import "./team-view.css";
@@ -40,8 +40,7 @@ export const TEAM_SORT_LABELS: Record<TeamSort, string> = {
   RECENT_TEAM_AMOUNT_USDT: "近期新增订单额",
 };
 
-export const TEAM_SORT_OPTIONS = TEAM_SORTS.map(value => ({ value, label: TEAM_SORT_LABELS[value] }));
-const cumulativeOptions = TEAM_SORT_OPTIONS.filter(option => !TEAM_GROWTH_SORTS.some(sort => sort === option.value));
+
 
 export const TEAM_SORT_BADGES: Record<Exclude<TeamSort, "DEFAULT">, string> = {
   TEAM_COUNT: "人数",
@@ -119,11 +118,7 @@ export function TeamSortControls({
   onDirectionToggle: () => void;
 }) {
   const [descLabel, ascLabel] = directionLabels;
-  const options = sorts
-    ? sorts.map((value) => ({ value, label: TEAM_SORT_LABELS[value] }))
-    : !growthEnabled
-      ? cumulativeOptions
-      : TEAM_SORT_OPTIONS;
+  const options = (sorts ?? teamSorts(growthEnabled)).map(value => ({ value, label: TEAM_SORT_LABELS[value] }));
   return (
     <span className="tm-sort-ctl">
       <span className="tm-sort-label">排序</span>

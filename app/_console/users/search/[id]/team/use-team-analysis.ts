@@ -13,6 +13,9 @@ import {
 import { teamFreshness, teamFreshUntil, teamGrowthSummaryView } from "@/lib/admin/team-display";
 import { fetchTeamMembersAtPage, teamReadFailure, type TeamMembersPage, type TeamMembersQuery } from "@/lib/admin/team-members-client";
 import { invalidTeamResponse, type TeamPublication } from "@/lib/admin/team-statistics";
+import { readGrowthCapability, type CapabilityStatus } from "@/lib/admin/support-home-capabilities";
+import { userTeamQualification } from "@/lib/nav/console-nav";
+import { useAdminAuth } from "@/lib/store/admin-auth";
 import { fetchTeamIdentity } from "@/lib/admin/user360-client";
 
 type Identity = Extract<Awaited<ReturnType<typeof fetchTeamIdentity>>, { robot: false }>;
@@ -20,7 +23,7 @@ type ReadState = "loading" | "refreshing" | "ready" | "failed" | "stale" | "not-
 type Read<T> = { state: ReadState; data: T | null; error: string | null; readAt: number | null };
 type Failure = ReturnType<typeof teamReadFailure>;
 
-function useRead<T>(active: boolean, load: (signal: AbortSignal) => Promise<T>, classify: (failure: Failure) => ReturnType<typeof analysisFailure>) {
+function useRead<T>(active: boolean, load: (signal: AbortSignal) => Promise<T | null>, classify: (failure: Failure) => ReturnType<typeof analysisFailure>) {
   const [current, setCurrent] = useState<Read<T>>({ state: "loading", data: null, error: null, readAt: null });
   const [attempt, setAttempt] = useState(0);
   const request = useRef<AbortController | null>(null);
@@ -33,14 +36,12 @@ function useRead<T>(active: boolean, load: (signal: AbortSignal) => Promise<T>, 
     const { signal } = controller;
     setCurrent(old => ({ ...old, error: null, state: old.data ? "refreshing" : "loading" }));
     void start(signal).then(data => {
-      if (!signal.aborted) setCurrent({ state: "ready", data, error: null, readAt: Date.now() });
+      if (!signal.aborted) setCurrent({ state: data === null ? "not-open" : "ready", data, error: null, readAt: Date.now() });
     }, cause => {
       if (signal.aborted) return;
       const kind = failed(teamReadFailure(cause));
       if (signal.aborted) return; // 整页已接管换版。
-      if (kind === "not-open") {
-        setCurrent({ state: kind, data: null, error: null, readAt: null });
-      } else if (kind === "failed" || kind === "changed") {
+      if (kind === "failed" || kind === "changed") {
         const error = supportContractReadError(cause) ?? displayAdminReadError(cause);
         setCurrent(old => ({ ...old, state: old.data ? "stale" : "failed", error }));
       }
@@ -76,7 +77,12 @@ function useFreshness(team?: TeamPublication) {
 export function useTeamAnalysis(target: AnalysisTarget, initialViewState: TeamMembersViewState, initialVersion?: string) {
   const { scope, targetId, scoped } = target;
   const pathname = usePathname();
-  const [terminal, setTerminal] = useState<AnalysisTerminal | null>(null);
+  const session = useAdminAuth(state => state.session);
+  const allowed = scope === "support" ? session?.authorities.includes("service_customer_team_read")
+    && session.authorities.some(code => code === "service_m1_read" || code === "service_m3_read")
+    : session?.authorities.includes("user_c1hub_read") && userTeamQualification(session);
+  const [terminal, setTerminal] = useState<AnalysisTerminal | null>(allowed ? null : "denied");
+  const [growthCapability, setGrowthCapability] = useState<CapabilityStatus>();
   const [userMissing, setUserMissing] = useState(false);
   const active = !terminal;
   const rootCode = useRef(scope === "c1" ? targetId : undefined);
@@ -103,7 +109,7 @@ export function useTeamAnalysis(target: AnalysisTarget, initialViewState: TeamMe
   }
 
   function reject(failure: Failure, analysisRoute = false): ReturnType<typeof analysisFailure> {
-    const kind = analysisFailure(failure, scoped, analysisRoute);
+    const kind = analysisFailure(failure, scoped);
     if (kind === "changed") {
       if (!recovering.current) {
         recovering.current = true;
@@ -122,7 +128,7 @@ export function useTeamAnalysis(target: AnalysisTarget, initialViewState: TeamMe
     }
     // 旧资料和名单的 USER_NOT_FOUND 不能区分删除与不存在，等分析给出明确原因。
     if (!analysisRoute && kind === "notfound") setUserMissing(true);
-    else if (kind !== "failed" && kind !== "not-open") setTerminal(kind);
+    else if (kind !== "failed") setTerminal(kind);
     return kind;
   }
   useEffect(() => {
@@ -140,7 +146,11 @@ export function useTeamAnalysis(target: AnalysisTarget, initialViewState: TeamMe
     return profile;
   }, reject);
   const analysis = useRead<TeamAnalysis>(active, async signal => {
-    const data = await fetchTeamAnalysis(target, expectedVersion(), signal);
+    const capability = await readGrowthCapability(scope);
+    signal.throwIfAborted();
+    setGrowthCapability(capability);
+    if (capability === "unsupported") return null;
+    const data = await fetchTeamAnalysis(target, capability, expectedVersion(), signal);
     signal.throwIfAborted();
     const page = members.data;
     const firstPublication = page?.team.mode === "NO_STATS" && data.team.mode === "PUBLISHED";
@@ -167,7 +177,7 @@ export function useTeamAnalysis(target: AnalysisTarget, initialViewState: TeamMe
   const members = useTeamMembers({
     open: active && !userMissing, scope, scopedReader: scoped, tableKey: "analysis-team-members-v1", initialRelation: "ALL",
     subject: { targetId, userNo: scope === "c1" ? targetId : "", name: "" },
-    initialViewState, analysisDepth: analysis.data?.rootStatus === "READY" ? analysis.data.summary.maxDepth : undefined,
+    initialViewState, growthCapability, analysisDepth: analysis.data?.rootStatus === "READY" ? analysis.data.summary.maxDepth : undefined,
     paused: waitingForAnalysis, readAnalysisPage, onTeamReadFailure: failure => reject(failure),
   });
   const team = publication.current;
@@ -189,6 +199,7 @@ export function useTeamAnalysis(target: AnalysisTarget, initialViewState: TeamMe
   const refresh = () => {
     if (busy) return;
     setUpdatedView(undefined);
+    if (growthCapability === "failed") void readGrowthCapability(scope, true);
     identity.retry();
     if (team?.mode === "PUBLISHED") {
       analysis.retry();

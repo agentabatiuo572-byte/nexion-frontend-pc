@@ -1,3 +1,4 @@
+import { previewLeader } from "./growth-fixtures";
 import type {
   SupportBindingsDay,
   SupportCustomerComboOption,
@@ -440,12 +441,12 @@ function makeSupGrowthRows(sessionLabel?: string): SupportOpportunityGrowthRow[]
     {
       customer: { customerId: "1071880", name: "Dinh Cong Vinh", code: "U01071880", avatarTone: 1 },
       advisor: { name: "黎氏秋", alias: "阿秋", account: "le.thu" },
-      newPaid7d: 6,
-      newMembers7d: 11,
+      ...previewLeader(34, 14, "8640.00", 11, 6),
+      selfPaid: null,
+      selfPaidUnavailableReason: "这位成员的订单这次没读全，本人付费情况暂不显示。",
       newMembersHref: "#members-1071880",
-      teamPaidCount: 14,
-      teamTotalCount: 34,
-      teamOrderAmountUsdt: "8640.00",
+      teamDirectHref: "#direct-1071880",
+      teamIndirectHref: "#indirect-1071880",
       lastLoginAt: supListTime("12-16 13:52"),
       sessionAction: act("U01071880"),
       teamAction: teamAct("U01071880"),
@@ -453,12 +454,9 @@ function makeSupGrowthRows(sessionLabel?: string): SupportOpportunityGrowthRow[]
     {
       customer: { customerId: "1055618", name: "Bui Thanh Son", code: "U01055618", avatarTone: 3 },
       advisor: { name: "许嘉宁", account: "xu.jn" },
-      newPaid7d: 4,
-      newMembers7d: 8,
+      ...previewLeader(29, 13, "7905.00", 8, 4),
+      selfPaid: true,
       newMembersHref: "#members-1055618",
-      teamPaidCount: 13,
-      teamTotalCount: 29,
-      teamOrderAmountUsdt: "7905.00",
       lastLoginAt: supListTime("12-16 11:30"),
       sessionAction: act("U01055618"),
       teamAction: teamAct("U01055618"),
@@ -1212,12 +1210,12 @@ export function buildManagedFixture(stateName: ManagedStateName): ManagedPreview
     { key: "teamUnpaid", label: "团队待转化", count: isSingle ? 77 : 141, unavailable: isPre },
     { key: "paidNoInvites", label: "付费未邀请", count: isSingle ? 25 : 47, unavailable: isPre },
     { key: "pendingPayment", label: "待付款订单", count: isSingle ? 12 : 23, unavailable: isPre },
-    { key: "growth7d", label: "近 7 天团队增长最快", count: isSingle ? 21 : 38, unavailable: isPre },
+    { key: "growth7d", label: "近 7 天团队增长最快", count: 2, unavailable: isPre },
   ];
 
   const teamRows = makeSupTeamRows(isSingle, "联系");
   const pendingRows = makeSupPendingOrders("联系");
-  const growthRows = makeSupGrowthRows("联系");
+  const growthRows = isPre ? [] : makeSupGrowthRows("联系");
 
   const opportunities: SupportOpportunitiesProps = {
     status: isLoading ? "loading" : "ready",

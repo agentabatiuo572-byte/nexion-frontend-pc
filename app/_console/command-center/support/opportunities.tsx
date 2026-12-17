@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useRef, type KeyboardEvent } from "react";
 import { Loader2, Network, Users } from "lucide-react";
+import { TableScroll } from "@/app/components/rd";
+import { TEAM_GROWTH_REASONS } from "@/lib/admin/team-display";
 import { fmtNum } from "@/lib/format";
 import {
   SupportActionButton,
@@ -289,27 +291,33 @@ export function SupportOpportunities({
     } else {
       const growthGridTemplate = [
         "minmax(160px, 1fr)",
-        ...(showAdvisorColumn ? ["minmax(88px, clamp(88px, 100% - 878px, 210px))"] : []),
+        ...(showAdvisorColumn ? ["minmax(120px, clamp(120px, 100% - 1050px, 210px))"] : []),
+        "104px",
         "104px",
         "104px",
         "128px",
         "134px",
+        "68px",
         "102px",
         "136px",
       ].join(" ");
+      // 各列最小宽之和；面板比它窄时整表横向滚动，不压列。
+      const growthMinWidth = showAdvisorColumn ? 1160 : 1040;
       panelBody = (
-        <div className="sh-table-wrap">
-          <table className="sh-ftab sh-grid-tab">
+        <TableScroll label="近 7 天团队增长最快">
+          <table className="sh-ftab sh-grid-tab" style={{ minWidth: growthMinWidth }}>
             <thead>
               <tr style={{ gridTemplateColumns: growthGridTemplate }}>
-                <th>客户</th>
+                <th data-sticky="start">客户</th>
                 {showAdvisorColumn && <th>专属客服</th>}
                 <th className="sh-sortcol">近 7 天新增付费</th>
                 <th>近 7 天新增成员</th>
+                <th>团队 直接 · 间接</th>
                 <th>付费 / 团队人数</th>
                 <th data-align="right">团队订单额（USDT）</th>
+                <th>本人付费</th>
                 <th>最近登录</th>
-                <th data-align="right">操作</th>
+                <th data-align="right" data-sticky="end">操作</th>
               </tr>
             </thead>
             <tbody>
@@ -319,7 +327,7 @@ export function SupportOpportunities({
                 );
                 const newMembersCell =
                   row.newMembers7d === null || row.newMembers7d === undefined ? (
-                    renderNil()
+                    renderNil(row.newMembersReason && TEAM_GROWTH_REASONS[row.newMembersReason])
                   ) : canOpenNewMembers && row.newMembersHref ? (
                     <Link href={row.newMembersHref} prefetch={false} className="sh-lnk" onClick={row.onOpenNewMembers}>
                       {fmtNum(row.newMembers7d)} 人
@@ -333,7 +341,7 @@ export function SupportOpportunities({
                   );
                 return (
                   <tr key={row.customer.customerId} style={{ gridTemplateColumns: growthGridTemplate }}>
-                    <td>{renderCustomerCell(row.customer, row.onOpenQuickView)}</td>
+                    <td data-sticky="start">{renderCustomerCell(row.customer, row.onOpenQuickView)}</td>
                     {showAdvisorColumn && (
                       <td>
                         <SupportAgentName agent={row.advisor} />
@@ -344,21 +352,45 @@ export function SupportOpportunities({
                     </td>
                     <td>{newMembersCell}</td>
                     <td>
-                      {row.teamPaidCount !== null && row.teamTotalCount !== null ? (
+                      {row.teamDirect === null || row.teamDirect === undefined || row.teamIndirect === null || row.teamIndirect === undefined ? (
+                        renderNil()
+                      ) : (
                         <span>
-                          付费 <b>{fmtNum(row.teamPaidCount)}</b> / 共 {fmtNum(row.teamTotalCount)} 人
+                          <b>{row.teamDirectHref && row.teamDirect > 0 ? (
+                            <Link href={row.teamDirectHref} prefetch={false} className="sh-lnk">{fmtNum(row.teamDirect)}</Link>
+                          ) : fmtNum(row.teamDirect)}</b> · {row.teamIndirectHref && row.teamIndirect > 0 ? (
+                            <Link href={row.teamIndirectHref} prefetch={false} className="sh-lnk">{fmtNum(row.teamIndirect)}</Link>
+                          ) : fmtNum(row.teamIndirect)}
+                        </span>
+                      )}
+                    </td>
+                    <td>
+                      {row.teamTotalCount !== null ? (
+                        <span>
+                          付费 <b>{row.teamPaidCount === null ? renderNil(row.teamPaidReason) : fmtNum(row.teamPaidCount)}</b> / 共 {row.teamTotalHref && row.teamTotalCount > 0 ? (
+                            <Link href={row.teamTotalHref} prefetch={false} className="sh-lnk">{fmtNum(row.teamTotalCount)}</Link>
+                          ) : fmtNum(row.teamTotalCount)} 人
                         </span>
                       ) : (
-                        renderNil()
+                        renderNil(row.teamPaidReason)
                       )}
                     </td>
                     <td data-align="right">
-                      <SupportMoney raw={row.teamOrderAmountUsdt} bare />
+                      <SupportMoney raw={row.teamOrderAmountUsdt} bare unavailableReason={row.teamAmountReason} />
+                    </td>
+                    <td>
+                      {row.selfPaid === null || row.selfPaid === undefined ? (
+                        renderNil(row.selfPaidUnavailableReason)
+                      ) : row.selfPaid ? (
+                        <span className="sh-paid">已付费</span>
+                      ) : (
+                        <span className="sh-unpaid">未付费</span>
+                      )}
                     </td>
                     <td>
                       <SupportListTimeText value={row.lastLoginAt} unavailableReason={row.lastLoginReason} />
                     </td>
-                    <td data-align="right">
+                    <td data-align="right" data-sticky="end">
                       <div className="sh-ops">
                         <SupportActionButton action={row.sessionAction} defaultSize="sm" />
                         <SupportActionButton action={row.teamAction} defaultSize="sm" />
@@ -369,7 +401,7 @@ export function SupportOpportunities({
               })}
             </tbody>
           </table>
-        </div>
+        </TableScroll>
       );
     }
   } else {

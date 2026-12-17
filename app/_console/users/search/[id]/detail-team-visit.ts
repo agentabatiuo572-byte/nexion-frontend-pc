@@ -2,7 +2,7 @@ import { listKeyword, readTeamReturn } from "@/app/components/domain-views/c-tab
 import type { TeamMembersViewState } from "@/app/components/invitation/invitees-drawer";
 import { CUSTOMER_FILTER_URL_MARKER } from "@/lib/admin/customer-phone";
 import { INVITEE_PAGE_SIZES } from "@/lib/admin/invitees-client";
-import { TEAM_SORTS } from "@/lib/admin/team-statistics";
+import { DEFAULT_TEAM_WINDOW, teamSorts } from "@/lib/admin/team-statistics";
 import { readTeamWindow } from "@/lib/admin/team-filter-url";
 import { teamTabType } from "@/lib/nav/team-analysis";
 
@@ -37,7 +37,7 @@ export function readView(params: URLSearchParams, scoped: boolean, saved?: Saved
   const payment = params.get("paymentStatus");
   const layer = positive(params.get("layer"));
   const rank = params.get("vRank") ?? "";
-  const sortBy = TEAM_SORTS.find(key => key === params.get("sort")) ?? "DEFAULT";
+  const sortBy = teamSorts(true).find(key => key === params.get("sort")) ?? "DEFAULT";
   const keyword = listKeyword(params.get("q")?.trim() ?? "", scoped);
   return {
     relation,
@@ -59,7 +59,7 @@ export function writeView(url: URL, view: TeamMembersViewState, scoped: boolean)
     relation: view.relation !== "ALL" && view.relation,
     q: keyword !== CUSTOMER_FILTER_URL_MARKER && keyword, qPhone: keyword === CUSTOMER_FILTER_URL_MARKER && "1",
     paymentStatus: view.paymentStatus !== "ALL" && view.paymentStatus, vRank: view.vRank, layer: view.layer,
-    teamWindow: view.teamWindow, registeredWithin: view.registeredWithin,
+    teamWindow: view.teamWindow !== DEFAULT_TEAM_WINDOW && view.teamWindow, registeredWithin: view.registeredWithin,
     sort: view.sortBy !== "DEFAULT" && view.sortBy, dir: view.sortBy !== "DEFAULT" && view.sortDirection,
     page: view.page !== 1 && view.page, pageSize: view.pageSize !== 20 && view.pageSize,
   };

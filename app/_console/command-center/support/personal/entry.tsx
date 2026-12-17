@@ -85,11 +85,11 @@ function PersonalOverview({ home, scope }: { home: SupportHomeEntryProps; scope:
   const current = network.network;
   const { drawer, openQuickView, outNotice, loading: drawerLoading } = usePersonalDrawer(scope);
   const customers = useSupportCustomers(scope, openQuickView, businessListTime);
-  const opportunities = useSupportOpportunities(scope, opportunity => home.replace({ opportunity }));
+  const opportunities = useSupportOpportunities(scope, opportunity => home.replace({ opportunity }), openQuickView);
   const queue = usePersonalQueue(scope, home, openQuickView);
   const account = usePersonalProfile(scope, home.session);
   const loading = home.operationsLoading || boards?.loading || network.overview.retrying || network.retryingWithdrawing
-    || current?.devices.retrying || customers?.retrying || queue.loading || account.loading || drawerLoading;
+    || current?.devices.retrying || customers?.retrying || opportunities?.retrying || queue.loading || account.loading || drawerLoading;
   const cards = [<Maintenance key="maintenance" {...network} />];
   if (queue.recent) cards.push(<PersonalRecentSessionsCard key="recent" {...queue.recent} />);
   cards.push(<PersonalProfileCard key={`profile:${account.avatarVersion}`} {...account.profile} />);

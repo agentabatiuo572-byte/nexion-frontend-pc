@@ -1,4 +1,5 @@
-import { checkTeamSort, parseTeamContext, parseTeamRow, teamGrowthParams, type TeamContext, type TeamDirection, type TeamRow, type TeamSort, type TeamWindow } from "./team-statistics";
+import type { CapabilityStatus } from "./support-home-capabilities";
+import { checkTeamSort, parseTeamContext, parseListTeamRow, teamGrowthParams, type TeamContext, type TeamDirection, type TeamRow, type TeamSort, type TeamWindow } from "./team-statistics";
 import { parseCustomerPhoneFields, type CustomerPhoneFields } from "./customer-phone";
 import { PERFORMANCE_VERSION, legacyPerformanceSelectorError, profilePerformance, type ProfilePerformance } from "./support-performance-contract";
 import { adminAccountIdentity, parseAdminIdentity, type AdminIdentity } from "./admin-identity";
@@ -500,7 +501,7 @@ function customer(value: unknown, evaluatedAt: string, team?: TeamContext): Supp
     version: count(row.preferenceVersion, "customer.preferenceVersion"),
     customerNo: optionalString(row.customerNo, "customer.customerNo"),
     displayName: nullableString(row.nickname, "customer.nickname") ?? undefined,
-    ...(team?.mode === "PUBLISHED" && row.robot !== true ? parseTeamRow(row) : {}),
+    ...parseListTeamRow(row, team),
     ...(row.invitationCounts === undefined ? {} : { invitationCounts: parseInvitationCounts(row.invitationCounts) }),
     ...(row.inviter === undefined ? {} : { inviter: parseInvitationInviter(object(row.inviter, "customer.inviter")) }),
     ...(row.funds === undefined ? {} : { funds: parseSupportListFunds(row.funds) }),
@@ -720,12 +721,16 @@ export function supportSessionBusy(error: unknown): SupportSessionHold | null {
   } catch { return null; }
 }
 
-export type SupportTeamOrder = { teamSort?: TeamSort; teamDirection?: TeamDirection; teamWindow?: TeamWindow };
-export type SupportTeamQuery = SupportTeamOrder & { expectedTeamVersion?: string };
+export type SupportTeamOrder = { teamSort?: TeamSort; teamDirection?: TeamDirection; teamWindow?: TeamWindow; opportunity?: "FASTEST_GROWTH" };
+export type SupportTeamQuery = SupportTeamOrder & { growthCapability?: CapabilityStatus; expectedTeamVersion?: string };
 
-export function supportTeamParams({ teamSort, teamDirection, teamWindow, expectedTeamVersion }: SupportTeamQuery) {
+export function supportTeamParams({ teamSort, teamDirection, teamWindow, expectedTeamVersion, growthCapability, opportunity }: SupportTeamQuery) {
   if (expectedTeamVersion !== undefined) nonempty(expectedTeamVersion, "expectedTeamVersion");
-  const growth = teamGrowthParams(teamSort, teamWindow);
+  const growth = teamGrowthParams(growthCapability, teamSort, teamWindow);
+  if (opportunity !== undefined) {
+    if (opportunity !== "FASTEST_GROWTH" || !growth.includeTeamGrowth || teamSort || teamDirection) malformed("team.opportunity");
+    return { opportunity, expectedTeamVersion, ...growth };
+  }
   if (!teamSort || teamSort === "DEFAULT") return { expectedTeamVersion, ...growth };
   const direction = teamDirection ?? "ASC";
   checkTeamSort(teamSort, direction);
@@ -737,19 +742,22 @@ export function missingSupportTeamRoute(error: unknown) {
     && (error.status === 404 || error.status === 200 && error.apiCode === 404);
 }
 
-type PersonalCustomersQuery = { pageNum: number; pageSize: number; keyword?: string; filter: SupportCustomerFilter; signal?: AbortSignal };
+type PersonalCustomersQuery = { pageNum: number; pageSize: number; keyword?: string; filter: SupportCustomerFilter; includeFunds?: boolean; signal?: AbortSignal };
 
 async function teamCustomers(options: PersonalCustomersQuery, team: SupportTeamQuery): Promise<SupportWorkbenchSnapshot> {
-  const { signal, ...params } = options;
+  const { signal, includeFunds = true, ...params } = options;
   const pageNum = positive(options.pageNum, "pageNum");
   const pageSize = positive(options.pageSize, "pageSize");
   if (pageSize > 100 || !FILTERS.includes(options.filter)) malformed("workbench.customers.query");
   const path = "/support-workbench/customers/team-stats";
-  const search = query({ ...params, mode: "PERSONAL", includeFunds: "true", ...supportTeamParams(team) });
+  const search = query({ ...params, mode: "PERSONAL", includeFunds: includeFunds ? "true" : undefined, ...supportTeamParams(team) });
   try {
     return await request(path + search, value => {
-      const context = parseTeamContext(object(value, "workbench"), team.expectedTeamVersion);
+      const root = object(value, "workbench");
+      if (root.opportunity !== team.opportunity) malformed("team.opportunity");
+      const context = parseTeamContext(root, team.expectedTeamVersion, team.growthCapability);
       const result = workbenchSnapshot(value, context);
+      if (team.opportunity && (context.mode !== "PUBLISHED" || result.customers.records.some(row => !row.teamStats?.growth?.["7d"].total.paidCount.value))) malformed("team.opportunity");
       if (result.overview.scope.mode !== "PERSONAL" || result.customers.filter !== options.filter
         || result.customers.pageNum !== pageNum || result.customers.pageSize !== pageSize) malformed("workbench.customers.queryMismatch");
       return result;
@@ -758,8 +766,8 @@ async function teamCustomers(options: PersonalCustomersQuery, team: SupportTeamQ
     // cd70b4faf 把这个固定路径匹配到 /customers/{customerId: Long}。新入口的类型参数均由上方固定或校验。
     const oldDetailBinding = error instanceof SupportClientError && error.status === 400
       && error.apiCode === 400 && error.backendMessage === "REQUEST_PARAMETER_INVALID";
-    if (!oldDetailBinding && !missingSupportTeamRoute(error)) throw error;
-    const result = await supportClient.snapshot({ ...options, mode: "PERSONAL", includeFunds: true });
+    if (team.opportunity || team.growthCapability === "supported" || !oldDetailBinding && !missingSupportTeamRoute(error)) throw error;
+    const result = await supportClient.snapshot({ ...options, mode: "PERSONAL", includeFunds });
     return { ...result, team: { mode: "LEGACY" } };
   }
 }

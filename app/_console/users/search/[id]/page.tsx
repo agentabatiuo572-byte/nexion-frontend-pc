@@ -9,7 +9,7 @@ import { GIFT_CODE_TRIAL, GIFT_CODE_TRIAL_NAME, GIFT_CODE_TRIAL_REASON, isGiftCo
 import { permName } from "@/lib/admin/rbac-labels";
 import { PageTabDetailRead } from "@/app/components/shell/use-page-tabs";
 import { tabPath } from "@/lib/nav/page-tab-record";
-import { Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Fragment, useCallback, useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { useParams, usePathname, useSearchParams } from "next/navigation";
 import { AlertTriangle, ArrowLeft, ChevronRight, Cpu, FileClock, Gift, Lock, Network, RefreshCcw, RefreshCw, ShieldAlert, ShieldCheck, Snowflake, User, UserCog, Wallet, type LucideIcon } from "lucide-react";
@@ -61,7 +61,8 @@ import { isOriginalCommandOrigin } from "@/lib/admin/original-command-query";
 import type { FundCommandEvidence, FundCommandOrigin, FundInvestigationOutcome } from "@/lib/admin/fund-command-investigation";
 import { canInvestigateECommand } from "@/lib/admin/e-command-investigation";
 import { FAILED_EXPIRED_LINE, FundClosureModal, PROCESSING_LINE, UNKNOWN_LINE, closureKnown } from "@/app/components/domain-views/fund-command-check";
-import { roleLabel, type AdminRole } from "@/lib/nav/console-nav";
+import { currentGrowthCapability, readGrowthCapability, useCapabilities } from "@/lib/admin/support-home-capabilities";
+import { roleLabel, userTeamQualification, type AdminRole } from "@/lib/nav/console-nav";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { ADMIN_ERROR_MESSAGES, displayAdminError, displayAdminReadError, supportContractReadError } from "@/lib/admin/error-messages";
 import { SupportClientError, supportCustomerNotFound } from "@/lib/admin/m-support-client";
@@ -985,10 +986,13 @@ export default function UserDetailPage() {
   const [detail, setDetail] = useState<TeamProfile | null>(null);
   const scoped = supportScope || (session?.supportScopedReader ?? session?.role === "support");
   // 切换页签或改名单条件不重新消费来源。账号、权限、入口、用户变化才开启另一次查看。
-  const teamEligible = !scoped || !!session?.authorities.includes("service_customer_team_read");
+  const teamEligible = scoped ? !!session?.authorities.includes("service_customer_team_read") : !!session && userTeamQualification(session) !== false;
+  const growthEligible = teamEligible && (scoped || !!session && userTeamQualification(session) === true);
   const teamRoute = `${pathname}${searchParams?.size ? `?${searchParams}` : ""}`;
   const visit = useMemo(() => createTeamVisit(session?.adminId ?? 0, scoped, teamRoute),
     [readKey, session?.adminId, scoped, pathname, requestedReturnTo]);
+  const growthScope = supportScope ? "support" : "c1";
+  const { growth: growthCapability } = useCapabilities(growthScope, !!userKey && growthEligible && !visit.revoked);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [writeResult, setWriteResult] = useState<{ key: string; text: string; tone: StateTone } | null>(null);
@@ -1110,12 +1114,21 @@ export default function UserDetailPage() {
   }, [visit]);
   const readProfile = useCallback(async (active: () => boolean, signal?: AbortSignal) => {
     let next: TeamProfile;
+    const growth = growthEligible && !visit.revoked ? currentGrowthCapability(growthScope) : undefined;
+    signal?.throwIfAborted();
     try {
-      next = await fetchTeamProfile(userKey, supportScope, visit.version, signal);
+      next = await fetchTeamProfile(userKey, supportScope, teamEligible && !visit.revoked ? visit.version : undefined, signal, growth);
     } catch (error) {
-      if (!active() || teamReadFailure(error).kind !== "changed" || visit.changing) throw error;
-      restartTeam();
-      next = await fetchTeamProfile(userKey, supportScope, undefined, signal);
+      const { kind } = teamReadFailure(error);
+      if (!active()) throw error;
+      if (growth && (kind === "support-forbidden" || kind === "user-forbidden")) {
+        revokeTeam();
+        next = await fetchTeamProfile(userKey, supportScope, undefined, signal);
+      } else {
+        if (kind !== "changed" || visit.changing) throw error;
+        restartTeam();
+        next = await fetchTeamProfile(userKey, supportScope, undefined, signal, growth);
+      }
     }
     if (!active()) return next;
     // 名单拒读后，整档重核期间仍不能靠旧权限或旧投影重新打开。
@@ -1135,7 +1148,7 @@ export default function UserDetailPage() {
       visit.changing = false;
     }
     return next;
-  }, [userKey, supportScope, teamEligible, visit, restartTeam, readKey]);
+  }, [userKey, supportScope, teamEligible, growthEligible, growthScope, visit, restartTeam, revokeTeam, readKey]);
   const handleProfileDenial = useCallback((error: unknown) => {
     const failure = teamReadFailure(error);
     if (failure.kind === "out-of-scope") {
@@ -1183,6 +1196,10 @@ export default function UserDetailPage() {
       setLoading(false);
       return false;
     }
+    // 首开与信号并行；主动重读才重试失败的信号，成功的结果沿用到权限变化。
+    if (!signal && growthEligible && !visit.revoked && currentGrowthCapability(growthScope) === "failed") {
+      void readGrowthCapability(growthScope, true);
+    }
     try {
       const next = await readProfile(active, signal);
       if (active()) {
@@ -1211,7 +1228,7 @@ export default function UserDetailPage() {
       if (active()) setLoading(false);
     }
     return false;
-  }, [userKey, readKey, readProfile, handleProfileDenial, visit, stopReferralRetry, stopLoginSecurityRetry]);
+  }, [userKey, readKey, readProfile, handleProfileDenial, visit, stopReferralRetry, stopLoginSecurityRetry, growthEligible, growthScope]);
 
   const retryLoginSecurity = async () => {
     if (loading || referralRequest.current || loginSecurityRequest.current || loadedKey.current !== readKey) return;
@@ -1276,6 +1293,13 @@ export default function UserDetailPage() {
       }
     }
   };
+
+  // 基础档案先显示。只有尚未带增长读取的已发布团队需要同版补读，不重启资金、登录等整档读取。
+  const supplementTeam = useEffectEvent(() => { void retryReferral(); });
+  useEffect(() => {
+    if (growthCapability !== "supported" || detailKey !== readKey || loading || writeBusy || referralRetrying || loginSecurityRetrying) return;
+    if (detail?.detailTeam.mode === "READY" && detail.detailTeam.publication.growthCapability !== "supported") supplementTeam();
+  }, [growthCapability, detailKey, readKey, detail, loading, writeBusy, referralRetrying, loginSecurityRetrying]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -1754,7 +1778,7 @@ export default function UserDetailPage() {
   const referralRetry = { onRetry: () => { referralFocus.arm(); void retryReferral(); }, retrying: referralRetrying || loading || writeBusy, rereading: referralRetrying };
   const team = useDetailTeam({
     visit, route: teamRoute, projection: detailKey === readKey ? detail?.detailTeam : undefined, selected: activeTab === "team",
-    pending: loading || referralRetrying, identity: readKey, userKey, userNo, nickname, support: supportScope, scoped,
+    pending: loading || referralRetrying, identity: readKey, userKey, userNo, nickname, support: supportScope, scoped, growthCapability,
     onFailure(failure) {
       if (currentReadKey.current !== readKey || loadedKey.current !== readKey) return;
       if (failure.kind === "changed") {
@@ -1765,8 +1789,7 @@ export default function UserDetailPage() {
       } else if (failure.kind === "user-missing") {
         denyRead(ADMIN_ERROR_MESSAGES.USER_NOT_FOUND);
         setDenied(false);
-      } else if (failure.kind === "support-forbidden" || failure.kind === "user-forbidden"
-          || (failure.status === 200 ? failure.apiCode : failure.status) === 403) {
+      } else if (failure.kind === "support-forbidden" || failure.kind === "user-forbidden") {
         revokeTeam();
         void load();
       }

@@ -51,7 +51,7 @@ import { InvitationCountsCell, invitationCountsHeaderExplain, invitationCountsVi
 import { InviteesDrawer } from "@/app/components/invitation/invitees-drawer";
 import { recentMembersView } from "@/app/components/invitation/use-team-members";
 import {
-  TEAM_GROWTH_UNSUPPORTED_TABLE_NOTE,
+  GROWTH_FAILED_REASON, TEAM_GROWTH_UNSUPPORTED_TABLE_NOTE,
   TeamAmountListCell, TeamFirstSevenListCell, TeamListCell, TeamNoStatsCell, TeamPaidGroupListCell,
   TeamRecentAmountListCell, TeamRecentDirectPaidListCell, TeamSelfPaymentListCell,
   TeamSortControls, TeamSortMark, TeamTh, TeamWindowSwitch, teamWindowLabel,
@@ -59,10 +59,11 @@ import {
 import { formatUniformAmount } from "@/app/components/domain-views/c-tabs/c1-user-cells";
 import { INVITATION_REREAD_BLOCK, inviterDetailView, inviterView, supportCountsView } from "@/app/components/invitation/wiring";
 import { teamFreshness } from "@/lib/admin/team-display";
+import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { teamTriggerElement } from "../c-tabs/c1-team-return";
 import { teamReadFailure } from "@/lib/admin/team-members-client";
-import { DEFAULT_TEAM_WINDOW, TEAM_GROWTH_SUPPORTED, teamInvitationCounts, type TeamContext, type TeamRelation, type TeamWindow } from "@/lib/admin/team-statistics";
-import { readTeamOrder, teamForbidden, useMissingCustomerNotice, type useM1Team, type TeamFailure } from "./m1-team";
+import { DEFAULT_TEAM_WINDOW, teamInvitationCounts, type TeamContext, type TeamRelation, type TeamWindow } from "@/lib/admin/team-statistics";
+import { effectiveTeamOrder, readTeamOrder, teamForbidden, useMissingCustomerNotice, type useM1Team, type TeamFailure } from "./m1-team";
 
 type Permission = "agent" | "supervisor" | "superadmin";
 export type PersonalWorkbenchView = "dashboard" | "customers";
@@ -337,8 +338,20 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
   const [knownInviter, setKnownInviter] = useState<boolean | null>(null);
   const [knownInvites, setKnownInvites] = useState<boolean | null>(null);
   const [freshNow, setFreshNow] = useState(() => Date.now());
-  const [teamOrder, setTeamOrder] = useState<SupportTeamOrder>(() =>
-    teamList.allowed ? readTeamOrder(fromOverview ? new URLSearchParams() : entry, "personal") : {});
+  const { growthEnabled, growthCapability } = teamList;
+  const keepGrowth = teamList.allowed && growthCapability !== "unsupported";
+  const [teamOrder, setTeamOrder] = useState<SupportTeamOrder>(() => {
+    const params = fromOverview ? new URLSearchParams({ opportunity: entry.get("opportunity") ?? "" }) : entry;
+    return teamList.allowed || params.get("opportunity") === "growth7d" ? readTeamOrder(params, "personal", keepGrowth) : {};
+  });
+  const requestOrder = effectiveTeamOrder(teamOrder, growthEnabled);
+  const waitingForOpportunity = !!teamOrder.opportunity && teamList.opportunityPending;
+  const opportunityError = teamOrder.opportunity && teamList.opportunityError;
+  useEffect(() => {
+    if (keepGrowth) return;
+    if (teamOrder.teamSort !== requestOrder.teamSort) setPage(1);
+    if (teamOrder.teamWindow || teamOrder.teamSort !== requestOrder.teamSort) setTeamOrder(requestOrder);
+  }, [keepGrowth, teamOrder]);
   function changeTeamOrder(order: SupportTeamOrder) {
     setTeamOrder(current => {
       if (order.teamWindow && !order.teamSort) return { ...current, teamWindow: order.teamWindow };
@@ -360,7 +373,8 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
       setLastTeam({ key: sessionKey, team: { mode: "NO_ACCESS" } });
       setNotice("无权查看团队统计，已关闭名单并收回团队扩展列和排序。");
       setNoticeFocusTick(n => n + 1);
-      changeTeamOrder({});
+      setTeamOrder({ opportunity: teamOrder.opportunity });
+      setPage(1);
     } else if (failure.kind === "out-of-scope") {
       teamList.reset();
       setSnapshot(null); setCustomerTotal(0);
@@ -432,6 +446,8 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
     url.searchParams.set("page", String(page));
     url.searchParams.set("pageSize", String(pageSize));
     url.searchParams.delete("expectedVersion");
+    if (teamOrder.opportunity) url.searchParams.set("opportunity", "growth7d");
+    else url.searchParams.delete("opportunity");
     if (teamList.allowed && teamOrder.teamWindow && teamOrder.teamWindow !== DEFAULT_TEAM_WINDOW) url.searchParams.set("teamWindow", teamOrder.teamWindow);
     else url.searchParams.delete("teamWindow");
     if (teamOrder.teamSort && teamList.allowed) {
@@ -450,23 +466,30 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
   const activeFilter = view === "dashboard" ? "TODO" : filter;
   // 只有本人客户表（在用的「我的客户」）带 includeFunds（B153）；首页待办卡、其他调用方都不带。
   const withFunds = active && view === "customers";
+  const customerGrowth = withFunds && growthEnabled;
   // 条件变化清行，保留上次总数给加载中的分页。同条件重读沿用原行。
   useEffect(() => {
     setSnapshot(null);
     if (!withFunds) setCustomerTotal(0);
-  }, [authEpoch, view, page, pageSize, keyword, activeFilter, active, withFunds, teamOrder]);
+  }, [authEpoch, view, page, pageSize, keyword, activeFilter, active, withFunds, teamOrder, requestOrder.teamSort]);
   useEffect(() => {
     const controller = new AbortController();
     snapshotController.current = controller;
     if (!withFunds) setSnapshot(null);
     setRowsLoading(true); setOverviewLoading(true); setRowsError(null); setOverviewError(null); setRowsFilterRejected(false);
     if (!active) return () => controller.abort();
+    if (withFunds && waitingForOpportunity) return () => controller.abort();
+    if (withFunds && opportunityError) {
+      setSnapshot(null); setCustomerTotal(0); setRowsError(opportunityError);
+      setRowsLoading(false); setOverviewLoading(false);
+      return () => controller.abort();
+    }
     const load = async () => {
       const signal = controller.signal;
       if (!withFunds) return supportClient.snapshot({ mode: "PERSONAL", pageNum: 1, pageSize: 6, filter: "TODO", signal });
       const read = (pageNum: number, expectedTeamVersion?: string) =>
         supportClient.teamCustomers({ pageNum, pageSize, keyword: keyword || undefined, filter: activeFilter, signal },
-          teamList.allowed ? { ...teamOrder, expectedTeamVersion } : {});
+          teamList.allowed ? { ...requestOrder, growthCapability, expectedTeamVersion } : {});
       if (page === 1 || teamList.known.current) return read(page, teamList.version.current);
       const first = await read(1);
       signal.throwIfAborted();
@@ -479,7 +502,12 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
         if (next.team) {
           setLastTeam({ key: sessionKey, team: next.team });
           setFreshNow(Date.now());
-          if (next.team.mode !== "PUBLISHED" && teamOrder.teamSort) {
+          if (next.team.mode === "NO_ACCESS" && teamList.allowed) {
+            if (teamList.version.current) announcePermissionDenied({ silent: true });
+            teamList.reset(true);
+            setTeamOrder({});
+            if (teamOrder.teamSort) setPage(1);
+          } else if (next.team.mode !== "PUBLISHED" && teamOrder.teamSort) {
             teamList.reset();
             setSnapshot(null); setCustomerTotal(0);
             changeTeamOrder({});
@@ -514,18 +542,18 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
         const failure = teamReadFailure(error);
         if (withFunds && failure.kind === "changed" && !teamList.changing.current) return onTeamFailure(failure);
         setSnapshot(null);
-        if (withFunds && failure.code === "TEAM_SORT_INVALID" && teamOrder.teamSort) return changeTeamOrder({});
-        if (withFunds && teamForbidden(failure)) {
-          teamList.reset(true);
-          setLastTeam({ key: sessionKey, team: { mode: "NO_ACCESS" } });
-        }
-        else if (withFunds) teamList.drawer.onClose();
+        if (withFunds && failure.code === "TEAM_SORT_INVALID" && requestOrder.teamSort) return changeTeamOrder({});
+        if (withFunds && teamList.allowed && teamForbidden(failure)) return onTeamFailure(failure);
+        if (withFunds && failure.kind === "out-of-scope") {
+          teamList.reset();
+          setLastTeam(null);
+        } else if (withFunds) teamList.drawer.onClose();
         setCustomerTotal(0); setRowsError(errorText(error)); setOverviewError(errorText(error));
         setRowsFilterRejected(error instanceof SupportClientError && (error.status === 422 || error.status === 200 && error.apiCode === 422) && error.backendMessage === "SUPPORT_FILTER_INVALID");
       })
       .finally(() => { if (!controller.signal.aborted) { setRowsLoading(false); setOverviewLoading(false); } });
     return () => { controller.abort(); if (snapshotController.current === controller) snapshotController.current = null; };
-  }, [authEpoch, view, page, pageSize, keyword, activeFilter, rowsRefresh, active, withFunds, onInvitationProjection, teamOrder]);
+  }, [authEpoch, view, page, pageSize, keyword, activeFilter, rowsRefresh, active, withFunds, onInvitationProjection, teamOrder, customerGrowth, waitingForOpportunity, opportunityError]);
   useEffect(() => {
     if (!adminId || view !== "dashboard") { setRecent(null); return; }
     const controller = new AbortController();
@@ -773,7 +801,11 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
   const reasonLoading = "正在加载，稍候即可提交。";
   const reasonError = reasonRule.error || (reasonRule.ready && reasonLeft && !reasonOk ? reasonRule.hint(reason) : undefined);
   const actionFor = (row: SupportCustomer) => row.waitingReply ? "回复" : row.maintenanceEnabled && row.maintenanceStatus === "DUE" ? "联系维护" : "发起会话";
-  const listState = rowsLoading ? <BlockState state="loading" title="正在加载客户列表…" /> : rowsError ? <BlockState state="error" title="客户列表加载失败" detail={rowsError} onRetry={() => setRowsRefresh(n => n + 1)} /> : !listRecords.length ? <BlockState state="empty" title="当前筛选下没有客户。可切换筛选或等待主管分配。" /> : null;
+  const retryRows = () => {
+    if (teamOrder.opportunity && growthCapability === "failed") teamList.retryCapability();
+    else setRowsRefresh(n => n + 1);
+  };
+  const listState = rowsLoading ? <BlockState state="loading" title="正在加载客户列表…" /> : rowsError ? <BlockState state="error" title="客户列表加载失败" detail={rowsError} onRetry={retryRows} /> : !listRecords.length ? <BlockState state="empty" title="当前筛选下没有客户。可切换筛选或等待主管分配。" /> : null;
 
   const invitationWriteBlock = invitationRetrying ? INVITATION_REREAD_BLOCK : undefined;
   const team = snapshot?.team;
@@ -806,7 +838,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
     { key: "indirectTeam", label: "间接邀请付费人数和订单额", extra: true, group: "团队" },
     { key: "firstSevenTeam", label: "第 1–7 层人数和订单额", extra: true, group: "团队" },
     { key: "selfPayment", label: "本人付费订单额", extra: true, group: "团队" },
-    ...teamGrowthColumns(teamOrder.teamWindow),
+    ...teamGrowthColumns(teamOrder.teamWindow, growthCapability, activeTeam),
     { key: "funds", label: "资金", locked: "资金列不能关" },
     { key: "login", label: "上次登录", locked: "上次登录列不能关" },
     { key: "action", label: "操作", locked: "操作列不能关" },
@@ -825,8 +857,10 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
   const personalColumnCount = 5 + Number(showInviter) + Number(showInviteCounts) + teamExtraCount;
   const activeTeamWindow: TeamWindow = teamOrder.teamWindow ?? DEFAULT_TEAM_WINDOW;
   const activeWinLabel = teamWindowLabel(activeTeamWindow);
-  const activeTeamSort = teamOrder.teamSort ?? "DEFAULT";
-  const activeTeamDirection = teamOrder.teamDirection ?? "DESC";
+  const growthNote = growthCapability === "unsupported" ? TEAM_GROWTH_UNSUPPORTED_TABLE_NOTE
+    : growthCapability === "failed" || snapshot?.customers.records.some(row => row.teamStats?.growth === null) ? GROWTH_FAILED_REASON : undefined;
+  const activeTeamSort = requestOrder.teamSort ?? "DEFAULT";
+  const activeTeamDirection = requestOrder.teamDirection ?? "DESC";
   const personalDirLabels: readonly [string, string] = activeTeamSort === "TEAM_AMOUNT_USDT" || activeTeamSort === "RECENT_TEAM_AMOUNT_USDT" ? ["从高到低", "从低到高"] : ["从多到少", "从少到多"];
   const teamColSortMark = isTeamShell && activeTeamSort !== "DEFAULT" && (
     activeTeamSort === "TEAM_COUNT"
@@ -851,7 +885,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
   }
   function openRecentInvitees(row: SupportCustomer, target: "total" | "direct", count: number, trigger: HTMLButtonElement) {
     if (!canOpenInvitees || row.robot || team?.mode !== "PUBLISHED") return;
-    const next = recentMembersView(target, count, activeTeamWindow, canOpenInvitees);
+    const next = recentMembersView(target, count, activeTeamWindow, growthEnabled && canOpenInvitees);
     if (!next) return;
     const counts = teamInvitationCounts(row.teamStats);
     inviteesTrigger.current = trigger;
@@ -874,7 +908,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
   // 旧后端：带 includeFunds 读回来的这一页每行都没有 funds（新后端每行都有，整块读不出也是 status=ERROR）。首页待办卡不带 includeFunds、空页看不出来，都不算旧后端，资金视图照常问 fund-summary。
   const fundsHidden = withFunds && fundsMissing;
   const fundErrorRows = listRecords.filter(row => row.funds?.status === "ERROR").length;
-  const clearFilters = () => { setFilter("TODO"); setKeyword(""); setKeywordDraft(""); setPage(1); };
+  const clearFilters = () => { if (teamOrder.opportunity) changeTeamOrder({}); setFilter("TODO"); setKeyword(""); setKeywordDraft(""); setPage(1); };
   const hasCustomersBodyMessage = rowsLoading || (rowsFilterRejected && withdrawingFilter) || Boolean(rowsError) || listRecords.length === 0;
   const personalEmptyTitle = keyword ? "没有符合条件的客户。"
     : filter === "TODO" ? "当前没有待办客户。"
@@ -983,13 +1017,13 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
         {(isTeamShell || isTeamNoStats) && (
           <span className="m1-panel-hint">
             团队列里带<span className="tm-hint-u">下划线</span>的人数可点开名单，其余团队数和金额只显示
-            {isTeamPublished && !TEAM_GROWTH_SUPPORTED && ` · ${TEAM_GROWTH_UNSUPPORTED_TABLE_NOTE}`}
+            {isTeamPublished && growthNote && ` · ${growthNote}`}
           </span>
         )}
       </>}
       explain={isTeamShell || isTeamNoStats ? "按当前邀请关系统计，和奖励结算记录不一定一致。直接邀请为第 1 层，间接邀请为第 2 层及以下全部；团队订单额为累计有效付款净额（USDT）。" : undefined}
       actions={<>
-        {isTeamShell && TEAM_GROWTH_SUPPORTED && (
+        {isTeamShell && growthEnabled && (
           <TeamWindowSwitch
             compact
             value={activeTeamWindow}
@@ -999,9 +1033,10 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
         )}
         {isTeamShell && (
           <TeamSortControls
+            growthEnabled={growthEnabled}
             sort={activeTeamSort}
             direction={activeTeamDirection}
-            disabled={teamControlsDisabled}
+            disabled={teamControlsDisabled || !!teamOrder.opportunity}
             label="我的客户排序"
             directionLabels={personalDirLabels}
             onSortChange={next => changeTeamOrder(next === "DEFAULT" ? {} : { teamSort: next, teamDirection: teamOrder.teamSort ? (teamOrder.teamDirection ?? "DESC") : "DESC" })}
@@ -1024,7 +1059,8 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
         {canBulk && <Button onClick={() => setBulkOpen(true)}>圈选群发</Button>}
       </>}
     >
-      <FilterBar onSubmit={() => { setPage(1); setKeyword(keywordDraft.trim()); }} onClear={clearFilters} canClear={filter !== "TODO" || Boolean(keyword)} action={<Button type="submit">查询</Button>}>
+      <FilterBar onSubmit={() => { setPage(1); setKeyword(keywordDraft.trim()); }} onClear={clearFilters} canClear={filter !== "TODO" || Boolean(keyword) || !!teamOrder.opportunity}
+        applied={teamOrder.opportunity ? [{ key: "opportunity", label: "近 7 天团队增长最快", onRemove: () => changeTeamOrder({}) }] : undefined} action={<Button type="submit">查询</Button>}>
         <FilterField label="客户" grow><Input aria-label="查询客户名称或用户编码" value={keywordDraft} onChange={e => setKeywordDraft(e.target.value)} placeholder="客户名称或用户编码" /></FilterField>
         <FilterField label="服务状态"><Select aria-label="筛选客户" value={filter} options={[{ value: "ALL", label: filterLabel("ALL") }]} groups={filterGroups(fundsHidden)} onChange={value => { setFilter(value as SupportCustomerFilter); setPage(1); }} /></FilterField>
       </FilterBar>
@@ -1175,7 +1211,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
             </TableMessage>
           ) : rowsError ? (
             <TableMessage columns={personalColumnCount} role="alert">
-              <BlockState state="error" title="客户列表加载失败" detail={filterUnavailable && withdrawingFilter ? "提现中的客户暂时筛不出来。筛选条件已保留，可以稍后重试。" : rowsError} onRetry={() => setRowsRefresh(n => n + 1)} />
+              <BlockState state="error" title="客户列表加载失败" detail={filterUnavailable && withdrawingFilter ? "提现中的客户暂时筛不出来。筛选条件已保留，可以稍后重试。" : rowsError} onRetry={retryRows} />
             </TableMessage>
           ) : listRecords.length === 0 ? (
             <TableMessage columns={personalColumnCount} role="status">
@@ -1220,7 +1256,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
                         triggerKey={row.customerId}
                         activeSort={activeTeamSort}
                         teamWindow={activeTeamWindow}
-                        showGrowth
+                        showGrowth={growthEnabled}
                         onOpen={canOpenInvitees ? (relation, trigger) => openInvitees(row, relation, trigger) : undefined}
                         onOpenRecent={canOpenInvitees ? (target, count, trigger) => openRecentInvitees(row, target, count, trigger) : undefined}
                       />

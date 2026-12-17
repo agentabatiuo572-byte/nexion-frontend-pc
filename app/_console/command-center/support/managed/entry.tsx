@@ -103,10 +103,10 @@ function ManagedBlocks({ home, managed, profileLoading }: ManagedProps) {
   const drawer = useDrawerProps(scope, quick);
   const agentAccounts = new Map(roster.data?.agents.flatMap(agent => agent.agentAccount ? [[String(agent.adminId), agent.agentAccount] as const] : []));
   const customers = useSupportCustomers(scope, quick.openQuickView, businessListTime, agentAccounts);
-  const opportunities = useSupportOpportunities(scope, opportunity => home.replace({ opportunity }));
+  const opportunities = useSupportOpportunities(scope, opportunity => home.replace({ opportunity }), quick.openQuickView, agentAccounts);
   const service = useManagedService(home, scope, roster, memberIds, quick.openQuickView);
   const loading = profileLoading || service.loading || quick.loading || performance?.loading
-    || network?.retrying || network?.devices.retrying || customers?.retrying;
+    || network?.retrying || network?.devices.retrying || customers?.retrying || opportunities?.retrying;
   return <>
     <Header home={home} managed={managed} loading={loading} />
     <ManagedBannerSection {...service.banner} />

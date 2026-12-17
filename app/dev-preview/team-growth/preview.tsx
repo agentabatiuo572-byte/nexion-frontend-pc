@@ -24,17 +24,16 @@ import {
   TeamAmountText, TeamGrowthSummaryStrip, TeamListCell, TeamMemberGroupCell,
   TeamRecentAmountListCell, TeamRecentDirectPaidListCell, TeamSortControls, TeamSortMark,
   TeamTh, TeamWindowSwitch, teamWindowLabel,
-  type TeamGrowthSummaryResult,
 } from "@/app/components/invitation/team-cells";
 import { teamGrowthColumns } from "@/app/components/invitation/team-columns";
 import { TeamAnalysisOverview } from "@/app/_console/users/search/[id]/team/team-analysis-overview";
-import type { AnalysisBreakdown, AnalysisLayer, TeamAnalysis } from "@/lib/admin/team-analysis-client";
+import type { AnalysisBreakdown, AnalysisLayer } from "@/lib/admin/team-analysis-client";
 import { teamGrowthSummaryView, teamGrowthView, teamStatsView } from "@/lib/admin/team-display";
 import type { TeamDirection, TeamRow, TeamSort, TeamWindow } from "@/lib/admin/team-statistics";
 import { fmtNum } from "@/lib/format";
 import {
   previewGrowthAnalysis, previewGrowthFailure, previewGrowthRows, previewRestrictedMember,
-  previewTeamPublication,
+  previewAnalysis, previewTeamPublication,
 } from "./fixtures";
 import "@/app/components/invitation/invitation-view.css";
 import "@/app/components/invitation/team-view.css";
@@ -67,7 +66,7 @@ const COMPACT_LAYERS: AnalysisLayer[] = [
   compactBreakdown(300, 15, 60),
 ].map((row, index) => ({ ...row, layer: index + 1 }));
 
-const COMPACT_GROWTH_ANALYSIS: Extract<TeamAnalysis, { rootStatus: "READY" }> = {
+const COMPACT_GROWTH_ANALYSIS = previewAnalysis({
   root: { userNo: "U00002188", sandbox: false },
   team: previewTeamPublication,
   rootStatus: "READY",
@@ -94,7 +93,7 @@ const COMPACT_GROWTH_ANALYSIS: Extract<TeamAnalysis, { rootStatus: "READY" }> = 
       },
     },
   },
-};
+});
 
 /** 构造预览用的受控列选择状态，不依赖 localStorage 或生产 B316 开关。 */
 function usePreviewColumns(window: TeamWindow, supported: boolean): TableColumns {
@@ -103,7 +102,7 @@ function usePreviewColumns(window: TeamWindow, supported: boolean): TableColumns
     { key: "team", label: "团队", locked: "团队列不能关" },
     { key: "teamAmount", label: "团队订单额", extra: true, group: "团队" },
     { key: "directTeam", label: "直接邀请付费人数和订单额", extra: true, group: "团队" },
-    ...teamGrowthColumns(window, supported),
+    ...teamGrowthColumns(window, supported ? "supported" : "unsupported"),
   ], [window, supported]);
 
   const [visibleExtra, setVisibleExtra] = useState<string[]>([
@@ -225,8 +224,8 @@ export function TeamGrowthPreview() {
   const zeroSummaryGrowth = teamGrowthSummaryView(previewGrowthRows.zero.teamStats?.growth, teamWindow);
   const unknownRegSummaryGrowth = teamGrowthSummaryView(previewGrowthRows.unknownRegistration.teamStats?.growth, teamWindow);
   const onlyPendingSummaryGrowth = teamGrowthSummaryView(previewGrowthRows.onlyPending.teamStats?.growth, teamWindow);
-  const unsupportedGrowth: TeamGrowthSummaryResult = { state: "unsupported", text: "暂未开放" };
-  const failedGrowth: TeamGrowthSummaryResult = { state: "failed" };
+  const unsupportedGrowth = teamGrowthSummaryView(previewGrowthRows.unsupported.teamStats?.growth, teamWindow);
+  const failedGrowth = teamGrowthSummaryView(previewGrowthRows.failed.teamStats?.growth, teamWindow);
 
   const unsupportedAnalysis = useMemo(() => {
     const { newMembers: _f, ...firstSeven } = previewGrowthAnalysis.summary.firstSeven;
