@@ -107,8 +107,8 @@ export function f1PolicyEdits(editor: F1PolicyEditor, form: F1PolicyForm): Parti
   return { rtype: form.rtype, [key]: form[key] };
 }
 
-/** 读不到当前金额或估值时的阻断，不是金额填错：确认框里常显（OP-126）。 */
 export const F1_AMOUNT_INVALID = "金额须大于 0，整数最多 12 位，小数最多 6 位。";
+/** 读不到当前金额或估值时的阻断，不是金额填错：确认框里常显（OP-126）。 */
 export const F1_AMOUNT_UNAVAILABLE = "当前奖励精确金额不可用，请重新加载。";
 export const F1_VALUATION_UNAVAILABLE = "UVT 估值价格暂不可用，无法切换资金币种。请重新加载后再试。";
 
