@@ -4,9 +4,9 @@
  * H7 代金券的展示件：金额和时间的写法、券面、券卡、使用情况条、结果未知提醒。
  * 只管排版，不发请求、不改数据；按钮调用页面传进来的处理函数。
  */
-import { useState, type ReactNode } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import { CalendarClock, CheckCircle2, CircleHelp, Clock3, Dices, Hourglass, PauseCircle, TriangleAlert } from "lucide-react";
-import { Button, ChartLegend, Explain, Fact, Facts, Fold, ListTime, Notice, SegmentBar, StatusTag } from "@/app/components/rd";
+import { AdminIdentityInline, Button, ChartLegend, Explain, Fact, Facts, Fold, ListTime, Notice, SegmentBar, StatusTag } from "@/app/components/rd";
 import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 
 import type { H7PendingApproval, H7Voucher } from "@/lib/admin/h-client";
@@ -194,10 +194,16 @@ export function unknownTag(kind: "direct" | "approval") {
 }
 
 /** 后端读到的审批锁：读得出单子就写是哪张、谁什么时候提交的；四项都是空的只说明有锁。 */
-export function pendingFacts(pending: H7PendingApproval) {
-  if (!pending.action && !pending.ticketId && !pending.submittedBy && !pending.submittedAt) return null;
-  return [pending.ticketId && `审批单 ${pending.ticketId}`, pending.submittedBy && `${pending.submittedBy} 提交`,
-    pending.submittedAt && `${formatBusinessTimeCompact(pending.submittedAt, "—")}（${businessZone().label}）`].filter(Boolean).join(" · ");
+export function pendingFacts(pending: H7PendingApproval): ReactNode | null {
+  if (!pending.action && !pending.ticketId && !pending.submittedBy && !pending.submittedByIdentity && !pending.submittedAt) return null;
+  const parts: ReactNode[] = [];
+  if (pending.ticketId) parts.push(`审批单 ${pending.ticketId}`);
+  if (pending.submittedBy || pending.submittedByIdentity) {
+    parts.push(<><AdminIdentityInline identity={pending.submittedByIdentity} fallback={pending.submittedBy} /> 提交</>);
+  }
+  if (pending.submittedAt) parts.push(`${formatBusinessTimeCompact(pending.submittedAt, "—")}（${businessZone().label}）`);
+  if (!parts.length) return "";
+  return parts.map((part, index) => <Fragment key={index}>{index > 0 ? " · " : null}{part}</Fragment>);
 }
 
 export function pendingTag(pending?: H7PendingApproval | null) {
@@ -207,7 +213,7 @@ export function pendingTag(pending?: H7PendingApproval | null) {
   }
   // 卡片上只写动作：「删除代金券」→ 删除，「作废未使用的代金券」→ 作废；全名在说明里。
   const short = pending?.action?.replace(/未使用的代金券$|代金券$/, "");
-  return <StatusTag tone="warn" icon={Clock3} explain={`${pending?.action ? `${pending.action}：` : ""}等${H7_VOUCHER_APPROVER}在「操作记录与审批」批准（需要${H7_VOUCHER_APPROVAL_PERMISSIONS}）。${facts ? `${facts}。` : ""}批准前券模板和已发出的券都不变，这张券也不能编辑、暂停或投放。`}>{short ? `${short}待审批` : "待审批"}</StatusTag>;
+  return <StatusTag tone="warn" icon={Clock3} explain={<>{pending?.action ? `${pending.action}：` : ""}等{H7_VOUCHER_APPROVER}在「操作记录与审批」批准（需要{H7_VOUCHER_APPROVAL_PERMISSIONS}）。{facts ? <>{facts}。</> : null}批准前券模板和已发出的券都不变，这张券也不能编辑、暂停或投放。</>}>{short ? `${short}待审批` : "待审批"}</StatusTag>;
 }
 
 /** 申请已建单，但这次没查到审批进度：只能查询，不会重发。 */

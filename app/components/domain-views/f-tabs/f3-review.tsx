@@ -8,7 +8,7 @@ import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Ban, ReceiptText } from "lucide-react";
 import {
-  BlockState, Cell, Drawer, Explain, Fact, Facts, Fold, KeyValues, Pager, Panel, StatusTag, Table, TableMessage, Td, Th, Tr,
+  AdminIdentityInline, adminIdentityFullText, BlockState, Cell, Drawer, Explain, Fact, Facts, Fold, KeyValues, Pager, Panel, StatusTag, Table, TableMessage, Td, Th, Tr,
   type DrawerNav, type StateTone, ListTime,
 } from "@/app/components/rd";
 import type { LucideIcon } from "lucide-react";
@@ -111,8 +111,8 @@ export function F3SettlementDrawer({ row, state, nav, onClose }: {
             <Panel plain headingLevel={3} title="谁经手">
               <Facts>
                 <Fact k="结算方式">{f3ModeText(row.settlementMode) ?? NONE}</Fact>
-                <Fact k="发起人">{who.proposer}</Fact>
-                <Fact k="批准人">{who.approver}</Fact>
+                <Fact k="发起人"><AdminIdentityInline identity={who.proposerIdentity} fallback={who.proposer} /></Fact>
+                <Fact k="批准人"><AdminIdentityInline identity={who.approverIdentity} fallback={who.approver} /></Fact>
                 <Fact k="审批单"><TicketLink id={row.a2OperationId} mode={row.settlementMode} /></Fact>
               </Facts>
             </Panel>
@@ -168,7 +168,14 @@ export function F3BlockedAttempts({ attempts }: { attempts: F3BlockedSettlementA
               <Td><Cell num main={<ListTime value={row.blockedAt} />} /></Td>
               <Td><Cell main={<span data-mono>{row.user ?? "—"}</span>} sub={`结算日 ${row.settlementDate ?? "—"}`} /></Td>
               <Td grow><Cell main={reasonShort(row.reason)} title={reasonText(row.reason)} /></Td>
-              <Td><Cell main={mode ?? NONE} sub={row.settlementMode === "MANUAL" ? `批准人 ${who.approver}` : undefined} /></Td>
+              <Td><Cell main={mode ?? NONE}
+                full={row.settlementMode === "MANUAL" && Boolean(who.approverIdentity && !who.approverIdentity.alias)}
+                title={row.settlementMode === "MANUAL" && who.approverIdentity ? `批准人 ${adminIdentityFullText(who.approverIdentity, who.approver)}` : undefined}
+                sub={row.settlementMode === "MANUAL"
+                  ? who.approverIdentity
+                    ? <span className="f3-approver-sub"><span>批准人</span><AdminIdentityInline identity={who.approverIdentity} fallback={who.approver} clip wrap={false} showTitle={false} /></span>
+                    : `批准人 ${who.approver}`
+                  : undefined} /></Td>
             </Tr>
           );
         })}
@@ -197,8 +204,8 @@ export function F3BlockedAttempts({ attempts }: { attempts: F3BlockedSettlementA
               <Fact k="时间">{formatBusinessTimeCompact(current.blockedAt, "—")}（{businessZone().label}）</Fact>
               <Fact k="为什么被拦下" tone="warn">{reasonText(current.reason)}</Fact>
               <Fact k="结算方式">{f3ModeText(current.settlementMode) ?? NONE}</Fact>
-              <Fact k="发起人">{who.proposer}</Fact>
-              <Fact k="批准人">{who.approver}</Fact>
+              <Fact k="发起人"><AdminIdentityInline identity={who.proposerIdentity} fallback={who.proposer} /></Fact>
+              <Fact k="批准人"><AdminIdentityInline identity={who.approverIdentity} fallback={who.approver} /></Fact>
               <Fact k="审批单"><TicketLink id={current.a2OperationId} mode={current.settlementMode} /></Fact>
             </Facts>
             <Fold inset title="技术信息" summary="结算号、审批单号和原因代码">

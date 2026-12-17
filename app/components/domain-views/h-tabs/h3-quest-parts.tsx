@@ -7,7 +7,8 @@
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Archive, CircleAlert, CircleCheck, CircleHelp, CircleSlash, Clock3, CornerDownRight, Hourglass, Lock, Smartphone } from "lucide-react";
-import { Button, Explain, ListTime, MoreMenu, Segments, StatusTag, type MoreMenuItem } from "@/app/components/rd";
+import { AdminIdentityInline, adminIdentityFullText, Button, Explain, ListTime, MoreMenu, Segments, StatusTag, type MoreMenuItem } from "@/app/components/rd";
+import type { AdminIdentity } from "@/lib/admin/admin-identity";
 import { nexGridBrandText } from "@/lib/admin/brand-copy";
 import { TASK_CATEGORY_LABELS, isH3RoiMission, legacyAssetText } from "@/lib/admin/config-help/h3-task";
 import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
@@ -208,16 +209,25 @@ export function pendingTag(approver = "另一位超级管理员", note = "批准
 
 // ===== 后端读回的待审批：读得出申请写申请内容、谁、什么时候；读不出的叫「审批锁定」，不叫待审批 =====
 /** 提交人和时间（业务时区写在同一处）；后端没给的不写。 */
-export function submittedText(submittedBy: string | null, submittedAt: string | null, zone = true) {
+export function submittedText(submittedBy: string | null, submittedAt: string | null, zone = true, submittedByIdentity?: AdminIdentity | null) {
+  const who = submittedByIdentity ? adminIdentityFullText(submittedByIdentity, submittedBy ?? "") : submittedBy;
   const at = submittedAt ? formatBusinessTimeCompact(submittedAt, "—") : null;
-  if (!submittedBy && !at) return "";
-  return `${[submittedBy, at].filter(Boolean).join(" · ")} 提交${at && zone ? `（${businessZone().label}）` : ""}`;
+  if (!who && !at) return "";
+  return `${[who, at].filter(Boolean).join(" · ")} 提交${at && zone ? `（${businessZone().label}）` : ""}`;
+}
+
+function SubmittedTextNode({ by, byIdentity, at, zone = true }: { by: string | null; byIdentity?: AdminIdentity | null; at: string | null; zone?: boolean }) {
+  const time = at ? formatBusinessTimeCompact(at, "—") : null;
+  const hasWho = Boolean(by || byIdentity);
+  if (!hasWho && !time) return null;
+  return <>{hasWho && <AdminIdentityInline identity={byIdentity} fallback={by} />}{hasWho && time && " · "}{time} 提交{time && zone ? `（${businessZone().label}）` : ""}</>;
 }
 
 /** 待审批行和申请新建列表里的提交人和时间：时间按列表短格式（ST-76），悬停看到分钟；时区写法同 submittedText。 */
-function SubmittedLine({ by, at, zone = true }: { by: string | null; at: string | null; zone?: boolean }) {
-  if (!by && !at) return null;
-  return <>{by}{by && at && " · "}{at && <ListTime value={at} />} 提交{at && zone && `（${businessZone().label}）`}</>;
+function SubmittedLine({ by, byIdentity, at, zone = true }: { by: string | null; byIdentity?: AdminIdentity | null; at: string | null; zone?: boolean }) {
+  const hasWho = Boolean(by || byIdentity);
+  if (!hasWho && !at) return null;
+  return <>{hasWho && <AdminIdentityInline identity={byIdentity} fallback={by} />}{hasWho && at && " · "}{at && <ListTime value={at} />} 提交{at && zone && `（${businessZone().label}）`}</>;
 }
 
 /** 已核实的申请摘要中，提交时的原值为空表示第一次设置。 */
@@ -231,7 +241,7 @@ export function pendingChangeText(approval: H3PendingApproval, format: (value: s
 export function backendPendingTag(approval: H3PendingApproval | H3PendingMissionCreation, change: ReactNode, auditHref?: string) {
   return <StatusTag tone="warn" icon={Clock3} explain={<>
     <p>{change}</p>
-    <p>{submittedText(approval.submittedBy, approval.submittedAt)}</p>
+    <p><SubmittedTextNode by={approval.submittedBy} byIdentity={approval.submittedByIdentity} at={approval.submittedAt} /></p>
     <p>等另一位超级管理员批准；批准前什么都不变，这一项不能再改。</p>
     {approval.ticketId && <p className="h3-pending-ticket">审批单号 <span data-mono="">{approval.ticketId}</span></p>}
     {auditHref && <p><Link className="rd-link" href={auditHref} prefetch={false}>看审批单</Link></p>}
@@ -259,7 +269,7 @@ export function H3PendingLine({ approval, format, auditHref, label }: { approval
     {label && <span className="h3-pending-label">{label}</span>}
     {backendPendingTag(approval, pendingChangeText(approval, format))}
     <span>申请改成 <b className="h3-pending-change">{after}</b></span>
-    <span className="h3-pending-who"><SubmittedLine by={approval.submittedBy} at={approval.submittedAt} /></span>
+    <span className="h3-pending-who"><SubmittedLine by={approval.submittedBy} byIdentity={approval.submittedByIdentity} at={approval.submittedAt} /></span>
     {auditHref && <Link className="rd-link" href={auditHref} prefetch={false}>看审批单</Link>}
   </span>;
 }
@@ -292,7 +302,7 @@ export function H3CreationList({ rows, typeLabel, auditHref, routeLabels }: {
           <span className="h3-creating-state">{backendPendingTag(row, <>新建「{row.missionName ?? "—"}」，奖励 {reward}</>)}</span>
           <span className="h3-creating-name"><b>{row.missionName ?? "—"}</b><span data-mono="">{row.missionCode ?? "—"}</span></span>
           <span className="h3-creating-facts">{`${typeLabel(row.missionType)} · 奖励 ${reward}`}{route && ` · 点「去完成」跳到 ${route}`}</span>
-          <span className="h3-pending-who"><SubmittedLine by={row.submittedBy} at={row.submittedAt} zone={false} /></span>
+          <span className="h3-pending-who"><SubmittedLine by={row.submittedBy} byIdentity={row.submittedByIdentity} at={row.submittedAt} zone={false} /></span>
           <span className="h3-creating-go">{href && <Link className="rd-link" href={href} prefetch={false}>看审批单</Link>}</span>
         </li>;
       })}

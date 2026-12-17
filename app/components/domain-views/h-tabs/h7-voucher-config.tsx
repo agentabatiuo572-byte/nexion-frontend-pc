@@ -894,7 +894,7 @@ export function H7VoucherConfig({ ctx }: { ctx: HCtx }) {
               </div>
             </div>
             {serverPending && <Notice tone="warn" title={serverPending.action ? `${serverPending.action}在等批准` : "这张券有一张没结束的审批"}>
-              {`${pendingFacts(serverPending) ?? "没读出是哪张单、谁提交的，到「操作记录与审批」核对"}。审批结束前不能编辑、暂停、投放、删除或作废。`}
+              {pendingFacts(serverPending) ?? "没读出是哪张单、谁提交的，到「操作记录与审批」核对"}。审批结束前不能编辑、暂停、投放、删除或作废。
             </Notice>}
             <section className="h7-detail-block" aria-label="使用情况">
               <h3 className="h7-form-title">使用情况</h3>

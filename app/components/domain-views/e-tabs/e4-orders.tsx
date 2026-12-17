@@ -8,7 +8,7 @@ import { CUSTOMER_FILTER_NOT_RETAINED } from "@/lib/admin/customer-phone";
 import { getCustomerFilterPageGuide } from "@/lib/admin/page-guides";
 import { AlertTriangle, CheckCircle2, CircleDashed, CircleDot, ClipboardList, Coins, Copy, History, Package, Receipt, RefreshCw, Route, SearchCheck, Server, User, Workflow, XCircle, type LucideIcon } from "lucide-react";
 import {
-  Button, Cell, Change, Check, ColumnPicker, Conclusion, Decision, Drawer, Explain, Fact, Facts, KeepText, FilterBar, FilterField, Fold, IconButton, Input, IrreversibleTag,
+  AdminIdentityCell, AdminIdentityInline, Button, Cell, Change, Check, ColumnPicker, Conclusion, Decision, Drawer, Explain, Fact, Facts, KeepText, FilterBar, FilterField, Fold, IconButton, Input, IrreversibleTag,
   JudgmentPoints, ListBand, ListTime, Notice, PageHeader, Pager, Panel, RecordList, ReleaseModal, Segments, Select, StatusTag, Steps, Table, TableLoading, TableMessage, Td, Th, Timeline, Tr,
   useTableColumns, type JudgmentRow, type SegmentItem, type StateTone, type TableColumn,
 } from "@/app/components/rd";
@@ -149,7 +149,7 @@ export function E4PendingApprovalDetails({ approval }: { approval: E4PendingAppr
   return (
     <span className="rd-approval-meta">
       {approval.action && <span>{approval.action}</span>}
-      {approval.submittedBy && <span> · {approval.submittedBy}</span>}
+      {(approval.submittedBy || approval.submittedByIdentity) && <span> · <AdminIdentityInline identity={approval.submittedByIdentity} fallback={approval.submittedBy} /></span>}
       {approval.submittedAt && <span> · <time dateTime={`${approval.submittedAt}+08:00`}>{formatBusinessTimeCompact(approval.submittedAt, "—")}（{businessZone().label}）</time></span>}
     </span>
   );
@@ -390,8 +390,8 @@ export function E4Orders({ ctx, keywordLost }: { ctx: EViewCtx; keywordLost: boo
                       <Td><Cell main={<StatusTag tone={single ? "neutral" : ORDER_STATE_TONE[state] ?? "neutral"} icon={single ? SINGLE_STATE_ICON[ORDER_STATE_TONE[state]] : undefined}>{ORDER_STATES.includes(state) ? stateLabel(state) : "未知"}</StatusTag>} sub={order.pendingApproval ? <StatusTag tone="warn">待审批</StatusTag> : STATE_NEXT[state]} /></Td>
                       {columns.isVisible("user") && <Td><RobotNamed robot={isRobotOrder(order)}>{order.nickname === undefined ? <Cell mono main={order.user} />
                         : <CustomerCell row={{ nickname: order.nickname, userNo: order.user, ...(Object.hasOwn(order, "phoneFull") ? { phoneFull: order.phoneFull } : {}), ...(Object.hasOwn(order, "phoneMasked") ? { phoneMasked: order.phoneMasked } : {}) }} />}</RobotNamed></Td>}
-                      {advisorVisible && <Td className="e4-advisor-cell">{order.supportAdvisorName || order.supportAdvisorAccount
-                        ? <AdvisorCell name={order.supportAdvisorName ?? ""} account={order.supportAdvisorAccount} />
+                      {advisorVisible && <Td className="e4-advisor-cell">{order.supportAdvisorName || order.supportAdvisorAccount || order.supportAdvisorIdentity
+                        ? <AdminIdentityCell identity={order.supportAdvisorIdentity} fallback={<AdvisorCell name={order.supportAdvisorName ?? ""} account={order.supportAdvisorAccount} />} />
                         : <Cell main={<AdvisorNone />} />}</Td>}
                       {columns.isVisible("sku") && <Td className="e4-sku"><Cell main={order.sku} title={order.sku} /></Td>}
                       {columns.isVisible("amount") && <Td align="right"><Cell num main={e4Flow(order.amt)} sub={order.state === "refunded" && order.refundAmountUsdt !== null && Number(order.refundAmountUsdt) !== Number(order.amt) ? <>实退 {e4Flow(order.refundAmountUsdt)}</> : undefined} /></Td>}
@@ -697,8 +697,11 @@ function E4OrderDrawer({ ctx }: { ctx: EViewCtx }) {
           <Fact k="下单时间">{o.orderedAt ? <span title={formatBusinessTimeFull(o.orderedAt, "") || undefined}>{formatBusinessTimeCompact(o.orderedAt, "—")}（{businessZone().label}）</span> : "—"}</Fact>
           {e4Detail && !isRobot && !finalized && !refundableState && <Fact k="兑付覆盖率">{coverageText}</Fact>}
           {/* 专属客服（B182）不回答「这单下一步做什么」，不进判断要点（DP-16）；旧后端没有这两个键时不写；本人范围的客服不写（同列表）。 */}
-          {scope !== "personal" && o.supportAdvisorName !== undefined && <Fact k="专属客服">{o.supportAdvisorName || o.supportAdvisorAccount
-            ? <AdvisorName name={o.supportAdvisorName ?? ""} account={o.supportAdvisorAccount} />
+          {scope !== "personal" && o.supportAdvisorName !== undefined && <Fact k="专属客服">{o.supportAdvisorName || o.supportAdvisorAccount || (detailOrder?.id === o.id ? detailOrder.supportAdvisorIdentity : o.supportAdvisorIdentity)
+            ? <AdminIdentityInline
+                identity={detailOrder?.id === o.id && detailOrder.supportAdvisorIdentity !== undefined ? detailOrder.supportAdvisorIdentity : o.supportAdvisorIdentity}
+                fallback={<AdvisorName name={o.supportAdvisorName ?? ""} account={o.supportAdvisorAccount} />}
+              />
             : <span className="rd-weak">无</span>}</Fact>}
         </Facts>
       </Fold>
@@ -720,7 +723,7 @@ function E4OrderDrawer({ ctx }: { ctx: EViewCtx }) {
             ? e4Detail.history.map((item) => <Facts key={item.createdAt}>
               <Fact k="状态变化">{stateLabel(item.fromState)} → {stateLabel(item.toState)}</Fact>
               <Fact k="时间"><span title={formatBusinessTimeFull(item.createdAt, "") || undefined}>{formatBusinessTimeCompact(item.createdAt, "—")}（{businessZone().label}）</span></Fact>
-              <Fact k="操作者">{maskAuditActor(operatorOrderHistoryActor(item.operator))}</Fact>
+              <Fact k="操作者"><AdminIdentityInline identity={item.operatorIdentity} fallback={maskAuditActor(operatorOrderHistoryActor(item.operator))} /></Fact>
               {item.reason && <Fact k="原因">{operatorOrderHistoryReason(item.reason, e4Detail.paymentMethod)}</Fact>}
             </Facts>)
             : <Timeline label="订单状态轨迹" entries={e4Detail.history.map((item, position) => ({

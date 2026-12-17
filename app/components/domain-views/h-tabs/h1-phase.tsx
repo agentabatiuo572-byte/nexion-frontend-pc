@@ -27,6 +27,7 @@ import {
   Users
 } from "lucide-react";
 import {
+  AdminIdentityInline,
   BlockState,
   Button,
   Change,
@@ -1169,7 +1170,7 @@ export default function H1Phase({ ctx,
             <Change from={pendingValue(detail, detail.before)} to={pendingValue(detail, detail.after)} />
           </Fact>
           <Fact k="原操作理由">{detail.reason}</Fact>
-          <Fact k="发起人">{detail.operator}</Fact>
+          <Fact k="发起人"><AdminIdentityInline identity={detail.operatorIdentity} fallback={detail.operator} /></Fact>
           <Fact k="提交时间">{formatBusinessTimeCompact(new Date(detail.createdAt).toISOString())}（{businessZone().label}）</Fact>
         </Facts>
         <Fold inset title="技术信息" summary={`${detail.requests.length} 个操作编号`}>

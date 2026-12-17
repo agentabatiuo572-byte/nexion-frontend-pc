@@ -5,7 +5,7 @@
  * 只排版；写入口（调整标准、恢复）调页面传进来的处理函数。
  */
 import { Clock3, History, PauseCircle, ShieldAlert, SlidersHorizontal } from "lucide-react";
-import { Button, Cell, Explain, Fold, Panel, StatusTag, Table, TableMessage, Td, Th, Tr, ListTime } from "@/app/components/rd";
+import { AdminIdentityCell, AdminIdentityInline, adminIdentityFullText, Button, Cell, Explain, Fold, Panel, StatusTag, Table, TableMessage, Td, Th, Tr, ListTime } from "@/app/components/rd";
 import type { F5Anomaly, F5CommissionAuditOverview, F5LayerRatioComparison, F5OperationHistory, F5PendingCalculation } from "@/lib/admin/f1-client";
 import { maskAuditActor } from "@/lib/admin/audit-actor";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
@@ -157,7 +157,7 @@ export function F5SuspensionList({ rows, canSuspend, onResume }: { rows: readonl
                 <Td><Cell mono main={userCode(item.userId)} /></Td>
                 <Td><Cell main={KIND_LABELS[item.kind] ?? "未知"} /></Td>
                 <Td grow><Cell main={item.reason || "—"} title={item.reason || undefined} /></Td>
-                <Td><Cell main={item.operator ? maskAuditActor(item.operator) : "—"} /></Td>
+                <Td><AdminIdentityCell identity={item.operatorIdentity} fallback={<Cell main={item.operator ? maskAuditActor(item.operator) : "—"} />} /></Td>
                 <Td><Cell num main={<ListTime value={rawTime(item.updatedAt)} />} /></Td>
                 {canSuspend && <Td sticky="end" data-fit=""><Button size="sm" onClick={() => onResume(item)}>恢复</Button></Td>}
               </Tr>
@@ -186,7 +186,15 @@ export function F5HistoryList({ rows }: { rows: readonly F5OperationHistory[] })
                   <Td><Cell main={operationLabel(item.operationType)} sub={<span data-mono>{item.operationNo}</span>} /></Td>
                   <Td><Cell main={records ? <span data-mono>{records}</span> : who || "—"} sub={records ? who || undefined : undefined} /></Td>
                   <Td><Cell mono main={item.evidenceRef || "—"} title={item.evidenceRef || undefined} /></Td>
-                  <Td grow><Cell main={item.reason || "—"} sub={item.operator ? maskAuditActor(item.operator) : undefined} title={item.reason || undefined} /></Td>
+                  <Td grow><Cell
+                    main={item.reason || "—"}
+                    sub={item.operatorIdentity
+                      ? <AdminIdentityInline identity={item.operatorIdentity} fallback={item.operator ? maskAuditActor(item.operator) : ""} clip wrap={false} />
+                      : item.operator ? maskAuditActor(item.operator) : undefined}
+                    title={item.operatorIdentity
+                      ? [item.reason, adminIdentityFullText(item.operatorIdentity)].filter(Boolean).join("\n") || undefined
+                      : item.reason || undefined}
+                  /></Td>
                 </Tr>
               );
             })}

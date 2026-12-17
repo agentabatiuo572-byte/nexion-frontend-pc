@@ -17,7 +17,7 @@ import {
   Activity, CalendarRange, CircleHelp, CircleSlash, Info, Clock3, Coins, Lock, PauseCircle, Pencil, PinIcon, RefreshCw, ShieldCheck, SlidersHorizontal, Star, TrendingDown, TrendingUp, TriangleAlert, Zap,
 } from "lucide-react";
 import {
-  BlockState, Button, Change, Conclusion, ConfigList, ConfigRow, Explain, Fact, Facts, Figure, Fold, IconButton, Notice, PageHeader, Panel,
+  AdminIdentityInline, BlockState, Button, Change, Conclusion, ConfigList, ConfigRow, Explain, Fact, Facts, Figure, Fold, IconButton, Notice, PageHeader, Panel,
   RdPage, ListBand, StatusTag, Table, Td, Th, TrendLines, ListTime,
 } from "@/app/components/rd";
 import {
@@ -200,7 +200,7 @@ function lockDetail(state: G3ObjectReadState): ReactNode {
   return <>
     <p>{state.pendingApproval ? "有一张申请在等另一位超级管理员批准。" : "被一张审批锁住，单号没读到。"}</p>
     {ticket && <p>审批单 <span data-mono="">{ticket}</span></p>}
-    {ticket && <p>{state.pendingOperator ?? "发起人没读到"} · {state.pendingCreatedAt ? `${formatBusinessTimeCompact(state.pendingCreatedAt, "—")}（${businessZone().label}）提交` : "提交时间没读到"}</p>}
+    {ticket && <p><AdminIdentityInline identity={state.pendingOperatorIdentity} fallback={state.pendingOperator ?? "发起人没读到"} /> · {state.pendingCreatedAt ? `${formatBusinessTimeCompact(state.pendingCreatedAt, "—")}（${businessZone().label}）提交` : "提交时间没读到"}</p>}
     <p>这张单批准、驳回或撤回之前，这一项不能再改。</p>
     {ticket && <p>到「操作记录与审批」按单号找这张单。</p>}
   </>;

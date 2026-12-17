@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { Archive, FlaskConical, ShieldCheck } from "lucide-react";
 import {
-  BlockState, Button, Cell, ConfigList, KeepText, ConfigRow, Fact, Facts, Field, Fold, Input, Notice, Panel, Select, StatusTag, Table, TableMessage, Td, Th,
+  AdminIdentityCell, BlockState, Button, Cell, ConfigList, KeepText, ConfigRow, Fact, Facts, Field, Fold, Input, Notice, Panel, Select, StatusTag, Table, TableMessage, Td, Th,
 } from "@/app/components/rd";
 import { currentAdminOperator } from "@/lib/admin/current-operator";
 import { displayAdminError } from "@/lib/admin/error-messages";
@@ -298,7 +298,7 @@ export default function G4AdminOperations({ ctx, refreshVersion = 0, blocked = f
             <Td align="right"><Cell num main={g4Count(String(row.quantity))} /></Td>
             <Td align="right"><Cell num main={g4Amount(String(row.unitPrice))} /></Td>
             <Td align="right"><Cell num main={g4Amount(String(row.notional))} /></Td>
-            <Td><Cell main={row.operator} title={row.operator} /></Td>
+            <Td><AdminIdentityCell identity={row.operatorIdentity} fallback={<Cell main={row.operator} title={row.operator} />} /></Td>
             {canWrite && <Td align="right" data-fit=""><Button size="sm" disabled={blocked || readFailed || !!session && listG4DirectCommands(session.adminId).some(command => g4DirectObject(command) === `operations/simulations/${row.id}`)} onClick={() => archive(row.id, row.simulationNo)}>归档</Button></Td>}
           </tr>)}
           {!data.simulations.length && <TableMessage columns={canWrite ? 7 : 6}>暂无模拟成交记录</TableMessage>}
