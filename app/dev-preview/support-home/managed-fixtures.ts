@@ -1,4 +1,5 @@
 import { previewLeader } from "./growth-fixtures";
+import { previewPayableOrders, previewTeamLists } from "./opportunity-fixtures";
 import type {
   SupportBindingsDay,
   SupportCustomerComboOption,
@@ -410,30 +411,6 @@ function makeSupTeamRows(single: boolean, sessionLabel?: string): SupportOpportu
   ];
 }
 
-function makeSupPendingOrders(sessionLabel?: string): SupportOpportunityPendingOrderRow[] {
-  const act = (code: string) => (sessionLabel ? { label: sessionLabel, href: `#session-${code}` } : undefined);
-  return [
-    {
-      customer: { customerId: "1072215", name: "Phan Thi Ngoc", code: "U01072215", avatarTone: 1 },
-      advisor: { name: "黎氏秋", alias: "阿秋", account: "le.thu" },
-      productName: "X1 Pro 算力机",
-      amountUsdt: "1200.00",
-      orderedAgo: "1 小时前",
-      otherOrderCount: 1,
-      sessionAction: act("U01072215"),
-    },
-    {
-      customer: { customerId: "1066930", name: "Le Minh Khang", code: "U01066930", avatarTone: 2 },
-      advisor: { name: "Pham Quoc Bao", alias: "BaoBao88", account: "pham.qb" },
-      productName: "X1 Mini 算力机",
-      amountUsdt: "600.00",
-      orderedAgo: "4 小时前",
-      otherOrderCount: 0,
-      sessionAction: act("U01066930"),
-    },
-  ];
-}
-
 function makeSupGrowthRows(sessionLabel?: string): SupportOpportunityGrowthRow[] {
   const act = (code: string) => (sessionLabel ? { label: sessionLabel, href: `#session-${code}` } : undefined);
   const teamAct = (code: string) => ({ label: "团队", href: `#team-${code}`, variant: "ghost" as const });
@@ -502,11 +479,6 @@ function makeSupQuickViewData(): SupportQuickViewData {
           statusLabel: "已完成",
           statusTone: "ok",
           orderedAt: "2026-12-02 20:31",
-        },
-        pendingPayment: {
-          skuName: "X1 Mini 算力机",
-          amountUsdt: "600.00",
-          orderedAgo: "2 小时前下单",
         },
       },
     },
@@ -1213,8 +1185,8 @@ export function buildManagedFixture(stateName: ManagedStateName): ManagedPreview
     { key: "growth7d", label: "近 7 天团队增长最快", count: 2, unavailable: isPre },
   ];
 
-  const teamRows = makeSupTeamRows(isSingle, "联系");
-  const pendingRows = makeSupPendingOrders("联系");
+  const lists = previewTeamLists(isPre ? [] : makeSupTeamRows(isSingle, "联系"));
+  const pendingPayment = previewPayableOrders("MANAGED", isPre ? 0 : isSingle ? 12 : 23, "联系", lists.teamPaid);
   const growthRows = isPre ? [] : makeSupGrowthRows("联系");
 
   const opportunities: SupportOpportunitiesProps = {
@@ -1224,9 +1196,9 @@ export function buildManagedFixture(stateName: ManagedStateName): ManagedPreview
     tabs: supTabs,
     activeTab: "teamPaid",
     showAdvisorColumn: true,
-    teamRows,
-    pendingOrderTotal: isSingle ? 12 : 23,
-    pendingOrderRows: pendingRows,
+    teamRows: lists.teamPaid,
+    pendingOrderTotal: pendingPayment.total,
+    pendingOrderRows: pendingPayment.rows,
     growthRows,
     scopeNote: "范围是负责组的已绑定客户",
     viewAll: hasM1 && !isPre ? { label: "查看全部", href: "#managed-opp-all" } : undefined,
@@ -1437,10 +1409,8 @@ export function buildManagedFixture(stateName: ManagedStateName): ManagedPreview
     customers,
     opportunities,
     opportunitiesByTab: {
-      teamPaid: teamRows,
-      teamUnpaid: teamRows,
-      paidNoInvites: teamRows.slice(0, 3),
-      pendingPayment: { total: isSingle ? 12 : 23, rows: pendingRows },
+      ...lists,
+      pendingPayment,
       growth7d: growthRows,
     },
     quickView: {

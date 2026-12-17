@@ -32,6 +32,14 @@ const DEFAULT_SORT_HINTS: Record<SupportOpportunityTabKey, string> = {
   growth7d: "近 7 天团队增长最快：近 7 天新增付费人数从多到少",
 };
 
+const DEFAULT_EMPTY_TITLES: Record<SupportOpportunityTabKey, string> = {
+  teamPaid: "还没有团队里有付费成员的客户",
+  teamUnpaid: "还没有团队里有未付费成员的客户",
+  paidNoInvites: "还没有付费未邀请的客户",
+  pendingPayment: "没有客户有待付款单",
+  growth7d: "暂无符合条件的客户",
+};
+
 function renderNil(reason?: string) {
   return (
     <span className="sh-nil" data-has-reason={reason ? "" : undefined} title={reason}>
@@ -62,7 +70,7 @@ export function SupportOpportunities({
   sortHint,
   scopeNote,
   viewAll,
-  emptyTitle = "暂无符合条件的客户",
+  emptyTitle,
   emptyDetail = "名单按最近一次统计筛出，有客户符合条件就会出现在这里",
   errorTitle = "裂变机会加载失败",
   errorDetail = "其余内容照常显示；重试只重新加载裂变机会",
@@ -141,6 +149,7 @@ export function SupportOpportunities({
   const activeTabItem = tabs.find((t) => t.key === activeTab) ?? tabs[0];
   const resolvedTabKey = activeTabItem?.key ?? activeTab;
   const resolvedPanelStatus = tabStatus ?? (activeTabItem?.unavailable ? "unavailable" : status);
+  const resolvedEmptyTitle = emptyTitle ?? DEFAULT_EMPTY_TITLES[resolvedTabKey];
 
   const renderCustomerCell = (
     customer: SupportOpportunityTeamRow["customer"],
@@ -208,7 +217,7 @@ export function SupportOpportunities({
           kind="empty"
           icon={Users}
           tone="magenta"
-          title={emptyTitle}
+          title={resolvedEmptyTitle}
           detail={emptyDetail}
           minHeight={230}
         />
@@ -283,7 +292,7 @@ export function SupportOpportunities({
           kind="empty"
           icon={Users}
           tone="magenta"
-          title={emptyTitle}
+          title={resolvedEmptyTitle}
           detail={emptyDetail}
           minHeight={230}
         />
@@ -413,7 +422,7 @@ export function SupportOpportunities({
           kind="empty"
           icon={Users}
           tone="magenta"
-          title={emptyTitle}
+          title={resolvedEmptyTitle}
           detail={emptyDetail}
           minHeight={230}
         />
@@ -456,23 +465,29 @@ export function SupportOpportunities({
                   <td>
                     {row.teamDirect !== null && row.teamIndirect !== null ? (
                       <span>
-                        <b>{fmtNum(row.teamDirect)}</b> · {fmtNum(row.teamIndirect)}
+                        <b>{row.teamDirectHref && row.teamDirect > 0 ? (
+                          <Link href={row.teamDirectHref} prefetch={false} className="sh-lnk">{fmtNum(row.teamDirect)}</Link>
+                        ) : fmtNum(row.teamDirect)}</b> · {row.teamIndirectHref && row.teamIndirect > 0 ? (
+                          <Link href={row.teamIndirectHref} prefetch={false} className="sh-lnk">{fmtNum(row.teamIndirect)}</Link>
+                        ) : fmtNum(row.teamIndirect)}
                       </span>
                     ) : (
                       renderNil(row.teamUnavailableReason)
                     )}
                   </td>
                   <td className={sortBySelfPaid ? undefined : "sh-sortcol"}>
-                    {row.teamPaidCount !== null && row.teamTotalCount !== null ? (
+                    {row.teamTotalCount !== null ? (
                       <span>
-                        付费 <b>{fmtNum(row.teamPaidCount)}</b> / 共 {fmtNum(row.teamTotalCount)} 人
+                        付费 <b>{row.teamPaidCount === null ? renderNil(row.teamPaidReason ?? row.teamUnavailableReason) : fmtNum(row.teamPaidCount)}</b> / 共 {row.teamTotalHref && row.teamTotalCount > 0 ? (
+                          <Link href={row.teamTotalHref} prefetch={false} className="sh-lnk">{fmtNum(row.teamTotalCount)}</Link>
+                        ) : fmtNum(row.teamTotalCount)} 人
                       </span>
                     ) : (
-                      renderNil(row.teamUnavailableReason)
+                      renderNil(row.teamPaidReason ?? row.teamUnavailableReason)
                     )}
                   </td>
                   <td data-align="right">
-                    <SupportMoney raw={row.teamOrderAmountUsdt} bare unavailableReason={row.teamUnavailableReason} />
+                    <SupportMoney raw={row.teamOrderAmountUsdt} bare unavailableReason={row.teamAmountReason ?? row.teamUnavailableReason} />
                   </td>
                   <td className={sortBySelfPaid ? "sh-sortcol" : undefined}>
                     {row.selfPaid === null ? (

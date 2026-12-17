@@ -75,6 +75,17 @@ export function teamReadFailure(error: unknown) {
   return { status, apiCode, code, kind } as const;
 }
 
+/** 首页和 M1 的无版本首读：只在指定换版错误时用原条件重读一次。 */
+export async function readSupportFirstPage<T>(read: () => Promise<T>, signal: AbortSignal) {
+  try { return await read(); }
+  catch (error) {
+    const { status, apiCode, code } = teamReadFailure(error);
+    if (signal.aborted || (status === 200 ? apiCode : status) !== 409
+        || !["TEAM_STATISTICS_CHANGED", "SUPPORT_PAYABLE_VERSION_CHANGED", "SUPPORT_ANALYTICS_QUERY_CHANGED", "SUPPORT_ANALYTICS_VERSION_UNVERIFIABLE"].includes(code ?? "")) throw error;
+    return read();
+  }
+}
+
 function nullableText(value: unknown) {
   return typeof value === "string" || value === null ? value : invalid();
 }

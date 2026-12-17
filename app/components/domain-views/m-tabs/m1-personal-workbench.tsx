@@ -18,6 +18,7 @@ import { supportEnhancements, type SupportCustomerDetailWithProfile } from "@/li
 import { useReasonRule } from "@/lib/admin/use-reason-rule";
 import { visibleReasonLength } from "@/lib/admin/a2-client";
 import { useReach } from "@/lib/nav/use-reach";
+import { fixedOrders } from "@/lib/admin/support-opportunities";
 import { consumeSupportHomeM1Entry, isSupportHomeM1Entry } from "@/lib/nav/support-home";
 import { useM1CustomerColumns } from "./m1-customer-columns";
 import { teamGrowthColumns } from "@/app/components/invitation/team-columns";
@@ -61,7 +62,7 @@ import { INVITATION_REREAD_BLOCK, inviterDetailView, inviterView, supportCountsV
 import { teamFreshness } from "@/lib/admin/team-display";
 import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { teamTriggerElement } from "../c-tabs/c1-team-return";
-import { teamReadFailure } from "@/lib/admin/team-members-client";
+import { readSupportFirstPage, teamReadFailure } from "@/lib/admin/team-members-client";
 import { DEFAULT_TEAM_WINDOW, teamInvitationCounts, type TeamContext, type TeamRelation, type TeamWindow } from "@/lib/admin/team-statistics";
 import { effectiveTeamOrder, readTeamOrder, teamForbidden, useMissingCustomerNotice, type useM1Team, type TeamFailure } from "./m1-team";
 
@@ -341,12 +342,13 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
   const { growthEnabled, growthCapability } = teamList;
   const keepGrowth = teamList.allowed && growthCapability !== "unsupported";
   const [teamOrder, setTeamOrder] = useState<SupportTeamOrder>(() => {
-    const params = fromOverview ? new URLSearchParams({ opportunity: entry.get("opportunity") ?? "" }) : entry;
-    return teamList.allowed || params.get("opportunity") === "growth7d" ? readTeamOrder(params, "personal", keepGrowth) : {};
+    const params = fromOverview ? new URLSearchParams(entry.getAll("opportunity").map(value => ["opportunity", value])) : entry;
+    const order = readTeamOrder(params, "personal", keepGrowth);
+    return teamList.allowed || order.opportunity ? order : {};
   });
   const requestOrder = effectiveTeamOrder(teamOrder, growthEnabled);
-  const waitingForOpportunity = !!teamOrder.opportunity && teamList.opportunityPending;
-  const opportunityError = teamOrder.opportunity && teamList.opportunityError;
+  const { waitingForOpportunity, opportunityError, capabilityFailed } = teamList.opportunityState(teamOrder.opportunity);
+  const payable = teamOrder.opportunity === "PAYABLE_ONLY";
   useEffect(() => {
     if (keepGrowth) return;
     if (teamOrder.teamSort !== requestOrder.teamSort) setPage(1);
@@ -446,7 +448,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
     url.searchParams.set("page", String(page));
     url.searchParams.set("pageSize", String(pageSize));
     url.searchParams.delete("expectedVersion");
-    if (teamOrder.opportunity) url.searchParams.set("opportunity", "growth7d");
+    if (teamOrder.opportunity) url.searchParams.set("opportunity", fixedOrders[teamOrder.opportunity].key);
     else url.searchParams.delete("opportunity");
     if (teamList.allowed && teamOrder.teamWindow && teamOrder.teamWindow !== DEFAULT_TEAM_WINDOW) url.searchParams.set("teamWindow", teamOrder.teamWindow);
     else url.searchParams.delete("teamWindow");
@@ -487,25 +489,31 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
     const load = async () => {
       const signal = controller.signal;
       if (!withFunds) return supportClient.snapshot({ mode: "PERSONAL", pageNum: 1, pageSize: 6, filter: "TODO", signal });
-      const read = (pageNum: number, expectedTeamVersion?: string) =>
+      const read = (pageNum: number, expectedTeamVersion?: string, expectedPayableVersion?: string) =>
         supportClient.teamCustomers({ pageNum, pageSize, keyword: keyword || undefined, filter: activeFilter, signal },
-          teamList.allowed ? { ...requestOrder, growthCapability, expectedTeamVersion } : {});
-      if (page === 1 || teamList.known.current) return read(page, teamList.version.current);
+          { ...(teamList.allowed && { ...requestOrder, growthCapability, expectedTeamVersion }),
+            opportunity: teamOrder.opportunity, expectedPayableVersion });
+      if (page === 1 && payable && !teamList.version.current) return readSupportFirstPage(() => read(1), signal);
+      if (page === 1) return read(1, teamList.version.current);
+      if (teamList.known.current && (!payable || teamList.payableVersion.current)) {
+        return read(page, teamList.version.current, payable ? teamList.payableVersion.current : undefined);
+      }
       const first = await read(1);
       signal.throwIfAborted();
       if (!first.customers.available || first.customers.total <= pageSize || teamOrder.teamSort && first.team?.mode !== "PUBLISHED") return first;
-      return read(page, first.team?.mode === "PUBLISHED" ? first.team.teamVersion : undefined);
+      return read(page, first.team?.mode === "PUBLISHED" ? first.team.teamVersion : undefined, first.payableVersion);
     };
     void load()
       .then((next) => {
         if (controller.signal.aborted) return;
+        teamList.payableVersion.current = next.payableVersion;
         if (next.team) {
           setLastTeam({ key: sessionKey, team: next.team });
           setFreshNow(Date.now());
           if (next.team.mode === "NO_ACCESS" && teamList.allowed) {
             if (teamList.version.current) announcePermissionDenied({ silent: true });
             teamList.reset(true);
-            setTeamOrder({});
+            setTeamOrder({ opportunity: teamOrder.opportunity });
             if (teamOrder.teamSort) setPage(1);
           } else if (next.team.mode !== "PUBLISHED" && teamOrder.teamSort) {
             teamList.reset();
@@ -542,9 +550,16 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
         const failure = teamReadFailure(error);
         if (withFunds && failure.kind === "changed" && !teamList.changing.current) return onTeamFailure(failure);
         setSnapshot(null);
+        if (withFunds && payable && (page > 1 || teamList.version.current) && failure.code === "SUPPORT_PAYABLE_VERSION_CHANGED"
+          && (failure.status === 200 ? failure.apiCode : failure.status) === 409) {
+          teamList.restart(false);
+          setCustomerTotal(0); setNotice(errorText(error)); setPage(1); setRowsRefresh(n => n + 1);
+          return;
+        }
         if (withFunds && failure.code === "TEAM_SORT_INVALID" && requestOrder.teamSort) return changeTeamOrder({});
         if (withFunds && teamList.allowed && teamForbidden(failure)) return onTeamFailure(failure);
         if (withFunds && failure.kind === "out-of-scope") {
+          if (failure.code === "SUPPORT_SCOPE_FORBIDDEN") announcePermissionDenied({ silent: true });
           teamList.reset();
           setLastTeam(null);
         } else if (withFunds) teamList.drawer.onClose();
@@ -802,7 +817,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
   const reasonError = reasonRule.error || (reasonRule.ready && reasonLeft && !reasonOk ? reasonRule.hint(reason) : undefined);
   const actionFor = (row: SupportCustomer) => row.waitingReply ? "回复" : row.maintenanceEnabled && row.maintenanceStatus === "DUE" ? "联系维护" : "发起会话";
   const retryRows = () => {
-    if (teamOrder.opportunity && growthCapability === "failed") teamList.retryCapability();
+    if (capabilityFailed) teamList.retryCapability();
     else setRowsRefresh(n => n + 1);
   };
   const listState = rowsLoading ? <BlockState state="loading" title="正在加载客户列表…" /> : rowsError ? <BlockState state="error" title="客户列表加载失败" detail={rowsError} onRetry={retryRows} /> : !listRecords.length ? <BlockState state="empty" title="当前筛选下没有客户。可切换筛选或等待主管分配。" /> : null;
@@ -1060,7 +1075,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
       </>}
     >
       <FilterBar onSubmit={() => { setPage(1); setKeyword(keywordDraft.trim()); }} onClear={clearFilters} canClear={filter !== "TODO" || Boolean(keyword) || !!teamOrder.opportunity}
-        applied={teamOrder.opportunity ? [{ key: "opportunity", label: "近 7 天团队增长最快", onRemove: () => changeTeamOrder({}) }] : undefined} action={<Button type="submit">查询</Button>}>
+        applied={teamOrder.opportunity ? [{ key: "opportunity", label: fixedOrders[teamOrder.opportunity].label, onRemove: () => changeTeamOrder({}) }] : undefined} action={<Button type="submit">查询</Button>}>
         <FilterField label="客户" grow><Input aria-label="查询客户名称或用户编码" value={keywordDraft} onChange={e => setKeywordDraft(e.target.value)} placeholder="客户名称或用户编码" /></FilterField>
         <FilterField label="服务状态"><Select aria-label="筛选客户" value={filter} options={[{ value: "ALL", label: filterLabel("ALL") }]} groups={filterGroups(fundsHidden)} onChange={value => { setFilter(value as SupportCustomerFilter); setPage(1); }} /></FilterField>
       </FilterBar>

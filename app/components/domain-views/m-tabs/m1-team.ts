@@ -7,7 +7,8 @@ import { ADMIN_ERROR_MESSAGES } from "@/lib/admin/error-messages";
 import { TEAM_GROWTH_UNSUPPORTED_TABLE_NOTE } from "@/app/components/invitation/team-cells";
 import { teamReadFailure } from "@/lib/admin/team-members-client";
 import { readTeamWindow } from "@/lib/admin/team-filter-url";
-import type { useCapabilities } from "@/lib/admin/support-home-capabilities";
+import { capabilityStatus, type useCapabilities } from "@/lib/admin/support-home-capabilities";
+import { fixedOrderFor, fixedOrders, type FixedOrder } from "@/lib/admin/support-opportunities";
 import { DEFAULT_TEAM_WINDOW, teamSorts, type TeamContext } from "@/lib/admin/team-statistics";
 import { businessStamp } from "@/lib/admin/business-time";
 import { CUSTOMER_FILTER_NOT_RETAINED, CUSTOMER_FILTER_URL_MARKER } from "@/lib/admin/customer-phone";
@@ -31,7 +32,7 @@ export function useMissingCustomerNotice(source: Source, active: boolean, text: 
   return () => { pendingMissing = { source, epoch }; };
 }
 
-type ReturnState = { version?: string; queryVersion?: string; resume?: Resume; keyword?: string };
+type ReturnState = { version?: string; queryVersion?: string; payableVersion?: string; resume?: Resume; keyword?: string };
 export type M1Invitees = TeamDrawerEntry;
 
 function sourceKeyword(value: unknown) {
@@ -47,9 +48,8 @@ export function effectiveTeamOrder<T extends SupportTeamOrder>(order: T, enabled
 
 export function readTeamOrder(params: URLSearchParams, source: Source, keepGrowth: boolean): SupportTeamOrder {
   const teamWindow = keepGrowth ? readTeamWindow(params) : undefined;
-  if (params.getAll("opportunity").length === 1 && params.get("opportunity") === "growth7d") {
-    return { opportunity: "FASTEST_GROWTH", teamWindow };
-  }
+  const opportunity = params.getAll("opportunity").length === 1 && fixedOrderFor(params.get("opportunity"));
+  if (opportunity) return { opportunity, teamWindow };
   const teamSort = teamSorts(keepGrowth).find(sort => sort === params.get("teamSort"));
   const teamDirection = params.get("teamDirection");
   if (!teamSort || teamSort === "DEFAULT" || source === "analytics" && teamSort === "TEAM_COUNT"
@@ -67,18 +67,19 @@ function readReturn(key: string, source: Source, adminId: number): ReturnState |
       || (trip ? drawerSourceUrl(saved.returnTo, source) !== drawerSourceUrl(href, source) : saved.returnTo !== href)
       || (saved.version === undefined ? !saved.resume?.analysisEntry : typeof saved.version !== "string" || !saved.version.trim())
       || saved.queryVersion !== undefined && !/^saq-v1:[0-9a-f]{64}$/.test(saved.queryVersion)
+      || saved.payableVersion !== undefined && !/^[0-9a-f]{64}$/.test(saved.payableVersion)
       || saved.resume !== undefined && (!/^[1-9]\d*$/.test(saved.resume.root) || !Number.isSafeInteger(Number(saved.resume.root))
         || !validResume(saved.resume, saved.version))) return;
     // 校正后的历史按当前网址续读，不再把原续页的失效查询版补回首页。
     const queryVersion = !trip || drawerSourceUrl(saved.returnTo) === drawerSourceUrl(href) ? saved.queryVersion : undefined;
-    return { version: saved.version, queryVersion, resume: saved.resume && safeResume(saved.resume),
+    return { version: saved.version, queryVersion, payableVersion: saved.payableVersion, resume: saved.resume && safeResume(saved.resume),
       keyword: saved.resume?.analysisEntry ? sourceKeyword(saved.keyword) : undefined };
   } catch { return; }
 }
 
 // 每张表各自持有一次查看的版本。去完整档案或团队分析时只保存返回坐标，不保存客户行和金额。
 export function useM1Team(source: Source, adminId: number | undefined, authorized: boolean, toast: MCtx["toast"],
-  { growth: capability, onRetry: retryCapability, retrying }: ReturnType<typeof useCapabilities>) {
+  { data, growth: capability, onRetry: retryCapability, retrying }: ReturnType<typeof useCapabilities>) {
   const key = "nexion-m1-team-return:" + source;
   const [inviteesView, setInviteesView] = useState<M1Invitees | null>(null);
   const [updated, setUpdated] = useState<string>();
@@ -87,16 +88,24 @@ export function useM1Team(source: Source, adminId: number | undefined, authorize
   const pending = useRef<Resume | undefined>(undefined);
   const changing = useRef(false);
   const version = useRef<string | undefined>(undefined);
+  const payableVersion = useRef<string | undefined>(undefined);
   const known = useRef(false);
   const returnedQuery = useRef<string | undefined>(undefined);
   const returnedKeyword = useRef<string | undefined>(undefined);
   const sourceQuery = useRef<string | undefined>(undefined);
   const allowed = authorized && !denied;
   // 固定查询失去资格或能力时保留条件，绝不能把普通客户列表冒充机会名单。
-  const opportunityError = !allowed ? ADMIN_ERROR_MESSAGES.SUPPORT_TEAM_READ_FORBIDDEN
-    : capability === "unsupported" ? TEAM_GROWTH_UNSUPPORTED_TABLE_NOTE
-    : capability === "failed" ? ADMIN_ERROR_MESSAGES.TEAM_GROWTH_READ_FAILED : undefined;
-  const opportunityPending = allowed && (!capability || retrying);
+  function opportunityState(order?: FixedOrder) {
+    const denied = order && order !== "PAYABLE_ONLY" && !allowed;
+    const status = order && data && capabilityStatus(fixedOrders[order].feature, data);
+    const growth = order === "FASTEST_GROWTH";
+    const opportunityError = denied ? ADMIN_ERROR_MESSAGES.SUPPORT_TEAM_READ_FORBIDDEN
+      : status === "unsupported" ? growth ? TEAM_GROWTH_UNSUPPORTED_TABLE_NOTE : "暂未开放"
+      : status === "failed" ? growth ? ADMIN_ERROR_MESSAGES.TEAM_GROWTH_READ_FAILED : ADMIN_ERROR_MESSAGES.SUPPORT_CONTRACT_MALFORMED
+      : undefined;
+    const capabilityFailed = !denied && status === "failed";
+    return { opportunityError, capabilityFailed, waitingForOpportunity: !!order && !denied && (!status || capabilityFailed && retrying) };
+  }
 
   // 两张表都会在初次读取时写回网址；仅更换已应用查询时解除这条历史的绑定。
   function replaceQuery(url: URL, keyword = "") {
@@ -117,6 +126,7 @@ export function useM1Team(source: Source, adminId: number | undefined, authorize
     clearReturn();
     if (!saved) return;
     version.current = saved.version;
+    payableVersion.current = saved.payableVersion;
     known.current = true;
     returnedQuery.current = saved.queryVersion;
     returnedKeyword.current = saved.keyword;
@@ -144,7 +154,7 @@ export function useM1Team(source: Source, adminId: number | undefined, authorize
       const raw = JSON.stringify({
         adminId, returnTo: trip ? drawerSourceUrl(returnTo) : returnTo,
         version: team.mode === "PUBLISHED" ? team.teamVersion : undefined,
-        queryVersion: queryVersion ?? undefined,
+        queryVersion: queryVersion ?? undefined, payableVersion: payableVersion.current,
         keyword: trip && sourceKeyword(trip.keyword),
         resume: resume && safeResume(focus && "tripId" in focus ? { ...resume, analysisEntry: true } : { ...resume, focus }),
       });
@@ -156,7 +166,7 @@ export function useM1Team(source: Source, adminId: number | undefined, authorize
   function reset(revoke = false) {
     if (revoke) setDenied(true);
     clearReturn();
-    version.current = returnedQuery.current = undefined;
+    version.current = returnedQuery.current = payableVersion.current = undefined;
     known.current = changing.current = false;
     pending.current = undefined;
     setUpdated(undefined);
@@ -210,7 +220,7 @@ export function useM1Team(source: Source, adminId: number | undefined, authorize
     onClose: close,
   };
   const dismissUpdated = () => setUpdated(undefined);
-  return { allowed, opportunityError, opportunityPending, retryCapability, growthCapability: allowed ? capability : undefined, growthEnabled: allowed && capability === "supported", version, known, returnedQuery, returnedKeyword, replaceQuery, changing, updated, dismissUpdated, inviteesView, setInviteesView, drawer, remember, restore, reset, restart, accept };
+  return { allowed, opportunityState, payableVersion, retryCapability, growthCapability: allowed ? capability : undefined, growthEnabled: allowed && capability === "supported", version, known, returnedQuery, returnedKeyword, replaceQuery, changing, updated, dismissUpdated, inviteesView, setInviteesView, drawer, remember, restore, reset, restart, accept };
 }
 
 export type TeamFailure = ReturnType<typeof teamReadFailure>;

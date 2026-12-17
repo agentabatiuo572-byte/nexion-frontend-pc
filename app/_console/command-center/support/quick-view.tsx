@@ -29,6 +29,7 @@ import type {
   SupportListTimeValue,
   SupportMaintenanceStatus,
   SupportQuickViewDrawerProps,
+  SupportQuickViewOrdersData,
   SupportQuickViewSection,
 } from "./types";
 
@@ -88,6 +89,7 @@ function QuickViewBand({
   tone,
   section,
   errorLabel,
+  extra,
   children,
 }: {
   label: string;
@@ -95,14 +97,18 @@ function QuickViewBand({
   tone?: "gold" | "violet" | "teal";
   section?: SupportQuickViewSection<unknown> | null;
   errorLabel?: string;
+  extra?: ReactNode;
   children: ReactNode;
 }) {
-  if (!section || section.status === "forbidden") {
+  const hasSection = Boolean(section && section.status !== "forbidden");
+  if (!hasSection && !extra) {
     return null;
   }
 
-  let content: ReactNode;
-  if (section.status === "loading") {
+  let content: ReactNode = null;
+  if (!hasSection || !section) {
+    content = null;
+  } else if (section.status === "loading") {
     content = <div className="sh-skl" style={{ height: 22, width: "70%" }} aria-busy="true" />;
   } else if (section.status === "error") {
     content = (
@@ -149,11 +155,11 @@ function QuickViewBand({
     content = children;
   }
 
-  const rawReadAt = section.readAt?.trim();
+  const rawReadAt = section?.readAt?.trim();
   const timeText =
-    section.asOf?.trim() ||
+    section?.asOf?.trim() ||
     (rawReadAt ? (rawReadAt.startsWith("读取于") ? rawReadAt : `读取于 ${rawReadAt}`) : null);
-  const hasLink = Boolean(section.link && (section.link.href || section.link.onClick));
+  const hasLink = Boolean(section?.link && (section.link.href || section.link.onClick));
 
   return (
     <div className="sh-qrow" data-tone={tone}>
@@ -163,7 +169,8 @@ function QuickViewBand({
       </span>
       <div className="sh-qv">
         {content}
-        {section.status !== "loading" && (timeText || hasLink) && (
+        {extra}
+        {hasSection && section && section.status !== "loading" && (timeText || hasLink) && (
           <div className="sh-qmeta">
             {timeText && <span className="sh-asof">{timeText}</span>}
             {hasLink && (
@@ -291,6 +298,53 @@ export function SupportQuickViewDrawer({
     const orderData = data.orders?.data;
     const teamData = data.team?.data;
     const hasVisibleFunds = Boolean(data.funds && data.funds.status !== "forbidden");
+    const payableMarker = data.payableMarker;
+    const renderPendingPaymentLine = (detail?: SupportQuickViewOrdersData["pendingPayment"]) => (
+      <div className="sh-qline">
+        <span className="sh-tag" data-tone="warn">
+          有待付款单
+        </span>
+        {detail?.skuName && <span>{detail.skuName}</span>}
+        {detail?.amountUsdt && <SupportMoney raw={detail.amountUsdt} />}
+        {detail?.orderedAgo && (
+          <span className="sh-muted">
+            <SupportListTimeText value={detail.orderedAgo} />
+          </span>
+        )}
+      </div>
+    );
+    let payableLine: ReactNode = null;
+    if (payableMarker) {
+      if (payableMarker.status === "ready" && payableMarker.data === true) {
+        payableLine = renderPendingPaymentLine(orderData?.pendingPayment);
+      } else if (payableMarker.status === "error") {
+        payableLine = (
+          <div className="sh-qline" role="alert">
+            <span className="sh-muted">待付款情况这次没读出来</span>
+            {payableMarker.onRetry && (
+              <button
+                type="button"
+                className="sh-btn"
+                data-size="sm"
+                data-variant="ghost"
+                style={{ marginLeft: "auto" }}
+                disabled={payableMarker.retrying}
+                onClick={payableMarker.onRetry}
+              >
+                {payableMarker.retrying ? (
+                  <Loader2 size={12} className="rd-spin" aria-hidden />
+                ) : (
+                  <RefreshCw size={12} aria-hidden />
+                )}
+                <span>{payableMarker.retrying ? "重试中…" : "重试"}</span>
+              </button>
+            )}
+          </div>
+        );
+      }
+    } else if (orderData?.pendingPayment) {
+      payableLine = renderPendingPaymentLine(orderData.pendingPayment);
+    }
 
     body = (
       <div className="sh-qv-rows">
@@ -468,7 +522,7 @@ export function SupportQuickViewDrawer({
           )}
         </QuickViewBand>
 
-        <QuickViewBand label="订单" icon={ShoppingCart} section={data.orders}>
+        <QuickViewBand label="订单" icon={ShoppingCart} section={data.orders} extra={payableLine}>
           {orderData && (
             <>
               {orderData.recentOrder ? (
@@ -510,20 +564,6 @@ export function SupportQuickViewDrawer({
               ) : (
                 <div className="sh-qline">
                   <span className="sh-nil-val">无</span>
-                </div>
-              )}
-              {orderData.pendingPayment && (
-                <div className="sh-qline">
-                  <span className="sh-tag" data-tone="warn">
-                    有待付款单
-                  </span>
-                  {orderData.pendingPayment.skuName && <span>{orderData.pendingPayment.skuName}</span>}
-                  {orderData.pendingPayment.amountUsdt && <SupportMoney raw={orderData.pendingPayment.amountUsdt} />}
-                  {orderData.pendingPayment.orderedAgo && (
-                    <span className="sh-muted">
-                      <SupportListTimeText value={orderData.pendingPayment.orderedAgo} />
-                    </span>
-                  )}
                 </div>
               )}
             </>

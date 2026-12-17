@@ -162,7 +162,7 @@ export function supportHomeM1Href(state: SupportHomeState, reach: Reach, entry: 
       if (!team && entry.opportunity !== "pendingPayment") return null;
       params.set("opportunity", entry.opportunity);
       // 查询版本包含每页条数，首页摘录和完整表只能共用团队发布版本。
-      if (entry.opportunity === "growth7d" && entry.expectedTeamVersion) params.set("expectedTeamVersion", entry.expectedTeamVersion);
+      if (entry.opportunity !== "pendingPayment" && entry.expectedTeamVersion) params.set("expectedTeamVersion", entry.expectedTeamVersion);
     }
     const preset = entry.opportunity ? "team" : entry.preset;
     if (preset === "devices" || (preset === "team" && team)) params.set("preset", preset);

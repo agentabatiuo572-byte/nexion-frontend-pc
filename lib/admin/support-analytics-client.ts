@@ -3,6 +3,7 @@ import { PERFORMANCE_VERSION, legacyPerformanceSelectorError, performanceDecimal
 import { parseTeamContext, parseTeamRow, type TeamContext, type TeamRow } from "./team-statistics";
 import { missingSupportTeamRoute, supportTeamParams, SupportClientError, supportRequest, type SupportTeamQuery } from "./m-support-client.ts";
 import { parseBusinessTime } from "./business-time.ts";
+import { checkOpportunityRow, customerOrderMetadata, type PayableMetadata } from "./support-opportunities.ts";
 import { parseInvitationCountReason, parseInvitationInviter } from "./invitation-read-contract.ts";
 import { adminAccountIdentity } from "./admin-identity";
 import { strictSupportIdentity, supportContractMalformed } from "./m-support-read-contract.ts";
@@ -316,7 +317,7 @@ export type SupportAnalyticsAgent = ReturnType<typeof agent>;
 export type SupportAnalyticsFinanceRow = ReturnType<typeof financeRow>;
 export type SupportAnalyticsDeviceRow = ReturnType<typeof deviceRow>;
 type Metadata = ReturnType<typeof metadata>;
-export type SupportAnalyticsResponse = Metadata & { team?: TeamContext } & (
+export type SupportAnalyticsResponse = Metadata & PayableMetadata & { team?: TeamContext } & (
   { view: "OVERVIEW" | "CUSTOMERS" | "ACTIVITY"; records: (SupportAnalyticsCustomer & { performance?: ReturnType<typeof privatePerformance> })[] } |
   { view: "AGENTS"; records: (SupportAnalyticsAgent & { performance?: ReturnType<typeof privatePerformance>; periodPerformance?: ReturnType<typeof privatePerformance> })[] } |
   { view: "FINANCE"; records: SupportAnalyticsFinanceRow[] } |
@@ -368,11 +369,15 @@ function metadata(r: Record<string, unknown>, versioned = false) {
     selectedCurrent: missingSelection ? null : current(r.selectedCurrent),
     scopeSummary: scopeSummary(r.scopeSummary), funds: missingSelection ? null : selectedFunds(r.funds) };
 }
-export function parseSupportAnalyticsResponse(value: unknown, expected: { view: SupportAnalyticsView | SupportAnalyticsDetailView; basis: typeof BASES[number]; pageNum: number; pageSize: number; expectedVersion?: string; firstDependent?: boolean; firstFiltered?: boolean }, versioned = false, teamQuery?: SupportTeamQuery): SupportAnalyticsResponse {
-  const r = object(value, "view basis businessZone asOf pageNum pageSize total observedTotal versionState queryVersion canContinue recordsStatus selectedCustomerCount selectedCurrent scopeSummary funds records performanceWindow metricVersion generation sourceVersion firstPaymentCoverage detailSummary exportReadiness" + (teamQuery ? " teamStatus teamAsOf teamVersion teamLastUpdateFailed" : "") + (teamQuery?.opportunity ? " opportunity" : ""));
+export function parseSupportAnalyticsResponse(value: unknown, expected: { view: SupportAnalyticsView | SupportAnalyticsDetailView; basis: typeof BASES[number]; pageNum: number; pageSize: number; expectedVersion?: string; groupId?: string; agentId?: string; firstDependent?: boolean; firstFiltered?: boolean }, versioned = false, teamQuery?: SupportTeamQuery): SupportAnalyticsResponse {
+  const order = teamQuery?.opportunity;
+  const extra = order === "PAYABLE_ONLY" ? " payableVersion payableAsOf" : order ? " opportunity" : "";
+  const r = object(value, "view basis businessZone asOf pageNum pageSize total observedTotal versionState queryVersion canContinue recordsStatus selectedCustomerCount selectedCurrent scopeSummary funds records performanceWindow metricVersion generation sourceVersion firstPaymentCoverage detailSummary exportReadiness" + (teamQuery ? " teamStatus teamAsOf teamVersion teamLastUpdateFailed" : "") + extra);
   const team = teamQuery && parseTeamContext(r, teamQuery.expectedTeamVersion, teamQuery.growthCapability);
-  if (r.opportunity !== teamQuery?.opportunity || teamQuery?.opportunity && team?.mode !== "PUBLISHED") malformed("team.opportunity");
+  const orderMeta = customerOrderMetadata(r, order, teamQuery?.expectedPayableVersion);
+  if (order && order !== "PAYABLE_ONLY" && team?.mode !== "PUBLISHED") malformed("team.opportunity");
   const view = enumeration(r.view, VIEWS), meta = metadata(r, versioned);
+  if (order && meta.versionState === "READY" && meta.total === null) malformed("total");
   if (team && (view !== "CUSTOMERS" || meta.generation === "LEGACY"
     || meta.generation === "READY" && meta.basis !== "CURRENT_ASSET" && (!meta.performance || !meta.firstCoverage))) malformed("teamQuery");
   if (view !== expected.view || meta.basis !== expected.basis || meta.pageNum !== expected.pageNum || meta.pageSize !== expected.pageSize) malformed("queryMismatch");
@@ -397,9 +402,13 @@ export function parseSupportAnalyticsResponse(value: unknown, expected: { view: 
     }), x => x.accountId) };
     case "FINANCE": return { ...meta, view, records: rows.map(financeRow) };
     case "DEVICES": return { ...meta, view, records: unique(rows.map(deviceRow), x => x.deviceId) };
-    default: return { ...meta, view, ...(team && { team }), records: unique(rows.map(value => {
+    default: return { ...meta, ...orderMeta, view, ...(team && { team }), records: unique(rows.map(value => {
       const row = customer(value, team?.mode === "PUBLISHED", teamQuery?.growthCapability);
-      if (teamQuery?.opportunity && !row.teamStats?.growth?.["7d"].total.paidCount.value) malformed("team.opportunity");
+      if (order) {
+        if (row.category !== "BOUND" || expected.groupId && row.owner.groupId !== expected.groupId
+          || expected.agentId && row.owner.agentId !== expected.agentId) malformed("team.customer");
+        checkOpportunityRow(order, row);
+      }
       const raw = value as { performance?: unknown };
       if (team && meta.performance && raw.performance == null) malformed("customer.performance");
       return { ...row, performance: meta.performance && raw.performance != null ? privatePerformance(raw.performance, meta.performance.window.sourceVersion) : undefined };
@@ -436,7 +445,8 @@ function query(options: Omit<SupportAnalyticsQuery, "view"> & { view: SupportAna
   const parameters: Record<string, string | number | undefined> = { view, category, firstState, filter, keyword: keyword?.trim() || undefined, basis, from, to, businessZone: "Asia/Shanghai", groupId: options.groupId === undefined ? undefined : requestId(options.groupId), agentId: options.agentId === undefined ? undefined : requestId(options.agentId), currency, sortKey, direction, pageNum, pageSize, expectedVersion: options.expectedVersion };
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(parameters)) if (value !== undefined) params.set(key, String(value));
-  return { params, view, basis, pageNum, pageSize, expectedVersion: options.expectedVersion, firstFiltered: firstState !== "ALL",
+  return { params, view, basis, pageNum, pageSize, expectedVersion: options.expectedVersion,
+    groupId: params.get("groupId") ?? undefined, agentId: params.get("agentId") ?? undefined, firstFiltered: firstState !== "ALL",
     firstDependent: firstState !== "ALL" || sortKey === "FIRST_SUCCEEDED_AT" || sortKey === "FIRST_CONFIRMED_CUSTOMER_COUNT" };
 }
 /** One business month and its exact UTC window from the server's business calendar (BUG-005). */
@@ -479,7 +489,7 @@ export const supportPerformanceAnalyticsClient = {
   ...supportAnalyticsClient,
   async teamCustomers(options: SupportAnalyticsQuery, team: SupportTeamQuery, generation?: SupportAnalyticsResponse["generation"]): Promise<SupportAnalyticsResponse> {
     if (options.view !== "CUSTOMERS" || team.teamSort === "TEAM_COUNT") malformed("teamQuery");
-    const order = supportTeamParams(team);
+    const order = supportTeamParams(team, options.pageNum ?? 1);
     if (team.opportunity && (options.category !== "BOUND" || options.sortKey || options.direction)) malformed("team.opportunity");
     const base = "teamSort" in order ? { ...options, sortKey: undefined, direction: undefined } : options;
     const expected = query(base);
@@ -493,10 +503,14 @@ export const supportPerformanceAnalyticsClient = {
       params.set("teamSort", order.teamSort);
       params.set("teamDirection", order.teamDirection);
     }
-    if ("opportunity" in order) {
+    if (team.opportunity) {
       params.delete("sortKey");
       params.delete("direction");
-      params.set("opportunity", order.opportunity);
+    }
+    if ("opportunity" in order) params.set("opportunity", order.opportunity);
+    if ("payableOnly" in order) {
+      params.set("payableOnly", order.payableOnly);
+      if (order.expectedPayableVersion) params.set("expectedPayableVersion", order.expectedPayableVersion);
     }
     if (order.expectedTeamVersion) params.set("expectedTeamVersion", order.expectedTeamVersion);
     if (order.includeTeamGrowth) params.set("includeTeamGrowth", order.includeTeamGrowth);

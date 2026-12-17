@@ -363,6 +363,11 @@ export interface SupportOpportunityTeamRow {
   advisor?: SupportAgentIdentity | null;
   teamDirect: number | null;
   teamIndirect: number | null;
+  teamDirectHref?: string;
+  teamIndirectHref?: string;
+  teamTotalHref?: string;
+  teamPaidReason?: string;
+  teamAmountReason?: string;
   teamPaidCount: number | null;
   teamTotalCount: number | null;
   teamOrderAmountUsdt: string | null;
@@ -567,6 +572,8 @@ export interface SupportQuickViewData {
   firstPayment?: SupportQuickViewSection<SupportQuickViewFirstPaymentData> | null;
   devices?: SupportQuickViewSection<SupportQuickViewDevicesData> | null;
   orders?: SupportQuickViewSection<SupportQuickViewOrdersData> | null;
+  /** B312 单独读，读取失败不抹去已取得的最近一单。 */
+  payableMarker?: SupportQuickViewSection<boolean>;
   /** Omit when caller has no team read authority. */
   team?: SupportQuickViewSection<SupportQuickViewTeamData> | null;
 }

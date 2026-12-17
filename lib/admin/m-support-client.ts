@@ -1,4 +1,5 @@
 import type { CapabilityStatus } from "./support-home-capabilities";
+import { checkOpportunityRow, customerOrderMetadata, fixedOrderKeys, payableVersion, type FixedOrder, type PayableMetadata } from "./support-opportunities.ts";
 import { checkTeamSort, parseTeamContext, parseListTeamRow, teamGrowthParams, type TeamContext, type TeamDirection, type TeamRow, type TeamSort, type TeamWindow } from "./team-statistics";
 import { parseCustomerPhoneFields, type CustomerPhoneFields } from "./customer-phone";
 import { PERFORMANCE_VERSION, legacyPerformanceSelectorError, profilePerformance, type ProfilePerformance } from "./support-performance-contract";
@@ -45,7 +46,7 @@ export type SupportOverview = {
 export type PerformanceMetric = "EXECUTION" | "SUCCESSFUL_CYCLE";
 export type PerformanceFact = { id: string; customerId: string; agentId: string; agentIdentity?: AdminIdentity | null; assignmentId: string; cycleId: string; sourceId: string | null; eventAt: string };
 export type PerformanceDetails = SupportPage<PerformanceFact> & { visibleCount: number; restrictedCount: number; windowFrom: string; windowTo: string; timeZone: string; queryVersion: string };
-export type SupportWorkbenchSnapshot = { team?: TeamContext; overview: SupportOverview; customers: SupportPage<SupportCustomer> & { evaluatedAt: string; available: boolean; filter: SupportCustomerFilter }; completeness: { unknownCount: number; unknownWindowCount: number; coverageStartAt: string; observedThroughAt: string; observationLagMillis: number; activitySource: "INTERACTIVE_LOGIN" } };
+export type SupportWorkbenchSnapshot = PayableMetadata & { team?: TeamContext; overview: SupportOverview; customers: SupportPage<SupportCustomer> & { evaluatedAt: string; available: boolean; filter: SupportCustomerFilter }; completeness: { unknownCount: number; unknownWindowCount: number; coverageStartAt: string; observedThroughAt: string; observationLagMillis: number; activitySource: "INTERACTIVE_LOGIN" } };
 export type SupportCustomer = TeamRow & {
   customerId: string;
   assignmentId: string | null;
@@ -721,14 +722,20 @@ export function supportSessionBusy(error: unknown): SupportSessionHold | null {
   } catch { return null; }
 }
 
-export type SupportTeamOrder = { teamSort?: TeamSort; teamDirection?: TeamDirection; teamWindow?: TeamWindow; opportunity?: "FASTEST_GROWTH" };
-export type SupportTeamQuery = SupportTeamOrder & { growthCapability?: CapabilityStatus; expectedTeamVersion?: string };
+export type SupportTeamOrder = { teamSort?: TeamSort; teamDirection?: TeamDirection; teamWindow?: TeamWindow; opportunity?: FixedOrder };
+export type SupportTeamQuery = SupportTeamOrder & { growthCapability?: CapabilityStatus; expectedTeamVersion?: string; expectedPayableVersion?: string };
 
-export function supportTeamParams({ teamSort, teamDirection, teamWindow, expectedTeamVersion, growthCapability, opportunity }: SupportTeamQuery) {
+export function supportTeamParams({ teamSort, teamDirection, teamWindow, expectedTeamVersion, growthCapability, opportunity, expectedPayableVersion }: SupportTeamQuery, pageNum: number) {
   if (expectedTeamVersion !== undefined) nonempty(expectedTeamVersion, "expectedTeamVersion");
   const growth = teamGrowthParams(growthCapability, teamSort, teamWindow);
+  if (expectedPayableVersion !== undefined && opportunity !== "PAYABLE_ONLY") malformed("expectedPayableVersion");
   if (opportunity !== undefined) {
-    if (opportunity !== "FASTEST_GROWTH" || !growth.includeTeamGrowth || teamSort || teamDirection) malformed("team.opportunity");
+    if (!fixedOrderKeys.includes(opportunity) || teamSort || teamDirection) malformed("team.opportunity");
+    if (opportunity === "PAYABLE_ONLY") {
+      if (pageNum > 1 || expectedPayableVersion !== undefined) payableVersion(expectedPayableVersion);
+      return { payableOnly: "true" as const, expectedPayableVersion, expectedTeamVersion, ...growth };
+    }
+    if (opportunity === "FASTEST_GROWTH" && !growth.includeTeamGrowth) malformed("team.opportunity");
     return { opportunity, expectedTeamVersion, ...growth };
   }
   if (!teamSort || teamSort === "DEFAULT") return { expectedTeamVersion, ...growth };
@@ -750,17 +757,26 @@ async function teamCustomers(options: PersonalCustomersQuery, team: SupportTeamQ
   const pageSize = positive(options.pageSize, "pageSize");
   if (pageSize > 100 || !FILTERS.includes(options.filter)) malformed("workbench.customers.query");
   const path = "/support-workbench/customers/team-stats";
-  const search = query({ ...params, mode: "PERSONAL", includeFunds: includeFunds ? "true" : undefined, ...supportTeamParams(team) });
+  const search = query({ ...params, mode: "PERSONAL", includeFunds: includeFunds ? "true" : undefined, ...supportTeamParams(team, pageNum) });
   try {
     return await request(path + search, value => {
       const root = object(value, "workbench");
-      if (root.opportunity !== team.opportunity) malformed("team.opportunity");
+      const metadata = customerOrderMetadata(root, team.opportunity, team.expectedPayableVersion);
       const context = parseTeamContext(root, team.expectedTeamVersion, team.growthCapability);
       const result = workbenchSnapshot(value, context);
-      if (team.opportunity && (context.mode !== "PUBLISHED" || result.customers.records.some(row => !row.teamStats?.growth?.["7d"].total.paidCount.value))) malformed("team.opportunity");
+      if (team.opportunity) {
+        const { records, total } = result.customers;
+        if (team.opportunity !== "PAYABLE_ONLY" && context.mode !== "PUBLISHED"
+          || records.length !== Math.min(pageSize, Math.max(0, total - (pageNum - 1) * pageSize))
+          || new Set(records.map(row => row.customerId)).size !== records.length) malformed("team.opportunity");
+        for (const row of records) {
+          if (row.robot || row.agentAdminId !== result.overview.scope.actorId) malformed("team.customer");
+          checkOpportunityRow(team.opportunity, row);
+        }
+      }
       if (result.overview.scope.mode !== "PERSONAL" || result.customers.filter !== options.filter
         || result.customers.pageNum !== pageNum || result.customers.pageSize !== pageSize) malformed("workbench.customers.queryMismatch");
-      return result;
+      return { ...result, ...metadata };
     }, { signal });
   } catch (error) {
     // cd70b4faf 把这个固定路径匹配到 /customers/{customerId: Long}。新入口的类型参数均由上方固定或校验。

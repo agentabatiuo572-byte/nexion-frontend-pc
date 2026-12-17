@@ -11,7 +11,6 @@ import { adminShellSessionKey } from "@/lib/admin/shell-authorities";
 import { useCapabilities } from "@/lib/admin/support-home-capabilities";
 import type { HomeCustomerScope } from "@/lib/admin/support-home-client";
 import { teamFreshness, teamFreshUntil } from "@/lib/admin/team-display";
-import { teamReadFailure } from "@/lib/admin/team-members-client";
 import type { TeamContext } from "@/lib/admin/team-statistics";
 import { supportHomeSessionHref, supportHomeVersion, type SupportHomeState } from "@/lib/nav/support-home";
 import { useReach } from "@/lib/nav/use-reach";
@@ -101,16 +100,7 @@ export function useSupportRead<T>(key: string | null, refreshKey: number | strin
     readAt: current?.readAt, retrying: current?.loading ?? false, onRetry: retry } as const;
 }
 
-/** 统计换版只重新取当前条件的第一页，不保留旧版的行或版本号。 */
-export async function readHomeFirstPage<T>(read: () => Promise<T>, signal: AbortSignal) {
-  try { return await read(); }
-  catch (error) {
-    const { status, apiCode, code } = teamReadFailure(error);
-    if (signal.aborted || (status === 200 ? apiCode : status) !== 409
-        || !["TEAM_STATISTICS_CHANGED", "SUPPORT_ANALYTICS_QUERY_CHANGED", "SUPPORT_ANALYTICS_VERSION_UNVERIFIABLE"].includes(code ?? "")) throw error;
-    return read();
-  }
-}
+export { readSupportFirstPage as readHomeFirstPage } from "@/lib/admin/team-members-client";
 
 // 一次性到期提示，不轮询统计，也不把团队的业务墙钟当成存储时区。
 function useExpired(deadline: number) {
