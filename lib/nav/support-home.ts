@@ -1,3 +1,4 @@
+import { isBindingSource, type BindingSource } from "@/lib/admin/support-binding-sources";
 import type { SupportCustomerFilter } from "@/lib/admin/m-support-client";
 import type { TodoFilter } from "@/lib/admin/support-todo-route";
 import type { SupportReadMode } from "@/lib/admin/session-role";
@@ -25,6 +26,7 @@ export type SupportHomeState = {
   view?: "self";
   groupId?: string;
   opportunity?: SupportOpportunity;
+  days?: "7" | "30";
   performancePeriod?: typeof PERFORMANCE_PERIODS[number];
   todoFilter?: typeof PERSONAL_FILTERS[number];
 };
@@ -41,7 +43,9 @@ function homeParams(params: Params) {
   const view = single(params, "view");
   const groupId = single(params, "groupId");
   const opportunity = single(params, "opportunity");
+  const days = single(params, "days");
   return {
+    days: days === "7" || days === "30" ? days : undefined,
     view: view === "self" ? view : undefined,
     groupId: groupId && validId(groupId) ? groupId : undefined,
     opportunity: SUPPORT_OPPORTUNITIES.find(value => value === opportunity),
@@ -52,11 +56,12 @@ function homeParams(params: Params) {
 
 /** 单组还要由首页对照当次服务端组目录核验，网址不是授权。 */
 export function readSupportHomeState(session: Access | null | undefined, params: Params): SupportHomeState {
-  const { view, groupId, opportunity, performancePeriod, todoFilter } = homeParams(params);
+  const { view, groupId, opportunity, performancePeriod, todoFilter, days } = homeParams(params);
   const mode = supportHomeVersion(session, view);
-  if (mode === "ALL" || mode === "DEFAULT") return { mode };
+  if (mode === "DEFAULT") return { mode };
+  if (mode === "ALL") return { mode, days };
   return {
-    mode,
+    mode, days,
     view: mode === "PERSONAL" && session?.supportReadModes?.includes("MANAGED") ? view : undefined,
     groupId: mode === "MANAGED" ? groupId : undefined,
     ...(mode === "PERSONAL" && { performancePeriod, todoFilter }),
@@ -64,11 +69,12 @@ export function readSupportHomeState(session: Access | null | undefined, params:
   };
 }
 
-export function supportHomeHref({ view, groupId, opportunity, performancePeriod, todoFilter }: Omit<SupportHomeState, "mode">) {
+export function supportHomeHref({ view, groupId, opportunity, performancePeriod, todoFilter, days }: Omit<SupportHomeState, "mode">) {
   const params = new URLSearchParams();
   if (view) params.set("view", view);
   if (groupId) params.set("groupId", groupId);
   if (opportunity) params.set("opportunity", opportunity);
+  if (days) params.set("days", days);
   if (performancePeriod) params.set("performancePeriod", performancePeriod);
   if (todoFilter) params.set("todoFilter", todoFilter);
   return params.size ? `/?${params}` : "/";
@@ -124,13 +130,18 @@ export function supportHomeTeamHref(state: SupportHomeState, reach: Reach, custo
 }
 
 export type SupportHomeM1Entry =
-  | { view: "customers"; filter?: SupportCustomerFilter; customerId?: string; assignmentSource?: "ADVISOR_CODE" | "INHERITED" | "ASSIGNED" | "MIGRATED";
+  | { view: "customers"; filter?: SupportCustomerFilter; customerId?: string; assignmentSource?: BindingSource;
       opportunity?: SupportOpportunity; expectedTeamVersion?: string; preset?: "service" | "funds" | "team" | "devices" }
   | { view: "todo"; filter?: TodoFilter; agentId?: string }
   | { view: "pool" | "team" | "my-data" };
 
 export function isSupportHomeM1Entry(params: Params) {
   return single(params, "entry") === "overview" || single(params, "from") === "overview";
+}
+
+export function readM1BindingSource(params: Params) {
+  const value = single(params, isSupportHomeM1Entry(params) ? "assignmentSource" : "bindingSource");
+  return isBindingSource(value) ? value : undefined;
 }
 
 /** 保留已应用的筛选和回程；入口参数只消费一次，后续由各表写回生效的查询。 */

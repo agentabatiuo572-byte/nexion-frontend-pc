@@ -15,19 +15,14 @@ import { OperationConfirmModal, useToast } from "./design-kit";
 import { DomainHeader, type DomainViewMeta } from "./domain-header";
 import { fetchI6LearningOverview, fetchIContentOverviews, iContentActions, type IContentData, type IContentReadResult } from "@/lib/admin/i-client";
 import { KConfirmModal } from "./k-tabs/confirm-modal";
-import { I1CopyAb } from "./i-tabs/i1-copy-ab";
-import { I2Nova } from "./i-tabs/i2-nova";
-import { I3Campaign } from "./i-tabs/i3-campaign";
-import { I4Trust } from "./i-tabs/i4-trust";
-import { I5Disclosures } from "./i-tabs/i5-disclosures";
-import { I6I18n } from "./i-tabs/i6-i18n";
-import { I8Website } from "./i-tabs/i8-website";
-import { I9ImportantNotices } from "./i-tabs/i9-important-notices";
+import { tabs } from "./page-modules";
 import type { ConfirmReq, ICtx, ActionConfirmReq } from "./i-tabs/types";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { i6DecimalCompare } from "@/lib/admin/i6-amount";
 import { InlineRetry, RdPage } from "@/app/components/rd";
 
+const { I1: I1CopyAb, I2: I2Nova, I3: I3Campaign, I4: I4Trust, I5: I5Disclosures, I6: I6I18n,
+  I8: I8Website, I9: I9ImportantNotices } = tabs;
 const FOLD: Record<string, string> = {
   I1: "I1",
   I2: "I2",

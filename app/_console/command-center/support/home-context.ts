@@ -63,7 +63,7 @@ export function useSupportHomeContext(session: AdminSession | null, state: Suppo
     const next = supportHomeHref({ ...readSupportHomeState(session, url.searchParams), ...patch });
     const valid = readSupportHomeState(session, new URL(next, url).searchParams);
     // Leave the operations period and other unrelated page parameters alone.
-    for (const key of ["view", "groupId", "opportunity"] as const) {
+    for (const key of ["view", "groupId", "opportunity", "days"] as const) {
       const value = valid[key];
       if (value) url.searchParams.set(key, value);
       else url.searchParams.delete(key);

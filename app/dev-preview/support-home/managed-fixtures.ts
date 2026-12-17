@@ -1,6 +1,8 @@
 import { parseInboxHistoryRow } from "@/lib/admin/m-client";
 import { capabilityStatus, parseCapabilities } from "@/lib/admin/support-home-capabilities";
 import { severeTodoEntry, unassignedWaits as readUnassignedWaits } from "@/app/_console/command-center/support/use-support-inbox";
+import { previewDays, previewSources } from "./binding-fixtures";
+import { previewDeviceCapability, previewDevices } from "./customer-device-fixtures";
 import { previewLeader } from "./growth-fixtures";
 import { previewPayableOrders, previewTeamLists } from "./opportunity-fixtures";
 import type {
@@ -172,8 +174,7 @@ function makeSupCustomerRows(single: boolean, sessionLabel?: string, emphasizeAc
       teamPaidCount: 3,
       teamTotalCount: 10,
       teamOrderAmountUsdt: "1620.00",
-      deviceHeldCount: 2,
-      deviceOnlineCount: 2,
+      ...previewDevices(2, 2),
       maintenanceStatus: "normal",
       activityState: "active",
       todoReasons: ["reply"],
@@ -188,8 +189,7 @@ function makeSupCustomerRows(single: boolean, sessionLabel?: string, emphasizeAc
       teamPaidCount: 6,
       teamTotalCount: 19,
       teamOrderAmountUsdt: "3410.00",
-      deviceHeldCount: 3,
-      deviceOnlineCount: 3,
+      ...previewDevices(3, 3),
       maintenanceStatus: "waiting",
       activityState: emphasizeActivityGaps ? "unknown" : "active",
       activityReason: emphasizeActivityGaps ? "本统计期未活跃，无法判断是否沉睡" : undefined,
@@ -207,8 +207,7 @@ function makeSupCustomerRows(single: boolean, sessionLabel?: string, emphasizeAc
       teamPaidCount: 1,
       teamTotalCount: 3,
       teamOrderAmountUsdt: "640.00",
-      deviceHeldCount: 1,
-      deviceOnlineCount: 1,
+      ...previewDevices(1, 1),
       maintenanceStatus: "due",
       activityState: "active",
       todoReasons: ["due"],
@@ -223,8 +222,7 @@ function makeSupCustomerRows(single: boolean, sessionLabel?: string, emphasizeAc
       teamPaidCount: 2,
       teamTotalCount: 5,
       teamOrderAmountUsdt: "980.00",
-      deviceHeldCount: 2,
-      deviceOnlineCount: 1,
+      ...previewDevices(2, 1),
       maintenanceStatus: "normal",
       activityState: emphasizeActivityGaps ? null : "active",
       activityReason: emphasizeActivityGaps ? "活动数据未知" : undefined,
@@ -240,8 +238,7 @@ function makeSupCustomerRows(single: boolean, sessionLabel?: string, emphasizeAc
       teamPaidCount: 0,
       teamTotalCount: 0,
       teamOrderAmountUsdt: "0.00",
-      deviceHeldCount: 1,
-      deviceOnlineCount: 1,
+      ...previewDevices(1, 1),
       maintenanceStatus: "normal",
       activityState: "active",
       todoReasons: ["first"],
@@ -258,8 +255,7 @@ function makeSupCustomerRows(single: boolean, sessionLabel?: string, emphasizeAc
       teamPaidCount: 4,
       teamTotalCount: 13,
       teamOrderAmountUsdt: "2250.00",
-      deviceHeldCount: 3,
-      deviceOnlineCount: 2,
+      ...previewDevices(3, 2),
       maintenanceStatus: "stopped",
       activityState: "active",
       todoReasons: null,
@@ -276,8 +272,7 @@ function makeSupCustomerRows(single: boolean, sessionLabel?: string, emphasizeAc
       teamPaidCount: 1,
       teamTotalCount: 1,
       teamOrderAmountUsdt: "300.00",
-      deviceHeldCount: 1,
-      deviceOnlineCount: 0,
+      ...previewDevices(1, 0),
       maintenanceStatus: "due",
       activityState: "active",
       todoReasons: ["due"],
@@ -292,8 +287,7 @@ function makeSupCustomerRows(single: boolean, sessionLabel?: string, emphasizeAc
       teamPaidCount: 0,
       teamTotalCount: 0,
       teamOrderAmountUsdt: "0.00",
-      deviceHeldCount: 1,
-      deviceOnlineCount: 1,
+      ...previewDevices(1, 1),
       maintenanceStatus: "normal",
       activityState: "active",
       todoReasons: ["first"],
@@ -310,9 +304,7 @@ function makeSupCustomerRows(single: boolean, sessionLabel?: string, emphasizeAc
       teamPaidCount: 2,
       teamTotalCount: 5,
       teamOrderAmountUsdt: "760.00",
-      deviceHeldCount: 2,
-      deviceOnlineCount: null,
-      deviceOnlineReason: "在网情况加载失败",
+      ...previewDevices(2, null),
       maintenanceStatus: "normal",
       activityState: "active",
       todoReasons: null,
@@ -327,8 +319,7 @@ function makeSupCustomerRows(single: boolean, sessionLabel?: string, emphasizeAc
       teamPaidCount: 0,
       teamTotalCount: 0,
       teamOrderAmountUsdt: "0.00",
-      deviceHeldCount: 1,
-      deviceOnlineCount: 0,
+      ...previewDevices(1, 0),
       maintenanceStatus: "due",
       activityState: "unknown",
       activityReason: "本统计期未活跃，无法判断是否沉睡",
@@ -1130,29 +1121,21 @@ export function buildManagedFixture(stateName: ManagedStateName, selectedGroupId
   };
 
   // 4. Shared Group Customer Network
-  const days7d = isSingle ? SUP_DAYS_7D_SINGLE : SUP_DAYS_7D_ALL;
-  const days30d = expand30d(days7d);
+  const scope = { mode: "MANAGED", groupId: isSingle ? 1 : undefined } as const;
+  const series = isSingle ? SUP_DAYS_7D_SINGLE : SUP_DAYS_7D_ALL;
+  const days7d = previewDays(scope, 7, series);
+  const days30d = previewDays(scope, 30, expand30d(series));
 
   const network: SupportCustomerNetworkProps = {
     title: "组客户网络",
     status: isLoading ? "loading" : "ready",
-    currentAsOf: "截至 14:18",
     customersLink: hasM1 ? { label: "去「客户」", href: "#managed-customers" } : undefined,
-    boundTotal: isSingle ? 702 : 1284,
-    boundHref: hasM1 ? "#managed-customers-all" : undefined,
+    boundHref: hasM1 && !isPre ? "#managed-customers-all" : undefined,
+    boundUnavailableReason: isPre ? "暂未开放" : undefined,
     sourcesStatus: isPre ? "unavailable" : "ready",
-    sources: isSingle
-      ? [
-          { key: "INHERITED", label: "邀请继承", count: 405, href: hasM1 ? "#src-inh" : undefined },
-          { key: "ADVISOR_CODE", label: "客服邀请码", count: 221, href: hasM1 ? "#src-inv" : undefined },
-          { key: "ASSIGNED", label: "分配", count: 76, href: hasM1 ? "#src-oth" : undefined },
-        ]
-      : [
-          { key: "INHERITED", label: "邀请继承", count: 742, href: hasM1 ? "#src-inh" : undefined },
-          { key: "ADVISOR_CODE", label: "客服邀请码", count: 391, href: hasM1 ? "#src-inv" : undefined },
-          { key: "ASSIGNED", label: "分配", count: 128, href: hasM1 ? "#src-oth" : undefined },
-          { key: "MIGRATED", label: "历史迁移", count: 23, href: hasM1 ? "#src-mig" : undefined },
-        ],
+    ...(isPre ? { boundTotal: null, sources: [] } : previewSources(scope, isSingle ? 702 : 1284, isSingle
+      ? { INHERITED: 405, ADVISOR_CODE: 221, ASSIGNED: 76, MIGRATED: 0 }
+      : { INHERITED: 742, ADVISOR_CODE: 391, ASSIGNED: 128, MIGRATED: 23 }, hasM1)),
     sourcesExplain: "客户用组员的邀请码注册算客服邀请码；客户邀请来的人自动跟同一位客服，算邀请继承",
     stats: [
       { key: "active", label: "近 30 天活跃", count: isSingle ? 281 : 506, dotTone: "ok", href: hasM1 ? "#stat-active" : undefined },
@@ -1181,7 +1164,7 @@ export function buildManagedFixture(stateName: ManagedStateName, selectedGroupId
   const supCombos: SupportCustomerComboOption[] = [
     { key: "service", label: "服务" },
     { key: "team", label: "裂变" },
-    { key: "devices", label: "设备", unavailable: isPre },
+    { key: "devices", label: "设备", unavailable: previewDeviceCapability(isPre) === "unsupported" },
   ];
 
   const customers: SupportCustomerListPreviewProps | null = hasM1

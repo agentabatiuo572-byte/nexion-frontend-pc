@@ -6,61 +6,67 @@ import { homePayableFields, missingHomeData, readHomeDevices, readHomeOverview, 
 import { ADMIN_ERROR_MESSAGES } from "@/lib/admin/error-messages";
 import { supportHomeHref, supportHomeM1Href, supportHomeTeamHref, type SupportOpportunity } from "@/lib/nav/support-home";
 import { homeCustomer, readTeamLeaders } from "./use-support-customers";
-import type { SupportAgentIdentity, SupportCustomerIdentity, SupportBindingsChartProps, SupportCustomerNetworkProps, SupportNetworkStatItem, SupportOpportunitiesProps } from "./types";
+import type { SupportHomeContext } from "./home-context";
+import { useHomeFeatureRead, useSupportBindings } from "./use-support-bindings";
+import type { SupportAgentIdentity, SupportCustomerIdentity, SupportCustomerNetworkProps, SupportNetworkStatItem, SupportOpportunitiesProps } from "./types";
 import { customerSession, readHomeFirstPage, useHomeAsOf, useHomeTeamAsOf, useSupportRead, type SupportHomeScope } from "./use-support-read";
 
-export function useSupportNetwork(scope: SupportHomeScope) {
+export function useSupportNetwork(scope: SupportHomeScope, replace: SupportHomeContext["replace"]) {
   const { state, customers, key, refreshKey, reach } = scope;
   const personal = customers?.mode === "PERSONAL";
   const dualSelf = personal && scope.dual;
   const overview = useSupportRead(customers && key, refreshKey, signal => readHomeOverview(customers!, signal));
   const withdrawing = useSupportRead(personal ? key : null, refreshKey, signal => readHomeWithdrawing(customers!, signal));
-  // B314 前不能用兼任的默认 MANAGED 统计，哪怕再加本人 agentId 也不是同一范围。
-  const devices = useSupportRead(customers && !dualSelf ? key : null, refreshKey, signal => readHomeDevices(customers!, signal));
+  const devices = useHomeFeatureRead(scope, dualSelf ? "B314" : undefined, customers && key,
+    signal => readHomeDevices(customers!, signal, dualSelf));
+  const { current, daily, items, asOf: currentAsOf, bindings } = useSupportBindings(scope, replace);
   const overviewAsOf = useHomeAsOf(overview.data?.evaluatedAt);
   const deviceAsOf = useHomeAsOf(devices.data?.asOf);
   const withdrawingAsOf = useHomeAsOf(withdrawing.data?.asOf);
-  const currentAsOf = [overviewAsOf, deviceAsOf && deviceAsOf !== overviewAsOf && `设备 ${deviceAsOf}`,
-    withdrawingAsOf && withdrawingAsOf !== overviewAsOf && `提现中 ${withdrawingAsOf}`].filter(Boolean).join(" · ");
+  const activityAsOf = overviewAsOf !== currentAsOf ? overviewAsOf : undefined;
   const data = overview.data;
   const link = (filter: "ALL" | "WINDOW_ACTIVE" | "DORMANT" | "WITHDRAWING") =>
     scope.m1 ? supportHomeM1Href(state, reach, { view: "customers", filter }) ?? undefined : undefined;
   const boundHref = link("ALL");
   const stats: SupportNetworkStatItem[] = [
     { key: "active", label: data?.activityWindowDays ? `近 ${data.activityWindowDays} 天活跃` : "活跃", dotTone: "ok",
-      count: data?.counts.windowActiveCustomers ?? null, unavailableReason: data?.unknownWindowCount ? "活动数据还在核实" : "未配置",
+      asOf: activityAsOf, count: data?.counts.windowActiveCustomers ?? null, unavailableReason: data?.unknownWindowCount ? "活动数据还在核实" : "未配置",
       href: data?.activityWindowDays ? link("WINDOW_ACTIVE") : undefined },
-    { key: "dormant", label: "沉睡", dotTone: "other", count: data?.counts.dormantCustomers ?? null,
+    { key: "dormant", label: "沉睡", dotTone: "other", asOf: activityAsOf, count: data?.counts.dormantCustomers ?? null,
       unavailableReason: "未配置", href: data?.counts.dormantCustomers != null ? link("DORMANT") : undefined },
   ];
   if (personal) stats.push({ key: "withdrawing", label: "提现中", dotTone: "progress", count: withdrawing.data?.total ?? null,
+    status: withdrawing.status, asOf: withdrawingAsOf !== currentAsOf ? withdrawingAsOf : undefined,
+    onRetry: withdrawing.onRetry, retrying: withdrawing.retrying, errorDetail: withdrawing.errorDetail,
     unavailableReason: withdrawing.errorDetail ?? "正在加载…", href: link("WITHDRAWING") });
   let deviceHref: string | undefined;
-  if (customers && !dualSelf && scope.m1 && reach("/service/overview", "service_m1_read")) {
+  if (devices.data && scope.m1 && reach("/service/overview", "service_m1_read")) {
     const params = new URLSearchParams({ view: personal ? "my-data" : "data", dataset: "DEVICES", basis: "CURRENT_ASSET",
       entry: "overview", page: "1", returnTo: supportHomeHref(state) });
     if (!personal) params.set("category", "BOUND");
-    if (state.groupId) params.set("groupId", state.groupId);
+    if (!personal && state.groupId) params.set("groupId", state.groupId);
     deviceHref = `/service/overview?${params}`;
   }
-  const bindings: SupportBindingsChartProps = { status: missingHomeData("B310"), range: "7d", days: [],
-    unavailableDetail: dualSelf ? "「我本人」下的新增绑定统计开放后显示" : undefined };
   const network: SupportCustomerNetworkProps | null = customers && {
-    title: personal ? "我的客户网络" : "组客户网络", status: overview.status, currentAsOf,
+    title: personal ? "我的客户网络" : "组客户网络", status: overview.status, overviewStatus: overview.status, currentAsOf,
     customersLink: boundHref ? { label: personal ? "去「我的客户」" : "去「客户」", href: boundHref } : undefined,
-    boundTotal: data?.counts.boundCustomers ?? null, boundHref, stats,
+    boundTotal: current.data?.boundTotal ?? null, boundHref: current.data ? boundHref : undefined, stats,
+    boundUnavailableReason: current.status === "unavailable" ? "暂未开放" : current.errorDetail,
     activityVerifying: data?.unknownWindowCount ? { verifiedActive: data.knownActiveCount, verifyingCount: data.unknownWindowCount } : null,
-    devices: { status: dualSelf ? missingHomeData("B314") : devices.status, href: deviceHref,
+    devices: { status: devices.status, href: deviceHref, asOf: deviceAsOf !== currentAsOf ? deviceAsOf : undefined,
       unavailableText: dualSelf ? "「我本人」下的设备统计开放后显示" : undefined,
       total: devices.data?.total ?? null, online: devices.data?.online ?? null, offline: devices.data?.offline ?? null,
       connectionUnknown: devices.data?.connectionUnknown ?? null, notApplicable: devices.data?.notApplicable ?? null, unknownHoldingCount: devices.data?.unknownHoldingCount,
       errorDetail: devices.errorDetail, onRetry: devices.onRetry, retrying: devices.retrying },
-    sources: [], sourcesStatus: missingHomeData("B310"), bindings,
+    sources: items, sourcesStatus: current.status, sourcesErrorDetail: current.errorDetail,
+    onRetrySources: current.onRetry, retryingSources: current.retrying,
+    sourcesExplain: personal ? "客户用你的邀请码注册算客服邀请码；客户邀请来的人自动跟你，算邀请继承"
+      : "客户用组员的邀请码注册算客服邀请码；客户邀请来的人自动跟同一位客服，算邀请继承",
+    sourcesEmptyText: personal ? undefined : "当前没有绑定来源数据", bindings,
     errorDetail: overview.errorDetail, onRetry: overview.onRetry, retrying: overview.retrying,
   };
-  return { network, overview, overviewAsOf, withdrawingStatus: withdrawing.status,
-    deviceAsOf, withdrawingAsOf, withdrawingError: withdrawing.errorDetail,
-    retryWithdrawing: withdrawing.onRetry, retryingWithdrawing: withdrawing.retrying, bindings: key ? bindings : null };
+  return { network, overview, overviewAsOf,
+    loading: [overview, withdrawing, devices, current, daily].some(read => read.retrying) };
 }
 
 /** 名单全量筛选、排序、分页只能由服务端做；未交付时不发普通客户查询冒充机会名单。 */

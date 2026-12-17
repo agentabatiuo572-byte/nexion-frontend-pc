@@ -15,12 +15,14 @@ import { fetchMRecentAdvisorConversations, type MSupportAgent } from "@/lib/admi
 import { adminShellSessionKey } from "@/lib/admin/shell-authorities";
 import { supportClient, isSupportFundDenial, isSupportSessionExpired, isSupportScopeDenial, SupportClientError, isIndeterminateSupportError, type SupportAgentCandidate, type SupportCustomer, type SupportCustomerFilter, type SupportMaintenanceHistory, type SupportWorkbenchSnapshot, type SupportTeamOrder } from "@/lib/admin/m-support-client";
 import { supportEnhancements, type SupportCustomerDetailWithProfile } from "@/lib/admin/m-support-enhancements";
+import { useCustomerDeviceRead } from "@/lib/admin/use-customer-device-read";
 import { useReasonRule } from "@/lib/admin/use-reason-rule";
 import { visibleReasonLength } from "@/lib/admin/a2-client";
 import { useReach } from "@/lib/nav/use-reach";
 import { fixedOrders } from "@/lib/admin/support-opportunities";
-import { consumeSupportHomeM1Entry, isSupportHomeM1Entry } from "@/lib/nav/support-home";
-import { useM1CustomerColumns } from "./m1-customer-columns";
+import { bindingSourceLabels } from "@/lib/admin/support-binding-sources";
+import { consumeSupportHomeM1Entry, isSupportHomeM1Entry, readM1BindingSource } from "@/lib/nav/support-home";
+import { deviceCell, deviceColumns, useM1CustomerColumns, visibleDeviceColumns } from "./m1-customer-columns";
 import { teamGrowthColumns } from "@/app/components/invitation/team-columns";
 import { forgetDrawerSource } from "@/lib/nav/team-drawer-trip";
 import { useAdminAuth } from "@/lib/store/admin-auth";
@@ -69,7 +71,7 @@ import { effectiveTeamOrder, readTeamOrder, teamForbidden, useMissingCustomerNot
 type Permission = "agent" | "supervisor" | "superadmin";
 export type PersonalWorkbenchView = "dashboard" | "customers";
 const PAGE_SIZES = [10, 20, 50, 100];
-const PERSONAL_COLUMNS_ID = "m1-personal-customers-v2";
+const PERSONAL_COLUMNS_ID = "m1-personal-customers-v3";
 const metricDefs = [
   { key: "boundCustomers", label: "绑定客户", filter: "ALL", icon: Users, hint: "当前归属的客户" },
   { key: "windowActiveCustomers", label: "活跃客户", filter: "WINDOW_ACTIVE", icon: Activity, hint: "按活跃统计天数算" },
@@ -272,7 +274,9 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
     return ["my-customers", "mine"].includes(params.get("view") ?? "") ? params : new URLSearchParams();
   });
   const fromOverview = isSupportHomeM1Entry(entry);
+  const [bindingSource, setBindingSource] = useState(() => readM1BindingSource(entry));
   const [filter, setFilter] = useState<SupportCustomerFilter>(() => {
+    if (fromOverview && bindingSource) return "ALL";
     const values = entry.getAll("filter");
     return values.length === 1 ? filters.find(x => x.value === values[0])?.value ?? "TODO" : "TODO";
   });
@@ -347,7 +351,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
     return teamList.allowed || order.opportunity ? order : {};
   });
   const requestOrder = effectiveTeamOrder(teamOrder, growthEnabled);
-  const { waitingForOpportunity, opportunityError, capabilityFailed } = teamList.opportunityState(teamOrder.opportunity);
+  const { waitingForOpportunity, opportunityError, capabilityFailed } = teamList.opportunityState(teamOrder.opportunity, bindingSource);
   const payable = teamOrder.opportunity === "PAYABLE_ONLY";
   useEffect(() => {
     if (keepGrowth) return;
@@ -448,6 +452,8 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
     url.searchParams.set("page", String(page));
     url.searchParams.set("pageSize", String(pageSize));
     url.searchParams.delete("expectedVersion");
+    if (bindingSource) url.searchParams.set("bindingSource", bindingSource);
+    else url.searchParams.delete("bindingSource");
     if (teamOrder.opportunity) url.searchParams.set("opportunity", fixedOrders[teamOrder.opportunity].key);
     else url.searchParams.delete("opportunity");
     if (teamList.allowed && teamOrder.teamWindow && teamOrder.teamWindow !== DEFAULT_TEAM_WINDOW) url.searchParams.set("teamWindow", teamOrder.teamWindow);
@@ -461,7 +467,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
     }
     teamList.replaceQuery(url, keyword);
     try { sessionStorage.setItem(personalSearchKey, keyword); } catch { /* Search still works without memory. */ }
-  }, [active, view, filter, page, pageSize, keyword, personalSearchKey, teamOrder, teamList.allowed]);
+  }, [active, view, filter, page, pageSize, keyword, personalSearchKey, teamOrder, bindingSource, teamList.allowed]);
   const conversationSnapshot = ctx.pget("I.session.inboxVersion") || ctx.pget("I.session.convos");
   const priorConversationSnapshot = useRef(conversationSnapshot);
   useEffect(() => { if (priorConversationSnapshot.current === conversationSnapshot) return; priorConversationSnapshot.current = conversationSnapshot; setRowsRefresh(n => n + 1); setRecentRefresh(n => n + 1); }, [conversationSnapshot]);
@@ -469,18 +475,52 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
   // 只有本人客户表（在用的「我的客户」）带 includeFunds（B153）；首页待办卡、其他调用方都不带。
   const withFunds = active && view === "customers";
   const customerGrowth = withFunds && growthEnabled;
+  const listRecords = rows?.records ?? [];
+  const team = snapshot?.team;
+  const activeTeam = team ?? (lastTeam?.key === sessionKey ? lastTeam.team : undefined);
+  const isTeamLegacy = activeTeam?.mode === "LEGACY";
+  const isTeamPublished = teamList.allowed && activeTeam?.mode === "PUBLISHED";
+  const teamUnresolved = teamList.allowed && activeTeam === undefined;
+  const isTeamShell = isTeamPublished || teamUnresolved;
+  const deviceRead = useCustomerDeviceRead();
+  const canRemoveDevices = deviceRead.requested && !!rowsError && !opportunityError;
+  const columnsDisabled = !canRemoveDevices && (teamUnresolved || rowsLoading || !!rowsError);
+  const showInviter = listRecords.length > 0 ? listRecords.some(row => row.inviter !== undefined) : (knownInviter ?? true);
+  const showInviteCounts = isTeamLegacy
+    ? (listRecords.length > 0 ? listRecords.some(row => row.invitationCounts !== undefined) : (knownInvites ?? false))
+    : true;
+  const { columns: personalColumns, controls: customerPresets, columnsReady } = useM1CustomerColumns(PERSONAL_COLUMNS_ID, [
+    { key: "customer", label: "客户", locked: "第一列不能关" },
+    { key: "status", label: "状态", locked: "状态列不能关" },
+    ...(showInviter ? [{ key: "inviter", label: "邀请人", locked: "邀请人列不能关" }] : []),
+    ...(showInviteCounts ? [{ key: "team", label: isTeamLegacy ? "邀请人数" : "团队", locked: isTeamLegacy ? "邀请人数列不能关" : "团队列不能关" }] : []),
+    { key: "teamAmount", label: "团队订单额", extra: true, group: "团队" },
+    { key: "directTeam", label: "直接邀请付费人数和订单额", extra: true, group: "团队" },
+    { key: "indirectTeam", label: "间接邀请付费人数和订单额", extra: true, group: "团队" },
+    { key: "firstSevenTeam", label: "第 1–7 层人数和订单额", extra: true, group: "团队" },
+    { key: "selfPayment", label: "本人付费订单额", extra: true, group: "团队" },
+    ...teamGrowthColumns(teamOrder.teamWindow, growthCapability, activeTeam),
+    ...deviceColumns,
+    { key: "funds", label: "资金", locked: "资金列不能关" },
+    { key: "login", label: "上次登录", locked: "上次登录列不能关" },
+    { key: "action", label: "操作", locked: "操作列不能关" },
+  ], isTeamShell, teamList.deviceCapability, columnsDisabled, fromOverview ? entry.get("preset") : null);
+  const visibleDevices = visibleDeviceColumns(personalColumns);
+  const waitingForColumns = withFunds && !columnsReady;
+  const includeDeviceCounts = withFunds && visibleDevices.length > 0;
+  const deviceReadKey = deviceRead.keyFor(includeDeviceCounts);
   // 条件变化清行，保留上次总数给加载中的分页。同条件重读沿用原行。
   useEffect(() => {
     setSnapshot(null);
     if (!withFunds) setCustomerTotal(0);
-  }, [authEpoch, view, page, pageSize, keyword, activeFilter, active, withFunds, teamOrder, requestOrder.teamSort]);
+  }, [authEpoch, view, page, pageSize, keyword, activeFilter, active, withFunds, teamOrder, bindingSource, requestOrder.teamSort]);
   useEffect(() => {
     const controller = new AbortController();
     snapshotController.current = controller;
     if (!withFunds) setSnapshot(null);
     setRowsLoading(true); setOverviewLoading(true); setRowsError(null); setOverviewError(null); setRowsFilterRejected(false);
     if (!active) return () => controller.abort();
-    if (withFunds && waitingForOpportunity) return () => controller.abort();
+    if (waitingForColumns || withFunds && waitingForOpportunity) return () => controller.abort();
     if (withFunds && opportunityError) {
       setSnapshot(null); setCustomerTotal(0); setRowsError(opportunityError);
       setRowsLoading(false); setOverviewLoading(false);
@@ -489,11 +529,12 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
     const load = async () => {
       const signal = controller.signal;
       if (!withFunds) return supportClient.snapshot({ mode: "PERSONAL", pageNum: 1, pageSize: 6, filter: "TODO", signal });
+      deviceRead.start(includeDeviceCounts);
       const read = (pageNum: number, expectedTeamVersion?: string, expectedPayableVersion?: string) =>
         supportClient.teamCustomers({ pageNum, pageSize, keyword: keyword || undefined, filter: activeFilter, signal },
           { ...(teamList.allowed && { ...requestOrder, growthCapability, expectedTeamVersion }),
-            opportunity: teamOrder.opportunity, expectedPayableVersion });
-      if (page === 1 && payable && !teamList.version.current) return readSupportFirstPage(() => read(1), signal);
+            includeDeviceCounts, bindingSource, opportunity: teamOrder.opportunity, expectedPayableVersion });
+      if (page === 1 && (bindingSource || payable) && !teamList.version.current) return readSupportFirstPage(() => read(1), signal);
       if (page === 1) return read(1, teamList.version.current);
       if (teamList.known.current && (!payable || teamList.payableVersion.current)) {
         return read(page, teamList.version.current, payable ? teamList.payableVersion.current : undefined);
@@ -535,6 +576,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
         }
         setCustomerTotal(view === "customers" && next.customers.available ? next.customers.total : 0);
         setSnapshot(next);
+        if (withFunds && next.customers.available) deviceRead.complete();
         const real = next.customers.records.find(row => !row.robot);
         if (real && next.team?.mode !== "PUBLISHED") onInvitationProjection?.(real.invitationCounts !== undefined);
         if (withFunds && next.customers.available && next.customers.records.length) {
@@ -568,7 +610,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
       })
       .finally(() => { if (!controller.signal.aborted) { setRowsLoading(false); setOverviewLoading(false); } });
     return () => { controller.abort(); if (snapshotController.current === controller) snapshotController.current = null; };
-  }, [authEpoch, view, page, pageSize, keyword, activeFilter, rowsRefresh, active, withFunds, onInvitationProjection, teamOrder, customerGrowth, waitingForOpportunity, opportunityError]);
+  }, [authEpoch, view, page, pageSize, keyword, activeFilter, rowsRefresh, active, withFunds, onInvitationProjection, teamOrder, bindingSource, customerGrowth, waitingForColumns, deviceReadKey, waitingForOpportunity, opportunityError]);
   useEffect(() => {
     if (!adminId || view !== "dashboard") { setRecent(null); return; }
     const controller = new AbortController();
@@ -770,7 +812,6 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
     finally { setSaving(false); }
   };
   useEffect(() => { window.dispatchEvent(new Event("m1-pending-changed")); }, [maintenancePending, saving]);
-  const listRecords = rows?.records ?? [];
   // 上一条、下一条和切视图只在当前页已读到的客户里切（CP-67）；维护提交、支付安全写入（资料视图的解除和详情子页的确认）进行中都切不了。
   const switchLock = saving ? "正在提交维护调整，完成后再切换" : paymentWriteBusy || payFrame?.busy ? "正在处理支付安全，完成后再切换" : undefined;
   const navIndex = detailId ? listRecords.findIndex(row => row.customerId === detailId) : -1;
@@ -823,15 +864,9 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
   const listState = rowsLoading ? <BlockState state="loading" title="正在加载客户列表…" /> : rowsError ? <BlockState state="error" title="客户列表加载失败" detail={rowsError} onRetry={retryRows} /> : !listRecords.length ? <BlockState state="empty" title="当前筛选下没有客户。可切换筛选或等待主管分配。" /> : null;
 
   const invitationWriteBlock = invitationRetrying ? INVITATION_REREAD_BLOCK : undefined;
-  const team = snapshot?.team;
-  const activeTeam = team ?? (lastTeam?.key === sessionKey ? lastTeam.team : undefined);
   const canOpenInvitees = teamList.allowed && !!activeTeam && activeTeam.mode !== "NO_ACCESS" && !rowsError;
-  const isTeamLegacy = activeTeam?.mode === "LEGACY";
   const isTeamNoStats = teamList.allowed && activeTeam?.mode === "NO_STATS";
   const isTeamNoAccess = !teamList.allowed || activeTeam?.mode === "NO_ACCESS";
-  const isTeamPublished = teamList.allowed && activeTeam?.mode === "PUBLISHED";
-  const teamUnresolved = teamList.allowed && activeTeam === undefined;
-  const isTeamShell = isTeamPublished || teamUnresolved;
   const teamControlsDisabled = !isTeamPublished || rowsLoading || !!rowsError;
   const teamFresh = activeTeam && teamList.allowed ? teamFreshness(activeTeam, freshNow) : null;
   useEffect(() => {
@@ -839,25 +874,6 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
     const timer = window.setInterval(() => setFreshNow(Date.now()), 15_000);
     return () => window.clearInterval(timer);
   }, [isTeamPublished]);
-  const showInviter = listRecords.length > 0 ? listRecords.some(row => row.inviter !== undefined) : (knownInviter ?? true);
-  const showInviteCounts = isTeamLegacy
-    ? (listRecords.length > 0 ? listRecords.some(row => row.invitationCounts !== undefined) : (knownInvites ?? false))
-    : true;
-  const { columns: personalColumns, controls: customerPresets } = useM1CustomerColumns(PERSONAL_COLUMNS_ID, [
-    { key: "customer", label: "客户", locked: "第一列不能关" },
-    { key: "status", label: "状态", locked: "状态列不能关" },
-    ...(showInviter ? [{ key: "inviter", label: "邀请人", locked: "邀请人列不能关" }] : []),
-    ...(showInviteCounts ? [{ key: "team", label: isTeamLegacy ? "邀请人数" : "团队", locked: isTeamLegacy ? "邀请人数列不能关" : "团队列不能关" }] : []),
-    { key: "teamAmount", label: "团队订单额", extra: true, group: "团队" },
-    { key: "directTeam", label: "直接邀请付费人数和订单额", extra: true, group: "团队" },
-    { key: "indirectTeam", label: "间接邀请付费人数和订单额", extra: true, group: "团队" },
-    { key: "firstSevenTeam", label: "第 1–7 层人数和订单额", extra: true, group: "团队" },
-    { key: "selfPayment", label: "本人付费订单额", extra: true, group: "团队" },
-    ...teamGrowthColumns(teamOrder.teamWindow, growthCapability, activeTeam),
-    { key: "funds", label: "资金", locked: "资金列不能关" },
-    { key: "login", label: "上次登录", locked: "上次登录列不能关" },
-    { key: "action", label: "操作", locked: "操作列不能关" },
-  ], isTeamShell, teamControlsDisabled, fromOverview ? entry.get("preset") : null);
   const teamAmountVisible = isTeamShell && personalColumns.isVisible("teamAmount");
   const directTeamVisible = isTeamShell && personalColumns.isVisible("directTeam");
   const indirectTeamVisible = isTeamShell && personalColumns.isVisible("indirectTeam");
@@ -868,7 +884,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
   const recentDirectPaidVisible = isTeamShell && personalColumns.isVisible("recentDirectPaidCount");
   const teamExtraCount = Number(teamAmountVisible) + Number(directTeamVisible) + Number(indirectTeamVisible)
     + Number(firstSevenTeamVisible) + Number(selfPaymentVisible)
-    + Number(recentTeamAmountVisible) + Number(recentDirectAmountVisible) + Number(recentDirectPaidVisible);
+    + Number(recentTeamAmountVisible) + Number(recentDirectAmountVisible) + Number(recentDirectPaidVisible) + visibleDevices.length;
   const personalColumnCount = 5 + Number(showInviter) + Number(showInviteCounts) + teamExtraCount;
   const activeTeamWindow: TeamWindow = teamOrder.teamWindow ?? DEFAULT_TEAM_WINDOW;
   const activeWinLabel = teamWindowLabel(activeTeamWindow);
@@ -923,13 +939,13 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
   // 旧后端：带 includeFunds 读回来的这一页每行都没有 funds（新后端每行都有，整块读不出也是 status=ERROR）。首页待办卡不带 includeFunds、空页看不出来，都不算旧后端，资金视图照常问 fund-summary。
   const fundsHidden = withFunds && fundsMissing;
   const fundErrorRows = listRecords.filter(row => row.funds?.status === "ERROR").length;
-  const clearFilters = () => { if (teamOrder.opportunity) changeTeamOrder({}); setFilter("TODO"); setKeyword(""); setKeywordDraft(""); setPage(1); };
+  const clearFilters = () => { if (teamOrder.opportunity) changeTeamOrder({}); setBindingSource(undefined); setFilter("TODO"); setKeyword(""); setKeywordDraft(""); setPage(1); };
   const hasCustomersBodyMessage = rowsLoading || (rowsFilterRejected && withdrawingFilter) || Boolean(rowsError) || listRecords.length === 0;
-  const personalEmptyTitle = keyword || teamOrder.opportunity ? "没有符合条件的客户。"
+  const personalEmptyTitle = keyword || bindingSource || teamOrder.opportunity ? "没有符合条件的客户。"
     : filter === "TODO" ? "当前没有待办客户。"
     : filter === "ALL" ? "暂无本人客户。主管分配后会显示在这里。"
     : withdrawingFilter ? "没有提现中的客户。" : "没有符合条件的客户。";
-  const personalEmptyCanClear = Boolean(keyword) || Boolean(teamOrder.opportunity) || (filter !== "TODO" && filter !== "ALL");
+  const personalEmptyCanClear = Boolean(keyword || bindingSource || teamOrder.opportunity) || (filter !== "TODO" && filter !== "ALL");
   const drawerProfile = detailActorKey === sessionKey ? detail?.profile : undefined;
   const drawerInviter = inviterDetailView(drawerProfile?.identity.data?.inviter, true, reach);
   const drawerStats = drawerProfile?.statistics;
@@ -1061,21 +1077,24 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
           />
         )}
         {customerPresets}
-        {isTeamShell && (
+        {(isTeamShell || teamList.deviceCapability === "supported") && (
           <ColumnPicker
             columns={personalColumns}
             title="显示更多列"
             sub="按账号记住你的选择。"
             groupHints={{ 团队: "只显示，不能点" }}
             showLockedAsNote
-            disabled={teamControlsDisabled}
+            disabled={columnsDisabled && !(rowsLoading && deviceRead.adding && rows)}
           />
         )}
         {canBulk && <Button onClick={() => setBulkOpen(true)}>圈选群发</Button>}
       </>}
     >
-      <FilterBar onSubmit={() => { setPage(1); setKeyword(keywordDraft.trim()); }} onClear={clearFilters} canClear={filter !== "TODO" || Boolean(keyword) || !!teamOrder.opportunity}
-        applied={teamOrder.opportunity ? [{ key: "opportunity", label: fixedOrders[teamOrder.opportunity].label, onRemove: () => changeTeamOrder({}) }] : undefined} action={<Button type="submit">查询</Button>}>
+      <FilterBar onSubmit={() => { setPage(1); setKeyword(keywordDraft.trim()); }} onClear={clearFilters} canClear={filter !== "TODO" || Boolean(keyword || bindingSource || teamOrder.opportunity)}
+        applied={[
+          ...(bindingSource ? [{ key: "bindingSource", label: `绑定来源：${bindingSourceLabels[bindingSource]}`, onRemove: () => { setBindingSource(undefined); setPage(1); } }] : []),
+          ...(teamOrder.opportunity ? [{ key: "opportunity", label: fixedOrders[teamOrder.opportunity].label, onRemove: () => changeTeamOrder({}) }] : []),
+        ]} action={<Button type="submit">查询</Button>}>
         <FilterField label="客户" grow><Input aria-label="查询客户名称或用户编码" value={keywordDraft} onChange={e => setKeywordDraft(e.target.value)} placeholder="客户名称或用户编码" /></FilterField>
         <FilterField label="服务状态"><Select aria-label="筛选客户" value={filter} options={[{ value: "ALL", label: filterLabel("ALL") }]} groups={filterGroups(fundsHidden)} onChange={value => { setFilter(value as SupportCustomerFilter); setPage(1); }} /></FilterField>
       </FilterBar>
@@ -1196,6 +1215,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
                 <TeamTh align="right" main={`${activeWinLabel} 直接新付费人数`} sub="第 1 层" />
               </Th>
             )}
+            {visibleDevices.map(column => <Th key={column.key} align="right" className="m1-col-team-num">{column.label}</Th>)}
             <Th align="right" className="m1-col-funds">
               <TeamTh
                 align="right"
@@ -1207,10 +1227,10 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
             <Th sticky="end" className="m1-col-op">操作</Th>
           </Tr>
         </thead>
-        <tbody inert={rowsLoading && listRecords.length > 0}>
-          {rowsLoading && !listRecords.length ? (
+        <tbody>
+          {rowsLoading && (!listRecords.length || deviceRead.adding) && (
             <>
-              <TableLoading columns={personalColumnCount} rows={Math.min(pageSize, 6)} />
+              {!listRecords.length && <TableLoading columns={personalColumnCount} rows={Math.min(pageSize, 6)} />}
               <tr className="m1-load-tr">
                 <td colSpan={personalColumnCount}>
                   <div className="m1-load-line" role="status">
@@ -1220,7 +1240,8 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
                 </td>
               </tr>
             </>
-          ) : rowsFilterRejected && withdrawingFilter ? (
+          )}
+          {rowsLoading && !listRecords.length ? null : rowsFilterRejected && withdrawingFilter ? (
             <TableMessage columns={personalColumnCount} role="status">
               <BlockState state="empty" title="现在还不能按「提现中」筛选" detail="这里暂时看不到资金。可以清除筛选，或在「服务状态」里选「全部客户」。" onRetry={clearFilters} retryLabel="清除筛选" />
             </TableMessage>
@@ -1235,7 +1256,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
           ) : listRecords.map(row => {
             const inviteCounts = row.robot ? undefined : team?.mode === "PUBLISHED" ? teamInvitationCounts(row.teamStats) : row.invitationCounts;
             return (
-              <Tr key={row.customerId} data-customer-row={row.customerId} selected={row.customerId === detailId || inviteesView?.subject.targetId === row.customerId} onOpen={() => openCustomer(row.customerId, "profile")}>
+              <Tr key={row.customerId} inert={rowsLoading} data-customer-row={row.customerId} selected={row.customerId === detailId || inviteesView?.subject.targetId === row.customerId} onOpen={() => openCustomer(row.customerId, "profile")}>
                 <Td sticky="start" className="m1-col-customer">
                   <div className="m1-customer-name">
                     <SupportAvatar name={customerName(row)} path={row.customerAvatarRef ?? undefined} />
@@ -1295,6 +1316,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
                 {recentTeamAmountVisible && <Td align="right" className="m1-col-team-num"><TeamRecentAmountListCell row={row} group="total" teamWindow={activeTeamWindow} lead={activeTeamSort === "RECENT_TEAM_AMOUNT_USDT"} /></Td>}
                 {recentDirectAmountVisible && <Td align="right" className="m1-col-team-num"><TeamRecentAmountListCell row={row} group="direct" teamWindow={activeTeamWindow} /></Td>}
                 {recentDirectPaidVisible && <Td align="right" className="m1-col-team-num"><TeamRecentDirectPaidListCell row={row} teamWindow={activeTeamWindow} /></Td>}
+                {visibleDevices.map(column => <Td key={column.key} align="right" className="m1-col-team-num">{deviceCell(column.key, row.deviceCounts)}</Td>)}
                 <Td align="right" className="m1-col-funds"><FundCell funds={row.funds} name={customerName(row)} onOpen={() => openCustomer(row.customerId, "funds")} /></Td>
                 <Td className="m1-col-login"><span className="m1-nowrap"><ListTime value={row.lastEffectiveAt} /></span></Td>
                 <Td sticky="end" className="m1-col-op"><Button size="sm" onClick={() => openChat(row.customerId, !row.waitingReply && row.maintenanceEnabled && row.maintenanceStatus === "DUE")}>{actionFor(row)}</Button></Td>

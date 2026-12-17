@@ -13,7 +13,7 @@ import { LEGACY_HISTORY_SCRIPT } from "@/lib/nav/legacy-history";
 export const metadata: Metadata = {
   title: "UVEL 运营控制台",
   description: "UVEL 运营控制台",
-  icons: { icon: "/uvel-mark-dark.png" },
+  icons: { icon: "/favicon.ico" },
 };
 
 export default function RootLayout({

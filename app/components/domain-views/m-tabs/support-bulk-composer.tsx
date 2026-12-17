@@ -15,7 +15,7 @@ import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-mess
 import { isSupportAccessFailure, isSupportWriteBeforeAuthFailure, refreshSupportAccess } from "@/lib/admin/support-self-session";
 import { mConversationObject } from "@/lib/admin/m-shared-write-recovery";
 import { Modal } from "../design-kit";
-import { useNavigationLeaveGuard } from "../i-tabs/i5-writes";
+import { useNavigationLeaveGuard } from "@/lib/nav/use-leave-guard";
 import { BlockState, Button, Check, Explain, Fact, Facts, Field, Fold, Input, Notice, Pager, RecordList, Select, StatusTag, Steps, Table, Td, Textarea, Th, Tr } from "@/app/components/rd";
 import { visibleReasonLength } from "@/lib/admin/a2-client";
 import { useReasonRule } from "@/lib/admin/use-reason-rule";

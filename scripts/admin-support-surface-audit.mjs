@@ -16,6 +16,7 @@ export const supportSourceFiles = {
   registry: ["admin", "lib/admin/registry/m.ts"],
   view: ["admin", "app/components/domain-views/m-view.tsx"],
   dispatch: ["admin", "app/components/domain-views/registry.tsx"],
+  pageModules: ["admin", "app/components/domain-views/page-modules.ts"],
   chat: ["admin", "app/components/domain-views/m-tabs/m3-dedicated-chat.tsx"],
   journal: ["admin", "app/components/domain-views/m-tabs/m-message-journal.ts"],
   client: ["admin", "lib/admin/m-support-client.ts"],
@@ -200,7 +201,6 @@ export function auditSupportSurface(sources) {
     /tab\s*===\s*"M2"\s*&&\s*<p>工单服务已下线/,
     /tab\s*===\s*"M3"\s*&&\s*<M3DedicatedChat\s+ctx=\{ctx\}/,
     /tab\s*===\s*"M4"\s*&&\s*<M4KbSla\b[^\r\n]*\sctx=\{ctx\}/,
-    /import\("\.\/m-tabs\/m5-page"\)\.then\(m => m\.M5Page\)/,
     /tab\s*===\s*"M5"\s*&&\s*<M5Page\b/,
   ], [/<M2Tickets\b/, /from\s*["'][^"']*m2-tickets["']/]);
   check("serviceRulesPage", [
@@ -209,7 +209,12 @@ export function auditSupportSurface(sources) {
   if (!hasServiceRulesMount(sources.serviceRulesPage ?? "")) {
     failures.push("serviceRulesPage: M5ServiceRules must be mounted in the M5 allocation rules panel");
   }
-  check("dispatch", [/M:\s*MDomainView/, /meta\.l2Id\s*===\s*"M6"[\s\S]{0,60}<M6Leaderboard/]);
+  check("pageModules", [
+    /M5:\s*part\(\(\) => import\("\.\/m-tabs\/m5-page"\)\.then\(m => m\.M5Page\)\)/,
+    /M:\s*part\(\(\) => import\("\.\/m-view"\)\.then\(m => m\.MDomainView\)\)/,
+    /M6:\s*part\(\(\) => import\("\.\/m-tabs\/m6-leaderboard"\)\.then\(m => m\.M6Leaderboard\)\)/,
+  ]);
+  check("dispatch", [/domains\[code\]/, /meta\.l2Id\s*===\s*"M6"[\s\S]{0,60}<tabs\.M6\b/]);
   check("chat", [
     /supportClient\.sendConversationReply\(record\.conversationId,\s*input,\s*record\.key\)/,
     /supportClient\.startConversation\(/,

@@ -7,14 +7,13 @@
  * MC 显式 edit 契约:调参传 edit、处置不传。MessageThread 共享组件复用于 M2/M3。
  */
 import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useOptimistic, useRef, useState, useSyncExternalStore } from "react";
-import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { todoSessionReturnHref } from "@/lib/admin/support-todo-route";
 import { supportHomeReturnHref } from "@/lib/nav/support-home";
 import { useCanSeeHome } from "@/app/components/shell/console-menu";
 import { canAccessResolvedPath, resolveVisibleDomains } from "@/lib/nav/console-nav";
-import { DomainModuleLoading } from "./domain-module-state";
+import { tabs } from "./page-modules";
 import "./m-domain.css";
 import { ADMIN_ERROR_MESSAGES, displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { AdminIdentityInline } from "@/app/components/rd";
@@ -55,7 +54,6 @@ import { failClosedSupportAgentsAfterReload, preserveVerifiedSupportAgentsDuring
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { useConversationStream } from "@/lib/admin/use-conversation-stream";
 import { KConfirmModal } from "./k-tabs/confirm-modal";
-import { M1AnalyticsWorkbench } from "./m-tabs/m1-analytics-workbench";
 import { useSupportInboxAlerts } from "@/lib/admin/support-alerts";
 import { supportUnboundPolicyClient } from "@/lib/admin/m-support-client";
 import { STANDBY_POOL_LABEL, type AdvisorScript, type SessionConvo, type SessionMsg, type SessionReplyTpl, type SessionType, type SupportTicket, type SupportTicketCategory, type SupportTicketPriority } from "./m-tabs/data";
@@ -67,9 +65,7 @@ import { supportClient, isSupportScopeDenial, supportAssignmentChanged, SupportC
 import { supportLengthHint, identifySavedCustomer, blocksNewSend, failedDraftCopies, closeFailedDraft, restoreFailedDraft, SUPPORT_MESSAGE_MAX_LENGTH, dockCommands, dockDraftKey, refusedMessage, readSavedSends, revokedPrivateTargets, redactCustomerSends, parseConversations as dockParseConvos, pendingSendCustomers, useSendJournalRevision } from "./m-tabs/m-message-journal";
 import { MContentReadError } from "@/lib/admin/m-support-read-contract";
 
-const M3DedicatedChat = dynamic(() => import("./m-tabs/m3-dedicated-chat").then(m => m.M3DedicatedChat), { loading: DomainModuleLoading });
-const M4KbSla = dynamic(() => import("./m-tabs/m4-kb-sla").then(m => m.M4KbSla), { loading: DomainModuleLoading });
-const M5Page = dynamic(() => import("./m-tabs/m5-page").then(m => m.M5Page), { loading: DomainModuleLoading });
+const { M1: M1AnalyticsWorkbench, M3: M3DedicatedChat, M4: M4KbSla, M5: M5Page } = tabs;
 
 /**
  * M 域两类写入的命令号共用一张表,靠 fingerprint 前缀分命名空间:
@@ -209,7 +205,8 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
     });
     return () => controller.abort();
   }, [supervisesSupport, authEpoch]);
-  useSupportInboxAlerts(mData?.conversationsAvailable ? mData.conversations : null, session?.adminId ?? 0, supervisesSupport, alertMinutes ?? null);
+  useSupportInboxAlerts(mData?.conversationsAvailable ? mData.conversations : null, session?.adminId ?? 0,
+    supervisesSupport, alertMinutes ?? null, undefined, tab === "M3" ? mData?.inbox ?? null : undefined);
   const [mLoading, setMLoading] = useState(true);
   const [mError, setMError] = useState<string | null>(null);
   const [uiParams, setUiParams] = useState<Record<string, string>>({});

@@ -5,8 +5,8 @@ import { flushSync } from "react-dom";
 import { motion, useReducedMotion } from "framer-motion";
 import dynamic from "next/dynamic";
 import { usePathname, useSearchParams } from "next/navigation";
-// 隐藏页的导航 hooks 要读自己的地址；升级 Next 时核对模块路径和三个 hooks 消费的 Context 实例。
-import { PathnameContext, PathParamsContext, SearchParamsContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
+// 隐藏页的导航 hooks 要读自己的地址；升级 Next 时核对模块路径、三个 Context 以及开发模式优先读取的导航 Promise。
+import { NavigationPromisesContext, PathnameContext, PathParamsContext, SearchParamsContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { registerPageReveal } from "@/lib/nav/leave-navigation";
 import { findByPath, type NavDomain, type NavL2 } from "@/lib/nav/console-nav";
 import { DomainModuleBoundary, DomainModuleLoading } from "../domain-views/domain-module-state";
@@ -33,14 +33,24 @@ function CommitAddress({ jump }: { jump: Jump }) {
   return null;
 }
 
-export function PageTransition({ children, domains, denied }: {
-  children: React.ReactNode; domains: NavDomain[]; denied: boolean;
+type RestoreScroll = () => void | (() => void);
+
+export function PageTransition({ children, domains, denied, restoreScroll }: {
+  children: React.ReactNode; domains: NavDomain[]; denied: boolean; restoreScroll: RestoreScroll;
 }) {
   const pathname = usePathname();
   const search = useSearchParams();
   const { rememberedHrefs, canSeeHome } = useContext(ConsoleMenuContext);
   const [jump, setJump] = useState<Jump | null>(null);
   if (jump && pathname !== jump.from) setJump(null);
+  useLayoutEffect(() => {
+    if (!jump) return;
+    // 连点回原页时 CommitAddress 已写回原网址；后退时由浏览器写回。两者都可能让 Next 的路径根本没变。
+    if (jump.url.pathname === jump.from) { setJump(null); return; }
+    const onPop = () => { if (location.pathname === jump.from) setJump(null); };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [jump]);
   const active = jump?.url.pathname ?? pathname;
   const query = (jump?.url.searchParams ?? search).toString();
   const retained = !denied && RETAINED_ROUTES.has(active);
@@ -54,14 +64,14 @@ export function PageTransition({ children, domains, denied }: {
 
   useLayoutEffect(() => registerPageReveal((href, replace) => {
     const url = new URL(href, location.origin);
-    if (jump || pathname === url.pathname || !open.includes(url.pathname) || rememberedHrefs?.get(url.pathname) !== href) return false;
+    if (active === url.pathname || !open.includes(url.pathname) || rememberedHrefs?.get(url.pathname) !== href) return false;
     flushSync(() => setJump({ from: pathname, url, replace }));
     return true;
   }));
 
   return <>
     {jump && <CommitAddress jump={jump} />}
-    {[...RETAINED_ROUTES].map(([path, segments]) => open.includes(path) && <PageSlot key={path} path={path} segments={segments} canSeeHome={canSeeHome}
+    {[...RETAINED_ROUTES].map(([path, segments]) => open.includes(path) && <PageSlot key={path} path={path} segments={segments} canSeeHome={canSeeHome} restoreScroll={restoreScroll}
       menu={findByPath(path, domains)?.l2} query={active === path ? query : null} />)}
     {!retained && <PageTransitionInner key={pathname}>{children}</PageTransitionInner>}
   </>;
@@ -69,8 +79,8 @@ export function PageTransition({ children, domains, denied }: {
 
 // Don't retain Next's children: the layout router follows the latest RSC tree.
 // Each slot instead owns the same domain entry point and its navigation hooks.
-const PageSlot = memo(function PageSlot({ path, segments, query, menu, canSeeHome }: {
-  path: string; segments: Record<string, string>; query: string | null; menu?: NavL2; canSeeHome: boolean;
+const PageSlot = memo(function PageSlot({ path, segments, query, menu, canSeeHome, restoreScroll }: {
+  path: string; segments: Record<string, string>; query: string | null; menu?: NavL2; canSeeHome: boolean; restoreScroll: RestoreScroll;
 }) {
   const visible = query !== null;
   const traversal = useRef(false);
@@ -88,6 +98,12 @@ const PageSlot = memo(function PageSlot({ path, segments, query, menu, canSeeHom
     const incoming = visible && visit.query !== query && (!visit.visible || traversal.current || new URLSearchParams(location.search).toString() !== query);
     setVisit({ visible, query: query ?? visit.query, revision: visit.revision + Number(incoming) });
   }
+  const shownRevision = useRef<number | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (!visible) return;
+    if (shownRevision.current === visit.revision) return restoreScroll();
+    shownRevision.current = visit.revision;
+  }, [visible, visit.revision, restoreScroll]);
   const params = useMemo(() => new URLSearchParams(visit.query), [visit.query]);
   const page = useMemo(() => (
     <ConsoleMenuContext value={{ current: menu, canSeeHome }}>
@@ -99,7 +115,9 @@ const PageSlot = memo(function PageSlot({ path, segments, query, menu, canSeeHom
   return <Activity mode={visible ? "visible" : "hidden"}>
     <PathnameContext value={path}>
       <SearchParamsContext value={params}>
-        <PathParamsContext value={segments}>{page}</PathParamsContext>
+        <PathParamsContext value={segments}>
+          <NavigationPromisesContext value={null}>{page}</NavigationPromisesContext>
+        </PathParamsContext>
       </SearchParamsContext>
     </PathnameContext>
   </Activity>;

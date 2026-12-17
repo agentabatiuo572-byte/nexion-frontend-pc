@@ -3,6 +3,7 @@ import { drawerReturn, drawerSourceState, drawerSourceUrl, forgetDrawerSource, s
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import type { InviteesSubject, TeamMembersViewState } from "@/app/components/invitation/invitees-drawer";
 import type { SupportTeamOrder } from "@/lib/admin/m-support-client";
+import type { BindingSource } from "@/lib/admin/support-binding-sources";
 import { ADMIN_ERROR_MESSAGES } from "@/lib/admin/error-messages";
 import { TEAM_GROWTH_UNSUPPORTED_TABLE_NOTE } from "@/app/components/invitation/team-cells";
 import { teamReadFailure } from "@/lib/admin/team-members-client";
@@ -94,17 +95,19 @@ export function useM1Team(source: Source, adminId: number | undefined, authorize
   const returnedKeyword = useRef<string | undefined>(undefined);
   const sourceQuery = useRef<string | undefined>(undefined);
   const allowed = authorized && !denied;
-  // 固定查询失去资格或能力时保留条件，绝不能把普通客户列表冒充机会名单。
-  function opportunityState(order?: FixedOrder) {
+  // 固定条件缺能力时不能回退成普通名单；来源筛选不要求团队读权。
+  function opportunityState(order?: FixedOrder, bindingSource?: BindingSource) {
     const denied = order && order !== "PAYABLE_ONLY" && !allowed;
-    const status = order && data && capabilityStatus(fixedOrders[order].feature, data);
-    const growth = order === "FASTEST_GROWTH";
+    const binding = bindingSource && data && capabilityStatus("B310", data);
+    const status = binding && binding !== "supported" ? binding
+      : order ? data && capabilityStatus(fixedOrders[order].feature, data) : binding;
+    const growth = order === "FASTEST_GROWTH" && (!bindingSource || binding === "supported");
     const opportunityError = denied ? ADMIN_ERROR_MESSAGES.SUPPORT_TEAM_READ_FORBIDDEN
       : status === "unsupported" ? growth ? TEAM_GROWTH_UNSUPPORTED_TABLE_NOTE : "暂未开放"
       : status === "failed" ? growth ? ADMIN_ERROR_MESSAGES.TEAM_GROWTH_READ_FAILED : ADMIN_ERROR_MESSAGES.SUPPORT_CONTRACT_MALFORMED
       : undefined;
     const capabilityFailed = !denied && status === "failed";
-    return { opportunityError, capabilityFailed, waitingForOpportunity: !!order && !denied && (!status || capabilityFailed && retrying) };
+    return { opportunityError, capabilityFailed, waitingForOpportunity: !!(order || bindingSource) && !denied && (!status || capabilityFailed && retrying) };
   }
 
   // 两张表都会在初次读取时写回网址；仅更换已应用查询时解除这条历史的绑定。
@@ -220,7 +223,8 @@ export function useM1Team(source: Source, adminId: number | undefined, authorize
     onClose: close,
   };
   const dismissUpdated = () => setUpdated(undefined);
-  return { allowed, opportunityState, payableVersion, retryCapability, growthCapability: allowed ? capability : undefined, growthEnabled: allowed && capability === "supported", version, known, returnedQuery, returnedKeyword, replaceQuery, changing, updated, dismissUpdated, inviteesView, setInviteesView, drawer, remember, restore, reset, restart, accept };
+  const deviceCapability = data && capabilityStatus("B311", data);
+  return { allowed, opportunityState, payableVersion, retryCapability, deviceCapability, growthCapability: allowed ? capability : undefined, growthEnabled: allowed && capability === "supported", version, known, returnedQuery, returnedKeyword, replaceQuery, changing, updated, dismissUpdated, inviteesView, setInviteesView, drawer, remember, restore, reset, restart, accept };
 }
 
 export type TeamFailure = ReturnType<typeof teamReadFailure>;

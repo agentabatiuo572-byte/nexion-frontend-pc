@@ -4,7 +4,7 @@
  * M-24 / M-20 / D-10: advisor alerts — a short tone, a browser notification and the unread count in the
  * tab title. Each viewer can switch them off; the preference stays in this browser only.
  */
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useEffect, useEffectEvent, useRef, useSyncExternalStore } from "react";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 
 export type SupportAlertPrefs = { sound: boolean; desktop: boolean };
@@ -80,11 +80,21 @@ export type AlertConversation = { id: string; customerId?: string; customer?: st
  * to me, and (for supervisors) an unassigned inquiry waiting past the alert threshold. The first
  * snapshot only sets the baseline, so opening the page never replays old alerts.
  */
-export function useSupportInboxAlerts(conversations: readonly AlertConversation[] | null, adminId: number, supervisor: boolean, alertMinutes: number | null, readAt?: number) {
+export function useSupportInboxAlerts(conversations: readonly AlertConversation[] | null, adminId: number, supervisor: boolean, alertMinutes: number | null, readAt?: number, inbox?: object | null) {
   const epoch = useAdminAuth(state => state.authEpoch);
   const baseline = useRef<{ adminId: number; unread: Map<string, number>; mine: Set<string>; overdue: Set<string> | null } | null>(null);
+  // Activity 重显会先交付上次的会话，详情也可能先于新收件箱返回。等本轮第一份收件箱建基线。
+  const retainedInbox = useRef<object | null>(null);
+  const beginVisit = useEffectEvent(() => {
+    if (inbox === undefined) return;
+    retainedInbox.current = inbox;
+    baseline.current = null;
+  });
+  useEffect(() => { beginVisit(); }, [adminId, epoch]);
   useEffect(() => {
     if (!conversations || !adminId) return;
+    if (inbox !== undefined && !baseline.current && (!inbox || inbox === retainedInbox.current)) return;
+    retainedInbox.current = null;
     const humanConversations = conversations.filter((row) => !row.robot);
     const mineRows = humanConversations.filter((row) => row.ownerAdminId === adminId && !row.archived);
     const unread = new Map(mineRows.map((row) => [row.id, row.unread]));
@@ -110,7 +120,7 @@ export function useSupportInboxAlerts(conversations: readonly AlertConversation[
     if (!overdue || !priorOverdue) return;
     const late = [...overdue].filter((id) => !priorOverdue.has(id));
     if (late.length) supportAlert("有客户等待分配超时", `${late.length} 位客户等待已达 ${alertMinutes} 分钟仍未分配专属客服`, "unassigned-overdue");
-  }, [conversations, adminId, supervisor, alertMinutes, readAt, epoch]);
+  }, [conversations, adminId, supervisor, alertMinutes, readAt, epoch, inbox]);
   // The page owns the title, not the session's top-bar count.
   useEffect(() => {
     if (!adminId) return;

@@ -13,15 +13,13 @@ import { RdPage } from "@/app/components/rd";
 import { OperationConfirmModal, useToast } from "./design-kit";
 import type { DomainViewMeta } from "./domain-header";
 import { fetchJ4NotifyTemplateOptions, fetchJEmergencyOverviews, jEmergencyActions, type JEmergencyData } from "@/lib/admin/j-client";
-import { J1KillSwitch } from "./j-tabs/j1-killswitch";
-import { J2GeoBlock } from "./j-tabs/j2-geoblock";
-import { J3Tamper } from "./j-tabs/j3-tamper";
-import { J4Sop } from "./j-tabs/j4-sop";
+import { tabs } from "./page-modules";
 import type { JCtx, ActionConfirmReq } from "./j-tabs/types";
 import { displayAdminReadError } from "@/lib/admin/error-messages";
 
 /** J4 单独成页(对齐 PRD §15.4 应急 SOP 独立;原 J4→J3 折叠取消)。 */
 type JTab = "J1" | "J2" | "J3" | "J4";
+const { J1: J1KillSwitch, J2: J2GeoBlock, J3: J3Tamper, J4: J4Sop } = tabs;
 const FOLD: Record<string, JTab> = { J1: "J1", J2: "J2", J3: "J3", J4: "J4" };
 type J3Window = "24h" | "7d" | "30d";
 

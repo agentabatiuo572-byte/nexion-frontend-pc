@@ -34,7 +34,7 @@ import { PageTabs } from "./page-tabs";
 import { isPageTabPath, PageTabDetailRead, usePageTabs } from "./use-page-tabs";
 import { ConsoleMenuContext } from "./console-menu";
 import { tabPath } from "@/lib/nav/page-tab-record";
-import { LoginGate } from "./login-gate";
+import { LoginGate } from "./login-entry";
 import { ServicePendingCount, useServicePendingCount } from "./use-service-badges";
 import { Button } from "@/app/components/rd/button";
 import { RdPage } from "@/app/components/rd/surface";
@@ -585,7 +585,7 @@ function SessionShell({ sessionKey, hidden, narrow, zoneKey, tabs, children, sup
           <ServicePendingCount.Provider value={servicePending}>
             <PageTabDetailRead.Provider value={pageTabs.detailRead}>
               <PageTransition key={`${sessionKey}|${zoneKey}|${pageTabs.reloadRevision}|${denied}`}
-                domains={domains} denied={denied}>
+                domains={domains} denied={denied} restoreScroll={pageTabs.restoreRetained}>
                 {denied ? <AdminNoAccessPage pathname={pathname} landingPath={landingPath} pageName={teamPageName(pathname) ?? menu?.name ?? effectiveMenuPageName(pathname, session?.menuNodes) ?? staticMenuPageName(pathname)} /> : children}
               </PageTransition>
             </PageTabDetailRead.Provider>

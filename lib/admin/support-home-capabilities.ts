@@ -10,9 +10,14 @@ export type CapabilityStatus = "supported" | "unsupported" | "failed";
 export type Capabilities = Readonly<Partial<Record<SupportHomeCapability, CapabilityStatus>>>;
 
 // 只在请求、校验和展示整条链都已接好后加入。后端声明并不授予读权。
-const wired: readonly SupportHomeCapability[] = ["B311", "B312", "B313", "B316", "B317"]; // B311 仅机会名单，设备列仍关闭。
+const wired: readonly SupportHomeCapability[] = ["B310", "B311", "B312", "B313", "B314", "B315", "B316", "B317"];
 export function capabilityStatus(feature: SupportHomeCapability, signals?: Capabilities): CapabilityStatus {
   return wired.includes(feature) ? signals?.[feature] ?? "failed" : "unsupported";
+}
+
+export function deviceColumnUnavailable(status?: CapabilityStatus) {
+  if (!status) return "正在加载…";
+  return status === "supported" ? undefined : status === "unsupported" ? "暂未开放" : "读取失败";
 }
 
 export function parseCapabilities(value: unknown, scope: "support" | "c1"): Capabilities {
