@@ -263,6 +263,10 @@ export function F3Binary({ ctx }: { ctx: FViewCtx }) {
     setSelectedUser("");
     setLookupText("");
   };
+  const realDay = (text: string) => {
+    const day = new Date(`${text}T00:00:00Z`);
+    return Number.isFinite(day.valueOf()) && day.toISOString().slice(0, 10) === text;
+  };
   const openSettlement = (draft?: FDomainAttempt) => {
     const originalSnapshot = (draft ? undefined : settlePending?.f3Snapshot) ?? snapshot;
     const intended = draft?.request?.command.params.values as { ownerUserId?: number; settlementDate?: string } | undefined;
@@ -270,8 +274,10 @@ export function F3Binary({ ctx }: { ctx: FViewCtx }) {
     const periodEff = originalSnapshot?.config.settlePeriod ?? "";
     const zone = originalSnapshot?.zoneLabel ?? "业务时区尚未确认";
     const fields = [
-      { key: "ownerUserId", label: "用户编号", current: intended?.ownerUserId == null ? undefined : String(intended.ownerUserId), inputKind: "number", min: 1, step: 1, pattern: "^[0-9]+$" },
-      { key: "settlementDate", label: `结算日（${zone}）`, current: intended?.settlementDate, inputKind: "text", pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", patternMessage: "结算日格式应为 YYYY-MM-DD", placeholder: "YYYY-MM-DD" },
+      { key: "ownerUserId", label: "用户编号", current: intended?.ownerUserId == null ? undefined : String(intended.ownerUserId), inputKind: "number", min: 1, step: 1,
+        validate: (raw: string) => /^[0-9]+$/.test(raw) && Number.isSafeInteger(Number(raw)) && Number(raw) > 0 ? undefined : "用户编号要填大于 0 的整数" },
+      { key: "settlementDate", label: `结算日（${zone}）`, current: intended?.settlementDate, inputKind: "text",
+        validate: (raw: string) => !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(raw) ? "结算日格式应为 YYYY-MM-DD" : realDay(raw) ? undefined : "没有这一天，请核对结算日", placeholder: "YYYY-MM-DD" },
     ] as const;
     ctx.openActionConfirm({ briefKind: "funds",
       name: "手动结算团队平衡奖励",
@@ -319,10 +325,7 @@ export function F3Binary({ ctx }: { ctx: FViewCtx }) {
           throw new Error("请从原草稿继续处理同一邀请人和结算日。");
         }
         if (!Number.isSafeInteger(ownerUserId) || ownerUserId <= 0) throw new Error("请输入有效用户编号");
-        const utcDate = new Date(`${settlementDate}T00:00:00Z`);
-        if (!Number.isFinite(utcDate.valueOf()) || utcDate.toISOString().slice(0, 10) !== settlementDate) {
-          throw new Error("请输入有效的结算日");
-        }
+        if (!realDay(settlementDate)) throw new Error("请输入有效的结算日");
         await ctx.submitTeamApproval("F3", { ownerUserId, settlementDate }, reason);
       },
     });

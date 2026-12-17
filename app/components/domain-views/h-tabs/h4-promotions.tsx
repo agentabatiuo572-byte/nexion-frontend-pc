@@ -23,6 +23,7 @@ import { OPERATION_LABELS, PendingList, PromotionCard, PromotionOverview, Reward
 import { ArrowLeft, Gift, LayoutTemplate, Megaphone, Plus } from 'lucide-react';
 import { BlockState, Button, FilterBar, FilterField, Input, IrreversibleTag, ListTime, Notice, PageHeader, PageTabs, Panel, Select, StatusTag, useTabIds, type MoreMenuItem, type PageTabItem } from '@/app/components/rd';
 import { businessStamp, businessZone } from '@/lib/admin/business-time';
+import { requestPageDeparture } from '@/lib/nav/leave-navigation';
 import { useH4EditHost } from './h4-edit-guard';
 import './h4-promotions.css';
 type Screen = 'list' | 'edit' | 'review' | 'detail' | 'rewards' | 'metrics';
@@ -39,6 +40,7 @@ function restoreReason(reason: string, kind: 'banner' | 'evidence') {
         '原活动草稿已不存在或状态已变化': '原草稿已删除、送审或改过',
         '原奖励义务已变化': '这笔奖励已被处理或改过',
         '无法确认原对象是否仍存在且允许修改': '没读到原处的现状，下次打开时再试',
+        '原位置已另选图片': '原处已经另选了图片',
     };
     return known[reason] ?? reason;
 }
@@ -137,6 +139,9 @@ export default function H4Promotions({ ctx, legacy }: {
         }
         history.pushState({}, '', url);
     });
+    // 页面上方提示里的去处不在编辑器里，先过编辑器的离开确认；去的就是正在编辑的活动时只换步骤，草稿还在，不用问。
+    const leaveTo = (next: Screen, target: string, step?: number) => screen === next && target === id
+        ? navigate(next, target, step) : requestPageDeparture(() => navigate(next, target, step), 'leave');
     useEffect(() => { if (!id || !canReadPromotion) {
         setActivity(null);
         return;
@@ -253,10 +258,10 @@ export default function H4Promotions({ ctx, legacy }: {
         <span className="h4-pending-what"><b>{record.action}{place && ` · ${place}`}</b><span className="h4-pending-change">{file.name}{file.size && ` · ${file.size}`}</span><span className="h4-pending-change">{line}</span></span>
         <span className="h4-pending-when">提交于 <ListTime value={record.createdAt} /></span>
         {tag}
-        <span className="h4-pending-actions">{target?.kind === 'banner' && (state.restored || state.canAutoRestore) && <Button size="sm" onClick={() => navigate('edit', target.objectId, 0)}>{state.restored ? '去保存 →' : '去填回 →'}</Button>}<Button size="sm" variant={target?.kind === 'banner' && (state.restored || state.canAutoRestore) ? 'ghost' : undefined} onClick={() => acknowledgeUpload(record)}>{state.restored ? '已保存，移除' : !target || !state.canAutoRestore ? '已重新选好，移除' : '不用了，移除'}</Button></span>
+        <span className="h4-pending-actions">{target?.kind === 'banner' && (state.restored || state.canAutoRestore) && <Button size="sm" onClick={() => leaveTo('edit', target.objectId, 0)}>{state.restored ? '去保存 →' : '去填回 →'}</Button>}<Button size="sm" variant={target?.kind === 'banner' && (state.restored || state.canAutoRestore) ? 'ghost' : undefined} onClick={() => acknowledgeUpload(record)}>{state.restored ? '已保存，移除' : !target || !state.canAutoRestore ? '已重新选好，移除' : '不用了，移除'}</Button></span>
     </li>; })}</ul>}>填回只进草稿，保存后才算用上。时间为{businessZone().label}。</Notice>}
     {screen === 'list' && !old && legacyUnknown > 0 && <Notice tone="warn" title={uploadUnknown === legacyUnknown ? `${legacyUnknown} 张图片上传结果未知` : uploadUnknown > 0 ? `${legacyUnknown} 个操作结果未知（含 ${uploadUnknown} 张图片上传）` : `既有活动和转盘有 ${legacyUnknown} 个操作结果未知`} action={<Button size="sm" onClick={() => chooseTab('legacy-events')}>{uploadUnknown === legacyUnknown ? '去恢复原上传' : uploadUnknown > 0 ? '查看原操作' : '去查询原操作'}</Button>}>{uploadUnknown > 0 ? '原操作和恢复入口在「既有活动」页签顶部。' : '原操作和查询入口在「既有活动」页签顶部。'}</Notice>}
-    {notice && <Notice tone="neutral" title="操作反馈" action={deletedId ? <Button size="sm" onClick={() => navigate('detail', deletedId)}>查看历史记录</Button> : undefined}>{notice}</Notice>}
+    {notice && <Notice tone="neutral" title="操作反馈" action={deletedId ? <Button size="sm" onClick={() => leaveTo('detail', deletedId)}>查看历史记录</Button> : undefined}>{notice}</Notice>}
     {screen === 'list' ? listScreen : promotionDenied ? <BlockState state="denied" title="你没有查看促销活动的权限。"/> : !pageReady && (pageLoading || readErrors.length > 0) ? <>{screen === 'edit' && <PromotionSteps step={editStep} onStep={changeStep} disabled/>}<PromotionReadPanel title={screen === 'edit' ? ['基本信息', '参与资格', '购机赠奖', '预算与叠加'][editStep] : heading[0]} loading={readErrors.length === 0} errors={readErrors} readOnly={pageReadOnly}/></> : <>
     {pageReady && readErrors.map(item => <ReadError key={item.target} {...item}/>)}
     {!activity || activity.activityId !== id || !catalog.data ? <Empty title="活动资料尚未就绪" action={<Button onClick={() => navigate('list')}>返回列表</Button>}/> : <>{screen === 'edit' && activity.current && <PromotionEditor key={activity.activityId + ':' + discardedEditor} activity={activity} catalog={catalog.data} can={can} onSaved={refresh} step={editStep} onStep={changeStep} onDiscardNavigation={() => setDiscardedEditor(current => current + 1)} pageReadOnly={pageReadOnly} onBack={() => navigate('detail')} onReview={() => navigate('review')}/>}{(screen === 'detail' || screen === 'review') && <PromotionReview key={`${id}:${screen}`} activity={activity} catalog={catalog.data} can={can} canEditDraft={canEditDraft} onRefresh={async () => { await refresh(); }} onReload={setActivity} onCandidateConflict={() => { setNotice('内容已变化，本次未执行。请核对刷新后的候选内容，再重新打开确认。'); retryActivity(); }} onCopyCreated={afterCreate} onEdit={() => navigate('edit')} onReview={() => navigate('review')} onRewards={() => navigate('rewards')} onMetrics={() => navigate('metrics')} onBack={() => navigate('detail')} review={screen === 'review'} displayZone={displayZone} zoneSwitch={<ZoneSwitch beijing={beijing} onChange={setBeijing} zones={[activity.displayTimezone || 'UTC']}/>} detailActions={screen === 'detail' ? <><Button variant="primary" disabledReason={activity.deleted ? '活动已删除' : !activity.draftVersion ? (['ENDED', 'ARCHIVED'].includes(activity.state) ? `活动${labelState(activity.state)}，没有候选版本可审核` : '没有候选版本，先创建改版草稿') : undefined} onClick={() => navigate('review')}>试算与审核</Button><Button disabledReason={rewardsReason} onClick={() => navigate('rewards')}>奖励台账</Button>{can('growth_promotion_archive') && <Button variant="danger-outline" disabledReason={deleteLoading ? '正在加载活动状态' : !isDeletablePromotion(activity) ? '只有草稿或已结束的活动可以删除' : undefined} onClick={() => void openDelete(activity.activityId)}>删除活动</Button>}</> : undefined}/>}{screen === 'rewards' && (can('growth_promotion_reward_read') ? <PromotionRewards activity={activity} catalog={catalog.data} can={can} onRefresh={async () => { await refresh(); }} onBack={() => navigate('detail')}/> : <BlockState state="denied" title="无奖励查看权限" detail="请返回活动详情。"/>)}{screen === 'metrics' && (can('growth_promotion_metrics_read') ? <PromotionMetrics activity={activity} catalog={catalog.data} can={can} onBack={() => navigate('detail')} recoveredExportId={recoveredExport?.activityId === activity.activityId ? recoveredExport.exportId : undefined} onRecoveredExportRead={() => setRecoveredExport(null)}/> : <BlockState state="denied" title="无报表查看权限" detail="请返回活动详情。"/>)}</>}

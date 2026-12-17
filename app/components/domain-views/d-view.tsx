@@ -6,6 +6,7 @@ import { RdPage } from "@/app/components/rd";
 import { OperationConfirmModal, useToast } from "./design-kit";
 import { DomainHeader, type DomainViewMeta } from "./domain-header";
 import { KConfirmModal } from "./k-tabs/confirm-modal";
+import { useNavigationLeaveGuard } from "./i-tabs/i5-writes";
 import { D1Recon } from "./d-tabs/d1-recon";
 import { D2Withdrawals } from "./d-tabs/d2-withdrawals";
 import { D3Treasury } from "./d-tabs/d3-treasury";
@@ -26,6 +27,8 @@ export function DDomainView({ meta }: { meta: DomainViewMeta }) {
   const [mc, setActionConfirm] = useState<ActionConfirmReq | null>(null);
   const [cf, setCf] = useState<ConfirmReq | null>(null);
   const recoverApproval = mc?.approval?.recover;
+  const [uploading, setUploading] = useState(false);
+  useNavigationLeaveGuard(uploading, ({ cancel }) => cancel());
 
   const ctx = {
     toast: setToast,
@@ -88,6 +91,7 @@ export function DDomainView({ meta }: { meta: DomainViewMeta }) {
           reasonPlaceholder={mc.reasonPlaceholder}
           permissionDeniedDetail={mc.permissionDeniedDetail}
           onBusinessSelectionChange={mc.onBusinessSelectionChange}
+          onUploadingChange={setUploading}
           onClose={() => { mc.onDismiss?.(); setActionConfirm(null); }}
           onConfirm={async (reason, newValue, businessValue) => {
             await mc.run(reason, newValue, businessValue);

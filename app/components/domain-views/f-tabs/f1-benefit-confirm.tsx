@@ -155,8 +155,9 @@ export function F1BenefitConfirm({ editor: requested, field, ctx, onPendingChang
       const active = result.active?.rows.find(item => item.v === row.v);
       const saved = active && benefitValue(active, field);
       const ticketId = "pendingTicketId" in result ? result.pendingTicketId : undefined;
-      ctx.toast(direction(value) === 1 ? `已提交，等待审批后执行${ticketId ? ` · 审批单 ${ticketId}` : ""}`
-        : saved === undefined ? result.acknowledgement : `${row.v} ${name}已改为 ${shown(field, saved)}，立即生效`);
+      // 只有审批单还在等时才说等待审批；查到已批准、驳回或撤回的照查到的结果写（OP-60）。
+      ctx.toast(ticketId ? `已提交，等待审批后执行 · 审批单 ${ticketId}`
+        : direction(value) === 1 || saved === undefined ? result.acknowledgement : `${row.v} ${name}已改为 ${shown(field, saved)}，立即生效`);
     } else ctx.toast(result.acknowledgement);
     onClose();
     return true;

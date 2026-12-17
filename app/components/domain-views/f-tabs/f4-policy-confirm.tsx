@@ -28,10 +28,20 @@ export const equalF4PolicyValue = (a: string, b: string, key: string) => a.trim(
 export function f4PolicyConfirmation(ctx: FViewCtx, policy: F4AmbassadorPolicy, conflict?: F4ConfirmationSnapshot["policyConflict"]): McSpec {
   let baselineReady = true;
   type Field = Extract<BusinessFormSpec, { kind: "multi-field" }>["fields"][number];
-  const budget = { inputKind: "number", min: 100, max: 10_000, pattern: "^[0-9]+(?:\\.[0-9]+)?$", patternMessage: "预算须填写十进制金额" } as const;
+  const amount = (raw?: string) => /^[0-9]+(?:\.[0-9]+)?$/.test(raw?.trim() ?? "") ? Number(raw) : undefined;
+  const budget = (label: string, cross?: (value: number, values: BusinessFormValue) => string | undefined) => ({ label, inputKind: "number", min: 100, max: 10_000,
+    validate: (raw: string, values: BusinessFormValue) => {
+      const value = amount(raw);
+      return value === undefined ? "预算须填写十进制金额" : value < 100 || value > 10_000 ? `${label}要填 100–10,000 USDT` : cross?.(value, values);
+    } } as const);
   const mainFields: Field[] = [
     { key: "policyVersion", label: "规则版本", current: policy.policyVersion, pattern: "^[A-Za-z0-9][A-Za-z0-9._-]{2,63}$" },
-    { key: "defaultBudgetUsdt", label: "默认预算(USDT)", current: String(policy.defaultBudgetUsdt), ...budget },
+    { key: "defaultBudgetUsdt", current: String(policy.defaultBudgetUsdt), ...budget("默认预算", (value, values) => {
+      const ranges = policy.buckets.map(({ id }) => [amount(values[`${id}.min`]), amount(values[`${id}.max`])] as const);
+      // 有一类的上下限还没填好时先改那一项，不在这里判断。
+      if (ranges.some(([min, max]) => min === undefined || max === undefined || min > max)) return undefined;
+      return ranges.some(([min, max]) => value >= min! && value <= max!) ? undefined : "默认预算要落在某一类的预算范围里";
+    }) },
   ];
   const bucketRows = policy.buckets.map((bucket) => {
     const name = formatF4AmbassadorBucketTitle(bucket.id, bucket.title);
@@ -39,8 +49,11 @@ export function f4PolicyConfirmation(ctx: FViewCtx, policy: F4AmbassadorPolicy, 
       { key: `${bucket.id}.title`, label: `${name} 名称`, current: bucket.title, maxLength: 80 },
       { key: `${bucket.id}.rule`, label: `${name} 申请条件`, current: bucket.rule, maxLength: 500 },
       { key: `${bucket.id}.range`, label: `${name} 显示的金额范围`, current: bucket.range, maxLength: 80 },
-      { key: `${bucket.id}.min`, label: `${name} 最低预算`, current: String(bucket.minBudgetUsdt), ...budget },
-      { key: `${bucket.id}.max`, label: `${name} 最高预算`, current: String(bucket.maxBudgetUsdt), ...budget },
+      { key: `${bucket.id}.min`, current: String(bucket.minBudgetUsdt), ...budget(`${name} 最低预算`) },
+      { key: `${bucket.id}.max`, current: String(bucket.maxBudgetUsdt), ...budget(`${name} 最高预算`, (value, values) => {
+        const min = amount(values[`${bucket.id}.min`]);
+        return min !== undefined && min > value ? `${name} 最高预算不能低于最低预算` : undefined;
+      }) },
     ];
     return { bucket, name, fields };
   });
@@ -131,8 +144,8 @@ export function f4PolicyConfirmation(ctx: FViewCtx, policy: F4AmbassadorPolicy, 
             <Field id={check.id(mainFields[1].key)} label="默认预算（USDT）" explain="100–10,000 USDT，要落在某一类的预算范围里。" error={mainErrors[1]}>{(control) => input(mainFields[1], control)}</Field>
           </div>
           {bucketRows.map(({ bucket, name, fields }) => {
-            const bucketErrors = fields.map(errorOf);
-            return <Fold key={bucket.id} inset alert={bucketErrors.some(Boolean)} title={name} summary={`${moneyText(values[`${bucket.id}.min`] ?? "")}–${moneyText(values[`${bucket.id}.max`] ?? "")} USDT`}>
+            const bucketErrors = fields.map(errorOf), wrong = bucketErrors.filter(Boolean);
+            return <Fold key={bucket.id} inset alert={wrong.length > 0} closedReason={wrong.length > 1 ? `${wrong.length} 项要改，展开查看` : wrong[0]?.replace(`${name} `, "")} title={name} summary={`${moneyText(values[`${bucket.id}.min`] ?? "")}–${moneyText(values[`${bucket.id}.max`] ?? "")} USDT`}>
               <fieldset className="f4-policy-bucket" aria-label={`${name}（${bucket.id}）`}>
               <Field id={check.id(fields[0].key)} label="名称" hint="≤ 80 字" error={bucketErrors[0]}>{(control) => input(fields[0], control)}</Field>
               <Field id={check.id(fields[2].key)} label="显示范围" hint="≤ 80 字" error={bucketErrors[2]}>{(control) => input(fields[2], control)}</Field>

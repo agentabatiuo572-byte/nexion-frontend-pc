@@ -10,6 +10,7 @@ import { PROMOTION_RECEIPT_ADVANCED, PromotionApiError, promotionFieldLabel, ack
 import type { CommandReceipt, DraftRewardSpec, LocalizedText, RewardDisclosure, RewardSpec } from '@/lib/admin/promotion-types';
 import { toast } from '@/lib/store/ui';
 import { BusinessFormBlock } from '../design-kit';
+import { useNavigationLeaveGuard } from '../i-tabs/i5-writes';
 import { Check, ShieldCheck, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { BlockState, Button as RdButton, Check as RdCheck, Drawer, Fact, Facts, Field as RdField, Modal, Notice as RdNotice, Panel, Stat, StatBand, StatusTag, Table as RdTable, Td, Textarea, Th, Tr, type ButtonVariant, type StateTone } from '@/app/components/rd';
 export const text = (v: Partial<LocalizedText> | null | undefined) => v?.zh || v?.en || v?.vi || '未提供';
@@ -172,6 +173,33 @@ export function Dialog({ title, children, onClose, footer, wide = false, drawer 
     return <Modal title={title} sub={sub} icon={danger ? TriangleAlert : icon ?? ShieldCheck} tone={danger ? 'danger' : 'neutral'} wide={wide} busy={busy} onClose={onClose} footer={foot}><div className="h4-dialog-body">{children}</div></Modal>;
 }
 export const PROMOTION_COMMAND_PERMISSIONS: Record<string, string> = {createPromotion: 'edit', saveDraft: 'edit', copyPromotion: 'edit', createDraftVersion: 'edit', submitPromotion: 'submit', withdrawPromotion: 'submit', approvePromotion: 'approve', rejectPromotion: 'approve', publishPromotion: 'publish', pausePromotion: 'pause', resumePromotion: 'pause', endPromotion: 'end', archivePromotion: 'archive', deletePromotion: 'archive', retryReward: 'reward_retry', reconcileReward: 'reward_reconcile', cancelReward: 'reward_cancel', reverseReward: 'reward_reverse', resolveReward: 'reward_resolve', createExport: 'metrics_export', createPolicy: 'policy_write', approvePolicy: 'policy_approve', revokePolicy: 'policy_approve'};
+/** 原上传恢复成功后填回它的字段。version 给字段做 key：填回后重开字段，不留着「上传结果待确认」。
+ *  读取期间又动过这个字段，或里面放着没传成功的另一张图时不填，以后来选的为准。 */
+export function useUploadRestore(target: H4UploadTarget | null, writable: boolean, fill: (assetId: string) => void) {
+    const handled = useRef(new Set<string>()), choice = useRef({ count: 0, open: false });
+    const [version, setVersion] = useState(0);
+    useEffect(() => {
+        if (!target) return;
+        let mounted = true;
+        const restore = () => {
+            const before = choice.current.count;
+            void restoreH4Uploads(target, writable, {
+                mounted: () => mounted,
+                fill: assetId => {
+                    if (choice.current.open || choice.current.count !== before) return false;
+                    setVersion(current => current + 1);
+                    fill(assetId);
+                    return true;
+                },
+            }, handled.current);
+        };
+        restore(); window.addEventListener("admin-h4-pending-changed", restore);
+        return () => { mounted = false; window.removeEventListener("admin-h4-pending-changed", restore); };
+    }, [JSON.stringify(target), writable]);
+    return { version, onUploadState: (state: 'uploading' | 'failed' | undefined, outcomeUnknown?: boolean) => {
+        choice.current = { count: choice.current.count + 1, open: !!state && !outcomeUnknown };
+    } };
+}
 export function ConfirmCommand({ title, intent, body, prepareBody, children, onClose, onSettled, onSuccess, onSaveInterrupted, onReload, onVersionConflict, conflictReview, writeAllowed, blockedReason, evidenceOptions = [], requireEvidence = false, evidenceMode = 'upload', confirmLabel = '确认操作', danger = false, sub, evidenceNote, extraAction }: {
     title: string;
     intent: Omit<PromotionCommandIntent, 'body'>;
@@ -219,14 +247,10 @@ export function ConfirmCommand({ title, intent, body, prepareBody, children, onC
         window.addEventListener('admin-promotion-original-settled', settled);
         return () => window.removeEventListener('admin-promotion-original-settled', settled);
     }, [onClose, onSettled]);
-    const restoredUploads = useRef(new Set<string>());
     const uploadTarget: H4UploadTarget = { kind: "evidence", objectId: intent.targetId, revision: Number(body.expectedRevision), position: "evidenceAssetId", operation: intent.operation };
-    useEffect(() => {
-        if (!requireEvidence || evidenceMode !== "upload") return;
-        const restore = () => { void restoreH4Uploads(uploadTarget, writeAllowed && !record, assetId => { setUpload({ evidenceAssetId: assetId }); setEvidence([assetId]); }, restoredUploads.current); };
-        restore(); window.addEventListener("admin-h4-pending-changed", restore);
-        return () => window.removeEventListener("admin-h4-pending-changed", restore);
-    }, [intent.targetId, intent.operation, body.expectedRevision, writeAllowed, record?.commandKey]);
+    const uploadRestore = useUploadRestore(requireEvidence && evidenceMode === 'upload' ? uploadTarget : null, writeAllowed && !record, assetId => { setUpload({ evidenceAssetId: assetId }); setEvidence([assetId]); setUploadState(undefined); });
+    // 证据上传途中不能离开，后退和刷新也一样（OP-112）。
+    useNavigationLeaveGuard(uploadState === 'uploading', ({ cancel }) => cancel());
     const [reloadNeeded, setReloadNeeded] = useState(false), [reviewed, setReviewed] = useState<ReactNode>(null), [reloadFailed, setReloadFailed] = useState(false);
     const needsReload = reloadNeeded || !!conflictReview?.reloadNeeded;
     const visibleError = error || (!record && conflictReview?.error);
@@ -322,7 +346,7 @@ export function ConfirmCommand({ title, intent, body, prepareBody, children, onC
     {record && !submitting && <RdNotice tone="warn" title="结果未知">{record.receipt ? '原操作已经成功，当前只重读结果；不会再次提交。' : '原参数已锁定；查询前不会创建第二次操作。关闭后仍可在活动中心继续处理。'}</RdNotice>}
     <fieldset className="h4-fieldset" disabled={busy || !!record || !writeAllowed}>{children}</fieldset>
     <fieldset className="h4-fieldset" disabled={busy || !!record || !writeAllowed}><RdField label="操作理由" required hint={policy.data ? `至少 ${policy.data.minChars} 字` : '正在加载理由要求'}>{control => <Textarea {...control} value={reason} onChange={e => setReason(e.target.value)} maxLength={policy.data?.maxChars} count={policy.data ? `${reasonLength}/${policy.data.maxChars}` : undefined}/>}</RdField>{evidenceOptions.length > 0 && <fieldset className="h4-fieldset h4-evidence"><legend className="rd-form-label">关联证据{requireEvidence ? <span className="rd-form-required" aria-hidden>*</span> : null}</legend>{evidenceOptions.map(option => <RdCheck key={option.value} label={option.label} checked={evidence.includes(option.value)} onChange={e => setEvidence(e.target.checked ? [...evidence, option.value] : evidence.filter(x => x !== option.value))}/>)}</fieldset>}</fieldset>
-    {requireEvidence && evidenceMode === 'upload' && <fieldset className="h4-fieldset" disabled={busy || !!record || !writeAllowed}>{evidenceNote}<BusinessFormBlock spec={{ kind: 'multi-field', title: '上传处置证据', fields: [{ key: 'evidenceAssetId', label: '关联证据图片', inputKind: 'asset-upload', required: true, wide: true, uploadDomain: 'growth', uploadUsage: 'promotion-evidence', uploadTarget, help: '上传可核验的关联凭据，上传成功后才允许提交。' }] }} value={upload} onChange={v => { setUpload(v); setEvidence(v.evidenceAssetId ? [v.evidenceAssetId] : []); }} onUploadStateChange={(_, state) => setUploadState(state)}/></fieldset>}
+    {requireEvidence && evidenceMode === 'upload' && <fieldset className="h4-fieldset" disabled={busy || !!record || !writeAllowed}>{evidenceNote}<BusinessFormBlock key={uploadRestore.version} spec={{ kind: 'multi-field', title: '上传处置证据', fields: [{ key: 'evidenceAssetId', label: '关联证据图片', inputKind: 'asset-upload', required: true, wide: true, uploadDomain: 'growth', uploadUsage: 'promotion-evidence', uploadTarget, help: '上传可核验的关联凭据，上传成功后才允许提交。' }] }} value={upload} onChange={v => { setUpload(v); setEvidence(v.evidenceAssetId ? [v.evidenceAssetId] : []); }} onUploadStateChange={(_, state, outcomeUnknown) => { uploadRestore.onUploadState(state, outcomeUnknown); setUploadState(state); }}/></fieldset>}
     {!writeAllowed && !(conflictReview?.final || reviewed && !locked) && <RdNotice tone="warn" title="当前操作已停用">{blockedReason ?? '没有这项操作的权限，或需要的数据没读到，现在不能提交。'}已填的内容和操作记录都保留，查询原操作不受影响。</RdNotice>}{!!policy.error && <ReadError target="操作理由要求" error={policy.error} retry={policy.reload}/>}{!!visibleError && !conflictExplains && <RdNotice tone="danger" title="操作尚未完成">{displayAdminError(visibleError)}{visibleError instanceof PromotionApiError&&visibleError.fieldErrors.map((f,i)=><p key={i} className="h4-input-error">{promotionFieldLabel(f.field)}：未填写完整或不符合当前约束。</p>)}</RdNotice>}{visibleNote && <RdNotice tone="neutral" title="查询结果">{visibleNote}</RdNotice>}<span hidden>{version}</span>
   </Dialog>;
 }

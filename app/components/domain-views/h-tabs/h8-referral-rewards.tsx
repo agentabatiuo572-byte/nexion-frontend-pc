@@ -539,7 +539,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
       : delay ? "不改奖励金额和生效时间。"
       : isEnabled
       ? "生效时间不变；以后再启用，批准时改成那一刻。"
-      : numeric ? "调低或不变：确认后立即保存。"
+      : numeric ? "调低：确认后立即保存。"
         : "改回「先过风险检查再发」：确认后立即保存。";
     const loosenName = isEnabled ? "启用" : delay ? "缩短" : numeric ? "调高" : "放宽";
     const tightenName = isEnabled ? "停用" : delay ? "延长" : numeric ? "调低" : "改回";
@@ -587,7 +587,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
           ? "启用要提交审批；批准前奖励保持关闭，App 不显示奖励金额，也不发新的奖励。"
           : "停用后 App 仍能分享邀请码。"
         : delay ? "缩短（含改成 0）提交审批，延长确认后立即保存。只管自动结算，手动结算不受到账时效限制。"
-          : numeric ? `${param.label} 现在的基础额是 ${current} ${param.unit}。调高要提交审批，调低或不变直接保存。`
+          : numeric ? `${param.label} 现在的基础额是 ${current} ${param.unit}。调高要提交审批，调低直接保存。`
           : "改成「符合资格就直接发」要提交审批；改回「先过风险检查再发」直接保存。两种方式都照「新人礼首购解冻」冻结新人礼。",
       effect: delay ? (form: BusinessFormValue) => {
           const dir = direction(storedValue(form));
@@ -602,7 +602,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
           : <StatusTag tone="progress" filled>立即生效</StatusTag>
         : <StatusTag tone="neutral" icon={ArrowLeftRight} explain={<>
           <p>{`${loosenName}会让平台多付钱：`}先提交审批，{APPROVER}在「操作记录与审批」批准后才生效，你自己不能批。</p>
-          <p>{tightenName}或不变：确认后立即保存。</p>
+          <p>{tightenName}：确认后立即保存。</p>
         </>}>{numeric ? "调高要批准 · 调低立即生效" : "放宽要批准 · 改回立即生效"}</StatusTag>,
       facts: numeric || toggle || delay || otherChanges.length ? (_, form = {}) => {
         const delayDirection = delay ? direction(storedValue(form)) : undefined;
