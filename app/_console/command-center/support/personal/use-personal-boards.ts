@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { rangeDates, rangeProblem, rangeStart } from "@/app/components/domain-views/m-tabs/m6-leaderboard-range";
 import { boardExtra, leaderboardTotals } from "@/app/components/domain-views/m-tabs/perf-wiring";
@@ -110,7 +110,6 @@ export function usePersonalBoards(scope: SupportHomeScope) {
     replacePersonalFilter({ performancePeriod: next });
   };
   const zone = businessZone().zoneId;
-  const month = useMemo(() => dates("thisMonth", zone).to.slice(0, 7), [zone, refreshKey]);
   // 子组件的读榜 effect 先于父级能力刷新，先让两份榜单加入同一次重试。
   const previousRefresh = useRef(refreshKey);
   const { data, onRetry } = scope.capabilities;
@@ -118,9 +117,11 @@ export function usePersonalBoards(scope: SupportHomeScope) {
     if (key && previousRefresh.current !== refreshKey && capabilityStatus("B313", data) === "failed") onRetry();
     previousRefresh.current = refreshKey;
   }, [key, refreshKey, data, onRetry]);
-  const current = useSupportRead(key && `${key}|${month}`, refreshKey,
+  const current = useSupportRead(key, refreshKey,
     signal => readPerformance(adminId!, "thisMonth", zone, signal));
-  const first = useSupportRead(key && `${key}|${month}`, refreshKey, signal => readBoard(adminId!, { board: "firstPayment", month }, signal));
+  const first = useSupportRead(key, refreshKey, signal => readBoard(adminId!, {
+    board: "firstPayment", month: dates("thisMonth", zone).to.slice(0, 7),
+  }, signal));
   const customers = useSupportRead(key, refreshKey, signal => readBoard(adminId!, { board: "customers" }, signal));
   const other = useSupportRead(key && period !== "thisMonth" ? `${key}|${zone}|${period}` : null, refreshKey,
     signal => readPerformance(adminId!, period, zone, period === "today" || period === "week"

@@ -2,7 +2,7 @@
 
 import { useEffect, type ReactNode } from "react";
 import { findByPath } from "@/lib/nav/console-nav";
-import { preloadPage } from "../domain-views/page-modules";
+import { home, preloadPage } from "../domain-views/page-modules";
 import { usePathname } from "next/navigation";
 import { ConsoleShell } from "./console-shell";
 
@@ -13,6 +13,7 @@ export function ShellSwitch({ children }: { children: ReactNode }) {
   const pathname = usePathname() ?? "/";
   // Direct navigation: start both chunks while the shell verifies the session.
   useEffect(() => {
+    if (pathname === "/") return void home.preload().catch(() => {});
     const entry = findByPath(pathname);
     if (entry) preloadPage(entry.l2.id);
   }, [pathname]);

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import { useSearchParams } from "next/navigation";
 import { rangeDates, rangeStart } from "@/app/components/domain-views/m-tabs/m6-leaderboard-range";
 import { absoluteUnitsText } from "@/lib/admin/b0-decimal";
@@ -156,9 +156,9 @@ export function useManagedPerformance(scope: SupportHomeScope, groups: ManagedGr
   const { period, onPeriodChange } = usePeriod(scope.adminId);
   const { state, refreshKey } = scope;
   const zone = useSyncExternalStore(subscribeBusinessZone, businessZone, businessZone);
-  const dates = useMemo(() => boardPeriod(period, zone.zoneId), [period, zone, refreshKey]);
   const key = scope.key && supportHomeLeaderboardHref(state, scope.reach) ? `${scope.key}|${period}|${zone.zoneId}` : null;
   const board = useSupportRead(key, refreshKey, async signal => {
+    const dates = boardPeriod(period, zone.zoneId);
     let dataStart: string | undefined;
     let from = dates.from;
     if (from) {
@@ -175,19 +175,25 @@ export function useManagedPerformance(scope: SupportHomeScope, groups: ManagedGr
       currency: "USDT", scope: "managedGroups", groupId: state.groupId, pageNum: 1, pageSize: 100,
       month: dates.month, from, to: dates.to,
     };
-    return { ...await readBoard(query, signal, dataStart), query, dataStart, refreshKey };
+    return { ...await readBoard(query, signal, dataStart), dates, query, dataStart, refreshKey };
   });
   const data = board.data;
+  const dates = data?.dates ?? boardPeriod(period, zone.zoneId);
   const href = supportHomeLeaderboardHref(state, scope.reach, dates.range && data?.query.from
     ? { ...dates, from: data.query.from } : dates);
   const breakdown = !!data && !data.provisional && !state.groupId && groups.length > 1;
   const [retry, setRetry] = useState<{ groupId: string; refreshKey: number; attempt: number }>();
   const groupKey = breakdown ? `${key}|${data.query.month ?? data.query.to}|${groups.map(g => g.id).join(",")}` : null;
-  const parts = useSupportRead<ManagedPerfGroupRow[]>(groupKey, `${data?.refreshKey}:${retry?.attempt ?? 0}`, (signal, previous) =>
-    Promise.all(groups.map((group, index) => {
-      if (previous && retry?.refreshKey === refreshKey && retry.groupId !== group.id) return previous[index];
+  const lastRetry = useRef<typeof retry>(undefined);
+  const parts = useSupportRead<ManagedPerfGroupRow[]>(groupKey, `${data?.refreshKey}:${retry?.attempt ?? 0}`, (signal, previous) => {
+    // 单组重试只作用一次；重显时即使沿用上次的条件，也要重读全部组。
+    const single = retry !== lastRetry.current && retry?.refreshKey === refreshKey ? retry.groupId : undefined;
+    lastRetry.current = retry;
+    return Promise.all(groups.map((group, index) => {
+      if (previous && single && single !== group.id) return previous[index];
       return readGroup(group, data!.query, signal, data!.dataStart);
-    })));
+    }));
+  });
   if (!key || !href || isSupportScopeDenial(board.cause)) return null;
   const page = data?.first;
   const delay = page?.refreshFailed ? "最新一版没有发布成功"

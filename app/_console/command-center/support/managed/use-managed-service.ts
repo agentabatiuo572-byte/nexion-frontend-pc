@@ -146,8 +146,11 @@ export function useManagedService(home: SupportHomeContext, scope: SupportHomeSc
     if (!expanded) trigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setExpanded(value => !value);
   };
-  // 横幅仍原位展开名单；收起后回到原触发处。
+  // 横幅仍原位展开名单；收起后回到原触发处。切回页面时名单没有变化，不抢焦点。
+  const focusedFor = useRef(expanded);
   useEffect(() => {
+    if (focusedFor.current === expanded) return;
+    focusedFor.current = expanded;
     if (expanded) document.querySelector<HTMLButtonElement>(".sh-sup-sevlist button")?.focus();
     else trigger.current?.focus();
   }, [expanded]);

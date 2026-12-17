@@ -1,4 +1,4 @@
-import { createElement, useMemo, type ReactNode } from "react";
+import { createElement, type ReactNode } from "react";
 import { businessDay } from "@/lib/admin/business-time";
 import { supportGroupClient } from "@/lib/admin/support-group-client";
 import { supportAnalyticsClient } from "@/lib/admin/support-analytics-client";
@@ -69,8 +69,7 @@ export function useAdminHomeExtension(home: SupportHomeContext): AdminHomeExtens
   const pending = useAdminPending(scope, home);
   const { state, key, reach, m1, refreshKey } = scope;
   const boardHref = supportHomeLeaderboardHref(state, reach);
-  const month = useMemo(() => businessDay().slice(0, 7), [key, refreshKey]);
-  const performanceKey = key && boardHref ? `${key}|${month}` : null;
+  const performanceKey = boardHref ? key : null;
   const directoryKey = m1 ? performanceKey : null;
   const directory = useSupportRead(directoryKey, refreshKey, async signal =>
     (await supportGroupClient.groups(signal)).some(group => group.status === "ENABLED"));
@@ -79,8 +78,15 @@ export function useAdminHomeExtension(home: SupportHomeContext): AdminHomeExtens
   const awaitingDirectory = directoryKey && directory.status === "loading";
   const groupKey = hasGroups && !awaitingDirectory && !directory.errorDetail ? performanceKey : null;
   const peopleKey = performanceKey && !awaitingDirectory ? `${performanceKey}|${hasGroups}` : null;
-  const groups = useSupportRead(groupKey, refreshKey, signal => readGroupPerformance(month, signal));
-  const people = useSupportRead(peopleKey, refreshKey, signal => readPeoplePerformance(month, hasGroups, signal));
+  const groups = useSupportRead(groupKey, refreshKey, async signal => {
+    const month = businessDay().slice(0, 7);
+    return { month, ...await readGroupPerformance(month, signal) };
+  });
+  const people = useSupportRead(peopleKey, refreshKey, async signal => {
+    const month = businessDay().slice(0, 7);
+    return { month, ...await readPeoplePerformance(month, hasGroups, signal) };
+  });
+  const month = groups.data?.month ?? people.data?.month ?? businessDay().slice(0, 7);
   const groupAsOf = useHomeAsOf(groups.data?.asOf);
   const groupSource = directory.errorDetail ? directory : groups;
   const cardReads: Read[] = [];

@@ -3,10 +3,11 @@
 import type { DomainViewMeta } from "./domain-header";
 import { buildDomainViewMeta } from "./ported";
 import { DomainModuleBoundary } from "./domain-module-state";
-import { domains, tabs } from "./page-modules";
+import { domains, home as Home, tabs } from "./page-modules";
 import "./f-domain.css";
 
 export function RetainedDomain({ path }: { path: string }) {
+  if (path === "/") return <Home />;
   const meta = buildDomainViewMeta(path);
   return meta && <DomainViewSwitch code={meta.domainCode} meta={meta} />;
 }

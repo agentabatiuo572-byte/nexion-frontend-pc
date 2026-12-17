@@ -238,6 +238,8 @@ const KNOWN = {
   "lib/admin/h4-mutations.ts#observations": { verdict: "not-idempotency", reason: "已读审批票投影，未决原请求由 h4CommandStores 保留" },
   "lib/admin/h4-mutations.ts#receiptStates": { verdict: "not-idempotency", reason: "回查展示状态，未决原请求由 h4CommandStores 保留" },
   "lib/admin/ops-dashboard-client.ts#ACCOUNT_ALERT_TITLES": { verdict: "not-idempotency", reason: "账户安全告警标题查表" },
+  "lib/admin/ops-dashboard-client.ts#pending": { verdict: "not-idempotency", reason: "一次告警读取里还没送达的各路显示回调，只读，没有写操作" },
+  "app/components/shell/page-transition.tsx#RETAINED_ROUTES": { verdict: "not-idempotency", reason: "切走后保留内容的页面路径表" },
   "lib/admin/retry-rejected.ts#REPLAY_REJECTED_FACTS": { verdict: "not-idempotency", reason: "重试拒绝原因文案查表" },
   "lib/admin/use-h-conflict-draft.ts#openers": { verdict: "not-idempotency", reason: "按对象索引重开确认框的回调" },
   "lib/admin/use-h3-mutations.ts#confirmedTickets": { verdict: "not-idempotency", reason: "已核实的审批票投影，原请求由 h3CommandStorage 保存" },

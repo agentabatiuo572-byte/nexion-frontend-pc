@@ -1,14 +1,23 @@
 "use client";
 
-import type { ComponentType } from "react";
+import { createElement, useState, type ComponentType } from "react";
 import dynamic from "next/dynamic";
 import type { DomainViewMeta } from "./domain-header";
 import { DomainModuleLoading } from "./domain-module-state";
 
 // The route and its domain use the same imports. Webpack shares in-flight chunks;
 // warming never mounts a component, runs a hook or starts a page read.
-function part<P>(load: () => Promise<ComponentType<P>>) {
-  return Object.assign(dynamic<P>(load, { loading: DomainModuleLoading }), { preload: load });
+function part<P extends object>(load: () => Promise<ComponentType<P>>) {
+  let ready: ComponentType<P> | undefined;
+  const preload = () => load().then(component => (ready = component));
+  const Later = dynamic<P>(preload, { loading: DomainModuleLoading });
+  // 代码已经下载好就直接渲染。走 Suspense 会先出一次占位，React 还会把占位后的内容再压 300 毫秒，嵌套几层压几次。
+  // 每次挂载只选一次，不会因为中途下载完而重挂。
+  function Part(props: P) {
+    const [Component] = useState<ComponentType<P>>(() => ready ?? Later);
+    return createElement(Component, props);
+  }
+  return Object.assign(Part, { preload });
 }
 
 type Domain = ComponentType<{ meta: DomainViewMeta }> & { preload: () => Promise<unknown> };
@@ -103,6 +112,9 @@ export const tabs = {
 export const K2HeaderActions = part(() => import("./k-tabs/k2-arbitrage").then(m => m.K2HeaderActions));
 export const K4HeaderActions = part(() => import("./k-tabs/k4-scoring").then(m => m.K4HeaderActions));
 export const H4LegacyCenter = part(() => import("./h-tabs/h4-legacy-center").then(m => m.default));
+
+export const RetainedDomain = part(() => import("./registry").then(m => m.RetainedDomain));
+export const home = part(() => import("@/app/_console/page").then(m => m.default));
 
 export function preloadPage(id: string) {
   if (!Object.hasOwn(tabs, id)) return; // Other entries have their own Next page.

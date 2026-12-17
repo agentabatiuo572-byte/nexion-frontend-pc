@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { RefreshCw } from "lucide-react";
 import { Button, PageHeader } from "@/app/components/rd";
 import { M1StatisticDetails, type MaintenanceChoice, type StatisticSource } from "@/app/components/domain-views/m-tabs/m1-statistic-details";
@@ -79,7 +79,6 @@ function usePersonalDrawer(scope: SupportHomeScope) {
 
 function PersonalOverview({ home, scope }: { home: SupportHomeEntryProps; scope: SupportHomeScope }) {
   const zone = useSyncExternalStore(subscribeBusinessZone, businessZone, businessZone);
-  const loadedAt = useMemo(() => Date.now(), [home.refreshKey]);
   const boards = usePersonalBoards(scope);
   const network = useSupportNetwork(scope, home.replace);
   const current = network.network;
@@ -89,6 +88,18 @@ function PersonalOverview({ home, scope }: { home: SupportHomeEntryProps; scope:
   const queue = usePersonalQueue(scope, home, openQuickView);
   const account = usePersonalProfile(scope, home.session);
   const loading = home.operationsLoading || boards?.loading || network.loading || customers?.retrying || opportunities?.retrying || queue.loading || account.loading || drawerLoading;
+  // 切回或点「刷新」后，这一轮读完才换加载时间；待办每 30 秒的自动重读不算（ST-43）。
+  const [loadedAt, setLoadedAt] = useState(Date.now);
+  const round = useRef<"asked" | "reading">(undefined);
+  useLayoutEffect(() => { round.current = "asked"; }, [home.refreshKey]);
+  useEffect(() => {
+    if (loading) {
+      if (round.current === "asked") round.current = "reading";
+    } else if (round.current === "reading") {
+      round.current = undefined;
+      setLoadedAt(Date.now());
+    }
+  }, [loading, home.refreshKey]);
   const cards = [<Maintenance key="maintenance" {...network} />];
   if (queue.recent) cards.push(<PersonalRecentSessionsCard key="recent" {...queue.recent} />);
   cards.push(<PersonalProfileCard key={`profile:${account.avatarVersion}`} {...account.profile} />);
