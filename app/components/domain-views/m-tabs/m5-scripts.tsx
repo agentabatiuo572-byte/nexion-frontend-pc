@@ -10,7 +10,7 @@ import { useReach } from "@/lib/nav/use-reach";
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { Archive, CheckCircle2, CircleOff, Headset, Lock, Megaphone, MessageSquareText, MessagesSquare, PauseCircle, Plus, SlidersHorizontal, Upload, Zap } from "lucide-react";
 import {
-  AdminIdentityInline, adminIdentityFullText, adminIdentityToastText,
+  AdminIdentityCell, AdminIdentityInline, adminIdentityFullText, adminIdentityToastText,
   BlockState, Button, Cell, Change, Check, CheckGroup, ConfigList, ConfigRow, DiffField, Explain, Fact, Facts, Field, IconTip, IrreversibleTag, KeepText, Modal as RdModal, Notice, NumberInput,
   PageTabs, Pager as RdPager, Panel, Segments, StatusTag, Table, TableLoading, TableMessage, Td, Textarea, Th, Tr, useTabIds, type TabIds,
 } from "@/app/components/rd";
@@ -916,32 +916,17 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
                       const fallbackCell = <Cell main={agent.name || "名称未同步"}
                         sub={account || seatNote ? <>{account && <span className="m5-agent-account">{account}</span>}{seatNote && <span className="rd-cell-clip" data-proof="m5-seat-position-label">{seatNote}</span>}</> : undefined}
                         title={[agent.name || "名称未同步", account, seatLabel(agent.position), agent.email, `账号 #${agent.adminId}`].filter(Boolean).join(" · ")} />;
-                      const identity = agent.nameIdentity;
-                      const identityTitle = [adminIdentityFullText(identity, agent.name || "名称未同步"), seatLabel(agent.position), agent.email, `账号 #${agent.adminId}`].filter(Boolean).join(" · ");
-                      const normDisplay = identity ? (identity.displayName.trim() || identity.account.trim()) : "";
-                      const normAlias = identity?.alias?.trim() || null;
-                      const normAccount = identity ? (identity.account.trim() && identity.account.trim() !== normDisplay ? identity.account.trim() : null) : null;
+                      const identityTitle = [adminIdentityFullText(agent.nameIdentity, agent.name || "名称未同步"), seatLabel(agent.position), agent.email, `账号 #${agent.adminId}`].filter(Boolean).join(" · ");
                       return <Tr key={agent.id}>
                         <Td sticky="start">
                           <div className="m5-agent">
                             <SupportAvatar name={agent.name || "客服"} path={agent.avatarAssetId ? advisorAvatarPath(agent.adminId) : undefined} version={agent.avatarVersion} size={32} />
-                            {!identity ? fallbackCell : seatNote ? (
-                              <Cell
-                                full={!normAlias && Boolean(normAccount)}
-                                title={identityTitle}
-                                main={<AdminIdentityInline identity={identity} fallback={agent.name || "名称未同步"} clip wrap={false} showTitle={false} />}
-                                sub={<span className="rd-cell-clip" data-proof="m5-seat-position-label">{seatNote}</span>}
-                              />
-                            ) : (
-                              <span className="rd-aid-cell" data-no-alias={!normAlias ? "" : undefined}>
-                                <Cell
-                                  full
-                                  title={identityTitle}
-                                  main={<AdminIdentityInline identity={identity} fallback={agent.name || "名称未同步"} clip compact showTitle={false} />}
-                                  sub={normAccount ? <span className={normAlias ? "rd-aid-sub-account rd-cell-clip" : "rd-aid-sub-account rd-aid-keep"} data-mono="">{normAccount}</span> : undefined}
-                                />
-                              </span>
-                            )}
+                            <AdminIdentityCell
+                              identity={agent.nameIdentity}
+                              fallback={fallbackCell}
+                              sub={seatNote ? <span className="rd-cell-clip" data-proof="m5-seat-position-label">{seatNote}</span> : undefined}
+                              title={identityTitle}
+                            />
                           </div>
                         </Td>
                         <Td>

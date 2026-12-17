@@ -169,12 +169,14 @@ export interface AdminIdentityCellProps {
   sub?: ReactNode;
   /** 第一行末尾紧跟的短标记（如 A1 的「你」）。 */
   after?: ReactNode;
+  /** 悬停全文要带上身份以外的信息（如 M5 名册的岗位、邮箱）时传入，默认是三段全文。 */
+  title?: string;
 }
 
-export function AdminIdentityCell({ identity, fallback, sub, after }: AdminIdentityCellProps) {
+export function AdminIdentityCell({ identity, fallback, sub, after, title }: AdminIdentityCellProps) {
   if (!identity) return <>{fallback}</>;
   const { displayName, alias, account } = normalizeIdentity(identity);
-  const fullText = adminIdentityFullText(identity);
+  const fullText = title ?? adminIdentityFullText(identity);
   const hasExternalSub = sub !== undefined && sub !== null;
 
   if (hasExternalSub) {
