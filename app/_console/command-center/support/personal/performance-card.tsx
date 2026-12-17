@@ -36,7 +36,7 @@ function parsePositiveNumber(raw: string | null | undefined): number {
 /**
  * 我的业绩（PRD §3.5）。
  * 四个时段（今天/本周/本月/上月）、业绩额与两腿（客户入金 / 客户提现，遵循 TX-04）、
- * 有入金/有提现客户数、首充人数（B313 前分项写「暂未开放」）、新增绑定；
+ * 有入金/有提现客户数、首充人数（B313 支持时分列充值、购机，明确不支持时只写合计）、新增绑定；
  * 底部「查看业绩榜」与「在我的数据看按月明细」严格由 props 控制（OP-133）。
  */
 export function PersonalPerformanceCard({
@@ -338,12 +338,6 @@ export function PersonalPerformanceCard({
               {firstPaymentBreakdown.purchaseCount === null
                 ? "—"
                 : fmtNum(firstPaymentBreakdown.purchaseCount)}
-            </span>
-          )}
-          {firstPaymentBreakdown?.status === "unavailable" && (
-            <span className="shp-strip-sub">
-              <span>{firstPaymentBreakdown.label ?? "充值 / 购机分项"}</span>
-              <span className="sh-soon">暂未开放</span>
             </span>
           )}
         </div>

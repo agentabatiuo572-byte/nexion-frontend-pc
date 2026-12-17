@@ -69,9 +69,7 @@ export interface PersonalRankCardProps {
   className?: string;
 }
 
-export type PersonalFirstPaymentBreakdown =
-  | { status: "ready"; depositCount: number | null; purchaseCount: number | null }
-  | { status: "unavailable"; label?: string };
+export type PersonalFirstPaymentBreakdown = { status: "ready"; depositCount: number | null; purchaseCount: number | null };
 
 /** Props for 我的业绩 (PRD §3.5). */
 export interface PersonalPerformanceCardProps {
@@ -96,7 +94,7 @@ export interface PersonalPerformanceCardProps {
   withdrawUnavailableReason?: string;
   firstPaymentCount: number | null;
   firstPaymentUnavailableReason?: string;
-  /** Omit the deposit vs purchase breakdown until B313 is available. */
+  /** Omit the breakdown when B313 is explicitly unsupported. */
   firstPaymentBreakdown?: PersonalFirstPaymentBreakdown | null;
   newBoundCount: number | null;
   newBoundUnavailableReason?: string;
