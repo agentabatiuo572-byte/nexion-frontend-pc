@@ -342,11 +342,11 @@ function makeSupTeamRows(single: boolean, sessionLabel?: string): SupportOpportu
     {
       customer: { customerId: "1071880", name: "Dinh Cong Vinh", code: "U01071880", avatarTone: 1 },
       advisor: { name: "黎氏秋", alias: "阿秋", account: "le.thu" },
-      teamDirect: 12,
-      teamIndirect: 22,
-      teamPaidCount: 14,
-      teamTotalCount: 34,
-      teamOrderAmountUsdt: "8640.00",
+      teamDirect: 186,
+      teamIndirect: 12159,
+      teamPaidCount: 1023,
+      teamTotalCount: 12345,
+      teamOrderAmountUsdt: "386420.00",
       selfPaid: true,
       lastLoginAt: supListTime("12-16 13:52"),
       sessionAction: act("U01071880"),
@@ -394,7 +394,7 @@ function makeSupTeamRows(single: boolean, sessionLabel?: string): SupportOpportu
       teamAction: teamAct("U01060291"),
     },
     {
-      customer: { customerId: "1049377", name: "高雨萱", code: "U01049377", avatarTone: 0 },
+      customer: { customerId: "1049377", name: "U01049377", code: "U01049377", avatarTone: 0 },
       advisor: single
         ? { name: "赵一鸣", account: "zhao.ym" }
         : { name: "吴佳琪", alias: "Kiki07", account: "wu.jq" },
@@ -418,12 +418,13 @@ function makeSupGrowthRows(sessionLabel?: string): SupportOpportunityGrowthRow[]
     {
       customer: { customerId: "1071880", name: "Dinh Cong Vinh", code: "U01071880", avatarTone: 1 },
       advisor: { name: "黎氏秋", alias: "阿秋", account: "le.thu" },
-      ...previewLeader(34, 14, "8640.00", 11, 6),
+      ...previewLeader(12345, 1023, "386420.00", 142, 38),
       selfPaid: null,
       selfPaidUnavailableReason: "这位成员的订单这次没读全，本人付费情况暂不显示。",
       newMembersHref: "#members-1071880",
       teamDirectHref: "#direct-1071880",
       teamIndirectHref: "#indirect-1071880",
+      teamTotalHref: "#total-1071880",
       lastLoginAt: supListTime("12-16 13:52"),
       sessionAction: act("U01071880"),
       teamAction: teamAct("U01071880"),
