@@ -547,15 +547,13 @@ function ELegacyDomainView({ meta }: { meta: DomainViewMeta }) {
   const returnRead = useRef(false);
   useEffect(() => {
     if (tab !== "E4") return;
-    // One return can deliver both visibilitychange and focus, in either order.
+    // One return can deliver both visibilitychange and focus, in either order; a later focus reads again.
     const leave = () => { returnRead.current = false; };
     const refreshOnReturn = () => {
       if (document.visibilityState !== "visible") return leave();
       if (returnRead.current) return;
       returnRead.current = true;
-      void readE4List(true);
-      void readE4Counts(true);
-      if (openOrderId) void rereadE4Detail(openOrderId);
+      void Promise.all([readE4List(true), readE4Counts(true), openOrderId ? rereadE4Detail(openOrderId) : undefined]).finally(leave);
     };
     window.addEventListener("blur", leave);
     window.addEventListener("focus", refreshOnReturn);
