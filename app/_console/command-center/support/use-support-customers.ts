@@ -79,7 +79,7 @@ function managedRow(row: SupportAnalyticsCustomer, team: boolean, listTime?: Lis
   const task = row.task.status === "COMPLETE" ? row.task : undefined;
   const counts = supportCountsView(row.invitations);
   return { customer: homeCustomer(row.customerId, row.nickname, row.avatar, row.customerNo),
-    advisor: row.owner.agentName ? { name: row.owner.agentName } : null,
+    advisor: row.owner.agentName ? { name: row.owner.agentName } : null, advisorId: row.owner.agentId,
     lastLoginAt: row.activity.lastEffectiveAt ? listTime?.(row.activity.lastEffectiveAt) ?? businessListTime(row.activity.lastEffectiveAt).short : null,
     lastLoginReason: row.activity.status !== "AVAILABLE" ? "最近登录时间暂不可用" : "没有最近登录时间",
     maintenanceStatus: task?.enabled === false ? "stopped" : !task?.enabled || task.due == null ? null : task.due ? "due" : "normal",
@@ -130,7 +130,8 @@ async function readPreview(scope: HomeCustomerScope, team: boolean, signal: Abor
     asOf: result.asOf, team: result.team, fundsError: false };
 }
 
-export function useSupportCustomers(scope: SupportHomeScope, onOpen: (customer: SupportCustomerIdentity) => void, listTime?: ListTime): SupportCustomerListPreviewProps | null {
+export function useSupportCustomers(scope: SupportHomeScope, onOpen: (customer: SupportCustomerIdentity) => void, listTime?: ListTime,
+  agentAccounts?: ReadonlyMap<string, string>): SupportCustomerListPreviewProps | null {
   const { customers, key, refreshKey, state, reach } = scope;
   const enabled = scope.m1 && customers !== null;
   const preview = useSupportRead(enabled ? key : null, refreshKey, signal =>
@@ -162,7 +163,12 @@ export function useSupportCustomers(scope: SupportHomeScope, onOpen: (customer: 
   return { title: personal ? "我的客户" : "客户", subtitle: personal ? "「我的客户」表「全部」的前 10 位，顺序相同" : "「客户」表「已绑定」的前 10 位，顺序相同",
     status: data?.rows.length === 0 ? "empty" : preview.status, errorDetail: preview.errorDetail, onRetry: preview.onRetry, retrying: preview.retrying,
     asOf: activeCombo === "team" && teamAsOf ? [asOf, teamAsOf].filter(Boolean).join(" · ") : asOf, combos, activeCombo, onComboChange,
-    rows: data?.rows.map(row => ({ ...row, onOpenQuickView: () => onOpen(row.customer), sessionAction: customerSession(scope, row.customer.customerId, "联系") })) ?? [],
+    rows: data?.rows.map(row => {
+      // 分析回包的 owner 只有姓名，登录账号从已读的负责组名册补（ST-04 名字后跟完整账号）。
+      const account = row.advisor && row.advisorId ? agentAccounts?.get(row.advisorId) : undefined;
+      return { ...row, advisor: account ? { ...row.advisor!, account } : row.advisor,
+        onOpenQuickView: () => onOpen(row.customer), sessionAction: customerSession(scope, row.customer.customerId, "联系") };
+    }) ?? [],
     showAdvisorColumn: !personal, fundsError: data?.fundsError ? { onRetry: preview.onRetry, retrying: preview.retrying } : null,
     viewAll: href ? { label, href } : undefined };
 }

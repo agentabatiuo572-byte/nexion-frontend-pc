@@ -66,8 +66,9 @@ export async function readHomeDevices(scope: HomeCustomerScope, signal: AbortSig
     if (!part || part.status !== "AVAILABLE" || part.confirmed === null) supportContractMalformed("home.connection");
     return part.confirmed;
   };
-  const online = connection("ONLINE"), offline = connection("OFFLINE"), connectionUnknown = connection("UNKNOWN");
+  const online = connection("ONLINE"), offline = connection("OFFLINE"), connectionUnknown = connection("UNKNOWN"),
+    notApplicable = connection("NOT_APPLICABLE");
   if (total === null || unknownHoldingCount === null || (!unknownHoldingCount && devices.held.confirmed === null)
-      || online + offline + connectionUnknown + connection("NOT_APPLICABLE") !== total) supportContractMalformed("home.held");
-  return { asOf: result.asOf, total, online, offline, connectionUnknown, unknownHoldingCount };
+      || online + offline + connectionUnknown + notApplicable !== total) supportContractMalformed("home.held");
+  return { asOf: result.asOf, total, online, offline, connectionUnknown, notApplicable, unknownHoldingCount };
 }

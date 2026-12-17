@@ -49,7 +49,7 @@ export function useSupportNetwork(scope: SupportHomeScope) {
     devices: { status: dualSelf ? missingHomeData("B314") : devices.status, href: deviceHref,
       unavailableText: dualSelf ? "「我本人」下的设备统计开放后显示" : undefined,
       total: devices.data?.total ?? null, online: devices.data?.online ?? null, offline: devices.data?.offline ?? null,
-      connectionUnknown: devices.data?.connectionUnknown ?? null, unknownHoldingCount: devices.data?.unknownHoldingCount,
+      connectionUnknown: devices.data?.connectionUnknown ?? null, notApplicable: devices.data?.notApplicable ?? null, unknownHoldingCount: devices.data?.unknownHoldingCount,
       errorDetail: devices.errorDetail, onRetry: devices.onRetry, retrying: devices.retrying },
     sources: [], sourcesStatus: missingHomeData("B310"), bindings,
     errorDetail: overview.errorDetail, onRetry: overview.onRetry, retrying: overview.retrying,

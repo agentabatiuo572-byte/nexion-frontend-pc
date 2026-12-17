@@ -213,6 +213,8 @@ export interface SupportNetworkDevicesData {
   online: number | null;
   offline: number | null;
   connectionUnknown: number | null;
+  /** 不适用连接状态的设备（如云份额），大于 0 才在图例里写，让各项加起来等于台数。 */
+  notApplicable?: number | null;
   /** Number of devices with uncertain holding status; when > 0, prefixes total with "至少" and renders a note. */
   unknownHoldingCount?: number;
   href?: string;
@@ -283,6 +285,8 @@ export interface SupportCustomerComboOption {
 export interface SupportCustomerPreviewRow {
   customer: SupportCustomerIdentity;
   advisor?: SupportAgentIdentity | null;
+  /** 专属客服的后台账号 id，用来从名册补登录账号。 */
+  advisorId?: string | null;
   /** Two-value list time ({ short, full, iso }) or legacy string; null renders "—" with lastLoginReason tooltip. */
   lastLoginAt: SupportListTimeValue | null;
   lastLoginReason?: string;
