@@ -291,30 +291,30 @@ export function SupportOpportunities({
     } else {
       const growthGridTemplate = [
         "minmax(160px, 1fr)",
-        ...(showAdvisorColumn ? ["minmax(120px, clamp(120px, 100% - 1050px, 210px))"] : []),
-        "104px",
-        "104px",
-        "104px",
+        ...(showAdvisorColumn ? ["minmax(120px, clamp(120px, 100% - 1000px, 210px))"] : []),
+        "92px",
+        "92px",
+        "94px",
         "128px",
-        "134px",
+        "118px",
         "68px",
         "102px",
         "136px",
       ].join(" ");
       // 各列最小宽之和；面板比它窄时整表横向滚动，不压列。
-      const growthMinWidth = showAdvisorColumn ? 1160 : 1040;
+      const growthMinWidth = showAdvisorColumn ? 1110 : 990;
       panelBody = (
         <TableScroll label="近 7 天团队增长最快">
-          <table className="sh-ftab sh-grid-tab" style={{ minWidth: growthMinWidth }}>
+          <table className="sh-ftab sh-grid-tab sh-growth-tab" style={{ minWidth: growthMinWidth }}>
             <thead>
               <tr style={{ gridTemplateColumns: growthGridTemplate }}>
                 <th data-sticky="start">客户</th>
                 {showAdvisorColumn && <th>专属客服</th>}
                 <th className="sh-sortcol">近 7 天新增付费</th>
                 <th>近 7 天新增成员</th>
-                <th>团队 直接 · 间接</th>
+                <th><span>团队 <span className="sh-th-nw">直接 · 间接</span></span></th>
                 <th>付费 / 团队人数</th>
-                <th data-align="right">团队订单额（USDT）</th>
+                <th data-align="right"><span><span className="sh-th-nw">团队订单额</span><span className="sh-th-nw">（USDT）</span></span></th>
                 <th>本人付费</th>
                 <th>最近登录</th>
                 <th data-align="right" data-sticky="end">操作</th>
