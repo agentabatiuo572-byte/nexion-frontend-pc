@@ -23,7 +23,7 @@ import { CregisDepositHistory, CregisStatus, DUST_EXPLANATION, DUST_LABEL } from
 import { D1BankOrders, orderStatusText } from "./d1-bank-orders";
 import { D1OrderPayments } from "./d1-order-payments";
 import { usePageRead } from "../use-page-read";
-import { CrossAreaNotice, D1Reading, D1RetryReadBlock, useD1Reading, useD1Visit, useD1Opened, D1_SECTIONS, D1_SECTION_NAME, PendingNotices, withD1Recovery, SwitchTag, countText, fixedCatAmount, useD1Params, usdt, vnd, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem, type D1Section } from "./d1-shared";
+import { CrossAreaNotice, D1Reading, useD1Reading, useD1Visit, D1_SECTIONS, D1_SECTION_NAME, PendingNotices, withD1Recovery, SwitchTag, countText, fixedCatAmount, useD1Params, usdt, vnd, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem, type D1Section } from "./d1-shared";
 import { DListBand } from "./d-list-band";
 import { formatFixedAmount } from "./d-amount";
 import { useAdminAuth } from "@/lib/store/admin-auth";
@@ -38,7 +38,6 @@ import {
   listD1PendingCommands,
   loadD1VietQrOverview,
   manualCreditD1BankOrder,
-  observeCregisReads,
   readD1BankManualCreditCoverage,
   releaseD1PendingCommand,
   retryD1PendingCommand,
@@ -262,7 +261,9 @@ function D1Workspace({ ctx }: { ctx: DCtx }) {
   const [section, setSection] = useState<D1Section>(() => (readParam("tab", D1_SECTIONS) as D1Section | null) ?? "payments");
   const tabIds = useTabIds();
   const paymentsOpened = useD1Visit(section === "payments");
-  const usdtOpened = useD1Opened(section === "usdt");
+  const usdtOpened = useD1Visit(section === "usdt");
+  const [mountUsdt, setMountUsdt] = useState(true);
+  const lastSub = useRef<string | null>(null);
   const [counts, setCounts] = useState<Record<D1Section, D1Count>>({ payments: undefined, bank: undefined, usdt: undefined, ledger: undefined });
   const [activity, setActivity] = useState<Record<D1Section, D1Activity>>({ payments: [], bank: [], usdt: [], ledger: [] });
   const [usdtAlert, setUsdtAlert] = useState(false);
@@ -271,19 +272,18 @@ function D1Workspace({ ctx }: { ctx: DCtx }) {
   const [readAt, setReadAt] = useState<number | null>(null);
   const [reads, setReads] = useState(0);
   const reportReading = useCallback((change: number) => setReads(value => value + change), []);
-  const [usdtReads, setUsdtReads] = useState(0);
+  const refreshing = reads > 0;
+  // Only a page departure discards USDT drawers, evidence and drafts. In-page tabs stay mounted.
   useLayoutEffect(() => {
-    let active = true;
-    setUsdtReads(0);
-    const stop = observeCregisReads(request => {
-      setUsdtReads(value => value + 1);
-      const finish = () => { if (active) setUsdtReads(value => value - 1); };
-      void request.then(finish, finish);
-    });
-    return () => { active = false; stop(); };
+    setMountUsdt(true);
+    return () => {
+      setMountUsdt(false);
+      lastSub.current = null;
+      setUsdtAlert(false);
+      setCounts(current => ({ ...current, usdt: undefined }));
+      setActivity(current => ({ ...current, usdt: [] }));
+    };
   }, []);
-  const refreshing = reads > 0 || usdtReads > 0;
-  const usdtBlock = usdtReads || !counts.usdt ? "正在加载最新数据" : counts.usdt === "failed" ? "收款状态没读到，刷新后再试" : undefined;
   useEffect(() => { if (!refreshing && Object.values(counts).some(value => value && value !== "failed")) setReadAt(Date.now()); }, [counts, refreshing]);
   // The domain owns the modal. Never revive an action captured against a previous visit.
   const closeConfirmation = useRef(ctx.closeExportConfirmation);
@@ -296,7 +296,6 @@ function D1Workspace({ ctx }: { ctx: DCtx }) {
     count: (count: D1Count) => setCounts(current => current[key] === count ? current : { ...current, [key]: count }),
     activity: (lines: D1Activity) => setActivity(current => current[key].join("|") === lines.join("|") ? current : { ...current, [key]: lines }),
   }])) as Record<D1Section, { count: (count: D1Count) => void; activity: (lines: D1Activity) => void }>, []);
-  const lastSub = useRef<string | null>(null);
   const select = (next: D1Section) => {
     if (section === "usdt") lastSub.current = readParam("sub");
     setSection(next);
@@ -376,9 +375,8 @@ function D1Workspace({ ctx }: { ctx: DCtx }) {
     <RechargeAreas ctx={ctx} advisors={advisors} section={section} tabIds={tabIds} onGo={select} reloadTick={reloadTick}
       onBankCount={report.bank.count} onBankActivity={report.bank.activity}
       onLedgerCount={report.ledger.count} onLedgerActivity={report.ledger.activity}
-      usdt={scoped ? usdtOpened && <CregisDepositHistory advisors={advisors} reloadKey={reloadTick} /> : <D1RetryReadBlock value={usdtBlock}>
-        <CregisStatus active={section === "usdt"} ctx={ctx} advisors={advisors} onCount={report.usdt.count} onActivity={report.usdt.activity} onAlert={setUsdtAlert} reloadTick={reloadTick} />
-      </D1RetryReadBlock>} />
+      usdt={mountUsdt && (scoped ? usdtOpened && <CregisDepositHistory advisors={advisors} reloadKey={reloadTick} />
+        : <CregisStatus active={section === "usdt"} ctx={ctx} advisors={advisors} onCount={report.usdt.count} onActivity={report.usdt.activity} onAlert={setUsdtAlert} reloadTick={reloadTick} />)} />
     </D1Reading>
   </>;
 }

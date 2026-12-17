@@ -65,7 +65,6 @@ export function useD1Visit(active: boolean) {
 
 /** One header spinner, independent write gates for each read. */
 export const D1Reading = createContext<(change: number) => void>(() => {});
-export const D1RetryReadBlock = createContext<string | undefined>(undefined);
 export function useD1Reading(loading: boolean) {
   const report = useContext(D1Reading);
   useLayoutEffect(() => {
@@ -343,7 +342,6 @@ export type D1ConcludedRow = { key: string; label: string; text: string; action?
  */
 export function PendingNotices({ items, disabled, concluded = [], hideBlockedRetry }: { items: readonly D1PendingItem[]; disabled?: boolean; concluded?: readonly D1ConcludedRow[]; hideBlockedRetry?: boolean }) {
   const reach = useReach();
-  const sectionReadBlock = useContext(D1RetryReadBlock);
   const [running, setRunning] = useState("");
   const [releasable, setReleasable] = useState<readonly string[]>([]);
   const [notes, setNotes] = useState<Record<string, ReactNode>>({});
@@ -381,7 +379,7 @@ export function PendingNotices({ items, disabled, concluded = [], hideBlockedRet
   };
   const retry = async (item: D1PendingItem) => {
     const checked = missingKey(item);
-    if (!item.retry || item.blocked || item.readBlock || sectionReadBlock || d1RetryQueryBlock(item.record, checked)) return;
+    if (!item.retry || item.blocked || item.readBlock || d1RetryQueryBlock(item.record, checked)) return;
     setRunning(item.key);
     setReleasable((current) => current.filter((key) => key !== item.key));
     try {
@@ -463,7 +461,7 @@ export function PendingNotices({ items, disabled, concluded = [], hideBlockedRet
                 onCheck={() => void check(item)} onClose={() => setClosing(item)} />}
               {item.queryOriginal && <Button size="sm" loading={running === `query:${item.key}`} disabled={disabled || (!!running && running !== `query:${item.key}`)} onClick={() => void query(item)}>查询原操作</Button>}
               {item.verify && <Button size="sm" disabled={disabled || !!running} onClick={() => void verify(item)}>读取现在的值</Button>}
-              {item.retry && !(hideBlockedRetry && item.blocked) && <Button size="sm" loading={running === item.key} disabled={disabled || (!!running && running !== item.key)} disabledReason={retryBlock ?? item.readBlock ?? sectionReadBlock} onClick={() => void retry(item)}>按原操作重试</Button>}
+              {item.retry && !(hideBlockedRetry && item.blocked) && <Button size="sm" loading={running === item.key} disabled={disabled || (!!running && running !== item.key)} disabledReason={retryBlock ?? item.readBlock} onClick={() => void retry(item)}>按原操作重试</Button>}
               {(item.releaseExplanation || refused && !canClose && !stillRunning) && <Button size="sm" disabled={disabled || !!running} onClick={() => setReleasing(item)}>核实后解除</Button>}
             </>,
             detail: <p><KeepText text="可能已经生效。" />{typeof hint === "string" ? <KeepText text={/[。；]$/.test(hint) ? hint : `${hint}。`} /> : hint}</p>,
