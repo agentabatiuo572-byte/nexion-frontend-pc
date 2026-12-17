@@ -126,7 +126,7 @@ export function C7ApplicationsTab() {
       ) : (
         <Table label={T.title}>
           <thead><tr>
-            <Th>申请编号</Th>
+            <Th sticky="start">申请编号</Th>
             <Th>状态</Th>
             <Th>城市</Th>
             <Th>活动日期</Th>
@@ -134,7 +134,7 @@ export function C7ApplicationsTab() {
             <Th>材料</Th>
             <Th align="right">预算</Th>
             <Th>提交时间</Th>
-            {canWrite && <Th align="right">操作</Th>}
+            {canWrite && <Th sticky="end" align="right">操作</Th>}
           </tr></thead>
           <tbody>
             {records === null ? <TableLoading columns={columns} /> : rows.map((row) => {
@@ -145,7 +145,7 @@ export function C7ApplicationsTab() {
               const hasDecider = Boolean(byIdentity || by);
               return (
                 <Tr key={row.applicationId}>
-                  <Td><Cell mono main={String(row.applicationId)} /></Td>
+                  <Td sticky="start"><Cell mono main={String(row.applicationId)} /></Td>
                   <Td>
                     <Cell
                       full={Boolean(byIdentity && !byIdentity.alias)}
@@ -170,7 +170,7 @@ export function C7ApplicationsTab() {
                   </Td>
                   <Td><ListTime value={row.submittedAt} /></Td>
                   {canWrite && (
-                    <Td align="right">
+                    <Td sticky="end" align="right">
                       {row.status === "PENDING" && (
                         <span className="c7-applications-actions">
                           <Button size="sm" variant="danger-outline" disabledReason={writeBlocked} onClick={(event) => open(event, "reject", row)}>{DECIDE.rejectLabel}</Button>

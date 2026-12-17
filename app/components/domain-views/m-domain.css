@@ -611,6 +611,9 @@
 .m4-page .m4-table th.m4-col-state { width: 88px; }
 .m4-page .m4-table th.m4-col-sort { width: 56px; }
 .m4-page .m4-table th.m4-col-upd { width: 136px; }
+@media (min-width: 1200px) {
+  .m4-page .m4-table td:has(.m4-upd-ver:not([data-no-alias])) > .rd-cell { max-width: 380px; }
+}
 .m4-page .m4-table .rd-cell-sub:has(> .m4-upd-ver[data-no-alias]) { overflow: visible; text-overflow: clip; }
 .m4-page .m4-upd-ver { display: flex; align-items: baseline; min-width: 0; max-width: 100%; }
 .m4-page .m4-upd-ver[data-no-alias] { max-width: none; }

@@ -147,6 +147,10 @@
 .m6-page .m6-identity-text .m6-account-sep { margin-inline: calc(var(--rd-space-1) - var(--rd-space-2)); }
 /* 公开成绩副标题里的账号整段换行，不在「-」处断开；比整行还长才按字折行。 */
 .m6-page .m6-sub-account { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
+/* 公开成绩抽屉副标题：长身份跟着「· 业绩额榜」自然换行，不让「· 业绩额榜」单独掉到下一行（look-m3 G）。 */
+.m6-page .rd-drawer-sub .rd-aid-inline { display: inline; max-width: none; margin-left: 0; clip-path: none; }
+.m6-page .rd-drawer-sub .rd-aid-inline > span { margin-left: 0; }
+.m6-page .rd-drawer-sub .rd-aid-inline > .rd-aid-dot::before { content: "\00a0· "; display: inline; width: auto; margin-left: 0; }
 .m6-page .m6-identity-text .m6-name { min-width: 0; max-width: 100%; justify-content: flex-start; padding-inline: 0; color: var(--rd-text); font-weight: var(--rd-weight-medium); }
 .m6-page .m6-identity-text .m6-name .rd-btn-face { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* 客服格包在 Cell 里（ST-04）：名字那段是块，Cell 才量得到有没有被省略；格子不设 280 上限，宽屏仍吃满客服列；不裁内容，名字按钮的聚焦框不被切。 */

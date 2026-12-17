@@ -112,7 +112,6 @@
 .m3s-msg[data-side="agent"] .m3s-msg-copy { align-items: flex-end; }
 .m3s-msg-author { color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); overflow-wrap: anywhere; }
 .m3s-msg[data-side="agent"] .m3s-msg-author { text-align: right; }
-.m3s-msg[data-side="agent"] .m3s-msg-author .rd-aid-inline { justify-content: flex-end; }
 .m3s-msg-author time { font-variant-numeric: tabular-nums; }
 .m3s-role { margin-left: 6px; padding: 0 6px; border-radius: var(--rd-radius-tag); background: var(--tone-bg); color: var(--tone); font-size: var(--rd-text-aux); }
 .m3s-bubble { max-width: 100%; padding: var(--rd-space-2) var(--rd-space-3); border-radius: var(--rd-radius-panel); background: var(--rd-panel); color: var(--rd-text); overflow-wrap: anywhere; }
@@ -131,6 +130,10 @@
 .m3s-system time { flex: none; font-variant-numeric: tabular-nums; }
 .m3s-internal { align-self: stretch; display: grid; gap: 2px; margin: 0 8%; padding: var(--rd-space-2) var(--rd-space-3); border-radius: var(--rd-radius-tag); background: var(--rd-warn-bg); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--rd-warn) 30%, transparent); color: var(--rd-text-2); }  /* 浅底加同色 1px 边，没有左色条（VS-94 第 4 条） */
 .m3s-internal-label { color: var(--rd-text-3); font-size: var(--rd-text-aux); }
+/* 会话头、改分提示、锁定提示、内部备注和消息署名：长身份跟着句子自然换行，不单独占行或行首落「·」「，」（look-m3 G）。 */
+:is(.m3s-chat-sub, .m3s-notices, .m3s-composer, .m3s-internal-label, .m3s-msg-author) .rd-aid-inline { display: inline; max-width: none; margin-left: 0; clip-path: none; }
+:is(.m3s-chat-sub, .m3s-notices, .m3s-composer, .m3s-internal-label, .m3s-msg-author) .rd-aid-inline > span { margin-left: 0; }
+:is(.m3s-chat-sub, .m3s-notices, .m3s-composer, .m3s-internal-label, .m3s-msg-author) .rd-aid-inline > .rd-aid-dot::before { content: "\00a0· "; display: inline; width: auto; margin-left: 0; }
 .m3s-divider { align-self: stretch; display: flex; align-items: center; gap: 10px; color: var(--rd-text-3); font-size: var(--rd-text-aux); }
 .m3s-divider::before, .m3s-divider::after { content: ""; flex: 1; height: 1px; background: var(--rd-line); }
 

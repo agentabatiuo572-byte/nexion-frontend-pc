@@ -901,7 +901,7 @@ export function M4KbSla({ ctx, title, summary, loadError, readAt, onDeleteBlock 
         </FilterBar>
         <Table label="问答列表" className="m4-table">
           <thead><tr>
-            <Th>问题</Th>
+            <Th sticky="start">问题</Th>
             <Th className="m4-col-cat">分类</Th>
             <Th className="m4-col-who"><Explain label="给谁看怎么算" content="显示位置加语言。帮助中心的问答给 App 界面用这个语言的用户看；中文问答客服回复时也能查。Nova 智能问答已下线，放在那里用户看不到。">给谁看</Explain></Th>
             <Th className="m4-col-state">状态</Th>
@@ -916,7 +916,7 @@ export function M4KbSla({ ctx, title, summary, loadError, readAt, onDeleteBlock 
                   : pagedFaqs.length === 0 ? <TableMessage columns={tableColumns} role="status">{narrowMessage()} <Button size="sm" onClick={clearFilters}>清除筛选</Button></TableMessage>
                     : pagedFaqs.map((f) => (
                       <Tr key={f.id} data-proof="support-faq-row" data-faq-id={f.id} selected={openId === f.id} onOpen={() => setOpenId(f.id)}>
-                        <Td grow><Cell main={f.question} sub={f.answer} title={f.question} /></Td>
+                        <Td sticky="start" grow><Cell main={f.question} sub={f.answer} title={f.question} /></Td>
                         <Td><Cell main={catCN(f.category)} /></Td>
                         <Td><Cell main={surfaceName(f.surface)} sub={audienceSub(f)} /></Td>
                         <Td><FaqStatusTag status={f.status} /></Td>

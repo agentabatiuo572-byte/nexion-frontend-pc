@@ -3958,7 +3958,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
           <Table label="审批结果" data-tight="">
             <thead><tr>
               <Th sticky="start">审批单</Th>
-              <Th>操作</Th>
+              <Th style={{ minWidth: 140 }}>操作</Th>
               <Th>结果</Th>
               <Th icon={Users} tone="users">处理人</Th>
               <Th>处理时间（{zone}）</Th>

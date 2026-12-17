@@ -266,12 +266,12 @@ export function A3Calendar({ commands, recovery, onRecovered, nonce, onSummary, 
 
     <Fold title="版本记录" summary={`${history.length} 条 · 最新在上 · 时间按${zoneText}`} explain="已撤销的安排不在这里显示。">
       <Table label="业务时区版本记录">
-        <thead><tr><Th>适用模块</Th><Th>时区</Th><Th>生效日</Th><Th>状态</Th><Th>操作者</Th><Th>理由</Th></tr></thead>
+        <thead><tr><Th sticky="start">适用模块</Th><Th>时区</Th><Th>生效日</Th><Th>状态</Th><Th>操作者</Th><Th style={{ minWidth: 160 }}>理由</Th></tr></thead>
         <tbody>
           {[...history].reverse().map((row) => {
             const current = TRACKS.some((track) => currentOf(track.key)?.id === row.id);
             return <Tr key={row.id}>
-              <Td><Cell main={TRACK_LABEL[row.track] ?? row.track} /></Td>
+              <Td sticky="start"><Cell main={TRACK_LABEL[row.track] ?? row.track} /></Td>
               <Td><Cell main={zoneLabel(row.zoneId)} sub={row.offset} /></Td>
               <Td><Cell num main={dateText(row.effectiveDate)} /></Td>
               <Td><Cell main={row.pending ? <StatusTag tone="progress">安排中</StatusTag> : current ? <StatusTag tone="ok">现在用</StatusTag> : <StatusTag tone="done">已被替换</StatusTag>} /></Td>
