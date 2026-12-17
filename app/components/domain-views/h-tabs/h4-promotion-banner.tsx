@@ -14,16 +14,18 @@ export function PromotionBannerPreview({ assetId }: { assetId: string | null | u
     return assetId ? preview.loading ? <p role="status">正在加载宣传图…</p> : preview.error || imageFailed ? <ReadError target="活动宣传图" error={preview.error || new Error('图片暂时无法显示，请重试。')} retry={retry}/> : src ? <img key={assetId} src={src} alt="当前活动宣传图" onError={() => setImageFailed(true)} style={{ display: 'block', maxWidth: '100%', maxHeight: 220, objectFit: 'contain', marginTop: 12 }}/> : <Button onClick={retry}>读取宣传图</Button> : null;
 }
 
-export function PromotionBanner({ assetId, readOnly, onChange, onUploading, target }: {
+export function PromotionBanner({ assetId, readOnly, onChange, onUpload, target }: {
     target: H4UploadTarget;
     assetId: string | null | undefined;
     readOnly: boolean;
     onChange: (assetId: string | null) => void;
-    onUploading: (uploading: boolean) => void;
+    onUpload: (state: 'uploading' | 'failed' | 'unknown' | undefined) => void;
 }) {
     const restoredUploads = useRef(new Set<string>());
+    // 原上传恢复成功后重开这个字段，不再留着「上传结果待确认」。
+    const [restoredCount, setRestoredCount] = useState(0);
     useEffect(() => {
-        const restore = () => { void restoreH4Uploads(target, !readOnly, onChange, restoredUploads.current); };
+        const restore = () => { void restoreH4Uploads(target, !readOnly, assetId => { setRestoredCount(count => count + 1); onChange(assetId); }, restoredUploads.current); };
         restore(); window.addEventListener("admin-h4-pending-changed", restore);
         return () => window.removeEventListener("admin-h4-pending-changed", restore);
     }, [target.objectId, target.revision, readOnly]);
@@ -34,7 +36,7 @@ export function PromotionBanner({ assetId, readOnly, onChange, onUploading, targ
         </div>;
     }
     return <div className="form-section">
-        <fieldset disabled={readOnly}><BusinessFormBlock spec={{ kind: 'multi-field', title: '活动宣传图', fields: [{ key: 'bannerAssetId', label: assetId ? '替换宣传图' : '上传宣传图', inputKind: 'asset-upload', required: false, wide: true, uploadDomain: 'growth', uploadUsage: 'promotion-banner', uploadTarget: target, accept: 'image/jpeg,image/png', help: 'JPEG 或 PNG，最大 10 MB。未设置图片时仅展示活动文字。' }] }} value={{ bannerAssetId: assetId || '' }} onChange={value => { if (!readOnly) onChange(value.bannerAssetId || null); }} onUploadStateChange={(_, state) => onUploading(state === 'uploading')}/></fieldset>
+        <fieldset disabled={readOnly}><BusinessFormBlock key={restoredCount} spec={{ kind: 'multi-field', title: '活动宣传图', fields: [{ key: 'bannerAssetId', label: assetId ? '替换宣传图' : '上传宣传图', inputKind: 'asset-upload', required: false, wide: true, uploadDomain: 'growth', uploadUsage: 'promotion-banner', uploadTarget: target, accept: 'image/jpeg,image/png', help: 'JPEG 或 PNG，最大 10 MB。未设置图片时仅展示活动文字。' }] }} value={{ bannerAssetId: assetId || '' }} onChange={value => { if (!readOnly) onChange(value.bannerAssetId || null); }} onUploadStateChange={(_, state, outcomeUnknown) => onUpload(outcomeUnknown ? 'unknown' : state)}/></fieldset>
         <PromotionBannerPreview assetId={assetId}/>
     </div>;
 }

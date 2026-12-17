@@ -154,7 +154,8 @@ export function F1BenefitConfirm({ editor: requested, field, ctx, onPendingChang
     if (mode === "submit") {
       const active = result.active?.rows.find(item => item.v === row.v);
       const saved = active && benefitValue(active, field);
-      ctx.toast(direction(value) === 1 ? "已提交，等待审批后执行"
+      const ticketId = "pendingTicketId" in result ? result.pendingTicketId : undefined;
+      ctx.toast(direction(value) === 1 ? `已提交，等待审批后执行${ticketId ? ` · 审批单 ${ticketId}` : ""}`
         : saved === undefined ? result.acknowledgement : `${row.v} ${name}已改为 ${shown(field, saved)}，立即生效`);
     } else ctx.toast(result.acknowledgement);
     onClose();

@@ -2004,7 +2004,7 @@ function businessNewValue(spec: BusinessFormSpec | undefined, state: BusinessFor
   return undefined;
 }
 
-export function BusinessFormBlock({ spec, value, attempted = false, onChange, onSelectionChange, onUploadStateChange, leftState }: { spec: BusinessFormSpec; value: BusinessFormValue; /** 点过提交：multi-field 的校验提示刚打开不报，失焦或点过提交才报（VS-107）。 */ attempted?: boolean; onChange: (next: BusinessFormValue) => void; onSelectionChange?: (next: BusinessFormValue) => void; onUploadStateChange: (key: string, state: "uploading" | "failed" | undefined) => void; /** 确认框传进来的「离开过哪些字段」：框据此知道字段下亮着哪些错误，按钮提示不再写一遍（DT-12）。不传时自己记。 */ leftState?: [BusinessFormLeft, Dispatch<SetStateAction<BusinessFormLeft>>] }) {
+export function BusinessFormBlock({ spec, value, attempted = false, onChange, onSelectionChange, onUploadStateChange, leftState }: { spec: BusinessFormSpec; value: BusinessFormValue; /** 点过提交：multi-field 的校验提示刚打开不报，失焦或点过提交才报（VS-107）。 */ attempted?: boolean; onChange: (next: BusinessFormValue) => void; onSelectionChange?: (next: BusinessFormValue) => void; /** outcomeUnknown：请求已发出、结果未知，和明确失败分开（OP-91）。 */ onUploadStateChange: (key: string, state: "uploading" | "failed" | undefined, outcomeUnknown?: boolean) => void; /** 确认框传进来的「离开过哪些字段」：框据此知道字段下亮着哪些错误，按钮提示不再写一遍（DT-12）。不传时自己记。 */ leftState?: [BusinessFormLeft, Dispatch<SetStateAction<BusinessFormLeft>>] }) {
   // 改版页面里必填写星号（CP-52），不写红色的「· 必填」。
   const surface = useRdSurface();
   const formId = useId();
@@ -2021,8 +2021,8 @@ export function BusinessFormBlock({ spec, value, attempted = false, onChange, on
   const [assetErrors, setAssetErrors] = useState<Record<string, string>>({});
   const assetInputs = useRef<Record<string, HTMLInputElement | null>>({});
   // 上传没成的那张图。unknown：请求已发出、结果未知，D1 留着原号（key）只能按原操作重试，原号重试被拒也不算查明（OP-91～94）；
-  // 其余是明确拒绝或没发出，可以用同一文件重新上传（OP-113）。
-  const assetFiles = useRef<Record<string, { file: File; unknown: boolean; key?: string }>>({});
+  // 其余是明确拒绝或没发出，可以用同一文件重新上传（OP-113）。at：原号第一次发出的时间，过 24 小时不能再用原号重试（OP-96）。
+  const assetFiles = useRef<Record<string, { file: File; unknown: boolean; key?: string; at: number; expired?: boolean }>>({});
   const latestValueRef = useRef(value);
   useEffect(() => { latestValueRef.current = value; }, [value]);
   const set = (key: string, v: string) => {
@@ -2212,7 +2212,7 @@ export function BusinessFormBlock({ spec, value, attempted = false, onChange, on
                 {error && <div role="alert" className="rd-form-error">{error}</div>}
               </div>
             );
-            function uploadAsset(file: File, originalKey?: string) {
+            function uploadAsset(file: File, originalKey?: string, at = Date.now()) {
               setAssetErrors((current) => ({ ...current, [f.key]: "" }));
               onUploadStateChange(f.key, "uploading");
               setAssetUploading((current) => ({ ...current, [f.key]: true }));
@@ -2234,8 +2234,8 @@ export function BusinessFormBlock({ spec, value, attempted = false, onChange, on
               }).catch((error) => {
                 const rejected = error instanceof Error && "rejected" in error && error.rejected === true;
                 const unknown = key ? !!originalKey || !rejected : isOutcomeUnknownError(error);
-                assetFiles.current[f.key] = { file, unknown, key };
-                onUploadStateChange(f.key, "failed");
+                assetFiles.current[f.key] = { file, unknown, key, at };
+                onUploadStateChange(f.key, "failed", unknown);
                 setAssetErrors((current) => ({
                   ...current,
                   // D1 上传没有查询入口，结果未知只能按原号重发（OP-95）；不沿用通用提示里的「先刷新」「先核对」。
@@ -2245,6 +2245,7 @@ export function BusinessFormBlock({ spec, value, attempted = false, onChange, on
                 setAssetUploading((current) => ({ ...current, [f.key]: false }));
               });
             }
+            const assetError = assetErrors[f.key] || (assetUploading[f.key] ? undefined : error);
             if (f.inputKind === "asset-upload") return (
               <div key={f.key} className="rd-form-field" style={span}>
                 <label className="rd-form-label" htmlFor={id}>{f.label}{f.required !== false ? <span className="rd-form-required" aria-hidden="true">*</span> : <span className="rd-form-hint">选填</span>}{f.explain && <Explain label={`${f.label}的说明`} content={f.explain} />}</label>
@@ -2254,6 +2255,8 @@ export function BusinessFormBlock({ spec, value, attempted = false, onChange, on
                   type="file"
                   accept={f.accept ?? "image/jpeg,image/png,image/webp"}
                   aria-label={f.label}
+                  aria-describedby={assetError ? `${id}-help ${id}-error` : `${id}-help`}
+                  aria-invalid={assetError ? true : undefined}
                   required={f.required !== false}
                   aria-required={f.required !== false}
                   disabled={assetUploading[f.key] || !!assetErrors[f.key] && assetFiles.current[f.key]?.unknown}
@@ -2275,30 +2278,39 @@ export function BusinessFormBlock({ spec, value, attempted = false, onChange, on
                     uploadAsset(file);
                   }}
                 />
-                <div className="rd-form-help">
+                <div id={`${id}-help`} className="rd-form-help">
                   {assetUploading[f.key] ? "正在上传并校验图片…" : assetErrors[f.key] && assetFiles.current[f.key] ? `${assetFiles.current[f.key].unknown ? "上传结果待确认" : "没有上传成功"}：${assetFiles.current[f.key].file.name}` : assetNames[f.key] ? `已上传：${assetNames[f.key]}` : (f.help ?? "请上传清晰的银行回单截图")}
                 </div>
-                {assetErrors[f.key] && <div role="alert" className="rd-form-error">{assetErrors[f.key]}</div>}
-                {!assetErrors[f.key] && !assetUploading[f.key] && error && <div role="alert" className="rd-form-error">{error}</div>}
+                {assetError && <div id={`${id}-error`} role="alert" className="rd-form-error">{assetError}</div>}
                 {!assetUploading[f.key] && (value[f.key] || assetNames[f.key] || assetErrors[f.key]) && (
                   <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--rd-space-2)" }}>
-                    {assetErrors[f.key] && assetFiles.current[f.key]?.unknown === false && <RdButton size="sm" onClick={(event) => {
+                    {assetErrors[f.key] && assetFiles.current[f.key]?.unknown === false && <RdButton onClick={(event) => {
                       event.preventDefault();
                       uploadAsset(assetFiles.current[f.key].file);
                     }}>重新上传这张图片</RdButton>}
-                    {assetErrors[f.key] && assetFiles.current[f.key]?.unknown && assetFiles.current[f.key].key && <RdButton size="sm" onClick={(event) => {
+                    {assetErrors[f.key] && assetFiles.current[f.key]?.unknown && assetFiles.current[f.key].key && !assetFiles.current[f.key].expired && <RdButton onClick={(event) => {
                       event.preventDefault();
-                      uploadAsset(assetFiles.current[f.key].file, assetFiles.current[f.key].key);
+                      const original = assetFiles.current[f.key];
+                      if (Date.now() - original.at >= 24 * 60 * 60 * 1000) {
+                        original.expired = true;
+                        setAssetErrors((current) => ({ ...current, [f.key]: "已超过 24 小时，不能再重试，请到操作记录与审批核对。" }));
+                        return;
+                      }
+                      uploadAsset(original.file, original.key, original.at);
                     }}>按原操作重试</RdButton>}
-                    {!(assetErrors[f.key] && assetFiles.current[f.key]?.unknown) && <RdButton size="sm" onClick={(event) => {
+                    {/* 必填的图直接打开选择器，选了新图才替换；选填的图没传成时先放弃这一张，原图不动，没有失败时才是移除原图。 */}
+                    {!(assetErrors[f.key] && assetFiles.current[f.key]?.unknown) && <RdButton onClick={(event) => {
                       event.preventDefault();
-                      set(f.key, "");
-                      setAssetNames((current) => ({ ...current, [f.key]: "" }));
+                      if (f.required !== false) { assetInputs.current[f.key]?.click(); return; }
+                      if (!assetErrors[f.key]) {
+                        set(f.key, "");
+                        setAssetNames((current) => ({ ...current, [f.key]: "" }));
+                      }
                       setAssetErrors((current) => ({ ...current, [f.key]: "" }));
                       delete assetFiles.current[f.key];
                       if (assetInputs.current[f.key]) assetInputs.current[f.key]!.value = "";
                       onUploadStateChange(f.key, undefined);
-                    }}>{f.required === false ? "移除图片" : assetFiles.current[f.key] ? "换一张图片" : "清除图片并重新上传"}</RdButton>}
+                    }}>{f.required !== false ? "换一张图片" : assetErrors[f.key] ? "放弃这张图片" : "移除图片"}</RdButton>}
                   </div>
                 )}
               </div>
@@ -4577,7 +4589,8 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
     finally { setPendingReason(getPendingReason?.()); setReadingConflict(false); }
   };
   const handleClose = () => {
-    if (!submitting && !readingConflict) onClose();
+    // 上传中也不能离开（OP-32、OP-112）。
+    if (!submitting && !readingConflict && !uploadUploading) onClose();
   };
   const handleBusinessSelectionChange = async (next: BusinessFormValue) => {
     setBusinessValue(next);
@@ -4651,7 +4664,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
     </div>
   );
   return (
-    <Modal title={title ?? action} icon={confirmTone === "danger" ? "alert" : titleIcon ?? (spec ? "sliders" : "shield")} tone={confirmTone === "danger" ? "danger" : "neutral"} sub={finalConflict || evidenceOnly || hideProposalPreview ? undefined : readyReview?.effect ?? (rdApproval ? effectiveEffect ?? <RdStatusTag tone="progress" filled explain={completionCopy}>批准后生效</RdStatusTag> : effectiveEffect)} onClose={handleClose} returnFocus={returnFocus} wide={wide} inputScope={inputScope} className={["rd-confirm", inlineApproval?.dialogClassName, dialogClass].filter(Boolean).join(" ")} busy={submitting || readingConflict} dirty={JSON.stringify([newVal, businessValue]) !== openedForm}
+    <Modal title={title ?? action} icon={confirmTone === "danger" ? "alert" : titleIcon ?? (spec ? "sliders" : "shield")} tone={confirmTone === "danger" ? "danger" : "neutral"} sub={finalConflict || evidenceOnly || hideProposalPreview ? undefined : readyReview?.effect ?? (rdApproval ? effectiveEffect ?? <RdStatusTag tone="progress" filled explain={completionCopy}>批准后生效</RdStatusTag> : effectiveEffect)} onClose={handleClose} returnFocus={returnFocus} wide={wide} inputScope={inputScope} className={["rd-confirm", inlineApproval?.dialogClassName, dialogClass].filter(Boolean).join(" ")} busy={submitting || readingConflict || uploadUploading} dirty={JSON.stringify([newVal, businessValue]) !== openedForm}
       footer={<>
         {(footerAction || footerNote) && (
           <div className="rd-modal-foot-lead">
@@ -4663,7 +4676,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
             {footerNote && <span className="rd-modal-foot-note">{footerNote}</span>}
           </div>
         )}
-        <Btn disabled={submitting || readingConflict} onClick={handleClose}>{cancelLabel}</Btn>
+        <Btn disabled={submitting || readingConflict || uploadUploading} onClick={handleClose}>{cancelLabel}</Btn>
         {pendingRecovery?.query && <Btn disabled={submitting || readingConflict} onClick={() => void queryPending()}>{pendingRecovery.queryLabel ?? "查询原操作"}</Btn>}
         {approvalRecovery && recoverApproval && (
           <Btn variant={approvalRecovery === "lookup" ? "primary" : undefined} disabled={submitting} onClick={() => void handleApprovalLookup()}>

@@ -334,7 +334,7 @@ export async function submitF1Policy(
       const restoreDraft = query.conclusion === "rejected" || query.conclusion === "not-executed";
       const status = { pending: " · 等另一位超级管理员批准，当前配置未变", approved: " · 已批准", rejected: " · 已驳回", withdrawn: " · 已撤回", expired: " · 已过期" };
       acknowledgement = `审批单 ${ticket.id}${status[ticket.status]}`;
-      return { active: await fetchF1VRankOverview().catch(() => null), resolved: true, acknowledgement, restoreDraft };
+      return { active: await fetchF1VRankOverview().catch(() => null), resolved: true, acknowledgement, restoreDraft, pendingTicketId: ticket.status === "pending" ? ticket.id : undefined };
 
     } else {
       if (!previous?.received) {
