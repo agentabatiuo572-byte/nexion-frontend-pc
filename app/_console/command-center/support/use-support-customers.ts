@@ -5,7 +5,8 @@ import { m1CustomerCode } from "@/app/components/domain-views/m-tabs/m1-customer
 import { supportCountsView } from "@/app/components/invitation/wiring";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
 import { businessListTime } from "@/lib/admin/business-time";
-import { supportClient, type SupportCustomer } from "@/lib/admin/m-support-client";
+import { customerDeviceValues, supportClient, type SupportCustomer } from "@/lib/admin/m-support-client";
+import { capabilityStatus, deviceColumnUnavailable } from "@/lib/admin/support-home-capabilities";
 import { supportContractMalformed } from "@/lib/admin/m-support-read-contract";
 import { supportPerformanceAnalyticsClient, type SupportAnalyticsCustomer } from "@/lib/admin/support-analytics-client";
 import { fundReasonText, type SupportListFunds } from "@/lib/admin/support-funds";
@@ -13,6 +14,7 @@ import { checkHomeAnalytics, checkHomeOverview, homeGrowth7d, homeOpportunitySta
 import type { FixedOrder } from "@/lib/admin/support-opportunities";
 import { teamStatsView } from "@/lib/admin/team-display";
 import type { TeamRow } from "@/lib/admin/team-statistics";
+import { useCustomerDeviceRead } from "@/lib/admin/use-customer-device-read";
 import { supportHomeM1Href } from "@/lib/nav/support-home";
 import type { SupportAgentIdentity, SupportCustomerCombo, SupportCustomerComboOption, SupportCustomerIdentity, SupportCustomerListPreviewProps,
   SupportCustomerPreviewRow, SupportMaintenanceStatus, SupportTodoReason } from "./types";
@@ -74,6 +76,7 @@ function personalRow(row: SupportCustomer, team: boolean, listTime?: ListTime): 
     activityState: row.accountState === "ACTIVE" ? "active" : row.accountState === "DORMANT" ? "dormant" : null,
     activityReason: "账户活动数据不完整，无法判断沉睡或活跃。",
     todoReasons: reasons(row.waitingReply, row.firstContact, row.due, row.maintenanceEnabled),
+    ...(row.deviceCounts && customerDeviceValues(row.deviceCounts)),
     ...previewFunds(row.funds), ...(team && previewTeam(row, counts?.status === "AVAILABLE" ? counts : undefined)) };
 }
 
@@ -91,14 +94,15 @@ function managedRow(row: SupportAnalyticsCustomer, team: boolean, listTime?: Lis
     activityReason: row.activity.state === "INACTIVE" ? "本统计期未活跃，无法判断是否沉睡" : "活动未知",
     todoReasons: task && task.enabled !== null && task.waitingReply !== null && task.firstContact !== null
       ? reasons(task.waitingReply, task.firstContact, task.due, task.enabled) : undefined,
+    ...(row.deviceCounts && customerDeviceValues(row.deviceCounts)),
     todoReasonUnavailable: "待办状态暂不可用", ...(team && previewTeam(row, counts.kind === "ready" ? { direct: counts.direct, indirect: counts.total - counts.direct } : undefined)) };
 }
 
-async function readPreview(scope: HomeCustomerScope, team: boolean, signal: AbortSignal, listTime?: ListTime) {
+async function readPreview(scope: HomeCustomerScope, team: boolean, includeDeviceCounts: boolean, signal: AbortSignal, listTime?: ListTime) {
   const page = { pageNum: 1, pageSize: 10, filter: "ALL" as const, signal };
   if (scope.mode === "PERSONAL") {
     const load = async (pageSize: number) => {
-      const result = team ? await supportClient.teamCustomers({ ...page, pageSize }, {})
+      const result = team || includeDeviceCounts ? await supportClient.teamCustomers({ ...page, pageSize }, { includeDeviceCounts })
         : await supportClient.snapshot({ ...page, pageSize, mode: "PERSONAL", includeFunds: true });
       const overview = checkHomeOverview(scope, result.overview);
       const rows = result.customers.records.filter(row => !row.robot).slice(0, 10);
@@ -122,7 +126,8 @@ async function readPreview(scope: HomeCustomerScope, team: boolean, signal: Abor
   }
   const query = { ...page, view: "CUSTOMERS", category: "BOUND", groupId: scope.groupId,
     basis: "CURRENT_CUSTOMER_HISTORY", currency: "USDT", sortKey: "LAST_ACTIVE_AT", direction: "DESC" } as const;
-  const result = team ? await supportPerformanceAnalyticsClient.teamCustomers(query, {}) : await supportPerformanceAnalyticsClient.query(query);
+  const result = team || includeDeviceCounts ? await supportPerformanceAnalyticsClient.teamCustomers(query, { includeDeviceCounts })
+    : await supportPerformanceAnalyticsClient.query(query);
   checkHomeAnalytics(scope, result);
   if (result.view !== "CUSTOMERS" || result.records.some(row => row.category !== "BOUND" ||
       (scope.groupId !== undefined && row.owner.groupId !== String(scope.groupId))) || (!result.records.length && result.total !== 0)) {
@@ -157,28 +162,43 @@ export async function readTeamLeaders(scope: HomeCustomerScope, opportunity: Exc
     rows: result.records.map(row => project(row, managedRow(row, true, businessListTime))) };
 }
 
+export function customerViewAllLabel(combo: SupportCustomerCombo) {
+  return combo === "devices" ? "查看全部 · 带上「设备」这组列" : combo === "team" ? "查看全部 · 带上「裂变」这组列" : "查看全部";
+}
+
 export function useSupportCustomers(scope: SupportHomeScope, onOpen: (customer: SupportCustomerIdentity) => void, listTime?: ListTime,
   advisors?: ReadonlyMap<string, SupportAgentIdentity>): SupportCustomerListPreviewProps | null {
   const { customers, key, refreshKey, state, reach } = scope;
   const enabled = scope.m1 && customers !== null;
-  const preview = useSupportRead(enabled ? key : null, refreshKey, signal =>
-    readHomeFirstPage(() => readPreview(customers!, scope.team, signal, listTime), signal));
-  const { data } = preview;
-  const asOf = useHomeAsOf(data?.asOf);
-  const teamAsOf = useHomeTeamAsOf(data?.team);
   const personal = state.mode === "PERSONAL";
   const preference = enabled ? `nexion-support-home-preview:${scope.adminId}:${state.mode}` : null;
   const [selection, select] = useState<{ preference: string; combo: string | null }>();
   useEffect(() => {
     if (!preference) return;
-    try { select({ preference, combo: localStorage.getItem(preference) }); } catch { /* 偏好不可用时用本次选择。 */ }
+    try { select({ preference, combo: localStorage.getItem(preference) }); } catch { select({ preference, combo: null }); }
   }, [preference]);
+  const devices = scope.capabilities.data && capabilityStatus("B311", scope.capabilities.data);
+  const selected = selection?.preference === preference ? selection?.combo : null;
+  const includeDeviceCounts = devices === "supported" && selected === "devices";
+  const deviceRead = useCustomerDeviceRead();
+  const waitingForDevices = selected === "devices" && devices === undefined;
+  const previewKey = enabled && selection?.preference === preference && !waitingForDevices
+    ? `${key}|${deviceRead.keyFor(includeDeviceCounts)}` : null;
+  const preview = useSupportRead(previewKey, refreshKey, async signal => {
+    deviceRead.start(includeDeviceCounts);
+    const result = await readHomeFirstPage(() => readPreview(customers!, scope.team, includeDeviceCounts, signal, listTime), signal);
+    if (!signal.aborted) deviceRead.complete();
+    return result;
+  });
+  const { data } = preview;
+  const asOf = useHomeAsOf(data?.asOf);
+  const teamAsOf = useHomeTeamAsOf(data?.team);
   if (!preference) return null;
   const combos: SupportCustomerComboOption[] = [{ key: "service", label: "服务" }];
   if (personal) combos.push({ key: "funds", label: "资金" });
   if (scope.team && data?.team?.mode !== "NO_ACCESS") combos.push({ key: "team", label: "裂变" });
-  combos.push({ key: "devices", label: "设备", unavailable: true });
-  const activeCombo = combos.find(item => !item.unavailable && selection?.preference === preference && item.key === selection.combo)?.key
+  combos.push({ key: "devices", label: "设备", unavailable: devices !== "supported", unavailableReason: deviceColumnUnavailable(devices) });
+  const activeCombo = combos.find(item => !item.unavailable && item.key === selected)?.key
     ?? (personal ? "funds" : "service");
   const onComboChange = (combo: SupportCustomerCombo) => {
     if (!combos.some(item => item.key === combo && !item.unavailable)) return;
@@ -186,7 +206,7 @@ export function useSupportCustomers(scope: SupportHomeScope, onOpen: (customer: 
     try { localStorage.setItem(preference, combo); } catch { /* 仍可在本页切换。 */ }
   };
   const href = supportHomeM1Href(state, reach, { view: "customers", preset: activeCombo });
-  const label = activeCombo === "team" ? "查看全部 · 带上「裂变」这组列" : "查看全部";
+  const label = customerViewAllLabel(activeCombo);
   return { title: personal ? "我的客户" : "客户", subtitle: personal ? "「我的客户」表「全部」的前 10 位，顺序相同" : "「客户」表「已绑定」的前 10 位，顺序相同",
     status: data?.rows.length === 0 ? "empty" : preview.status, errorDetail: preview.errorDetail, onRetry: preview.onRetry, retrying: preview.retrying,
     asOf: activeCombo === "team" && teamAsOf ? [asOf, teamAsOf].filter(Boolean).join(" · ") : asOf, combos, activeCombo, onComboChange,
