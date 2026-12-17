@@ -257,12 +257,12 @@ function AdminGroupsSubBlock({ groups }: { groups: AdminSupportGroupsSection }) 
         <span>{asOfText}</span>
         {groups.statusNote && <span className="adm-status-note">{groups.statusNote}</span>}
       </div>
-      <div className="adm-list">
+      <div className="adm-list" data-grp="">
         <div className="adm-grp-row" data-cols-head="">
           <span />
           <span>组</span>
           <span className="adm-grp-col-w">
-            <span>业绩额（客户入金 − 客户提现）</span>
+            <span className="adm-grp-col-lb">业绩额<wbr />（客户入金{"\u00a0"}−{"\u00a0"}客户提现）</span>
             <span>USDT</span>
           </span>
           <span className="adm-col-r">首充</span>

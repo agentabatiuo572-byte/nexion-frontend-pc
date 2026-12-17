@@ -28,10 +28,10 @@ export function isAdminSupportState(state: string): state is AdminSupportStateNa
 
 const GROUPS_SAMPLE: readonly AdminSupportGroupRow[] = [
   { groupId: "grp-vn-1", name: "越南一组", performanceUsdt: "48260.50", firstDepositCount: 46 },
-  { groupId: "grp-vn-2", name: "越南二组", performanceUsdt: "31904.25", firstDepositCount: 38 },
+  { groupId: "grp-vn-2", name: "FE 验收二组", performanceUsdt: "31904.25", firstDepositCount: 38 },
   { groupId: "grp-zh", name: "华语组", performanceUsdt: "18735.00", firstDepositCount: 21 },
   { groupId: "grp-new", name: "新人组", performanceUsdt: "6120.80", firstDepositCount: 12 },
-  { groupId: "grp-night", name: "夜班组", performanceUsdt: "-2416.40", firstDepositCount: 3 },
+  { groupId: "grp-night", name: "越南胡志明市夜班客服二组", performanceUsdt: "-2416.40", firstDepositCount: 3 },
 ];
 
 const UNGROUPED_PEOPLE_SAMPLE: readonly AdminSupportPersonRow[] = [

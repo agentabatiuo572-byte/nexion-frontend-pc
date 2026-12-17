@@ -859,6 +859,7 @@
 .sh-sw[data-color="progress"] { background: var(--rd-progress-tile); }
 [data-theme="dark"] .sh-sw[data-color="progress"] { background: var(--rd-progress); }
 .sh-sw[data-color="other"] { background: var(--rd-soft-other); }
+.sh-sw[data-color="na"] { background: transparent; box-shadow: inset 0 0 0 1px var(--rd-ink-3); }
 .sh-sw[data-color="reply"] { background: var(--rd-progress-tile); }
 [data-theme="dark"] .sh-sw[data-color="reply"] { background: var(--rd-progress); }
 .sh-sw[data-color="first"] { background: var(--rd-role-3-tile); }

@@ -215,10 +215,18 @@
   min-width: 0;
 }
 
-/* 各组行（只显示不可点） */
+/* 各组行（只显示不可点）。各行共用父级列宽（subgrid），组名列按最长组名展开（ST-75），超过上限才省略。 */
+.adm-list[data-grp] {
+  display: grid;
+  /* 行的左右内边距在 subgrid 里会算进首尾两列，首尾列各加上它；条列至少 72px，窄时换行的表头第二行和「USDT」放得下。 */
+  grid-template-columns: calc(18px + var(--rd-space-1)) fit-content(220px) minmax(72px, 1fr) 98px calc(52px + var(--rd-space-1));
+  column-gap: var(--rd-space-2);
+}
+
 .adm-grp-row {
   display: grid;
-  grid-template-columns: 18px 64px minmax(52px, 1fr) 98px 52px;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   gap: var(--rd-space-2);
   align-items: center;
   min-height: 36px;
@@ -252,6 +260,13 @@
 
 .adm-col-r {
   text-align: right;
+}
+
+/* 三列布局里组名展开后条列变窄：表头说明在「业绩额」后换行，不截断也不挤到首充列。 */
+.adm-grp-col-lb {
+  min-width: 0;
+  white-space: normal;
+  word-break: keep-all;
 }
 
 .adm-grp-rk {
@@ -851,10 +866,9 @@
     height: 1px;
   }
 
-  .adm-grp-row {
-    grid-template-columns: 18px 64px minmax(52px, 420px) 98px 52px;
+  .adm-list[data-grp] {
+    grid-template-columns: calc(18px + var(--rd-space-1)) fit-content(220px) minmax(72px, 420px) 98px calc(52px + var(--rd-space-1));
     justify-content: start;
-    max-width: 692px;
   }
 
   .adm-cov {
@@ -887,8 +901,11 @@
     grid-template-columns: minmax(0, 1.02fr) minmax(0, 0.86fr) minmax(0, 1.2fr);
   }
 
+  .adm-list[data-grp] {
+    grid-template-columns: calc(18px + var(--rd-space-1)) fit-content(240px) minmax(80px, 1fr) 114px calc(58px + var(--rd-space-1));
+  }
+
   .adm-grp-row {
-    grid-template-columns: 18px 72px minmax(80px, 1fr) 114px 58px;
     min-height: 40px;
   }
 

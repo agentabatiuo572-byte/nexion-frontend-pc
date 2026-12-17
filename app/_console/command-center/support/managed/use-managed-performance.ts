@@ -194,7 +194,7 @@ export function useManagedPerformance(scope: SupportHomeScope, groups: ManagedGr
     : page?.stale ? "最新一版发布延迟" : undefined;
   const groupDelay = parts.data?.some(row => row.delay) ? "部分组的榜单发布延迟或更新失败" : undefined;
   const props: ManagedGroupPerformanceProps = {
-    status: board.cause instanceof LeaderboardUpgrading ? "upgrading" : page?.total === 0 && !data?.provisional ? "empty" : board.status,
+    status: board.cause instanceof LeaderboardUpgrading ? "upgrading" : page?.total === 0 ? "empty" : board.status,
     period, onPeriodChange, asOf: page && businessListTime(page.asOf, page.businessZone).short,
     publishDelayNotice: delay,
     groupPublishDelayNotice: groupDelay,
