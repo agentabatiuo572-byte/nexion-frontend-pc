@@ -1483,7 +1483,8 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const requestSeq = useRef(0);
   const loadedSubmission = useRef<{ query: D2Query; advisor?: SupportAdminIdFilter; customer: CustomerListQuery } | null>(null);
   const countSeq = useRef(0);
-  const countKey = useRef<string | null>(null);
+  const countsDue = useRef(true);
+  const pendingRefund = useRef<Promise<WithdrawalPage> | undefined>(undefined);
   const refundProjection = useRef(false);
   const listRead = usePageRead(), countRead = usePageRead(), detailRead = usePageRead();
   const gateSeq = useRef(0);
@@ -1572,18 +1573,19 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     const customer = submitted ? submitted.customer : customerParams;
     if (advisorRead.current.waitingForDelivery) return;
     const advisor = submitted ? submitted.advisor : advisorRead.current.supportAdminId;
-    // 列表条件变化时重新取一批全量数；翻页、页长和排序不改变统计范围。
-    const criteria = [next.keyword, next.minAmount, next.maxAmount, next.minRiskScore, next.ipSegment,
-      next.createdFrom, next.createdTo, next.userId, customer?.customer, customer?.userId, advisor];
-    const key = JSON.stringify([session?.adminId, scope, next.group, next.status, !!customer, ...criteria]);
-    const count = mode !== "query" || key !== countKey.current;
-    countKey.current = key;
-    if (count) refundProjection.current = false;
+    // PG-30：全量数只在首次进入、刷新、写后或列表失败重试时读，不跟随列表条件。
+    const count = countsDue.current || mode !== "query";
+    countsDue.current = false;
     const readback = mode === "readback";
     const signal = listRead.start(readback);
     const countSignal = count ? countRead.start(readback) : signal;
-    let probe: Promise<WithdrawalPage> | undefined;
-    const refunded = () => probe ??= fetchD2Withdrawals({ status: "REFUNDED", pageNum: 1, pageSize: 1 }, countSignal);
+    // 切换列表时仍可共用本轮全量 REFUNDED 探测；新一轮统计必须取新值。
+    if (count) {
+      refundProjection.current = false;
+      pendingRefund.current = fetchD2Withdrawals({ status: "REFUNDED", pageNum: 1, pageSize: 1 }, countSignal);
+    }
+    const probe = pendingRefund.current;
+    const refunded = () => probe ?? fetchD2Withdrawals({ status: "REFUNDED", pageNum: 1, pageSize: 1 }, signal);
     if (!customer) {
       requestSeq.current++;
       setRows({ total: 0, pageNum: 1, pageSize: next.pageSize, records: [] });
@@ -1604,8 +1606,10 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     setRiskDropped(dropped);
     setLoading(true);
     setWritesEnabled(false);
-    // 共享的队列读取由统计这一轮持有，翻页不应中断仍在使用它的统计。
-    const share = count && next.group === "todo" && !next.status && !criteria.some(Boolean);
+    // 只共享本轮无筛选的要处理队列。换列表时仍由统计持有原请求和原条件。
+    const share = count && next.group === "todo" && !next.status
+      && ![next.keyword, next.minAmount, next.maxAmount, next.minRiskScore, next.ipSegment,
+        next.createdFrom, next.createdTo, next.userId, customer.customer, customer.userId, advisor].some(Boolean);
     // 这一轮已证实有冲突投影时，空队列翻页也无需再读一份 REFUNDED 数量。
     // 空页不能证明后端能力，不记成“不支持”。
     const refundedSupportsConflict = async () => refundProjection.current || supportsLateConflict([await refunded()]);
@@ -1659,9 +1663,6 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   /** 13 个状态按账号可读范围取全量总数，独立于列表筛选（PG-30）。 */
   const loadCounts = async (refunded: () => Promise<WithdrawalPage>, signal?: AbortSignal, shared?: Promise<QueueRead>) => {
     const seq = ++countSeq.current;
-    setStatusCounts(null);
-    setCountsFailed(false);
-    setCountsReadAt("");
     try {
       const pages = await Promise.all(ALL_STATUSES.map(async status => {
         if (status === "REFUNDED") return refunded();
@@ -1687,6 +1688,8 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       setStatusCounts(null);
       setCountsFailed(true);
       setCountsReadAt("");
+    } finally {
+      if (seq === countSeq.current) pendingRefund.current = undefined;
     }
   };
 
@@ -1706,7 +1709,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
 
   // 客服视图不读提现开关（平台闸门，B215 第 4 条）。手动刷新和写后读取都不复用旧快照。
   const refresh = (readback = true) => Promise.all([load(queryRef.current, undefined, readback ? "readback" : "refresh"), loadGate()]);
-  const retryList = () => { countKey.current = null; setPage(1); void loadGate(); };
+  const retryList = () => { countsDue.current = true; setPage(1); void loadGate(); };
 
   useEffect(() => {
     const submitted = loadedSubmission.current;
@@ -1717,7 +1720,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   useEffect(() => {
     setSubscribed(true);
     if (!scoped) syncPending();
-    return () => { countKey.current = null; requestSeq.current++; countSeq.current++; detailRequestSeq.current++; };
+    return () => { countsDue.current = true; requestSeq.current++; countSeq.current++; detailRequestSeq.current++; };
     /* eslint-disable-next-line react-hooks/exhaustive-deps */
   }, []);
   useEffect(() => {
@@ -2828,8 +2831,9 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const groupCount = (group: D2Group) => statusCounts
     ? groupStatuses(group).reduce((sum, status) => sum + (statusCounts[status] ?? 0), group === "todo" ? lateConflictCount : 0)
     : undefined;
-  // D2: B239 汇总与列表共用 D2-S01 的失败关闭状态。
-  const shownGroupCount = (group: D2Group) => resultsUnavailable ? undefined : groupCount(group);
+  // 已成功读取过的全量数在刷新期间保留；首次加载和列表失败仍按 D2-S01 关闭。
+  const showCounts = writesEnabled || (loading && !!readAt && !error);
+  const shownGroupCount = (group: D2Group) => showCounts ? groupCount(group) : undefined;
   const scopeCountPrefix = scope === "personal" ? "你名下客户的" : scope === "managed" ? "你负责分组的客户和你名下客户的" : "";
   const groupBandItems: DListBandItem[] = [
     {
