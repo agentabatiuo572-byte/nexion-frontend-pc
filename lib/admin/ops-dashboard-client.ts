@@ -362,9 +362,11 @@ async function refresh(keys: Source[]) {
     if (!response.ok || !response.body) throw new Error(`OPS_ALERTS_${response.status}`);
     const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
     let buffer = "";
-    while (pending.size && adminReadCurrent(epoch)) {
+    while (adminReadCurrent(epoch)) {
       const { value, done } = await reader.read();
       if (done) break;
+      // Drain through EOF even if every source published before the stream closed.
+      if (!pending.size) continue;
       const lines = (buffer + value).split("\n");
       buffer = lines.pop()!;
       for (const line of lines) {
