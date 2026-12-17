@@ -7,7 +7,7 @@
  */
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ExternalLink, FileBadge2, FileText, RefreshCw, RotateCcw, Upload } from "lucide-react";
-import { BlockState, Button, Decision, Drawer, Fact, Facts, Field, IconTile, Input, ListTime, Notice, Panel, StatusTag, Textarea } from "@/app/components/rd";
+import { AdminIdentityInline, adminIdentityFullText, BlockState, Button, Decision, Drawer, Fact, Facts, Field, IconTile, Input, ListTime, Notice, Panel, StatusTag, Textarea } from "@/app/components/rd";
 import { fetchA2ReasonPolicy, visibleReasonLength } from "@/lib/admin/a2-client";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { businessZone } from "@/lib/admin/business-time";
@@ -35,7 +35,7 @@ const sizeText = (bytes: number) => bytes >= 1024 * 1024 ? `${(bytes / 1024 / 10
 const UPLOAD_PUBLIC = "上传成功后立即公开";
 const fingerprint = (sha256?: string) => sha256 ? <span title={sha256}>{`${sha256.slice(0, 12)}…`}</span> : "—";
 /** 读回的事实写成一句：哪份文件、指纹、谁什么时候换上的。 */
-const observedText = (document: TrustDocument) => `${document.source === "UPLOADED" ? "上传的" : "默认的"} ${document.fileName} · 指纹 ${document.sha256.slice(0, 12)}… · ${document.updatedAt ? `${timeText(document.updatedAt)} ${document.updatedBy ?? ""}`.trim() : "没有上传记录"}`;
+const observedText = (document: TrustDocument) => `${document.source === "UPLOADED" ? "上传的" : "默认的"} ${document.fileName} · 指纹 ${document.sha256.slice(0, 12)}… · ${document.updatedAt ? `${timeText(document.updatedAt)} ${adminIdentityFullText(document.updatedByIdentity, document.updatedBy ?? "")}`.trim() : "没有上传记录"}`;
 
 export function I4Documents({ onPendingChange, recovery, getDraft, queryOriginal, forgetDraft }: {
   onPendingChange: () => void; recovery: I4DocumentRecoveryNotice | null;
@@ -242,7 +242,7 @@ export function I4Documents({ onPendingChange, recovery, getDraft, queryOriginal
       { label: "来源", left: sourceText(latest), right: upload ? "上传的文件" : "默认文件", changed: upload ? latest.source !== "UPLOADED" : latest.source !== "DEFAULT" },
       { label: "文件", left: latest.fileName, right: upload ? file?.name ?? requested.file?.name ?? "—" : "随系统发布的默认文件", changed: false },
       { label: "文件指纹", left: fingerprint(latest.sha256), right: upload ? fingerprint(file?.sha256) : "—", changed: upload && latest.sha256 !== file?.sha256 },
-      { label: "换上的人", left: latest.updatedBy ?? "—", right: "—" },
+      { label: "换上的人", left: <AdminIdentityInline identity={latest.updatedByIdentity} fallback={latest.updatedBy ?? "—"} />, right: "—" },
       { label: "换上的时间", left: timeText(latest.updatedAt), right: "—" },
       ...(upload ? [
         ...(latest.slot === "whitepaper"
@@ -302,7 +302,7 @@ export function I4Documents({ onPendingChange, recovery, getDraft, queryOriginal
                       ? <div><dt>版本</dt><dd data-empty={document.version ? undefined : ""}>{document.version ?? "—"}</dd></div>
                       : <div><dt>登记号</dt><dd data-mono="" data-empty={document.referenceNo ? undefined : ""}>{document.referenceNo ?? "—"}</dd></div>}
                     <div><dt>最近上传</dt><dd data-empty={document.updatedAt ? undefined : ""}><ListTime value={document.updatedAt} /></dd></div>
-                    {document.updatedAt && <div><dt>上传人</dt><dd data-empty={document.updatedBy ? undefined : ""}>{document.updatedBy ?? "—"}</dd></div>}
+                    {document.updatedAt && <div><dt>上传人</dt><dd data-empty={document.updatedByIdentity || document.updatedBy ? undefined : ""}><AdminIdentityInline identity={document.updatedByIdentity} fallback={document.updatedBy ?? "—"} /></dd></div>}
                   </dl>
                   <footer className="i4-doc-actions">
                     <span className="i4-doc-reads">

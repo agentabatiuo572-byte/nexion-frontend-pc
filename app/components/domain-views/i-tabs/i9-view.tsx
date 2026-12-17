@@ -9,6 +9,9 @@ import { useMemo, type ReactNode } from "react";
 import Link from "next/link";
 import { AlertTriangle, Award, Eye, Gift, History, Info, Lock, Pencil, RefreshCw, Wallet } from "lucide-react";
 import {
+  AdminIdentityCell,
+  AdminIdentityInline,
+  adminIdentityToastText,
   BlockState,
   Button,
   DiffList,
@@ -818,8 +821,15 @@ function TemplateMatrixPanel({
                         {mod ? (
                           <>
                             <span className="i9-mod-n">
-                              <span>{mod.primary}</span>
-                              {mod.account && <span className="i9-acct" title={mod.account}>{mod.account}</span>}
+                              <AdminIdentityCell
+                                identity={mod.updatedByIdentity}
+                                fallback={
+                                  <>
+                                    <span>{mod.primary}</span>
+                                    {mod.account && <span className="i9-acct" title={mod.account}>{mod.account}</span>}
+                                  </>
+                                }
+                              />
                             </span>
                             {modTime && <span className="i9-mod-t">{modTime}</span>}
                           </>
@@ -1454,7 +1464,7 @@ export function I9View({
       {/* 版本冲突第 2 步：刷新后三方核对差别 */}
       {conflict && conflict.step === "review" && conflictReviewData && (() => {
         const latestMod = formatI9Modifier(conflict.latest);
-        const authorShort = latestMod?.primary ?? "别人";
+        const authorShort = latestMod ? adminIdentityToastText(latestMod.updatedByIdentity, latestMod.primary) : "别人";
         const savedClock = conflict.savedAtText ?? formatClockOnly(conflict.latest.updatedAt);
         return (
           <Modal
@@ -1465,10 +1475,15 @@ export function I9View({
               <span className="i9-dr-sub">
                 <span>
                   {latestMod ? (
-                    <>
-                      {latestMod.primary}
-                      {latestMod.account && <span className="i9-acct" style={{ marginLeft: 6 }}>{latestMod.account}</span>}
-                    </>
+                    <AdminIdentityInline
+                      identity={latestMod.updatedByIdentity}
+                      fallback={
+                        <>
+                          {latestMod.primary}
+                          {latestMod.account && <span className="i9-acct" style={{ marginLeft: 6 }}>{latestMod.account}</span>}
+                        </>
+                      }
+                    />
                   ) : (
                     "其他管理员"
                   )}

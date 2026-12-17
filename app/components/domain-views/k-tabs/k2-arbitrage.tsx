@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
 import Link from "next/link";
 import { AlertTriangle, CheckCircle2, CircleSlash, Clock3, Flag, Gift, ListChecks, RefreshCw, Repeat, RotateCcw, SlidersHorizontal, TrendingUp, type LucideIcon } from "lucide-react";
 import {
-  BlockState, Button, Cell, Change, Conclusion, ConfigList, ConfigRow, Decision, Drawer, Explain, Fact, Facts, Fold, IrreversibleTag, JudgmentPoints,
+  AdminIdentityInline, BlockState, Button, Cell, Change, Conclusion, ConfigList, ConfigRow, Decision, Drawer, Explain, Fact, Facts, Fold, IrreversibleTag, JudgmentPoints,
   Notice, PageHeader, Panel, RatioBar, Stat, StatBand, StatusTag, Table, TableMessage, Td, Th, Tr, useTabIds,
 } from "@/app/components/rd";
 import { nextTabValue } from "@/app/components/kit/tab-group-keyboard";
@@ -1139,7 +1139,7 @@ export function K2Arbitrage({ ctx, rereadPending, onRereadRequired, onCommandsCh
               { label: "处置", value: openRow.disposition ? <StatusTag tone="done" icon={CheckCircle2}>{K2_DISPOSITION_LABELS[openRow.disposition] ?? "已处置"}</StatusTag>
                 : awaitingApproval(openRow) ? pendingTag("另一位超级管理员", "批准前这组账户、登录和提现都不变，这条命中的处置按钮先锁住。") : <StatusTag tone="warn">待处置</StatusTag> },
               ...(!openRow.disposition && openRow.pendingApproval ? [{ label: "待批申请", value: openRow.pendingApproval.action ?? "申请内容未知",
-                reason: `${openRow.pendingApproval.submittedBy ?? "提交人未知"} · ${openRow.pendingApproval.submittedAt ? `${formatBusinessTimeCompact(openRow.pendingApproval.submittedAt, "时间未知")}（${businessZone().label}）提交` : "提交时间未知"}` }] : !openRow.disposition && approvalVerified(pendingFor(openRow.rowId)) ? [{ label: "待批申请", value: "你提交的冻结关联账户，在等另一位超级管理员批准" }] : []),
+                reason: <><AdminIdentityInline identity={openRow.pendingApproval.submittedByIdentity} fallback={openRow.pendingApproval.submittedBy ?? "提交人未知"} /> · {openRow.pendingApproval.submittedAt ? `${formatBusinessTimeCompact(openRow.pendingApproval.submittedAt, "时间未知")}（${businessZone().label}）提交` : "提交时间未知"}</>, }] : !openRow.disposition && approvalVerified(pendingFor(openRow.rowId)) ? [{ label: "待批申请", value: "你提交的冻结关联账户，在等另一位超级管理员批准" }] : []),
             ]} />
             {freezeBlocked && (
               <Notice tone="warn" title="冻结前要先标记可疑"

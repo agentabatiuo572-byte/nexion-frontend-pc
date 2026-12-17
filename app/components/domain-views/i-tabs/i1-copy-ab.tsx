@@ -14,7 +14,7 @@ import { useEffect, useRef, useState, type ReactNode, useMemo } from "react";
 import Link from "next/link";
 import { BookOpen, CheckCircle2, CircleSlash, Eye, FileText, FlaskConical, History, Layers, ListChecks, MapPin, Plus, Settings2, ShieldAlert, TriangleAlert, RefreshCw } from "lucide-react";
 import { businessClock, businessZone } from "@/lib/admin/business-time";
-import { BlockState, Button, Cell, ConfigList, ConfigRow, Conclusion, Decision, Drawer, Explain, Fact, Facts, FilterBar, FilterField, Fold, IrreversibleTag, JudgmentPoints, ListBand, ListTime, MoreMenu, Notice, PageHeader, PageTabs, Pager, Panel, Segments, Select, StatusTag, Table, TableMessage, Td, Th, Tr, useTabIds, type MoreMenuItem, type JudgmentRow } from "@/app/components/rd";
+import { AdminIdentityCell, AdminIdentityInline, BlockState, Button, Cell, ConfigList, ConfigRow, Conclusion, Decision, Drawer, Explain, Fact, Facts, FilterBar, FilterField, Fold, IrreversibleTag, JudgmentPoints, ListBand, ListTime, MoreMenu, Notice, PageHeader, PageTabs, Pager, Panel, Segments, Select, StatusTag, Table, TableMessage, Td, Th, Tr, useTabIds, type MoreMenuItem, type JudgmentRow } from "@/app/components/rd";
 import { PaginationExemptionList, type BusinessFormSpec, type BusinessFormValue } from "../design-kit";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { useReach } from "@/lib/nav/use-reach";
@@ -154,11 +154,27 @@ async function submittedCopyText(form: BusinessFormValue) {
 /** 后端给的是累计数的字符串；读不成整数就当没有。 */
 const countOf = (value: string) => (/^\d+$/.test(value.trim()) ? Number(value.trim()) : null);
 /** 后端记的「操作人 / 动作」摘要，动作写成中文；认不出的原样显示。 */
-function chainText(chain: string): string {
+function parseChainAction(chain: string): { actor: string; act: string } | null {
   const m = /^(.+?) \/ (content|rollback|archived|deleted|experiment (.+) adopted)$/.exec(chain.trim());
-  if (!m) return chain || "—";
+  if (!m) return null;
   const act = m[2] === "content" ? "改内容" : m[2] === "rollback" ? "回滚" : m[2] === "archived" ? "下架" : m[2] === "deleted" ? "删除草稿" : `采纳实验 ${m[3]}`;
-  return `${m[1]} ${act}`;
+  return { actor: m[1], act };
+}
+function chainText(chain: string): string {
+  const parsed = parseChainAction(chain);
+  return parsed ? `${parsed.actor} ${parsed.act}` : chain || "—";
+}
+function chainAfter(row: Pick<VersionRow, "chain" | "operatorIdentity">): ReactNode {
+  const parsed = parseChainAction(row.chain);
+  if (parsed) return <>{"\u00a0"}{parsed.act}</>;
+  const trimmed = row.chain.trim();
+  if (!trimmed || !row.operatorIdentity) return undefined;
+  if (trimmed === row.operatorIdentity.account || trimmed === row.operatorIdentity.displayName) return undefined;
+  return <>{"\u00a0·\u00a0"}{trimmed}</>;
+}
+function renderChainInline(row: Pick<VersionRow, "chain" | "operatorIdentity">): ReactNode {
+  if (!row.operatorIdentity) return chainText(row.chain);
+  return <AdminIdentityInline identity={row.operatorIdentity} fallback={chainText(row.chain)} after={chainAfter(row)} />;
 }
 
 /** 直接到用户面前的操作：「已处理」也不代表用户已经看到。 */
@@ -1471,7 +1487,7 @@ export function I1CopyAb({ ctx, errorText }: { ctx: ICtx; errorText?: string | n
           </FilterField>
         </FilterBar>
         <Table label="内容历史" className="i1-history">
-          <thead><tr><Th>文案</Th><Th>版本</Th><Th>中文内容</Th><Th>位置</Th><Th>最近操作 · 最后变动</Th><Th align="right">操作</Th></tr></thead>
+          <thead><tr><Th sticky="start">文案</Th><Th>版本</Th><Th>中文内容</Th><Th>位置</Th><Th>最近操作 · 最后变动</Th><Th sticky="end" align="right">操作</Th></tr></thead>
           <tbody>
             {pagedVersions.map((row) => {
               const copy = COPY_POOL.find((item) => item.key === row.copyKey);
@@ -1481,13 +1497,13 @@ export function I1CopyAb({ ctx, errorText }: { ctx: ICtx; errorText?: string | n
               const id = `${row.copyKey}:${row.v}`;
               return (
                 <Tr key={id} selected={versionDetail === id} onOpen={() => setVersionDetail(id)}>
-                  <Td><Cell main={copy?.desc || row.copyKey} sub={<span data-mono="">{row.copyKey}</span>} title={`${copy?.desc || row.copyKey} · ${row.copyKey}`} /></Td>
+                  <Td sticky="start"><Cell main={copy?.desc || row.copyKey} sub={<span data-mono="">{row.copyKey}</span>} title={`${copy?.desc || row.copyKey} · ${row.copyKey}`} /></Td>
                   <Td><Cell main={<span data-mono="">{row.v}</span>} sub={<StatusTag tone={st.tone}>{st.text}</StatusTag>} /></Td>
                   <Td grow><Cell main={row.zh ? nexGridBrandText(row.zh) : <StatusTag tone="warn">中文缺失</StatusTag>} title={row.zh ? nexGridBrandText(row.zh) : undefined}
                     sub={lack.length ? <span className="i1-warn-text">缺{lack.join("、")}</span> : undefined} /></Td>
                   <Td><Cell main={positionName(row.copyPosition)} sub={moduleLabel(row.surface)} /></Td>
-                  <Td><Cell main={chainText(row.chain)} sub={row.at ? <ListTime value={row.at} /> : row.ts || "—"} title={row.chain ? chainText(row.chain) : undefined} /></Td>
-                  <Td align="right" data-fit="">{items.length > 0 ? <MoreMenu label={`${row.copyKey} ${row.v} 的操作`} items={items} /> : <span className="i1-weak">—</span>}</Td>
+                  <Td><AdminIdentityCell identity={row.operatorIdentity} after={chainAfter(row)} sub={row.at ? <ListTime value={row.at} /> : row.ts || "—"} fallback={<Cell main={chainText(row.chain)} sub={row.at ? <ListTime value={row.at} /> : row.ts || "—"} title={row.chain ? chainText(row.chain) : undefined} />} /></Td>
+                  <Td sticky="end" align="right" data-fit="">{items.length > 0 ? <MoreMenu label={`${row.copyKey} ${row.v} 的操作`} items={items} /> : <span className="i1-weak">—</span>}</Td>
                 </Tr>
               );
             })}
@@ -1579,7 +1595,7 @@ export function I1CopyAb({ ctx, errorText }: { ctx: ICtx; errorText?: string | n
               return (
                 <li key={row.v}>
                   <span className="i1-vlist-main"><b data-mono="">{row.v}</b><StatusTag tone={vst.tone}>{vst.text}</StatusTag></span>
-                  <span className="i1-weak">{chainText(row.chain)} · 最后变动 {row.at ? <ListTime value={row.at} /> : row.ts || "—"}</span>
+                  <span className="i1-weak">{renderChainInline(row)} · 最后变动 {row.at ? <ListTime value={row.at} /> : row.ts || "—"}</span>
                   {items.length > 0 && <MoreMenu label={`${row.v} 的操作`} items={items} />}
                 </li>
               );
@@ -1618,7 +1634,7 @@ export function I1CopyAb({ ctx, errorText }: { ctx: ICtx; errorText?: string | n
           { label: "状态", value: <StatusTag tone={st.tone}>{st.text}</StatusTag> },
           { label: "文案", value: copy?.desc ?? detailRow.copyKey },
           { label: "位置", value: `${positionName(detailRow.copyPosition)} · ${moduleLabel(detailRow.surface)}` },
-          { label: "最近操作", value: chainText(detailRow.chain) },
+          { label: "最近操作", value: renderChainInline(detailRow) },
           { label: "最后变动", value: detailRow.ts ? `${detailRow.ts}（${ZONE}）` : "—" },
         ]} />
         <Panel plain headingLevel={3} title="三种语言">

@@ -305,10 +305,11 @@
 .k4-contrib .k4-withdraw-assets th:first-child, .k4-contrib .k4-withdraw-assets td:first-child { width: 128px; }
 .k4-user-link { padding: 0; border: 0; background: none; font: inherit; cursor: pointer; }
 .k4-change { display: inline-flex; align-items: baseline; gap: 2px; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.k4-overrides { table-layout: fixed; }
-.k4-overrides th:nth-child(1), .k4-overrides td:nth-child(1) { width: 128px; }
+.k4-overrides { table-layout: auto; }
+.k4-overrides th:nth-child(1), .k4-overrides td:nth-child(1) { width: 116px; }
 .k4-overrides th:nth-child(2), .k4-overrides td:nth-child(2) { width: 132px; }
-.k4-overrides th:nth-child(4), .k4-overrides td:nth-child(4) { width: 172px; }
+.k4-overrides th:nth-child(3), .k4-overrides td:nth-child(3) { min-width: 140px; }
+.k4-overrides th:nth-child(4), .k4-overrides td:nth-child(4) { min-width: 172px; }
 .k4-overrides th:nth-child(5), .k4-overrides td:nth-child(5) { width: 96px; }
 .k4-overrides th:nth-child(6), .k4-overrides td:nth-child(6) { width: 136px; }
 .k4-alerts { table-layout: fixed; }
@@ -328,9 +329,10 @@
   .k4-contrib th:nth-child(1), .k4-contrib td:nth-child(1) { width: 112px; }
   .k4-contrib th:nth-child(2), .k4-contrib td:nth-child(2) { width: 92px; }
   .k4-contrib th:nth-child(3), .k4-contrib td:nth-child(3) { width: 132px; }
-  .k4-overrides th:nth-child(1), .k4-overrides td:nth-child(1) { width: 112px; }
+  .k4-overrides th:nth-child(1), .k4-overrides td:nth-child(1) { width: 108px; }
   .k4-overrides th:nth-child(2), .k4-overrides td:nth-child(2) { width: 112px; }
-  .k4-overrides th:nth-child(4), .k4-overrides td:nth-child(4) { width: 140px; }
+  .k4-overrides th:nth-child(3), .k4-overrides td:nth-child(3) { min-width: 120px; }
+  .k4-overrides th:nth-child(4), .k4-overrides td:nth-child(4) { min-width: 140px; }
   .k4-overrides th:nth-child(5), .k4-overrides td:nth-child(5) { width: 88px; }
   .k4-overrides th:nth-child(6), .k4-overrides td:nth-child(6) { width: 124px; }
   .k4-alerts th:nth-child(2), .k4-alerts td:nth-child(2) { width: 76px; }
