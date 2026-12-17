@@ -1688,6 +1688,8 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       setStatusCounts(null);
       setCountsFailed(true);
       setCountsReadAt("");
+      // The counts may have failed only because the shared queue did; the next list read tries them again.
+      countsDue.current = true;
     } finally {
       if (seq === countSeq.current) pendingRefund.current = undefined;
     }
