@@ -100,7 +100,11 @@ export function usePersonalProfile(scope: SupportHomeScope, session: SupportHome
     const changed = () => revision(n => n + 1);
     window.addEventListener("m1-pending-changed", changed);
     window.addEventListener("self-avatar-changed", read.onRetry);
-    if (window.location.hash === "#sh-my-card") locateCard();
+    if (window.location.hash === "#sh-my-card") {
+      // 定位一次就去掉锚点，切回这个标签时保留原来的滚动位置。
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+      locateCard();
+    }
     return () => {
       window.removeEventListener("m1-pending-changed", changed);
       window.removeEventListener("self-avatar-changed", read.onRetry);

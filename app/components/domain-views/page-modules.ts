@@ -104,6 +104,8 @@ export const K2HeaderActions = part(() => import("./k-tabs/k2-arbitrage").then(m
 export const K4HeaderActions = part(() => import("./k-tabs/k4-scoring").then(m => m.K4HeaderActions));
 export const H4LegacyCenter = part(() => import("./h-tabs/h4-legacy-center").then(m => m.default));
 
+export const home = part(() => import("@/app/_console/page").then(m => m.default));
+
 export function preloadPage(id: string) {
   if (!Object.hasOwn(tabs, id)) return; // Other entries have their own Next page.
   // Speculative failure must not poison React.lazy; rendering still has the page boundary.

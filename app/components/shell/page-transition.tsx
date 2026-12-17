@@ -24,7 +24,10 @@ const RETAINED_ROUTES = new Map<string, Record<string, string>>([
   ["/devices/orders", { domain: "devices", module: "orders" }],
 ]);
 const PAGE_LIMIT = 5; // 含当前页；淘汰内容不关闭标签。
-const RetainedDomain = dynamic(() => import("../domain-views/registry").then(m => m.RetainedDomain), { loading: DomainModuleLoading });
+const loadRetained = () => import("../domain-views/registry").then(m => m.RetainedDomain);
+// 会话核对期间就开始下载，首次打开少等一次往返。
+if (typeof window !== "undefined") void loadRetained().catch(() => {});
+const RetainedDomain = dynamic(loadRetained, { loading: DomainModuleLoading });
 type Jump = { from: string; url: URL; replace?: boolean };
 
 // React has changed Activity visibility by the layout phase. Update the address

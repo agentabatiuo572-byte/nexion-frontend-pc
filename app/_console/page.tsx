@@ -301,7 +301,11 @@ function OperationsOverview({ home, extension }: { home: SupportHomeContext; ext
   const [readAt, setReadAt] = useState<number | null>(null);
   // 页头时间只在至少一块读到数据时写；全部没读到时只留「刷新」（ST-31）。
   const anyRead = bDomain.hasData || [reserve, flows, topup, systemProcessing, ...businessBlocks, approvals, reviewPending, orphaned, supportTodo, pendingRisk, yesterday, kpis, redemption, ...extensionReads].some((block) => block.data !== null);
-  useEffect(() => { if (!pageLoading) setReadAt(anyRead ? Date.now() : null); }, [pageLoading, anyRead]);
+  // 切回时旧内容保留原来的加载时间，等这一次读取开始并读完才换新时间（ST-43）。
+  const awaitingRead = useRef(false);
+  useLayoutEffect(() => () => { awaitingRead.current = true; }, []);
+  useLayoutEffect(() => { if (pageLoading) awaitingRead.current = false; }, [pageLoading]);
+  useEffect(() => { if (!awaitingRead.current && !pageLoading) setReadAt(anyRead ? Date.now() : null); }, [pageLoading, anyRead]);
   const clock = readAt === null ? null : businessClock(readAt);
   const fundClock = bDomain.readAt === null ? null : businessClock(Date.parse(bDomain.readAt));
   const refresh = () => {
