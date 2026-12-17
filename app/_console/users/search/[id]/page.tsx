@@ -15,6 +15,7 @@ import { useParams, usePathname, useSearchParams } from "next/navigation";
 import { AlertTriangle, ArrowLeft, ChevronRight, Cpu, FileClock, Gift, Lock, Network, RefreshCcw, RefreshCw, ShieldAlert, ShieldCheck, Snowflake, User, UserCog, Wallet, type LucideIcon } from "lucide-react";
 import {
   fetchTeamProfile,
+  readC1LedgerSummary,
   fetchUserPaymentMethods,
   executeUserDeviceTradein,
   notifyUserPaymentMethodRebind,
@@ -39,6 +40,7 @@ import { supportHomeReturnHref } from "@/lib/nav/support-home";
 import { useCanSeeHome } from "@/app/components/shell/console-menu";
 import { returnFromProfile } from "./team/analysis-visit";
 import { useDetailTeam } from "./use-detail-team";
+import { useDetailLedger } from "./use-detail-ledger";
 import { DetailTeamSection } from "./detail-team-section";
 import { withdrawalRecordLabel } from "@/lib/admin/withdrawal-status";
 import { OperationConfirmModal, type OperatorBriefKind } from "@/app/components/domain-views/design-kit";
@@ -1029,7 +1031,7 @@ export default function UserDetailPage() {
   const [loginListChoice, setLoginListChoice] = useState<{ key: string; view: LoginListView }>({ key: "", view: "devices" });
   const chosenLoginListView = loginListChoice.key === readKey ? loginListChoice.view : undefined;
   const { pageNum: loginDevicesPage, pageSize: loginDevicesPageSize } = loginDevicesPagination(searchParams);
-  const [earningsPage, setEarningsPage] = useState(1);
+  const [requestedEarningsPage, setEarningsPage] = useState(1);
   const [earningsPageSize, setEarningsPageSize] = useState(20);
   const [paymentError, setPaymentError] = useState<string | null>(null);
   // 撤销告警按全部支付方式算（含已解绑、含别的页），不跟着列表的筛选和翻页走。
@@ -1455,7 +1457,6 @@ export default function UserDetailPage() {
   );
   useEffect(() => { setSessionPage(1); }, [sessionStatusFilter, userKey]);
   const earningsRecords = useMemo(() => asArray(detail?.earnings?.records), [detail?.earnings?.records]);
-  const visibleEarnings = useMemo(() => earningsRecords.slice((earningsPage - 1) * earningsPageSize, earningsPage * earningsPageSize), [earningsRecords, earningsPage, earningsPageSize]);
   useEffect(() => { setEarningsPage(1); }, [userKey]);
   const auditEntries = useMemo(() => toAuditEntries(detail?.audit), [detail?.audit]);
   // 超过 5 条只先列最近 5 条，其余收在「查看全部」后面（VS-109）；和时间线同样按时间排，再取前 5 条。
@@ -1469,7 +1470,7 @@ export default function UserDetailPage() {
   const withdrawals = useMemo(() => asArray(detail?.withdrawals?.records), [detail?.withdrawals?.records]);
   const members = useMemo(() => asArray(detail?.referral?.members), [detail?.referral?.members]);
   const engagement = useMemo(() => asArray(detail?.engagement?.records), [detail?.engagement?.records]);
-  const exchanges = useMemo(() => asArray(detail?.financial?.exchangeRows), [detail?.financial?.exchangeRows]);
+  const exchangeRows = useMemo(() => asArray(detail?.financial?.exchangeRows), [detail?.financial?.exchangeRows]);
   const notifications = useMemo(() => asArray(detail?.notifications?.records), [detail?.notifications?.records]);
   const orders = useMemo(() => asArray(detail?.commerce?.orders), [detail?.commerce?.orders]);
   // Aliases feed the existing detail facts. No confirmation time, chain or risk facts are invented.
@@ -1480,10 +1481,6 @@ export default function UserDetailPage() {
   const latestWithdrawal: JsonRecord | null = detail?.latestWithdrawalStatus === "READY" && detail.latestWithdrawal ? {
     ...detail.latestWithdrawal, withdrawalNo: detail.latestWithdrawal.bizNo, asset: detail.latestWithdrawal.currency,
   } : null;
-  const recordRows: Record<RecordKind, JsonRecord[]> = {
-    session: visibleSessions, payment: methods, deposit: deposits, topup: latestDeposit ? [latestDeposit] : [], withdrawal: withdrawals, device: devices, earning: visibleEarnings,
-    member: members, engagement, exchange: exchanges, notification: notifications, order: orders,
-  };
 
   /** 结果未知时转成页面上方的待确认条，这个对象在确认前不能再操作（OP-93）。做法同提现审核的 sendCommand。 */
   /** 结果提示里的设备写「设备名 · 尾号」（BUG-643，复审 F06）：按 deviceId 从这次读到的设备明细取；取不到时用标签，旧记录的标签存的是完整编号，只写尾号。 */
@@ -1727,7 +1724,6 @@ export default function UserDetailPage() {
     window.requestAnimationFrame(() => document.getElementById(anchor ?? "ud-sec-panel")?.scrollIntoView({ behavior: "smooth", block: "start" }));
   }, [selectTab]);
 
-  const ledgerUnread = !!detail?.financial && !Array.isArray((detail.ledger as JsonRecord | null | undefined)?.rows);
   const withdrawalExceptions = withdrawals.filter((row) => withdrawalTone(row) === "danger").length;
   const withdrawalsWaiting = withdrawals.filter((row) => withdrawalTone(row) === "warn").length;
   const orderExceptions = orders.filter((row) => orderTone(row) === "danger").length;
@@ -1739,6 +1735,25 @@ export default function UserDetailPage() {
   const recordsPresent = !!(detail?.notifications || detail?.commerce || detail?.audit);
   const tabPresent = { security: securityPresent, funds: fundsPresent, devices: devicesPresent, team: teamPresent, records: recordsPresent };
   const activeTab = selectedTab && tabPresent[selectedTab] ? selectedTab : DETAIL_TABS.find((id) => tabPresent[id]) ?? null;
+  const rawLedger = detail?.ledger as JsonRecord | null | undefined;
+  const ledger = useMemo(() => detailKey === readKey && !supportScope && !isRobot && detail?.financial
+    ? readC1LedgerSummary(userKey, userNo, rawLedger, detail.earnings) : undefined,
+    [detailKey, readKey, supportScope, isRobot, userKey, userNo, detail?.financial, rawLedger, detail?.earnings]);
+  const ledgerUnread = !!detail?.financial && !ledger && (rawLedger?.view === "SUMMARY" || !Array.isArray(rawLedger?.rows));
+  const earningsTotal = ledger?.earningsTotal ?? earningsRecords.length;
+  const earningsPage = ledger ? Math.min(requestedEarningsPage, Math.max(1, Math.ceil(earningsTotal / earningsPageSize))) : requestedEarningsPage;
+  const earningsRead = useDetailLedger(ledger, "EARNINGS", activeTab === "devices" && !!detail?.earnings && !sectionFailed(detail.earnings),
+    handleProfileDenial, earningsPage, earningsPageSize);
+  const exchangeRead = useDetailLedger(ledger, "EXCHANGE", activeTab === "funds" && !sectionFailed(detail?.financial), handleProfileDenial);
+  const earningsUnread = ledgerUnread || earningsRead.failed;
+  const exchangeUnread = ledgerUnread || exchangeRead.failed;
+  const visibleEarnings = ledger ? earningsRead.rows : earningsRecords.slice((earningsPage - 1) * earningsPageSize, earningsPage * earningsPageSize);
+  const exchanges = ledger ? exchangeRead.rows : exchangeRows;
+  const stakingTotal = ledger?.stakingTotal ?? (Array.isArray(detail?.financial?.stakingLedgerRows) ? detail.financial.stakingLedgerRows.length : undefined);
+  const recordRows: Record<RecordKind, JsonRecord[]> = {
+    session: visibleSessions, payment: methods, deposit: deposits, topup: latestDeposit ? [latestDeposit] : [], withdrawal: withdrawals, device: devices, earning: visibleEarnings,
+    member: members, engagement, exchange: exchanges, notification: notifications, order: orders,
+  };
   // 有明确的页签或分区时用网址参数。工单锚点只在首次进入时使用，等支付方式读完再定位（C1-L07）。
   const layoutReady = detailKey === readKey && !!detail && (!paymentMethodsApplicable || !!paymentMethods || !!paymentError);
   useEffect(() => {
@@ -1771,9 +1786,9 @@ export default function UserDetailPage() {
   const onlineCountFailed = Boolean(detail?.sessions && onlineSummary.failed);
   const securityFailed = !!paymentSecurityPort && paymentSecurity.state === "failed" || paymentFailed || revokeFailed || securityUnread || sessionsFailed || onlineCountFailed;
   const latestFundsFailed = detail?.latestDepositStatus === "ERROR" || detail?.latestWithdrawalStatus === "ERROR";
-  const fundsFailed = failedSection(detail?.deposits, detail?.withdrawals, detail?.financial, detail?.account) || ledgerUnread || latestFundsFailed;
+  const fundsFailed = failedSection(detail?.deposits, detail?.withdrawals, detail?.financial, detail?.account) || exchangeUnread || latestFundsFailed;
   const fundsAlert = withdrawalExceptions + withdrawalsWaiting > 0;
-  const devicesFailed = failedSection(detail?.devices, detail?.earnings) || ledgerUnread && !!detail?.earnings;
+  const devicesFailed = failedSection(detail?.devices, detail?.earnings) || earningsUnread && !!detail?.earnings;
   const devicesAlert = deviceExceptions > 0;
   const referralRetry = { onRetry: () => { referralFocus.arm(); void retryReferral(); }, retrying: referralRetrying || loading || writeBusy, rereading: referralRetrying };
   const team = useDetailTeam({
@@ -2001,7 +2016,7 @@ export default function UserDetailPage() {
     paymentSecurityPort && paymentSecurity.state === "failed" && "支付安全",
     paymentFailed && "支付方式",
     !paymentError && revokeFailed && "支付方式的撤销状态",
-    ledgerUnread && "账单流水",
+    (exchangeUnread || earningsUnread) && "账单流水",
     (failedSection(detail.deposits, detail.withdrawals, detail.financial, detail.account) || latestFundsFailed) && "资金",
     (fundRead?.error || fundRead?.summary?.evaluatedAt === null
       || fundRead?.summary?.currencies.some((row) => Object.values(row.fieldStatuses).includes("ERROR"))) && "资金汇总",
@@ -2283,17 +2298,17 @@ export default function UserDetailPage() {
       ]);
   const fundsIssue = joined([withdrawalExceptions > 0 && `${withdrawalExceptions} 笔提现异常`, withdrawalsWaiting > 0 && `${withdrawalsWaiting} 笔提现等待处理`]);
   const fundsText = fundsFailed
-    ? ledgerUnread ? "账单流水加载失败" : "有区块加载失败"
+    ? exchangeUnread ? "账单流水加载失败" : "有区块加载失败"
     : fundsAlert
       ? fundsIssue
       : joined([
         detail.deposits && `充值 ${numberLabel(detail.deposits.total)} 笔`,
         detail.withdrawals && `提现 ${numberLabel(detail.withdrawals.total)} 笔`,
-        detail.financial && `兑换 ${numberLabel(exchanges.length)} 笔`,
+        detail.financial && `兑换 ${numberLabel(ledger?.exchangeTotal ?? exchanges.length)} 笔`,
         !detail.deposits && !detail.withdrawals && !detail.financial && `账户${statusLabel(status)}`,
       ]);
   const devicesText = devicesFailed
-    ? ledgerUnread ? "账单流水加载失败，收益不可用" : "有区块加载失败"
+    ? earningsUnread ? "账单流水加载失败，收益不可用" : "有区块加载失败"
     : devicesAlert
       ? `${deviceExceptions} 台设备异常`
       : joined([
@@ -2871,9 +2886,9 @@ export default function UserDetailPage() {
                     : `这里最多列 30 条，不是近 30 天。完成总额 ${amountText(detail.withdrawals?.completedUsd)}：能核对到的成功提现本金小计。申请总额 ${amountText(detail.withdrawals?.requestedUsd)}：能核对到的处理中提现本金小计。都不保证覆盖全部历史。`}>
                   <RecordTable label="提现记录" rows={withdrawals} columns={WITHDRAWAL_COLUMNS} {...recordProps("withdrawal")} />
                 </Block>
-                <Block title="兑换记录" section={detail.financial} failure={ledgerUnread && "账单流水读不到，兑换记录暂时无法确认，不是没有记录。"} failureRetry={WHOLE_PAGE_RETRY}
-                  sub={Array.isArray(detail.financial?.stakingLedgerRows) ? `质押记录 ${numberLabel(detail.financial.stakingLedgerRows.length)} 条` : undefined}>
-                  <RecordTable label="兑换记录" rows={exchanges} columns={EXCHANGE_COLUMNS} empty="暂无兑换记录" {...recordProps("exchange")} />
+                <Block title="兑换记录" section={detail.financial} failure={exchangeUnread && "账单流水读不到，兑换记录暂时无法确认，不是没有记录。"} failureRetry={WHOLE_PAGE_RETRY}
+                  sub={stakingTotal !== undefined ? `质押记录 ${numberLabel(stakingTotal)} 条` : undefined}>
+                  <RecordTable label="兑换记录" rows={exchanges} columns={EXCHANGE_COLUMNS} empty={exchangeRead.loading ? "正在加载…" : "暂无兑换记录"} {...recordProps("exchange")} />
                 </Block>
                 <Block title="账户状态" section={detail.account} note={detail.sessions ? "两步验证在「安全」里看。" : undefined}>
                   <Values rows={[
@@ -2897,15 +2912,15 @@ export default function UserDetailPage() {
                   ]} />
                   <RecordTable label="设备明细" rows={devices} columns={deviceColumns} {...recordProps("device")} />
                 </Block>
-                <Block side title="收益明细" section={detail.earnings ? { sourceStatus: asText(detail.earnings.sourceStatus, "READY") } : undefined} failure={ledgerUnread && "账单流水读不到，收益暂时无法确认，不是没有收益。"} failureRetry={WHOLE_PAGE_RETRY}
+                <Block side title="收益明细" section={detail.earnings ? { sourceStatus: asText(detail.earnings.sourceStatus, "READY") } : undefined} failure={earningsUnread && "账单流水读不到，收益暂时无法确认，不是没有收益。"} failureRetry={WHOLE_PAGE_RETRY}
                   sub={`共 ${numberLabel(detail.earnings?.total)} 条`}
                   note="收益合计按这次读到的账单流水算，不承诺是全部历史。">
                   <Values rows={[
                     ["收益合计", <span key="earntot" className="ud-val-pair"><SplitAmount value={detail.earnings?.totalUsdt} unit="USDT" size="18" /><span className="ud-sep">·</span><SplitAmount value={detail.earnings?.totalNex} unit="UVT" size="18" /></span>],
                     ...(detail.devices ? [] : [["设定日收益合计（含已停用设备）", <span key="earndaily" className="ud-val-pair"><SplitAmount value={detail.earnings?.deviceDailyUsdt} unit="USDT" size="18" /><span className="ud-sep">·</span><SplitAmount value={detail.earnings?.deviceDailyNex} unit="UVT" size="18" /></span>] as const]),
                   ]} />
-                  <RecordTable label="收益明细" rows={visibleEarnings} columns={EARNING_COLUMNS} {...recordProps("earning")} />
-                  {earningsRecords.length > 10 && <Pager label="收益明细" total={earningsRecords.length} page={earningsPage} pageSize={earningsPageSize} sizes={[10, 20, 50]} onPage={(page) => { setRecord(null); setEarningsPage(page); }} onPageSize={(size) => { setRecord(null); setEarningsPageSize(size); setEarningsPage(1); }} />}
+                  <RecordTable label="收益明细" rows={visibleEarnings} columns={EARNING_COLUMNS} empty={earningsRead.loading ? "正在加载…" : undefined} {...recordProps("earning")} />
+                  {earningsTotal > 10 && <Pager label="收益明细" total={earningsTotal} page={earningsPage} pageSize={earningsPageSize} sizes={[10, 20, 50]} onPage={(page) => { setRecord(null); setEarningsPage(page); }} onPageSize={(size) => { setRecord(null); setEarningsPageSize(size); setEarningsPage(1); }} />}
                 </Block>
               </div>
             </div>

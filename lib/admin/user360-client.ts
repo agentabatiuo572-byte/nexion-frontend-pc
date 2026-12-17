@@ -987,12 +987,57 @@ function readTeamProfile(key: string, support: boolean, query: string, signal: A
     : usersRequest<unknown>(`/profiles/${encodeURIComponent(key)}/360/team-stats${query}`, { signal });
 }
 
+export interface C1LedgerSummary {
+  userKey: string;
+  userNo: string;
+  throughId: string;
+  earningsTotal: number;
+  exchangeTotal: number;
+  stakingTotal: number;
+}
+
+/** 旧版仍读整档。只有明确的摘要才可查分页；缺失的统计不能当成零。 */
+export function readC1LedgerSummary(userKey: string, userNo: string, ledger: unknown, earnings?: User360Section | null): C1LedgerSummary | undefined {
+  if (!isJsonRecord(ledger) || ledger.view !== "SUMMARY") return;
+  const { throughId, total, exchangeTotal, stakingTotal } = ledger;
+  // 仅有资金权限时没有收益区块，不能请求收益明细。
+  const earningsTotal = earnings ? earnings.total : 0;
+  const count = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+  if (typeof throughId !== "string" || !/^(0|[1-9]\d*)$/.test(throughId)
+      || !count(total) || (total > 0 && throughId === "0")
+      || !count(exchangeTotal) || !count(stakingTotal) || !count(earningsTotal)
+      || Math.max(exchangeTotal, stakingTotal, earningsTotal) > total) return;
+  return { userKey, userNo, throughId, earningsTotal, exchangeTotal, stakingTotal };
+}
+
+/** 收益只读所选页。兑换沿用整表和抽屉，按同一上界分批读完才交给页面。 */
+export async function fetchC1LedgerRows(summary: C1LedgerSummary, view: "EARNINGS" | "EXCHANGE",
+  pageNum: number, pageSize: number, signal: AbortSignal): Promise<JsonRecord[]> {
+  const { userKey, userNo, throughId } = summary;
+  const total = view === "EARNINGS" ? summary.earningsTotal : summary.exchangeTotal;
+  const lastPage = view === "EARNINGS" ? pageNum : Math.ceil(total / pageSize);
+  const rows: JsonRecord[] = [];
+  for (let page = pageNum; page <= lastPage; page++) {
+    const query = queryString({ ledgerView: view, throughId, pageNum: page, pageSize });
+    const raw = await readTeamProfile(userKey, false, query, AbortSignal.any([signal, AbortSignal.timeout(30_000)]));
+    const expected = Math.min(pageSize, total - (page - 1) * pageSize);
+    if (!isJsonRecord(raw) || raw.view !== view || raw.userNo !== userNo || raw.throughId !== throughId
+        || raw.pageNum !== page || raw.pageSize !== pageSize || !Array.isArray(raw.records) || raw.records.length !== expected
+        || !raw.records.every(row => isJsonRecord(row) && (row.userNo === undefined || row.userNo === userNo))) {
+      throw new Error("USER360_RESPONSE_INVALID:ledger");
+    }
+    rows.push(...raw.records);
+  }
+  return rows;
+}
+
 /** 团队分析只取同范围二期身份。旧整档的范围判断不同，缺路由也不能回落。 */
 export async function fetchTeamIdentity(targetId: string, support: boolean, signal?: AbortSignal, expectedTeamVersion?: string) {
   const key = support ? parseSupportId(targetId, "customerId") : targetId;
   if (!support && !/^U\d+$/.test(key)) invalidTeamResponse();
   const timeout = AbortSignal.timeout(30_000);
-  const raw = await readTeamProfile(key, support, queryString({ expectedTeamVersion }), signal ? AbortSignal.any([signal, timeout]) : timeout);
+  const query = queryString({ expectedTeamVersion, ledgerView: support ? undefined : "SUMMARY" });
+  const raw = await readTeamProfile(key, support, query, signal ? AbortSignal.any([signal, timeout]) : timeout);
   if (!isJsonRecord(raw) || !isJsonRecord(raw.profile)) invalidTeamResponse();
   const { id, userId, userNo, nickname, userLevel, vRank, status, registeredAt, sourceStatus } = raw.profile;
   if ((sourceStatus !== undefined && sourceStatus !== "READY") || typeof userNo !== "string" || !/^U\d+$/.test(userNo)
@@ -1004,12 +1049,12 @@ export async function fetchTeamIdentity(targetId: string, support: boolean, sign
   return { robot: false, userNo, nickname, userLevel, vRank, status, registeredAt } as const;
 }
 
-/** 两个新入口都返回整档。仅明确的 HTTP 缺路由才重读一期整档。 */
+/** C1 先取流水摘要，客服仍取整档。仅明确的 HTTP 缺路由才重读一期整档。 */
 export async function fetchTeamProfile(userKey: string, support: boolean, expectedTeamVersion?: string, signal?: AbortSignal,
   growthCapability?: CapabilityStatus): Promise<TeamProfile> {
   const timeout = AbortSignal.timeout(30_000);
   const init = { signal: signal ? AbortSignal.any([signal, timeout]) : timeout };
-  const query = queryString({ expectedTeamVersion, ...teamGrowthParams(growthCapability) });
+  const query = queryString({ expectedTeamVersion, ...teamGrowthParams(growthCapability), ledgerView: support ? undefined : "SUMMARY" });
   const key = support ? parseSupportId(userKey, "customerId") : userKey;
   let raw: unknown;
   try {
