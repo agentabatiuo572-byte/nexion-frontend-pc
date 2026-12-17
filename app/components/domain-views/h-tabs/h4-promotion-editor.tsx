@@ -204,14 +204,22 @@ function AudienceFields({ label, value, onChange, catalog, readOnly, firstPurcha
     const range = (lo: string, hi: string) => { setRankMin(lo); setRankMax(hi); const from = catalog.ranks.findIndex(r => r.id === lo), to = catalog.ranks.findIndex(r => r.id === hi); if (from >= 0 && to >= from)
         patch({ rankIds: catalog.ranks.slice(from, to + 1).map(r => r.id) }); };
     const dayFields=(key:'registrationAge'|'lastValidPurchaseAge')=><div className="grid2"><Field label={key==='registrationAge'?'注册至少（天）':'最短购机间隔（天）'} hint={key==='lastValidPurchaseAge'?'按最近一次有效购机计；取消和退款订单不计入。':undefined}><input type="number" min={0} step={1} value={audience[key]?.minDays??''} onChange={e=>patch({[key]:{maxDays:audience[key]?.maxDays??null,minDays:e.target.value?Number(e.target.value):null}})}/></Field><Field label={key==='registrationAge'?'注册最多（天）':'最长购机间隔（天，可不设）'} hint={key==='lastValidPurchaseAge'?'可不设上限；上限不能小于最短间隔。':undefined}><input type="number" min={0} step={1} value={audience[key]?.maxDays??''} onChange={e=>patch({[key]:{minDays:audience[key]?.minDays??null,maxDays:e.target.value?Number(e.target.value):null}})}/></Field></div>;
-    const extraSummary=`${audience.sponsor===undefined||audience.neverPurchased===undefined?'邀请 / 历史排除待配置':audience.sponsor==='ANY'?'不限邀请关系':audience.sponsor==='REQUIRED'?'须有直接邀请人':'无直接邀请人'} · ${audience.markets?.length?audience.markets.map(id=>text(catalog.markets.find(m=>m.id===id)?.name)).join('、'):'不限市场'}${audience.registrationAge?.minDays!=null||audience.registrationAge?.maxDays!=null?' · 已设注册时长':''}${audience.devicePresence&&audience.devicePresence!=='ANY'&&!audience.deviceAudiencePolicy?' · 缺设备政策':''}${onFirstPurchase&&!firstPurchase?' · 首购政策未配置':''}`;
+    const sponsorText = audience.sponsor === 'ANY' ? '不限邀请关系' : audience.sponsor === 'REQUIRED' ? '须有直接邀请人' : audience.sponsor === 'ABSENT' ? '没有直接邀请人' : '未配置';
+    const neverPurchasedText = audience.neverPurchased === undefined ? '未配置' : audience.neverPurchased ? '仅从未有效购机' : '不额外排除历史购机';
+    const marketsText = audience.markets?.length ? audience.markets.map(id => text(catalog.markets.find(m => m.id === id)?.name) || id).join('、') : '不限市场';
+    // 补充条件与政策一项一行，不拼成一句（VS-109）；没配的写「未配置」。只读和可编辑的页面摘要用同一份，名称和写法和设置对话框的字段一样（DT-14）。
+    const extraRows: Array<[string, ReactNode]> = [
+        ['邀请关系', sponsorText],
+        ['历史购机排除', neverPurchasedText],
+        ['注册时长', dayRangeText(audience.registrationAge)],
+        ['适用市场', marketsText],
+        ...(audience.devicePresence && audience.devicePresence !== 'ANY' ? [['设备判断政策', <ReadOnlyPolicy key="dev" refValue={audience.deviceAudiencePolicy} catalog={catalog} kind="DEVICE_AUDIENCE"/>] as [string, ReactNode]] : []),
+        ...(onFirstPurchase ? [['首购认定政策', <ReadOnlyPolicy key="fp" refValue={firstPurchase} catalog={catalog} kind="FIRST_PURCHASE"/>] as [string, ReactNode]] : []),
+    ];
     if (readOnly) {
         const purchaseHistoryText = audience.purchaseHistory === 'ANY' ? '全部账户' : audience.purchaseHistory === 'NEVER_PAID' ? '首次合格购机' : audience.purchaseHistory === 'HAS_VALID_PURCHASE' ? '复购账户' : '未配置';
         const devicePresenceText = audience.devicePresence === 'ANY' ? '不限持有情况' : audience.devicePresence === 'NONE' ? '当前无符合条件的设备' : audience.devicePresence === 'HAS_QUALIFYING_DEVICE' ? '持有符合条件的设备' : '未配置';
         const rankText = audience.rankIds?.length ? audience.rankIds.map(id => text(catalog.ranks.find(r => r.id === id)?.name) || id).join('、') : '不限等级';
-        const sponsorText = audience.sponsor === 'ANY' ? '不限邀请关系' : audience.sponsor === 'REQUIRED' ? '须有直接邀请人' : audience.sponsor === 'ABSENT' ? '没有直接邀请人' : '未配置';
-        const neverPurchasedText = audience.neverPurchased === undefined ? '未配置' : audience.neverPurchased ? '仅从未有效购机' : '不额外排除历史购机';
-        const marketsText = audience.markets?.length ? audience.markets.map(id => text(catalog.markets.find(m => m.id === id)?.name) || id).join('、') : '不限市场';
         return <>
             <div className={primary ? '' : 'form-section'}>
                 {!primary && <h3>{label}</h3>}
@@ -223,22 +231,13 @@ function AudienceFields({ label, value, onChange, catalog, readOnly, firstPurcha
                     ['复购 / 召回购机间隔', dayRangeText(audience.lastValidPurchaseAge)],
                 ]}/>
             </div>
-            <div className="h4-value-action"><Summary rows={[['补充条件与政策', extraSummary]]}/><Button aria-haspopup="dialog" onClick={() => setExtraOpen(true)}>查看补充条件与政策</Button></div>
-            {extraOpen && <Dialog title="补充条件与政策" sub={label} icon={SlidersHorizontal} wide onClose={() => setExtraOpen(false)} footer={<Button onClick={() => setExtraOpen(false)}>关闭</Button>}>
-                <Summary rows={[
-                    ['邀请关系', sponsorText],
-                    ['历史购机排除', neverPurchasedText],
-                    ['注册时长', dayRangeText(audience.registrationAge)],
-                    ['适用市场', marketsText],
-                    ...(audience.devicePresence && audience.devicePresence !== 'ANY' ? [['设备判断政策', <ReadOnlyPolicy key="dev" refValue={audience.deviceAudiencePolicy} catalog={catalog} kind="DEVICE_AUDIENCE"/>] as [string, ReactNode]] : []),
-                    ...(onFirstPurchase ? [['首购认定政策', <ReadOnlyPolicy key="fp" refValue={firstPurchase} catalog={catalog} kind="FIRST_PURCHASE"/>] as [string, ReactNode]] : []),
-                ]}/>
-            </Dialog>}
+            {/* 只读时摘要已经一项一行写全，不再放打开同样内容的「查看」对话框（DT-12）。 */}
+            <div className="h4-value-action"><Summary rows={[['补充条件与政策', <Summary rows={extraRows}/>]]}/></div>
         </>;
     }
     return <><fieldset disabled={readOnly} className={primary?'':'form-section'}>{!primary&&<legend>{label}</legend>}<div className="grid2"><Field label="参与人群 *"><select value={audience.purchaseHistory||''} onChange={e=>patch({purchaseHistory:(e.target.value||undefined) as DraftAudience['purchaseHistory']})}><option value="">未配置</option><option value="ANY">全部账户</option><option value="NEVER_PAID">首次合格购机</option><option value="HAS_VALID_PURCHASE">复购账户</option></select></Field><Field label="设备条件 *"><select value={audience.devicePresence||''} onChange={e=>patch({devicePresence:(e.target.value||undefined) as DraftAudience['devicePresence']})}><option value="">未配置</option><option value="ANY">不限持有情况</option><option value="NONE">当前无符合条件的设备</option><option value="HAS_QUALIFYING_DEVICE">持有符合条件的设备</option></select></Field><Field label="条件组合 *"><select value="ALL" onChange={()=>undefined}><option value="ALL">同时满足以上条件</option></select></Field><Field label="等级选择方式"><select value={rankMode} onChange={e=>{setRankMode(e.target.value);if(e.target.value==='all')patch({rankIds:[]});}}><option value="set" disabled={!catalog.ranks.length}>选择等级集合</option><option value="range" disabled={!catalog.ranks.length}>选择等级区间</option><option value="all">全部现有等级</option></select></Field></div>
     <fieldset className="form-section"><legend>账户等级 · 现有等级目录</legend>{rankMode==='set'&&<div className="rank-options">{catalog.ranks.map(r=><label key={r.id} title={text(r.name)}><input type="checkbox" checked={audience.rankIds?.includes(r.id)||false} onChange={e=>patch({rankIds:e.target.checked?[...(audience.rankIds||[]),r.id]:(audience.rankIds||[]).filter(v=>v!==r.id)})}/>{text(r.name)}</label>)}</div>}{rankMode==='range'&&<div className="grid2"><Field label="最低等级"><select value={rankMin} onChange={e=>range(e.target.value,rankMax)}><option value="">请选择</option>{catalog.ranks.map(r=><option key={r.id} value={r.id}>{text(r.name)}</option>)}</select></Field><Field label="最高等级"><select value={rankMax} onChange={e=>range(rankMin,e.target.value)}><option value="">请选择</option>{catalog.ranks.map(r=><option key={r.id} value={r.id}>{text(r.name)}</option>)}</select></Field></div>}<p className="help">{!catalog.ranks.length?'当前目录无可选等级，可保留不限等级。':'只能选择现有等级；不勾选表示不限等级。区间完整且最高不低于最低才应用。'}</p></fieldset><fieldset className="form-section"><legend>复购 / 召回专属条件</legend>{dayFields('lastValidPurchaseAge')}</fieldset></fieldset>
-    <div className="h4-value-action"><Summary rows={[['补充条件与政策', extraSummary]]}/><Button aria-haspopup="dialog" onClick={()=>setExtraOpen(true)}>设置补充条件与政策</Button></div>
+    <div className="h4-value-action"><Summary rows={[['补充条件与政策', <Summary rows={extraRows}/>]]}/><Button aria-haspopup="dialog" onClick={()=>setExtraOpen(true)}>设置补充条件与政策</Button></div>
     {extraOpen&&<Dialog title="设置补充条件与政策" sub={label} icon={SlidersHorizontal} wide onClose={()=>setExtraOpen(false)} footer={readOnly ? undefined : <Button onClick={()=>setExtraOpen(false)}>保留到草稿</Button>}><fieldset disabled={readOnly}><div className="grid2"><Field label="邀请关系 *"><select value={audience.sponsor||''} onChange={e=>patch({sponsor:(e.target.value||undefined) as DraftAudience['sponsor']})}><option value="">未配置</option><option value="ANY">不限邀请关系</option><option value="REQUIRED">须有直接邀请人</option><option value="ABSENT">没有直接邀请人</option></select></Field><Field label="历史购机排除 *"><select value={audience.neverPurchased===undefined?'':String(audience.neverPurchased)} onChange={e=>patch({neverPurchased:e.target.value?e.target.value==='true':undefined})}><option value="">未配置</option><option value="false">不额外排除历史购机</option><option value="true">仅从未有效购机</option></select></Field></div><fieldset className="form-section"><legend>注册时长</legend>{dayFields('registrationAge')}</fieldset><fieldset className="form-section"><legend>适用市场 · 不勾选表示不限</legend><div className="rank-options">{catalog.markets.map(m=><label key={m.id}><input type="checkbox" checked={audience.markets?.includes(m.id)||false} onChange={e=>patch({markets:e.target.checked?[...(audience.markets||[]),m.id]:(audience.markets||[]).filter(v=>v!==m.id)})}/>{text(m.name)}</label>)}</div></fieldset>{audience.devicePresence&&audience.devicePresence!=='ANY'&&<PolicySelect label="设备判断政策" kind="DEVICE_AUDIENCE" value={audience.deviceAudiencePolicy} onChange={v=>patch({deviceAudiencePolicy:v})} catalog={catalog}/>} {onFirstPurchase&&<PolicySelect label="首购认定政策" kind="FIRST_PURCHASE" value={firstPurchase} catalog={catalog} onChange={onFirstPurchase}/>}</fieldset></Dialog>}</>;
 }
 function editablePromotionDraft(draft: Draft, required: readonly OperatingLanguageCode[]): Draft {

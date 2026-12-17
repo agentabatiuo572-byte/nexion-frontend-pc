@@ -107,6 +107,10 @@ export function f1PolicyEdits(editor: F1PolicyEditor, form: F1PolicyForm): Parti
   return { rtype: form.rtype, [key]: form[key] };
 }
 
+/** 读不到当前金额或估值时的阻断，不是金额填错：确认框里常显（OP-126）。 */
+export const F1_AMOUNT_UNAVAILABLE = "当前奖励精确金额不可用，请重新加载。";
+export const F1_VALUATION_UNAVAILABLE = "UVT 估值价格暂不可用，无法切换资金币种。请重新加载后再试。";
+
 export function f1PolicyInputError(editor: F1PolicyEditor, form: F1PolicyForm, voucherOptions: string[], skuOptions: string[]): string | undefined {
   if (!editor.row.policyRevision || !/^[0-9a-f]{64}$/.test(editor.row.policyRevision)) return "当前等级版本不可用，请关闭弹窗并重新加载。";
   if (editor.action === "reward_remove") return undefined;
@@ -135,9 +139,9 @@ export function f1PolicyInputError(editor: F1PolicyEditor, form: F1PolicyForm, v
   if (isF1FundReward(form.rtype)) {
     const amount = amountUnits(form.amount?.trim() ?? "");
     if (amount === null || amount <= ZERO) return "金额须大于 0，整数最多 12 位，小数最多 6 位。";
-    if (isF1FundReward(editor.reward?.type) && amountUnits(editor.reward?.amountText ?? "") === null) return "当前奖励精确金额不可用，请重新加载。";
+    if (isF1FundReward(editor.reward?.type) && amountUnits(editor.reward?.amountText ?? "") === null) return F1_AMOUNT_UNAVAILABLE;
     if (isF1FundReward(editor.reward?.type) && (amountUnits(editor.reward?.amountText ?? "") ?? ZERO) > ZERO && editor.reward!.type !== form.rtype
-      && (!editor.valuation || !DECIMAL.test(editor.valuation) || !/[1-9]/.test(editor.valuation))) return "UVT 估值价格暂不可用，无法切换资金币种。请重新加载后再试。";
+      && (!editor.valuation || !DECIMAL.test(editor.valuation) || !/[1-9]/.test(editor.valuation))) return F1_VALUATION_UNAVAILABLE;
   }
   if (form.rtype === "voucher" && !voucherOptions.includes(form.voucherId)) return "当前代金券不可用，请重新选择。";
   if (form.rtype === "sku" && !skuOptions.includes(form.skuId)) return "当前商品不可用，请重新选择。";

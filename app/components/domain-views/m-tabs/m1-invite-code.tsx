@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import qrcode from "qrcode-generator";
 import { canReplayGroupCommand, groupPendingCommands, isInvitePending, supportGroupClient, type InviteCodeView, type InviteIssueRecord } from "@/lib/admin/support-group-client";
 import { explicitRejectionCode } from "@/lib/admin/explicit-rejection";
+import { PENDING_MUTATION_TTL_MS } from "@/lib/admin/pending-mutation-store";
 import { SupportClientError } from "@/lib/admin/m-support-client";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { ConfirmReadConflict } from "@/lib/admin/h-conflict-review";
@@ -13,7 +14,7 @@ import { useAdminAuth } from "@/lib/store/admin-auth";
 import { beijing } from "./m1-statistic-details";
 import "./m1-invite-code.css";
 import { Button, Notice, Fact, Facts, Fold, Explain, IrreversibleTag, StatusTag } from "@/app/components/rd";
-import { OperationConfirmModal } from "../design-kit";
+import { OperationConfirmModal, usePendingReplayDeadline } from "../design-kit";
 import { useVerifiedRelease, VerifiedReleaseButton } from "../verified-release";
 
 // Icon paths taken verbatim from the confirmed design (Main.dc.html).
@@ -55,13 +56,15 @@ function qrPng(link: string): string {
 }
 
 /** M 第 5 节：本人工作台「我的邀请码」。Remount (key) on actor change. */
-export function SelfInviteCodeBar({ toast }: { toast: (message: string) => void }) {
+export function useSelfInviteCode(toast: (message: string) => void, refreshKey = 0) {
   const adminId = useAdminAuth(state => state.session?.adminId);
   const fingerprint = `invite-code:self:${adminId}`;
   // Generate/reset commands persist in the group command store, so an unsettled one survives leaving the workbench.
   const findPending = () => groupPendingCommands.list().find((r): r is InviteIssueRecord => isInvitePending(r) && r.intent.kind === "INVITE_ISSUE" && r.actorId === adminId);
   const [pending, setPending] = useState<InviteIssueRecord | undefined>(findPending);
-  // Set when the server has no record of the original command (or cannot be asked), which allows a same-key retry.
+  // Only an explicit SUPPORT_COMMAND_NOT_FOUND permits a same-key retry.
+  usePendingReplayDeadline(pending ? pending.createdAt + PENDING_MUTATION_TTL_MS : undefined);
+  const [reading, setReading] = useState(false);
   const [unresolved, setUnresolved] = useState(false);
   const [view, setView] = useState<InviteCodeView | null>(null);
   const [readFailed, setReadFailed] = useState(false);
@@ -105,20 +108,20 @@ export function SelfInviteCodeBar({ toast }: { toast: (message: string) => void 
     }
   };
   useEffect(() => {
-    if (!adminId || findPending()?.receiptAccountPending) return;
+    if (!adminId || findPending()) return;
     const controller = new AbortController();
-    setReadFailed(false);
+    setReading(true); setReadFailed(false);
     readCurrent(adminId, controller.signal)
       .then(next => { if (!controller.signal.aborted && next) setView(next); })
       .catch(cause => {
         if (controller.signal.aborted) return;
         if (isSupportAccessFailure(cause)) clearDenied(cause);
         else { setView(null); setReadFailed(true); }
-      });
+      }).finally(() => { if (!controller.signal.aborted) setReading(false); });
     return () => controller.abort();
-  }, [adminId, reload]);
+  }, [adminId, reload, refreshKey]);
   useEffect(() => { window.dispatchEvent(new Event("m1-pending-changed")); }, [pending]);
-  const qr = useMemo(() => view?.link ? qrPng(view.link) : null, [view?.link]);
+  const qr = useMemo(() => !pending && view?.link ? qrPng(view.link) : null, [pending, view?.link]);
 
   const settle = (record: InviteIssueRecord, current: InviteCodeView | null) => {
     groupPendingCommands.forget(record.fingerprint, record.commandKey);
@@ -241,7 +244,9 @@ export function SelfInviteCodeBar({ toast }: { toast: (message: string) => void 
   };
 
   const issue = async (fromConfirm = false) => {
-    if (busy || !view || pending || !adminId) return;
+    if (busy || reading || !view || pending || !adminId) return;
+    const original = findPending();
+    if (original) { setConfirming(false); setPending(original); return; }
     const reportUnsubmitted = (message: string) => {
       if (fromConfirm) throw new Error(message);
       setError(message);
@@ -300,12 +305,13 @@ export function SelfInviteCodeBar({ toast }: { toast: (message: string) => void 
   };
   // Same key and frozen request body; the server dedupes it if the original did arrive.
   const replay = async () => {
-    if (!pending || pending.replayRejection || receiptStatus(pending) || busy || !canReplayGroupCommand(pending)) return;
+    if (!pending || !unresolved || pending.replayRejection || receiptStatus(pending) || busy || !canReplayGroupCommand(pending)) return;
+    setUnresolved(false);
     await submit(pending, false, true);
   };
   const copy = async (value: string, label: string) => {
-    try { await navigator.clipboard.writeText(value); toast(`${label}已复制。`); }
-    catch { setError(`自动复制失败，请手动选择${label}复制。`); }
+    try { await navigator.clipboard.writeText(value); setError(""); toast(`${label}已复制。`); return true; }
+    catch { setError(`自动复制失败，请手动选择${label}复制。`); return false; }
   };
   const saveQr = (code: string) => {
     if (!qr) return;
@@ -315,6 +321,7 @@ export function SelfInviteCodeBar({ toast }: { toast: (message: string) => void 
   };
   const errorLine = error && <div className="m1-invite-error"><Notice tone="danger">{error}</Notice></div>;
   const terminal = pending && receiptStatus(pending);
+  const canReplay = pending && !terminal && !pending.replayRejection && unresolved && canReplayGroupCommand(pending);
   const inviteAction = pending?.intent.payload.expectedVersion === null ? "生成" : "重置";
 
   // 共用确认框，不收理由（接口不收理由，02 EX-09 的 M1-A23）：后果写在执行摘要里，立即生效、不能撤销两个标签（OP-36、VS-106）。和这一栏同时挂着，关掉后焦点回到「重置」（OP-46）。
@@ -329,6 +336,15 @@ export function SelfInviteCodeBar({ toast }: { toast: (message: string) => void 
       if (readFailed) { setView(null); setReload(n => n + 1); }
     }} onConfirm={() => issue(true)} />;
 
+  return { view, pending, busy, reading, readFailed, denied, error, errorLine, confirming, confirmBox, verifiedRelease,
+    resetButton, setConfirming, setError, setReload, qr, issue, reconcile, releaseRejected, replay, copy, saveQr,
+    terminal, inviteAction, canReplay };
+}
+
+export function SelfInviteCodeBar({ toast }: { toast: (message: string) => void }) {
+  const { view, pending, busy, readFailed, denied, errorLine, confirming, confirmBox, verifiedRelease,
+    resetButton, setConfirming, setError, setReload, qr, issue, reconcile, releaseRejected, replay, copy, saveQr,
+    terminal, inviteAction, canReplay } = useSelfInviteCode(toast);
   return <section className="m1-invite" aria-label="我的邀请码">
     {confirmBox}
     {!denied && verifiedRelease.dialog}
@@ -336,7 +352,7 @@ export function SelfInviteCodeBar({ toast }: { toast: (message: string) => void 
     {!denied && (pending ? <>
       <Notice tone="warn" action={<><Button type="button" size="sm" className="m1-invite-btn m1-invite-retry" disabled={busy} onClick={() => void reconcile()}>{busy ? "正在处理…" : pending.receiptAccountPending ? "重新核对" : terminal ? "刷新邀请码" : "查询原操作"}</Button>{!terminal && (pending.replayRejection
         ? <VerifiedReleaseButton disabled={busy} onClick={() => releaseRejected(pending)} />
-        : unresolved && canReplayGroupCommand(pending) && <Button type="button" size="sm" className="m1-invite-btn m1-invite-retry" disabled={busy} onClick={() => void replay()}>按原操作重试</Button>)}</>}>{pending.receiptAccountPending ? (busy ? "已收到原操作结果，正在核对当前账号。" : "已收到原操作结果，当前登录账号还没核对上。") : terminal === "SUCCEEDED" ? `邀请码已${inviteAction}，最新的邀请码暂时读不到。` : terminal === "FAILED" ? "原操作没有生效，当前邀请码暂时读不到。" : pending.replayRejection ? `按原操作重试已被拒绝。原操作结果仍需核实。${displayAdminError(pending.replayRejection)}` : `上次${inviteAction}邀请码结果未知（提交时间：${beijing(new Date(pending.createdAt).toISOString())}，北京时间）；查到结果前不能复制，也不显示链接和二维码。`}</Notice>
+        : canReplay && <Button type="button" size="sm" className="m1-invite-btn m1-invite-retry" disabled={busy} onClick={() => void replay()}>按原操作重试</Button>)}</>}>{pending.receiptAccountPending ? (busy ? "已收到原操作结果，正在核对当前账号。" : "已收到原操作结果，当前登录账号还没核对上。") : terminal === "SUCCEEDED" ? `邀请码已${inviteAction}，最新的邀请码暂时读不到。` : terminal === "FAILED" ? "原操作没有生效，当前邀请码暂时读不到。" : pending.replayRejection ? `按原操作重试已被拒绝。原操作结果仍需核实。${displayAdminError(pending.replayRejection)}` : `上次${inviteAction}邀请码结果未知（提交时间：${beijing(new Date(pending.createdAt).toISOString())}，北京时间）；查到结果前不能复制，也不显示链接和二维码。`}</Notice>
     </> : readFailed ? <>
       <Notice tone="danger" action={<Button type="button" size="sm" className="m1-invite-btn m1-invite-retry" onClick={() => setReload(n => n + 1)}>重试</Button>}>暂时无法读取邀请码，请重试。</Notice>
     </> : !view ? <p className="m1-invite-note m1-invite-muted" role="status">正在加载邀请码…</p>

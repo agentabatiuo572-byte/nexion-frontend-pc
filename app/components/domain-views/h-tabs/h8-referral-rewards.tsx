@@ -78,6 +78,8 @@ const DELAY_PARAMS = [
   { key: "inviter.delayHours", label: H8_REWARD_DELAY_LABELS["inviter.delayHours"], unit: "小时", kind: "delay" },
 ] as const;
 const ENABLED_LABELS: Record<string, string> = { false: "已停用", true: "已启用" };
+/** 到账时效填错时的话：输入框下和按钮提示是同一句（DT-12），范围写全（VS-103）。 */
+const DELAY_FORMAT = "请输入 0–72 的整数小时。";
 const AUTO_SETTLE_LABELS: Record<string, string> = { false: "关", true: "开" };
 const POLICY_PARAMS = [ENABLED_PARAM, AUTO_SETTLE_PARAM, ...PARAMS, ...DELAY_PARAMS] as const;
 type H8Param = (typeof POLICY_PARAMS)[number];
@@ -514,6 +516,8 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
       return pendingH8RewardCommands(session.adminId).find(command => command.paramKey === param.key && command.commandKey === key);
     };
     const unit = numeric ? param.unit : "";
+    // 到账时效、基础额填错时输入框下写的话，按钮提示认的是同一句（DT-12）；基础额的格式错和超上限是同一件事，一句写全范围（VS-103）。
+    const valueFormat = delay ? DELAY_FORMAT : numeric ? `基础额要在 0–${param.max.toLocaleString("zh-CN")} ${param.unit} 之间，最多 6 位小数。` : undefined;
     const multiplierName = param.key === "inviter.nex" ? "邀请加成" : "新用户加成";
     const pendingCount = countText(snapshot.pending);
     const gateNow = effectiveTimeText(snapshot.effectiveAt);
@@ -653,11 +657,18 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
       completionCopy: directCopy,
       // 改一个值的框标题用滑杆（VS-101）；两个开关是确认，仍用盾牌。
       icon: toggle ? undefined : "sliders",
-      businessForm: { kind: "multi-field", amplifies: delay ? form => direction(storedValue(form)) === "loosen" : undefined, fields: toggle || fixedValue !== undefined ? [] : [{
+      businessForm: { kind: "multi-field", amplifies: delay ? form => direction(storedValue(form)) === "loosen" : undefined,
+        // 填错（含基础额超上限）由字段校验挡住，不出审批提示（OP-15）。
+        feedback: valueFormat ? (form) => {
+          const value = storedValue(form);
+          const bad = !!value && !h8RewardParamValid(param.key, value);
+          return { message: bad ? valueFormat : "", invalid: bad, field: "value" };
+        } : undefined,
+        fields: toggle || fixedValue !== undefined ? [] : [{
         key: "value", label: delay ? param.label : numeric ? `${param.label}基础额` : "发放模式", required: true,
         current: originalValue ?? (numeric || delay ? "" : rawCurrent), inputKind: numeric || delay ? "text" : "select",
-        ...(delay ? { pattern: H8_REWARD_DELAY_PATTERN.source, patternMessage: "请输入 0–72 的整数小时。" }
-          : numeric ? { pattern: "^(?:0|[1-9]\\d{0,11})(?:\\.\\d{1,6})?$", patternMessage: "请输入非负金额，最多六位小数。" }
+        ...(delay ? { pattern: H8_REWARD_DELAY_PATTERN.source, patternMessage: DELAY_FORMAT }
+          : numeric ? { pattern: "^(?:0|[1-9]\\d{0,11})(?:\\.\\d{1,6})?$", patternMessage: valueFormat }
           : { options: ["risk_bucket", "direct"], optionLabels: LOCK_MODE_LABELS }),
       }] },
       inlineApproval: {
@@ -665,8 +676,9 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
         resolve: (form) => {
           const value = storedValue(form);
           if (!value) return undefined;
-          if (!h8RewardParamValid(param.key, value)) return {
-            heading: "请核对改后的值", disabledReason: delay ? "请输入 0–72 的整数小时。" : numeric ? `基础额要在 0–${param.max.toLocaleString("zh-CN")} ${param.unit} 之间，最多 6 位小数。` : "请选择一种发放方式。",
+          // 到账时效、基础额填错不出审批提示，按钮也不变成「提交审批」：由字段校验禁用，离开或点过提交后错误写在输入框下（OP-15）。
+          if (!h8RewardParamValid(param.key, value)) return valueFormat ? undefined : {
+            heading: "请核对改后的值", disabledReason: "请选择一种发放方式。",
             completionCopy: "还没有提交，改成允许范围内的值再继续。",
           };
           // 和现在一样：不提交，也不套「放宽配置 · 批准后生效」的默认说法（OP-126 原因常显）。
@@ -681,16 +693,20 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
               ? "改后的实际发放超出允许范围，请核对基础额和当月加成。" : undefined,
           };
         },
-        renderForm: (form, onChange, locked) => {
+        renderForm: (form, onChange, locked, _approval, shown, check) => {
           const value = storedValue(form);
           const valid = !!value && h8RewardParamValid(param.key, value);
           const reference = numeric && valid ? h8EffectiveRewardReference(value, multiplier) : null;
           const dir = direction(value);
           if (toggle || fixedValue !== undefined) return null;
+          // 填错了：离开这一项或点过提交后，错误顶替输入框下的范围（OP-15、VS-103），和按钮提示认的是同一句，按钮不再写（DT-12）。
+          // 空着：离开或点过提交后在输入框下用范围句催填（错误顶替了范围，VS-103），按钮不再列字段名（OP-15、DT-12）。
+          const error = value ? (!valid && check.shows("value") ? valueFormat : undefined) : valueFormat ? check.empty("value", valueFormat) : undefined;
+          if (error) shown(error);
           // 现在值和新值合成一块，范围只写在输入框下面（VS-103）；改后会怎样按填的值代入（OP-146）。
           if (delay) return (
-            <DiffField before={rawCurrent} unit="小时" label="改后"
-              hint="0–72 的整数小时，0 是注册后立即"
+            <DiffField id={check.id("value")} before={rawCurrent} unit="小时" label="改后"
+              hint="0–72 的整数小时，0 是注册后立即" error={error}
               state={directionTag(value)}
               note={dir === "loosen" || dir === "tighten" ? forecastNow ? `改成 ${value} 小时：符合条件的未结${leg}按新时效尝试结算` : `改成 ${value} 小时（${delayParamText(value)}）：${noAutoWhy}，现在不会自动结算` : undefined}>
               {(control) => <NumberInput {...control} unit="小时" min={0} max={72} step={1} disabled={locked}
@@ -716,8 +732,8 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
           );
           const decimals = decimalsOf(rawCurrent, value, reference);
           return (
-            <DiffField before={amountText(rawCurrent, decimals)} unit={unit} label="改后基础额"
-              hint={`0–${param.max.toLocaleString("zh-CN")} ${unit}，最多 6 位小数`}
+            <DiffField id={check.id("value")} before={amountText(rawCurrent, decimals)} unit={unit} label="改后基础额"
+              hint={`0–${param.max.toLocaleString("zh-CN")} ${unit}，最多 6 位小数`} error={error}
               state={directionTag(value)}
               note={valid ? <span className="h8-preview">
                 <span>改后实际发放 <b>{reference === null ? "—" : `${amountText(reference, decimals)} ${unit}`}</b> = {amountText(value, decimals)} × {multiplierName} {multiplierText(multiplier)}<Explain label="实际发放怎么算" content={dir === "loosen"

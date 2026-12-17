@@ -56,8 +56,12 @@ export interface TeamAnalysisViewProps {
   layerOriginNote?: ReactNode;
   /** 点击汇总「团队人数」数字时触发。 */
   onShowAll?: () => void;
+  /** 点击汇总「近期新增」人数时触发。 */
+  onShowRecentMembers?: (target: "total" | "direct", count: number) => void;
   /** 点击逐层分布某一层人数数字时触发。 */
   onPickLayer?: (layer: number) => void;
+  /** 点击逐层分布某一层「近期新增」人数时触发。 */
+  onPickLayerRecent?: (layer: number, count: number) => void;
   /** 展开/收起「第 8 层及以后」时通知外层（可选）。 */
   onDeepExpandedChange?: (expanded: boolean) => void;
   /** 上级链路可打开节点的链接构造器（不传则按 scope 拼默认路由）。 */
@@ -230,7 +234,9 @@ function ActiveTeamAnalysisView({
   selectedLayer,
   layerOriginNote,
   onShowAll,
+  onShowRecentMembers,
   onPickLayer,
+  onPickLayerRecent,
   onDeepExpandedChange,
   ancestorHref,
   memberTeamHref,
@@ -639,8 +645,14 @@ function ActiveTeamAnalysisView({
           <TeamAnalysisOverview
             data={analysisReady}
             selectedLayer={selectedLayer}
+            showGrowth
+            teamWindow={members.teamWindow}
+            growth={model.growth}
+            onTeamWindowChange={members.changeTeamWindow}
             onShowAll={onShowAll}
+            onShowRecentMembers={onShowRecentMembers}
             onPickLayer={onPickLayer}
+            onPickLayerRecent={onPickLayerRecent}
             onDeepExpandedChange={onDeepExpandedChange}
           />
         ) : null}

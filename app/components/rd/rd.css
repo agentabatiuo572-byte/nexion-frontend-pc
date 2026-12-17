@@ -493,6 +493,9 @@ main:has(.rd-page) { scrollbar-gutter: stable; }  /* 给滚动条留位，内容
 .rd-col-option { display: flex; align-items: center; gap: 8px; min-height: var(--rd-control-h-sm); color: var(--rd-text); cursor: pointer; }
 .rd-col-pop .rd-col-option { min-height: 28px; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
 .rd-col-option[data-locked] { color: var(--rd-text-3); cursor: not-allowed; }
+.rd-col-option[data-unavailable] { color: var(--rd-ink-2); cursor: not-allowed; }
+.rd-col-option-label { flex: 1; min-width: 0; }
+.rd-col-soon { display: inline-flex; align-items: center; height: 19px; padding: 0 7px; border-radius: var(--rd-r-pill); background: var(--rd-surface-subtle); color: var(--rd-ink-2); font-size: var(--rd-text-axis); line-height: 1; font-weight: var(--rd-weight-semibold); white-space: nowrap; flex: none; }
 .rd-col-fixed { margin: 10px 0 0; padding-top: 10px; border-top: 1px solid var(--rd-line); font-size: var(--rd-text-axis); line-height: var(--rd-lh-aux); color: var(--rd-ink-3); }
 .rd-col-foot { display: flex; justify-content: flex-end; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--rd-line); }
 .rd-col-foot[data-start] { justify-content: flex-start; border-top: 0; padding-top: 2px; }
@@ -1380,7 +1383,7 @@ td .rd-flow { margin-bottom: 0; }
 .rd-levelstrip-skeleton { width: 100%; max-width: 420px; height: 8px; margin-bottom: 22px; border-radius: 4px; }
 .rd-levelstrip-skeleton[data-variant="mini"] { display: inline-block; width: 54px; height: 6px; margin-bottom: 0; vertical-align: middle; }
 
-/* 比例条：主段弱化淡渐变，剩下的是淡轨道，中间 2px 缝；0 不画主段。点状的给「n/6」这种个数。 */
+/* 比例条：主段淡实色，剩下的是淡轨道，中间 2px 缝；0 不画主段。点状的给「n/6」这种个数。 */
 .rd-ratio { display: flex; gap: 2px; width: 100%; max-width: var(--rd-track-w, 320px); height: 5px; overflow: hidden; border-radius: var(--rd-r-pill); }
 .rd-ratio > i { flex: 1 1 0; min-width: 2px; border-radius: 2px; }
 .rd-ratio > i:first-child { border-radius: var(--rd-r-pill) 2px 2px var(--rd-r-pill); }
@@ -1482,40 +1485,40 @@ button.rd-dist-item[aria-pressed="true"] { background: var(--rd-selected); color
 @container stepbar (max-width: 879px) { .rd-stepbar-list { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @container stepbar (max-width: 519px) { .rd-stepbar .rd-stepbar-list { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
-/* ── 共用条与柱统一弱化规则（对齐 home-folds.html 4 条规则；轴线、刻度、阈值线、读数点、图例色点均不进此规则） ──
+/* ── 共用条与柱统一弱化规则（VS-46；轴线、刻度、阈值线、读数点、图例色点均不进此规则） ──
+   单条淡实色（排序条、阈值尺、行内短尺、比例条）：色相按 --rd-soft-flat（65%）混进实际所在底色，不叠渐变；危险用 --rd-rose-bar，灰色与各页自定义 hue 保留
+   柱与分段渐变：
    规则 1：background-color 取末端色（色相 --rd-soft-end 叠 --rd-surface，满足 ≥3:1 并供 H6 读数），background-image 叠起点到末端线性渐变
    规则 2：分段条、告警填充（warn/danger）、当前档、已覆盖区间、分界色带与离散等级格改用 --rd-soft-seg-from
    规则 3：横条 90deg 左淡右深；柱图 0deg 底淡顶深
    规则 4：多柱图悬停在有数值的列时，非选中列末端降为 --rd-soft-mute；悬停在全 0 列时不降 */
-:is(.rd-bars-bar, .rd-chart-bar, .rd-barlist-bar, .rd-segbar > span)[data-slot="3"] { --rd-soft-end: var(--rd-soft-to-chart-3); }
-:is(.rd-bars-bar, .rd-chart-bar, .rd-barlist-bar)[data-slot="other"] { --rd-hue: var(--rd-soft-other); --rd-soft-end: var(--rd-soft-to-other); }
-.rd-ratio[data-fill="role-3"] > .rd-ratio-main,
-.rd-scale[data-fill="role-3"] :is(.rd-scale-fill, .rd-scale-cover) { --rd-soft-end: var(--rd-soft-to-chart-3); }
-.rd-ratio[data-fill="role-other"] > .rd-ratio-main,
-.rd-scale[data-fill="role-other"] :is(.rd-scale-fill, .rd-scale-cover) { --rd-hue: var(--rd-soft-other); --rd-soft-end: var(--rd-soft-to-other); }
-.rd-ratio[data-fill^="level-"] > .rd-ratio-main,
-.rd-scale[data-fill^="level-"] :is(.rd-scale-fill, .rd-scale-cover) { --rd-soft-end: var(--rd-soft-to-level); }
-.rd-meter-bar:is([data-tone="warn"], [data-tone="danger"]),
-.rd-inline-meter:is([data-tone="warn"], [data-tone="danger"]) .rd-inline-meter-track > span,
-.rd-ratio:is([data-fill="warn"], [data-fill="danger"]) > .rd-ratio-main,
-.rd-scale:is([data-fill="warn"], [data-fill="danger"]) .rd-scale-fill { --rd-soft-start: var(--rd-soft-seg-from); }
+.rd-barlist-bar[data-slot="other"],
+.rd-ratio[data-fill="role-other"] > .rd-ratio-main { --rd-hue: var(--rd-soft-other); }
 .rd-meter-bar[data-tone="danger"],
 .rd-inline-meter[data-tone="danger"] .rd-inline-meter-track > span,
+.rd-ratio[data-fill="danger"] > .rd-ratio-main { --rd-hue: var(--rd-rose-bar); }
+:is(.rd-barlist-bar, .rd-ratio-main) {
+  background-color: color-mix(in srgb, var(--rd-hue) var(--rd-soft-flat), var(--rd-gfx-surface, var(--rd-surface)));
+}
+:is(.rd-meter-bar, .rd-inline-meter-track > span) {
+  background-color: color-mix(in srgb, var(--rd-hue) var(--rd-soft-flat), var(--rd-track-soft));
+}
+:is(.rd-bars-bar, .rd-chart-bar, .rd-segbar > span)[data-slot="3"] { --rd-soft-end: var(--rd-soft-to-chart-3); }
+:is(.rd-bars-bar, .rd-chart-bar)[data-slot="other"] { --rd-hue: var(--rd-soft-other); --rd-soft-end: var(--rd-soft-to-other); }
+.rd-scale[data-fill="role-3"] :is(.rd-scale-fill, .rd-scale-cover) { --rd-soft-end: var(--rd-soft-to-chart-3); }
+.rd-scale[data-fill="role-other"] :is(.rd-scale-fill, .rd-scale-cover) { --rd-hue: var(--rd-soft-other); --rd-soft-end: var(--rd-soft-to-other); }
+.rd-scale[data-fill^="level-"] :is(.rd-scale-fill, .rd-scale-cover) { --rd-soft-end: var(--rd-soft-to-level); }
+.rd-scale:is([data-fill="warn"], [data-fill="danger"]) .rd-scale-fill { --rd-soft-start: var(--rd-soft-seg-from); }
 .rd-segbar > span[data-tone="danger"],
 .rd-tiers-track > span[data-current][data-tone="danger"],
-.rd-ratio[data-fill="danger"] > .rd-ratio-main,
 .rd-scale[data-fill="danger"] :is(.rd-scale-fill, .rd-scale-cover) { --rd-hue: var(--rd-rose-bar); --rd-soft-end: var(--rd-soft-to-danger); }
 .rd-bars-plot:has(> .rd-bars-group:hover > .rd-bars-bar) > .rd-bars-group:not(:hover) > .rd-bars-bar,
 .rd-chart-cols:has(> .rd-chart-col[data-active][data-has-value]) > .rd-chart-col:not([data-active]) > .rd-chart-bar { --rd-soft-end: var(--rd-soft-mute); }
 :is(
   .rd-bars-bar,
   .rd-chart-bar,
-  .rd-barlist-bar,
   .rd-segbar > span,
-  .rd-meter-bar,
-  .rd-inline-meter-track > span,
   .rd-tiers-track > span[data-current],
-  .rd-ratio-main,
   .rd-scale-fill,
   .rd-scale-cover,
   .rd-scale-segs > i,

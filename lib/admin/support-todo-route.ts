@@ -1,5 +1,6 @@
 import { readGiftPage, setGiftPage } from "./m-support-gift-codes";
 import { overviewEntryState } from "@/lib/nav/use-overview-entry";
+import { supportHomeReturnHref } from "@/lib/nav/support-home";
 
 export const SUPPORT_TODO_PATH = "/service/overview";
 export const SUPPORT_TODO_HOME = SUPPORT_TODO_PATH + "?view=todo&entry=overview";
@@ -10,6 +11,7 @@ export const TODO_PAGE_SIZES = [10, 20, 50];
 
 export type TodoFilter = typeof TODO_FILTERS[number];
 export type TodoListLocation = {
+  returnTo?: string;
   reason: TodoFilter;
   groupId: string;
   agentId: string;
@@ -27,6 +29,7 @@ export function readTodoLocation(params: URLSearchParams): TodoListLocation {
   const filters = params.getAll("filter");
   const pageSize = Number(positiveParam(params, "pageSize"));
   return {
+    returnTo: supportHomeReturnHref(params.get("returnTo")),
     reason: (filters.length === 1 && TODO_FILTERS.find(filter => filter === filters[0])) || "TODO",
     groupId: positiveParam(params, "groupId"),
     agentId: positiveParam(params, "agentId"),
@@ -45,6 +48,7 @@ export function todoListHref(location = readTodoLocation(new URLSearchParams()),
   if (location.groupId) params.set("groupId", location.groupId);
   if (location.agentId) params.set("agentId", location.agentId);
   if (fromOverview) params.set("entry", "overview");
+  if (location.returnTo) params.set("returnTo", location.returnTo);
   if (gift) setGiftPage(params, gift.customerId, gift.page);
   return SUPPORT_TODO_PATH + "?" + params;
 }

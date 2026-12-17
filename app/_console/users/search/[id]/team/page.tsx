@@ -49,6 +49,18 @@ function rangeLabel({ analysis, members }: ActiveModel, expanded: boolean) {
   const data = analysis.data;
   if (data?.rootStatus === "READY" && data.team.teamVersion === result.team.teamVersion
       && view.paymentStatus === "ALL" && !view.keyword && !view.vRank) {
+    if (view.registeredWithin) {
+      const window = view.registeredWithin;
+      if (window === members.teamWindow) {
+        if (view.layer && (view.layer <= 7 || data.layers.length === 8 || expanded)) {
+          if (data.layers[view.layer - 1]?.newMembers?.[window].value === result.total) return null;
+        } else if (!view.layer && view.relation !== "INDIRECT") {
+          const group = view.relation === "ALL" ? "total" : "direct";
+          if (data.summary.growth?.[window][group].count.value === result.total) return null;
+        }
+      }
+      return `共 ${fmtNum(result.total)} 人`;
+    }
     const layer = view.relation === "DIRECT" ? 1 : view.layer;
     if (layer && (layer <= 7 || data.layers.length === 8 || expanded)) {
       if (data.layers[layer - 1]?.count === result.total) return null;
@@ -118,6 +130,11 @@ function AnalysisReader({ adminId, ...target }: AnalysisTarget & { adminId: numb
     membersTitleRef.current?.scrollIntoView({ block: "start" });
     membersTitleRef.current?.focus({ preventScroll: true });
   };
+  const showRecent = (target: "total" | "direct" | { layer: number }, count: number) => {
+    active?.members.showRecentMembers(target, count);
+    membersTitleRef.current?.scrollIntoView({ block: "start" });
+    membersTitleRef.current?.focus({ preventScroll: true });
+  };
   const updatedNotice = active?.updated && active.fresh?.state === "ready" && active.team?.mode === "PUBLISHED"
     ? { asOfText: formatAsOfShort(active.team.teamAsOf), membersOnly: active.analysis.state === "not-open" } : null;
 
@@ -136,7 +153,9 @@ function AnalysisReader({ adminId, ...target }: AnalysisTarget & { adminId: numb
       selectedLayer={selectedLayer}
       layerOriginNote={picked && `来自逐层分布 · 第 ${picked} 层`}
       onShowAll={() => showScope()}
+      onShowRecentMembers={(recentTarget, count) => showRecent(recentTarget, count)}
       onPickLayer={showScope}
+      onPickLayerRecent={(layer, count) => showRecent({ layer }, count)}
       onDeepExpandedChange={expanded => setExpandedVersion(expanded && version ? version : null)}
       pagerRangeLabelOverride={active && rangeLabel(active, Boolean(version && expandedVersion === version))}
       ancestorHref={ancestor => teamHref(target.scope, ancestor.targetId, reach, returnTo, tripId)}

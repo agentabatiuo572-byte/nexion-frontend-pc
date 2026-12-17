@@ -865,6 +865,7 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
             <span className="h6-prog-track" aria-hidden="true">
               <span
                 className={batch.state === "FAILED" ? "h6-prog-fill h6-prog-fill-bad" : "h6-prog-fill"}
+                data-soft-flat=""
                 style={{ width: `${pct}%` }}
               />
             </span>

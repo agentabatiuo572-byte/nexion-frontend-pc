@@ -278,6 +278,8 @@ a.hm-todo:hover { filter: brightness(.97); }
 .hm-todo[data-tone="danger"] { background: var(--rd-rose-soft); box-shadow: inset 3.5px 0 0 var(--rd-rose-bar); }
 .hm-todo[data-tone="danger"] .hm-todo-t { color: var(--rd-rose); }
 .hm-todo[data-failed] { background: var(--rd-surface-subtle); box-shadow: inset 3.5px 0 0 var(--rd-border-strong); }
+.hm-todo[data-unknown] { cursor: default; }
+.hm-todo[data-unknown] .hm-todo-t { color: var(--rd-ink-2); }
 .hm-todo-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; }
 .hm-own { display: inline-flex; align-items: center; gap: 3px; flex: none; height: 20px; padding: 0 7px; border-radius: var(--rd-r-pill); background: var(--rd-surface); color: var(--rd-ink-2); font-size: var(--rd-text-axis); font-weight: 600; white-space: nowrap; }
 .hm-todo-t { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); font-weight: 700; color: var(--rd-ink); font-variant-numeric: tabular-nums; }
@@ -342,8 +344,10 @@ a.hm-stk:hover, .hm-stk[data-stretch]:hover { background: var(--rd-surface-hover
   .hm-stk > .hm-chev { position: absolute; right: 10px; top: 12px; }
 }
 
-/* ───── 首屏图表弱化：淡渐变统一规则（对比条、活动进度、设备分段条） ───── */
-.hm-camp-track > i,
+/* ───── 首屏图表弱化：活动进度单条淡实色；进出对比条与设备分段条淡渐变（VS-46） ───── */
+.hm-camp-track > i {
+  background-color: color-mix(in srgb, var(--rd-hue) var(--rd-soft-flat), var(--rd-spine-base));
+}
 .hm-rail > i,
 .hm-segbar > i {
   --rd-soft-a: color-mix(in srgb, var(--rd-hue) var(--rd-soft-from), var(--rd-surface));

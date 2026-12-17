@@ -122,7 +122,7 @@ const MIGRATED = [
   "lib/admin/platform-experience-client.ts",
   "app/components/domain-views/h-tabs/h2-trial.tsx",
   // S5a maintenance, pool assignment and rule CAS retain command keys across retries.
-  "app/components/domain-views/m-tabs/m1-personal-workbench.tsx",
+  "lib/admin/support-maintenance-commands.ts",
   // Transfer keeps number, target and reason until the original command is confirmed.
   "app/components/domain-views/m-tabs/m1-customer-transfer.tsx",
   // First assignment and the unbound policy recover through useSupportManagementCommand.
@@ -270,6 +270,9 @@ const KNOWN = {
 const EXPORTED_PENDING_STORES = {
   "lib/admin/account-avatar-pending.ts#selfAvatarCommands": {
     consumer: "app/components/domain-views/m-tabs/self-avatar-editor.tsx",
+  },
+  "lib/admin/support-maintenance-commands.ts#maintenanceCommands": {
+    consumer: "app/components/domain-views/m-tabs/m1-personal-workbench.tsx",
   },
   "lib/admin/support-group-client.ts#groupPendingCommands": {
     consumer: "app/components/domain-views/m-tabs/m1-group-management.tsx",

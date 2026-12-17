@@ -316,16 +316,21 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
   const initialMode = scopeRetry === 0 ? verifiedMode : undefined;
   const awaitingInbox = !initialMode && !scopeRetry && ctx.contentLoading;
   const reviewGeneration = useRef(0);
+  const openingWorkbench = ctx.openingWorkbench;
+  // Apply this inbox's verified scope before paint so restoring the selected
+  // conversation's URL does not race the next navigation from the visible list.
+  useLayoutEffect(() => {
+    // Do not let a newly arriving list save its default row before restoring the previous selection.
+    if (!adminId || !initialMode || openingWorkbench) return;
+    setDeniedScopeIdentity(null);
+    setReviewScope({ identity: scopeIdentity, mode: initialMode });
+  }, [adminId, initialMode, scopeIdentity, openingWorkbench]);
   useEffect(() => {
     const controller = new AbortController(), generation = ++reviewGeneration.current;
     setReviewScopeError("");
     const deadline = AbortSignal.timeout(CONTENT_API_TIMEOUT_MS);
-    // The server just evaluated this mode for the same actor and auth epoch as the rows.
     // Explicit invalidation and manual retries still require a fresh scope read.
-    if (adminId && initialMode) {
-      setDeniedScopeIdentity(null);
-      setReviewScope({ identity: scopeIdentity, mode: initialMode });
-    } else if (adminId && !awaitingInbox) void readInboxScope(AbortSignal.any([controller.signal, deadline])).then(scope => {
+    if (adminId && !initialMode && !awaitingInbox) void readInboxScope(AbortSignal.any([controller.signal, deadline])).then(scope => {
       if (controller.signal.aborted || generation !== reviewGeneration.current) return;
       if (scope.actorId !== adminId) throw new Error("SUPPORT_READ_SCOPE_INVALID");
       setDeniedScopeIdentity(null);
@@ -542,7 +547,8 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
   const selectedSummary = linkedConversationNo ? exactSelection ?? null
     : requestedCustomerId ? requestedConvo ?? null
     : selectedId ? originalSelection ?? customerRows.find(row => row.customerId === exactSelection?.customerId) ?? null
-    : pickDefaultConversation ? customerRows.find(convo => !convo.archived) ?? null : null;
+    : pickDefaultConversation && (!openingWorkbench || selectionRestored.current)
+      ? customerRows.find(convo => !convo.archived) ?? null : null;
   const pageScope = `${scopeIdentity}:${scopeGeneration.current}:${scopeRetry}:${qualificationUnknown}:${conversationsAvailable}`;
   const recoveryTargets = savedSends.flatMap(entry => {
     const { row, reply, first, locator } = entry;
@@ -985,16 +991,16 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
       setScreen("chat");
     }
   }, [linkedConversationNo, linkedCustomerId]);
-  useEffect(() => {
-    if (selectionRestored.current || !pickDefaultConversation || !conversationsAvailable || qualificationUnknown) return;
+  useLayoutEffect(() => {
+    if (openingWorkbench || selectionRestored.current || !pickDefaultConversation || !conversationsAvailable || qualificationUnknown) return;
     selectionRestored.current = true;
     const saved = ctx.pget("I.session.ui.lastConvo") || savedSends.find(entry => entry.reply)?.reply?.conversationId;
     // 网址写了范围就听网址的：上次的会话不在这个范围里就不恢复。
     const urlScoped = new URLSearchParams(window.location.search).has("scope");
     if (saved && visible.some(convo => convo.id === saved && !convo.archived) && (!urlScoped || scoped.some(convo => convo.id === saved))) { setRestoredId(saved); followSelection.current = true; }
-  }, [conversationsAvailable, visible, ctx, qualificationUnknown, savedSends, pickDefaultConversation]);
-  useEffect(() => {
-    if (!followSelection.current || !conversationsAvailable || qualificationUnknown) return;
+  }, [openingWorkbench, conversationsAvailable, visible, ctx, qualificationUnknown, savedSends, pickDefaultConversation]);
+  useLayoutEffect(() => {
+    if (openingWorkbench || !followSelection.current || !conversationsAvailable || qualificationUnknown) return;
     const target = linkedConversationNo ? exactSelection : linkedCustomerId ? visible.find(convo => customerIdOf(convo) === linkedCustomerId)
       : requestedCustomerId ? visible.find(convo => customerIdOf(convo) === requestedCustomerId) : exactSelection;
     if (!target && requestedCustomerId === null && !selectedId) return;
@@ -1002,7 +1008,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
     if (!target || !canReviewAll) return;
     const fits = target.ownerAdminId === adminId ? scopeView === "mine" : scopeView === "team" && (!agentFilter || target.ownerAdminId === agentFilter);
     if (!fits) changeScope(target.ownerAdminId === adminId ? "mine" : "team");
-  }, [conversationsAvailable, qualificationUnknown, visible, linkedConversationNo, linkedCustomerId, requestedCustomerId, selectedId, canReviewAll, adminId]);
+  }, [openingWorkbench, conversationsAvailable, qualificationUnknown, visible, linkedConversationNo, linkedCustomerId, requestedCustomerId, selectedId, canReviewAll, adminId]);
   // 网址里的客服已不在可见范围：回到全部专属客服，不留一个看着像空的筛选。
   useEffect(() => {
     if (agentFilter && conversationsAvailable && !qualificationUnknown && canReviewAll && visible.length > 0 && !teamAgents.some(([id]) => id === agentFilter)) changeScope("team");

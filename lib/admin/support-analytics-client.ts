@@ -322,6 +322,14 @@ export type SupportAnalyticsResponse = Metadata & { team?: TeamContext } & (
   { view: "FINANCE"; records: SupportAnalyticsFinanceRow[] } |
   { view: "DEVICES"; records: SupportAnalyticsDeviceRow[] }
 );
+function groupPeriod(value: unknown, window: PerformanceWindow) {
+  if (value == null) return undefined;
+  const totals = privatePerformance(value, window.sourceVersion);
+  if (window.basis !== "PERIOD_EVENT" || !samePerformanceWindow(totals.window, window, false)) malformed("groupPeriod");
+  const counts = object(performanceObject(value).counts, "boundAtCutoff newlyBound withInflow withWithdrawal firstPayment negativePerformance");
+  const first = performanceMeasured(object(counts.firstPayment, "value observed status reasons"), performanceInteger);
+  return { ...totals, first };
+}
 function metadata(r: Record<string, unknown>, versioned = false) {
   const generation = versioned ? performanceGeneration(r) : "LEGACY";
   const source = generation === "READY" && r.performanceWindow != null ? performanceText(r.sourceVersion) : undefined;
@@ -340,7 +348,7 @@ function metadata(r: Record<string, unknown>, versioned = false) {
       const group = object(value, "groupId name total current period personnel");
       const currentRaw = object(group.current, "lifetimeBasis status ownLifetime firstConfirmed firstNone firstUnknown devices activity performance");
       const period = object(group.period, "status firstCandidates currencies firstSources performance");
-      return [id(group.groupId), { current: projection(currentRaw.performance), period: projection(period.performance) }] as const;
+      return [id(group.groupId), { current: projection(currentRaw.performance), period: groupPeriod(period.performance, window) }] as const;
     });
     const attribution = scopeRaw.performanceAttribution == null ? undefined : object(scopeRaw.performanceAttribution, "unassigned unknown");
     return {
@@ -470,12 +478,12 @@ export const supportPerformanceAnalyticsClient = {
   async teamCustomers(options: SupportAnalyticsQuery, team: SupportTeamQuery, generation?: SupportAnalyticsResponse["generation"]): Promise<SupportAnalyticsResponse> {
     if (options.view !== "CUSTOMERS" || team.teamSort === "TEAM_COUNT") malformed("teamQuery");
     const order = supportTeamParams(team);
-    const base = order.teamSort ? { ...options, sortKey: undefined, direction: undefined } : options;
+    const base = "teamSort" in order ? { ...options, sortKey: undefined, direction: undefined } : options;
     const expected = query(base);
     const { params } = expected;
     params.set("metricVersion", PERFORMANCE_VERSION);
     params.delete("businessZone");
-    if (order.teamSort) {
+    if ("teamSort" in order) {
       // query() 给旧接口补条件默认排序。选了团队排序就交给服务端决定并列时的默认次序。
       params.delete("sortKey");
       params.delete("direction");
@@ -483,6 +491,8 @@ export const supportPerformanceAnalyticsClient = {
       params.set("teamDirection", order.teamDirection);
     }
     if (order.expectedTeamVersion) params.set("expectedTeamVersion", order.expectedTeamVersion);
+    if (order.includeTeamGrowth) params.set("includeTeamGrowth", order.includeTeamGrowth);
+    if (order.teamWindow) params.set("teamWindow", order.teamWindow);
     try {
       const result = await readAnalytics(`${analyticsPath}/team-stats?${params}`, options.signal);
       return parseSupportAnalyticsResponse(result, expected, true, team);

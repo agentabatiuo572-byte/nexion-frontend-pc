@@ -495,6 +495,7 @@ export function resolveVisibleDomains(snapshot: NavAccessSnapshot): NavDomain[] 
 
   if (effectiveCodes === undefined) return [];
   const supportScopeUnknown = snapshot.role === "support" && !snapshot.supportReadModes?.length;
+  const scopedSupport = snapshot.supportReadModes?.length && !snapshot.supportReadModes.includes("ALL");
   const canReadOwnPerformanceExports = snapshot.supportReadModes?.length === 0
     && snapshot.authorities?.some(code => code === "service_m1_read" || code === "service_m3_read")
     && snapshot.authorities.some(code => code === PERFORMANCE_EXPORT_SUMMARY || code === PERFORMANCE_EXPORT_DETAIL);
@@ -543,6 +544,8 @@ export function resolveVisibleDomains(snapshot: NavAccessSnapshot): NavDomain[] 
     const staticOrder = new Map(domain.l2.map((item, index) => [item.id, index]));
     const l2 = domain.l2
       .filter((item) => item.id !== "M6" && allowed.has(menuCodeForPage(item.id)) && !readOnlyConfig.has(item.id)
+        && (!scopedSupport || item.id !== "M1" || snapshot.authorities?.includes("service_m1_read"))
+        && (!scopedSupport || item.id !== "M3" || snapshot.authorities?.includes("service_m3_read"))
         && (item.id !== "D7" || snapshot.authorities?.includes("finance_d7_read") && (explicit !== undefined || nodes.has("D7")))
         && (item.id !== "D8" || snapshot.authorities?.some(code => /^finance_d[157]_read$/.test(code)))
         && (item.id !== "B5" || canReadB5)
@@ -681,7 +684,7 @@ export const isRedesignedPath = (pathname: string) => {
   return REDESIGNED_PATHS.includes(path) || REDESIGNED_DETAIL_PREFIXES.some((prefix) => path.startsWith(prefix));
 };
 
-/** 登录后落在哪（Q-20）：看得到待处理或经营数的落今日概览，客服落客服工作台，其余落第一个有权限的页。 */
+/** 登录后落在哪（Q-20）：客服版、看得到待处理或经营数的落今日概览，其余沿用有权限的落地页。 */
 export function defaultConsolePath(
   role: AdminRole,
   domains: NavDomain[],
@@ -692,6 +695,8 @@ export function defaultConsolePath(
   const first = domains.find(domain => domain.l2.length > 0);
   if (!first) return null;
   if (role === "superadmin") return "/";
+  const blocks = b0Blocks(authorities, role, canAccessResolvedPath(domains, B0_SUPPORT_TODO_PATH), supportReadModes, supportScopedReader);
+  if (blocks.supportHome) return "/";
   if (role === "support") {
     const servicePages = domains.find(domain => domain.code === "M")?.l2 ?? [];
     for (const id of ["M1", "M3", "M2", "M4", "M5", "M6"]) {
@@ -699,7 +704,6 @@ export function defaultConsolePath(
       if (page) return page.path;
     }
   }
-  const blocks = b0Blocks(authorities, role, canAccessResolvedPath(domains, B0_SUPPORT_TODO_PATH), supportReadModes, supportScopedReader);
   if (b0HasDailyWork(blocks, canAccessResolvedPath(domains, B0_BANK_REVIEW_PATH))) return "/";
   const platform = domains.find(domain => domain.code === "A");
   // Keep the previous landing priority for the shipped platform order.

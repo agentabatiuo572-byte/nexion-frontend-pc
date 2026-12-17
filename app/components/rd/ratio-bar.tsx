@@ -45,7 +45,7 @@ export function RatioBar({ label, value, total, valueText, tone = "role-2", step
   }
   return (
     <span className="rd-ratio" data-fill={tone} data-size={size} title={sentence} {...a11y}>
-      {value > 0 && <i className="rd-ratio-main" style={{ flexGrow: value }} />}
+      {value > 0 && <i className="rd-ratio-main" data-soft-flat="" style={{ flexGrow: value }} />}
       {value < total && <i className="rd-ratio-rest" style={{ flexGrow: total - value }} />}
     </span>
   );

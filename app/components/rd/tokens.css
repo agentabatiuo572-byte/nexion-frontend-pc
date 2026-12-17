@@ -55,6 +55,7 @@
   --rd-soft-from: 22%;
   --rd-soft-seg-from: 45%;
   --rd-soft-to: 82%;
+  --rd-soft-flat: 65%;         /* 单条淡实色（VS-46）：色相按 65% 混进实际底色，不渐变 */
   --rd-soft-to-danger: 100%;   /* 深色危险段末端用原色 --rd-rose-bar (#F43F5E, 4.89/4.60/4.50)，不混底色，高于图表灰（VS-46） */
   --rd-soft-to-chart-3: 100%;  /* --rd-chart-3 (#8A55C4) 压到 82% 对轨道仅 2.49:1；100% 为 3.57/3.28/3.17 */
   --rd-soft-to-other: 100%;    /* 图表灰保实色末端（对轨道 ≥3.12:1，对高亮列 ≥3.01:1） */
@@ -254,6 +255,7 @@
   --rd-soft-from: 16%;
   --rd-soft-seg-from: 42%;
   --rd-soft-to: 100%;
+  --rd-soft-flat: 65%;
   --rd-soft-to-danger: 100%;
   --rd-soft-to-chart-3: 100%;
   --rd-soft-to-other: 100%;

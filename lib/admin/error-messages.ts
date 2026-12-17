@@ -2559,7 +2559,7 @@ export const ADMIN_ERROR_MESSAGES: Record<string, string> = {
   RAFFLE_REASON_INVALID: "抽奖配置理由不符合当前要求，请核对理由长度与依据。",
   H4_REQUEST_STORAGE_UNAVAILABLE: "浏览器存不下这次操作的完整内容，本次没有发送。请检查存储设置后重试。",
   H4_UPLOAD_FILE_UNAVAILABLE: "没有读到原上传文件，本次不会重发。请保留原记录并联系维护人员核对。",
-  H4_UPLOAD_RESULT_UNKNOWN: "上传结果未知，原文件和原操作已保留，请查询原操作。",
+  H4_UPLOAD_RESULT_UNKNOWN: "图片上传结果未知，原上传已保留：到「既有活动」页签顶部按原操作重试，会重发同一张图片，不会重复保存。",
   H4_REFRESH_REQUIRED: "请先刷新这页的最新内容，再发起修改。",
   H4_ORIGINAL_UNRESOLVED: "这一项有尚未结束的原操作，请先在页签顶部查询原操作。",
   H4_ORIGINAL_RESOLVED: "原操作已处理，请关闭确认框，刷新后再发起修改。",

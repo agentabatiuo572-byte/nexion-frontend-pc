@@ -449,12 +449,26 @@ export function HomePending({ rows, failures, loading, countUnknown, fund, calmT
       {cellCount > 0 && (
         <div className="hm-todos" data-one-row={oneRow ? "" : undefined} data-n={cellCount <= 5 ? cellCount : undefined}>
           {shown.map((row) => {
-            if (isFailure(row)) return (
-              <div key={row.key} className="hm-todo" data-failed="" role="alert">
-                <span className="hm-todo-t"><span>{row.name}加载失败</span></span>
-                <span className="hm-todo-s">{restReason(row.reason)}<InlineRetry aria-label={`重试读取${row.name}`} onRetry={row.onRetry} /></span>
-              </div>
-            );
+            if (isFailure(row)) {
+              const FailOwnerIcon = row.owner ? OWNER_ICON[row.owner] : undefined;
+              return (
+                <div
+                  key={row.key}
+                  className="hm-todo"
+                  data-failed={row.unknown ? undefined : ""}
+                  data-unknown={row.unknown ? "" : undefined}
+                  role={row.unknown ? "status" : "alert"}
+                >
+                  {row.owner && (
+                    <span className="hm-todo-top">
+                      <span className="hm-own">{FailOwnerIcon && <FailOwnerIcon size={11} strokeWidth={2} aria-hidden />}{row.owner}</span>
+                    </span>
+                  )}
+                  <span className="hm-todo-t"><span>{row.title ?? `${row.name}加载失败`}</span></span>
+                  <span className="hm-todo-s">{restReason(row.reason)}<InlineRetry aria-label={`重试读取${row.name}`} onRetry={row.onRetry} retrying={row.retrying} /></span>
+                </div>
+              );
+            }
             const OwnerIcon = OWNER_ICON[row.owner];
             const inner = (
               <>
@@ -474,7 +488,7 @@ export function HomePending({ rows, failures, loading, countUnknown, fund, calmT
             <div className="hm-rest">
               {restCount > 0 && <span>其余 {restCount} 项待处理</span>}
               {rest.map((row) => isFailure(row)
-                ? <span key={row.key} className="hm-rest-i" role="alert"><b>{row.name}加载失败</b><span className="hm-rest-s">{restReason(row.reason)}<InlineRetry aria-label={`重试读取${row.name}`} onRetry={row.onRetry} /></span></span>
+                ? <span key={row.key} className="hm-rest-i" role={row.unknown ? "status" : "alert"}><b>{row.title ?? `${row.name}加载失败`}</b><span className="hm-rest-s">{restReason(row.reason)}<InlineRetry aria-label={`重试读取${row.name}`} onRetry={row.onRetry} retrying={row.retrying} /></span></span>
                 : <span key={row.key} className="hm-rest-i">
                   {row.href ? <Link href={row.href} prefetch={false}><span>{row.title}</span><ChevronRight size={13} aria-hidden /></Link> : <b>{row.title}</b>}
                   {row.sub && <span className="hm-rest-s">{row.sub}</span>}
@@ -670,7 +684,7 @@ export function HomeYesterdayCard({ report, issue, href, error, loading, onRetry
           <span className="hm-camp">
             <span className="hm-camp-name"><i className="hm-camp-dot" aria-hidden /><span>{activity.name}</span></span>
             <span className="hm-camp-row">
-              <span className="hm-camp-track" aria-hidden>{activity.day > 0 && <i data-seg-value={activity.day} style={{ width: `${(Math.min(activity.day, activity.days) / activity.days * 100).toFixed(2)}%` }} />}</span>
+              <span className="hm-camp-track" aria-hidden>{activity.day > 0 && <i data-seg-value={activity.day} data-soft-flat="" style={{ width: `${(Math.min(activity.day, activity.days) / activity.days * 100).toFixed(2)}%` }} />}</span>
               <span className="hm-camp-day">第 {activity.day}/{activity.days} 天</span>
             </span>
             <span className="hm-camp-day"><span>{activity.from}</span> 到 <span>{activity.to}</span></span>

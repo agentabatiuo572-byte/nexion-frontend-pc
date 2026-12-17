@@ -180,7 +180,8 @@ export function F5Audit({ ctx, exportCount }: { ctx: FViewCtx; exportCount?: { r
       if (!current) return null;
       if (current.recovery && [...proposalDrafts, ...anomalyDrafts].some(row => row.commandKey === current.recovery!.original.commandKey)) return null;
       const saved = current.snapshot ? ctx.getF5Operation(current.snapshot) : undefined;
-      if (saved) return current.recovery ? current : { ...current, recovery: saved };
+      // 已拿到审批单就是这次提交成功、框随即关闭；不换成原操作框，免得重挂时清掉带票号的成功提示（ST-57）。
+      if (saved && !(saved.kind === "proposal" && saved.original.ticket)) return current.recovery ? current : { ...current, recovery: saved };
       return current;
     });
   }, [ctx.f5Proposals, ctx.f5AnomalyWrites]);
@@ -300,7 +301,6 @@ export function F5Audit({ ctx, exportCount }: { ctx: FViewCtx; exportCount?: { r
         </Facts>,
         submit: async (reason) => {
           await ctx.updateF5Config(row.auditKey, "frozen", reason, row.version);
-          ctx.toast(`冻结 ${row.id} 已提交审批，批准前这笔不变`);
         },
       });
     } else if (action === "unlock") {
@@ -329,7 +329,6 @@ export function F5Audit({ ctx, exportCount }: { ctx: FViewCtx; exportCount?: { r
         </Facts>,
         submit: async (reason) => {
           await ctx.updateF5Config(row.auditKey, "unlocked", reason, row.version);
-          ctx.toast(`提前解锁 ${row.id} 已提交审批，批准前这笔不变`);
         },
       });
     } else {
@@ -355,7 +354,6 @@ export function F5Audit({ ctx, exportCount }: { ctx: FViewCtx; exportCount?: { r
         </Facts>,
         submit: async (reason) => {
           await ctx.updateF5Config(row.auditKey, "cooling", reason, row.version);
-          ctx.toast(`解冻 ${row.id} 已提交审批，批准前这笔不变`);
         },
       });
     }
@@ -400,7 +398,6 @@ export function F5Audit({ ctx, exportCount }: { ctx: FViewCtx; exportCount?: { r
         const refundRef = value?.refundRef?.trim();
         if (!refundRef) throw new Error("请填写有效的单号");
         await ctx.reverseF5Commission(row.id, refundRef, reason);
-        ctx.toast("已提交，等待审批后执行");
       },
     });
   };
@@ -456,7 +453,6 @@ export function F5Audit({ ctx, exportCount }: { ctx: FViewCtx; exportCount?: { r
       submit: async (reason) => {
         await ctx.reissueF5Commissions(rows.map((row) => row.id), reason);
         setSelected([]);
-        ctx.toast("批量补发已提交，等待审批");
       },
     });
   };
@@ -496,7 +492,6 @@ export function F5Audit({ ctx, exportCount }: { ctx: FViewCtx; exportCount?: { r
         const kinds = (value?.kinds ?? "").split(",").map((item) => item.trim()).filter(Boolean);
         if (!kinds.length) throw new Error("至少选择一种奖励");
         await ctx.suspendF5UserCommissions(row.userId, kinds, true, reason);
-        ctx.toast(`用户 ${row.userId} 的 ${kinds.map((item) => KIND_LABELS[item] ?? "所选奖励").join("、")} 暂停已提交，等待审批`);
       },
     });
   };
@@ -526,7 +521,6 @@ export function F5Audit({ ctx, exportCount }: { ctx: FViewCtx; exportCount?: { r
         const numericUserId = Number(String(item.userId).replace(/\D/g, ""));
         if (!Number.isSafeInteger(numericUserId) || numericUserId <= 0) throw new Error("无效用户编号");
         await ctx.suspendF5UserCommissions(numericUserId, [item.kind], false, reason);
-        ctx.toast(`用户 ${item.userId} 的 ${KIND_LABELS[item.kind] ?? "所选奖励"} 恢复已提交，等待审批`);
       },
     });
   };
@@ -548,8 +542,9 @@ export function F5Audit({ ctx, exportCount }: { ctx: FViewCtx; exportCount?: { r
       </Facts>,
       businessForm: {
         kind: "multi-field",
-        feedback: values => f5AnomalyChanged(Number(values.sigma), Number(values.ratio), sigma, ratio)
-          ? { invalid: false, message: "" } : { invalid: true, field: "sigma", live: true, message: F5_ANOMALY_UNCHANGED },
+        // 两项都没改不是哪一项填错：字段不标红，确认按钮禁用，原因只写在按钮提示里（OP-18、VS-103）。
+        requireAnyChange: values => f5AnomalyChanged(Number(values.sigma), Number(values.ratio), sigma, ratio),
+        unchangedMessage: F5_ANOMALY_UNCHANGED,
         fields: [
           { key: "sigma", label: "金额偏离（倍标准差 σ）", current: sigma, inputKind: "number", min: 2, max: 5, step: 0.5, required: true, help: "2–5，步长 0.5；越小异常越多" },
           { key: "ratio", label: "L1–L7 比例偏离（%）", current: ratio, inputKind: "number", min: 10, max: 50, step: 1, required: true, help: "这里填 10–50 的整数；越小异常越多" },

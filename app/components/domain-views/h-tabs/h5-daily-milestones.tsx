@@ -267,6 +267,8 @@ export function H5DailyMilestones({ ctx }: { ctx: HCtx }) {
           fields: [{ key: rule.key, label: `${operatorCopyText(rule.name)}（%）`, inputKind: "number", current: currentNumber, min: 0, max: 100 }],
           feedback: (values) => {
             const raw = values[rule.key].trim();
+            // 空着时只由必填在字段下报，不按 0 算合计、不报格式（OP-15、OP-17、DT-12）。
+            if (!raw) return { message: "", invalid: false };
             const decimal = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/.test(raw);
             const probability = Number(raw);
             const total = probability + otherProbability;

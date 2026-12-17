@@ -1,0 +1,397 @@
+/* 合并后的期间业绩面板（「我的数据」PeriodPerfPanel + 原工作台 primarySummary）
+ * 外卡描边、内舱无框（DESIGN-CORE 二.1），时段流水与当前存量物理分域（DESIGN-CORE 一.2）。
+ * 仅使用 --rd-* 令牌，不写原始 hex 色值。
+ */
+
+.m1-perf-merged {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rd-space-3);
+}
+
+.m1-perf-merged > .rd-panel-head {
+  margin-bottom: 0;
+}
+
+.m1-perf-merged-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--rd-space-2);
+}
+
+.m1-perf-month-ctrl {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+  color: var(--rd-ink-3);
+  white-space: nowrap;
+}
+
+.m1-perf-month-ctrl .rd-select {
+  min-width: 124px;
+}
+
+/* 延迟提示条（DESIGN-CORE .rd-todo 左侧 4px 琥珀色条、无描边） */
+.m1-perf-delay {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--rd-space-3);
+  flex-wrap: wrap;
+  padding: 10px 14px 10px 16px;
+  border: 0;
+  border-radius: var(--rd-r-note);
+  background: var(--rd-amber-soft);
+  box-shadow: inset 4px 0 0 var(--rd-amber-bar);
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+}
+
+.m1-perf-delay-main {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--rd-space-2);
+  min-width: 0;
+  color: var(--rd-amber-deep);
+  font-weight: var(--rd-weight-semibold);
+}
+
+.m1-perf-delay-main > svg {
+  flex: none;
+  color: var(--rd-amber);
+}
+
+.m1-perf-delay-sub {
+  font-weight: var(--rd-weight-regular);
+  color: var(--rd-ink-2);
+}
+
+/* 主 4 格统计带：保留 PeriodPerfPanel 原有的内舱样式，不套边 */
+.m1-perf-merged .m1-inset-band.d-band-panel {
+  border: 0;
+  box-shadow: none;
+  background: var(--rd-surface-subtle);
+  border-radius: var(--rd-r-tile);
+}
+
+/* 期间首充来源（月度时段域） + 当前客户（当前存量域）双舱并排，物理分域 */
+.m1-perf-subgrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: var(--rd-space-3);
+  align-items: stretch;
+}
+
+.m1-perf-subgrid[data-single="true"] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@container (max-width: 960px) {
+  .m1-perf-subgrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.m1-perf-chamber {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rd-space-2);
+  padding: 12px 16px 14px;
+  border: 0;
+  border-radius: var(--rd-r-tile);
+  background: var(--rd-surface-subtle);
+  min-width: 0;
+}
+
+.m1-perf-chamber-hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--rd-space-2);
+  flex-wrap: wrap;
+}
+
+.m1-perf-chamber-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+  font-weight: var(--rd-weight-semibold);
+  color: var(--rd-ink-2);
+}
+
+.m1-perf-chip {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  flex: none;
+}
+
+.m1-perf-chip[data-tone="flow"] {
+  background: var(--rd-role-2-bg);
+  color: var(--rd-role-2);
+}
+
+.m1-perf-chip[data-tone="people"] {
+  background: var(--rd-role-3-bg);
+  color: var(--rd-role-3);
+}
+
+.m1-perf-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: var(--rd-r-pill);
+  font-size: var(--rd-text-axis);
+  line-height: 1;
+  font-weight: var(--rd-weight-semibold);
+  white-space: nowrap;
+}
+
+.m1-perf-pill[data-tone="flow"] {
+  background: var(--rd-role-2-bg);
+  color: var(--rd-role-2);
+}
+
+.m1-perf-pill[data-tone="stock"] {
+  background: var(--rd-emerald-soft);
+  color: var(--rd-emerald);
+}
+
+.m1-perf-chamber-meta {
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
+  color: var(--rd-ink-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.m1-perf-chamber-note {
+  margin: 0;
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
+  color: var(--rd-ink-3);
+}
+
+/* 舱内双列发丝线账本条（无内层描边） */
+.m1-perf-ledger {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0;
+  margin-top: auto;
+  padding-top: 2px;
+}
+
+.m1-perf-cell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px 12px 6px 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  transition: background-color 0.14s ease;
+}
+
+.m1-perf-cell + .m1-perf-cell {
+  padding-left: 16px;
+  padding-right: 4px;
+}
+
+.m1-perf-cell + .m1-perf-cell::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 6px;
+  width: 1px;
+  background: var(--rd-border);
+}
+
+.m1-perf-cell[data-clickable="true"] {
+  cursor: pointer;
+}
+
+.m1-perf-cell[data-clickable="true"]:focus-visible {
+  outline: 2px solid var(--rd-focus);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .m1-perf-cell[data-clickable="true"]:hover {
+    background: var(--rd-surface-hover);
+  }
+  .m1-perf-cell[data-clickable="true"]:hover .m1-perf-cell-go {
+    color: var(--rd-ink);
+  }
+}
+
+.m1-perf-cell-k {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+  color: var(--rd-ink-2);
+}
+
+.m1-perf-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.m1-perf-dot[data-tone="flow"] {
+  background: var(--rd-chart-2);
+}
+
+.m1-perf-dot[data-tone="purchase"] {
+  background: var(--rd-chart-1);
+}
+
+.m1-perf-dot[data-tone="people"] {
+  background: var(--rd-chart-3);
+}
+
+.m1-perf-dot[data-tone="active"] {
+  background: var(--rd-emerald-bar);
+}
+
+.m1-perf-cell-val {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-size: var(--rd-text-kpi);
+  line-height: var(--rd-lh-kpi);
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  font-variant-numeric: tabular-nums;
+  color: var(--rd-ink);
+}
+
+.m1-perf-cell-val[data-tone="flow"] {
+  color: var(--rd-role-2);
+}
+
+.m1-perf-cell-val[data-zero="true"] {
+  color: var(--rd-ink-zero);
+}
+
+.m1-perf-cell-unit {
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+  font-weight: var(--rd-weight-medium);
+  color: var(--rd-ink-3);
+  letter-spacing: 0;
+}
+
+.m1-perf-cell-reason {
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
+  color: var(--rd-ink-3);
+}
+
+.m1-perf-cell-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
+  font-weight: var(--rd-weight-medium);
+  color: var(--rd-ink-3);
+}
+
+.m1-perf-cell-go > svg {
+  flex: none;
+}
+
+/* 入金和提现构成内嵌折叠区 */
+.m1-perf-merged .rd-fold {
+  margin-top: 0;
+}
+
+.m1-perf-merged .rd-fold[data-inset] > .rd-fold-body {
+  padding-bottom: 0;
+}
+
+.m1-perf-merged .m1-perf-break {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: var(--rd-space-6);
+  margin-top: 0;
+}
+
+.m1-perf-merged .m1-perf-break > .rd-panel {
+  min-width: 0;
+}
+
+.m1-perf-merged .m1-perf-break > .rd-panel > .rd-panel-head {
+  margin-bottom: var(--rd-space-1);
+}
+
+.m1-perf-merged .m1-perf-break-note {
+  margin: 0 0 var(--rd-space-2);
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+  color: var(--rd-ink-3);
+}
+
+.m1-perf-merged .m1-perf-break .rd-table-scroll {
+  background: none;
+}
+
+.m1-perf-merged .m1-perf-table :is(th, td):first-child {
+  padding-left: 0;
+}
+
+.m1-perf-merged .m1-perf-table :is(th, td):last-child {
+  padding-right: 0;
+}
+
+.m1-perf-merged .m1-perf-sub-row {
+  padding-left: var(--rd-space-4);
+  color: var(--rd-ink-3);
+}
+
+@container (max-width: 900px) {
+  .m1-perf-merged .m1-perf-break {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.m1-perf-flow-num {
+  color: var(--rd-role-2);
+}
+
+.m1-perf-flow-num[data-zero="true"] {
+  color: var(--rd-ink-zero);
+}
+
+@media (max-width: 640px) {
+  .m1-perf-ledger {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .m1-perf-cell + .m1-perf-cell {
+    padding-left: 0;
+    padding-top: 10px;
+    border-top: 1px solid var(--rd-border);
+  }
+  .m1-perf-cell + .m1-perf-cell::before {
+    display: none;
+  }
+}

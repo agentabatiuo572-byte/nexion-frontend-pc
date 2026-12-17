@@ -1,8 +1,34 @@
 import { isInvitationCount, type InvitationCounts } from "./invitation-read-contract";
 import { isUserTimestamp } from "./user-presence-contract";
+import { supportHomeCapabilities } from "./support-home-capabilities";
+import { compareDecimal } from "./f1-rank-benefit";
 
-export const TEAM_SORTS = ["DEFAULT", "TEAM_COUNT", "TEAM_PAID_COUNT", "TEAM_AMOUNT_USDT", "DIRECT_PAID_COUNT"] as const;
-export type TeamSort = typeof TEAM_SORTS[number];
+// B316 目标契约（字段名待后端定）。两窗同属 teamVersion / teamAsOf，业务日边界只由发布端计算。
+export const TEAM_GROWTH_SUPPORTED = supportHomeCapabilities.B316 === "supported";
+export const TEAM_WINDOWS = ["7d", "30d"] as const;
+export type TeamWindow = typeof TEAM_WINDOWS[number];
+export const DEFAULT_TEAM_WINDOW: TeamWindow = "7d";
+export function isTeamWindow(value: unknown): value is TeamWindow {
+  return value === "7d" || value === "30d";
+}
+
+const cumulativeSorts = ["DEFAULT", "TEAM_COUNT", "TEAM_PAID_COUNT", "TEAM_AMOUNT_USDT", "DIRECT_PAID_COUNT"] as const;
+export const TEAM_GROWTH_SORTS = ["RECENT_TEAM_COUNT", "RECENT_TEAM_PAID_COUNT", "RECENT_TEAM_AMOUNT_USDT"] as const;
+export type TeamSort = typeof cumulativeSorts[number] | typeof TEAM_GROWTH_SORTS[number];
+export const TEAM_SORTS: readonly TeamSort[] = TEAM_GROWTH_SUPPORTED ? [...cumulativeSorts, ...TEAM_GROWTH_SORTS] : cumulativeSorts;
+
+export function teamGrowthParams(sort?: TeamSort, teamWindow: TeamWindow = DEFAULT_TEAM_WINDOW, registeredWithin?: TeamWindow): {
+  includeTeamGrowth?: "true"; teamWindow?: TeamWindow; registeredWithin?: TeamWindow;
+} {
+  if (!TEAM_GROWTH_SUPPORTED) return {};
+  if (!isTeamWindow(teamWindow) || (registeredWithin !== undefined && !isTeamWindow(registeredWithin))) throw new Error("INVITEE_QUERY_INVALID");
+  return {
+    includeTeamGrowth: "true",
+    ...(TEAM_GROWTH_SORTS.some(key => key === sort) ? { teamWindow } : {}),
+    ...(registeredWithin ? { registeredWithin } : {}),
+  };
+}
+
 export type TeamDirection = "ASC" | "DESC";
 export type TeamRelation = "ALL" | "DIRECT" | "INDIRECT";
 
@@ -35,12 +61,23 @@ export interface TeamPayment {
   reason: "ORDER_READ_INCOMPLETE" | "REFUND_AMOUNT_UNKNOWN" | null;
   firstPaidReason: "FIRST_PAYMENT_UNKNOWN" | "NO_VALID_PAID_ORDER" | null;
 }
+type GrowthMetric<T, R extends string> = { value: T; reason?: never } | { value: null; reason: R };
+export type TeamNewMembers = GrowthMetric<number, "REGISTRATION_TIME_UNKNOWN">;
+export type TeamGrowthCounts = { count: TeamNewMembers };
+export type TeamGrowthGroup = TeamGrowthCounts & {
+  paidCount: GrowthMetric<number, "FIRST_PAYMENT_UNKNOWN" | "ORDER_READ_INCOMPLETE" | "ONLY_PENDING_ORDERS" | "EARLIER_ORDER_POSSIBLE">;
+  amountUsdt: GrowthMetric<string, "PAYMENT_TIME_UNKNOWN" | "ORDER_READ_INCOMPLETE" | "REFUND_AMOUNT_UNKNOWN">;
+};
+export type TeamGrowth<T = TeamGrowthGroup> = Record<TeamWindow, { total: T; direct: T }>;
+
 export interface TeamCounts {
+  growth?: TeamGrowth<TeamGrowthCounts>;
   direct: TeamGroup;
   indirect: TeamGroup;
   total: TeamGroup;
 }
 export interface TeamStats extends TeamCounts {
+  growth?: TeamGrowth;
   payment: TeamPayment;
   firstSeven: TeamGroup;
   beyondSeven: TeamGroup;
@@ -120,6 +157,57 @@ function parseGroup(value: unknown, failure?: RelationFailure): TeamGroup {
   return { count, paidCount, orderCount, amountUsdt };
 }
 
+function growthMetric<T, R extends string>(input: unknown, valid: (v: unknown) => v is T, reasons: readonly R[]): GrowthMetric<T, R> {
+  const { value, reason } = object(input);
+  if (valid(value) && reason === undefined) return { value };
+  const known = reasons.find(key => key === reason);
+  if (value === null && known) return { value, reason: known };
+  return invalidTeamResponse();
+}
+
+export function parseTeamNewMembers(input: unknown, size: number): TeamNewMembers {
+  const count = growthMetric(input, isInvitationCount, ["REGISTRATION_TIME_UNKNOWN"]);
+  if (count.value === null ? !size : count.value > size) invalidTeamResponse();
+  return count;
+}
+
+function growthGroup(input: unknown, base: TeamGroup): TeamGrowthGroup {
+  const row = object(input);
+  const count = parseTeamNewMembers(row.count, base.count!);
+  const paidCount = growthMetric(row.paidCount, isInvitationCount,
+    ["FIRST_PAYMENT_UNKNOWN", "ORDER_READ_INCOMPLETE", "ONLY_PENDING_ORDERS", "EARLIER_ORDER_POSSIBLE"]);
+  const amountUsdt = growthMetric(row.amountUsdt, amount, ["PAYMENT_TIME_UNKNOWN", "ORDER_READ_INCOMPLETE", "REFUND_AMOUNT_UNKNOWN"]);
+  if (paidCount.value === null ? !base.count : paidCount.value > (base.paidCount ?? base.count!)) invalidTeamResponse();
+  if (amountUsdt.value === null ? !base.count : base.amountUsdt !== undefined && compareDecimal(amountUsdt.value, base.amountUsdt) === 1) invalidTeamResponse();
+  if (paidCount.value && amountUsdt.value !== null && !/[1-9]/.test(amountUsdt.value.split(/[Ee]/)[0])) invalidTeamResponse();
+  return { count, paidCount, amountUsdt };
+}
+
+function growthWindows<T extends TeamGrowthCounts & Partial<TeamGrowthGroup>>(input: unknown, total: TeamGroup, direct: TeamGroup,
+  parse: (input: unknown, base: TeamGroup) => T): TeamGrowth<T> {
+  const windows = object(input);
+  const read = (window: TeamWindow) => {
+    const groups = object(windows[window]);
+    return { total: parse(groups.total, total), direct: parse(groups.direct, direct) };
+  };
+  const week = read("7d"), month = read("30d");
+  // 注册时间未知同时影响两窗；首付、净额逐窗独立判。只对比有确数的同一指标。
+  if ((week.total.count.value === null) !== (month.total.count.value === null)
+      || (week.direct.count.value === null) !== (month.direct.count.value === null)) invalidTeamResponse();
+  for (const [small, large] of [[week.direct, week.total], [month.direct, month.total], [week.total, month.total], [week.direct, month.direct]]) {
+    if (large.count.value !== null && (small.count.value === null || small.count.value > large.count.value)) invalidTeamResponse();
+    const paid = small.paidCount?.value, paidLimit = large.paidCount?.value;
+    const net = small.amountUsdt?.value, netLimit = large.amountUsdt?.value;
+    if (paid != null && paidLimit != null && paid > paidLimit) invalidTeamResponse();
+    if (net != null && netLimit != null && compareDecimal(net, netLimit) === 1) invalidTeamResponse();
+  }
+  return { "7d": week, "30d": month };
+}
+
+export function parseTeamGrowth(input: unknown, total: TeamGroup, direct: TeamGroup): TeamGrowth {
+  return growthWindows(input, total, direct, growthGroup);
+}
+
 export function parseTeamStats(value: unknown): TeamStats {
   const row = object(value);
   const { reason, levels, maxDepth } = row;
@@ -133,12 +221,13 @@ export function parseTeamStats(value: unknown): TeamStats {
   if (Boolean(total.count) !== (maxDepth !== undefined)) invalidTeamResponse();
   return {
     direct, indirect, total, payment: parsePayment(row.payment),
+    ...(TEAM_GROWTH_SUPPORTED && !reason ? { growth: parseTeamGrowth(row.growth, total, direct) } : {}),
     firstSeven: parseGroup(row.firstSeven, reason), beyondSeven: parseGroup(row.beyondSeven, reason),
     levels: levels.map(group => parseGroup(group, reason)), reason, maxDepth,
   };
 }
 
-// 范围外成员只读三个 count，不进入付款、层级、原因等字段的解析。
+// 范围外成员只读人数，不进入付款、层级、付款原因等字段的解析。
 export function parseTeamCountsOnly(value: unknown): TeamCounts {
   const row = object(value);
   const read = (group: unknown) => {
@@ -148,7 +237,13 @@ export function parseTeamCountsOnly(value: unknown): TeamCounts {
   };
   const direct = read(row.direct), indirect = read(row.indirect), total = read(row.total);
   if (direct.count + indirect.count !== total.count) invalidTeamResponse();
-  return { direct, indirect, total };
+  if (!TEAM_GROWTH_SUPPORTED) return { direct, indirect, total };
+  const growth = growthWindows(row.growth, total, direct, (input, base) => {
+    const group = object(input);
+    if (Object.keys(group).some(key => key !== "count")) invalidTeamResponse();
+    return { count: parseTeamNewMembers(group.count, base.count!) };
+  });
+  return { direct, indirect, total, growth };
 }
 
 export function parseTeamRow(row: Row): TeamRow {

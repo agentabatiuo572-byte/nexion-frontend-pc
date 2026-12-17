@@ -143,6 +143,9 @@ function f1ThresholdTarget(paramKey?: string) {
   return match ? { rank: match[1], field: match[2] } : null;
 }
 
+/** 提交审批成功句是文字契约，接口返回的票号跟在后面（OP-60）。提交函数报这一句，子页不再另报（ST-57）。 */
+const submittedText = (ticket: { id: string }) => `已提交，等待审批后执行 · 审批单 ${ticket.id}`;
+
 export function FDomainView({ meta }: { meta: DomainViewMeta }) {
   const [toastNode, setToast] = useToast();
   const rawPropose = usePropose();
@@ -674,7 +677,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
       const ticket = mode === "retry" ? await sendF3Proposal(owner, original.fingerprint)
         : await queryF3Proposal(owner, original);
       if (ticket) {
-        setToast(ticket.status === "pending" ? "已提交，等待审批后执行" : fProposalEndText(ticket.status));
+        setToast(ticket.status === "pending" ? submittedText(ticket) : fProposalEndText(ticket.status));
         setActionConfirm(current => current?.f3RecoveryKey === original.commandKey ? null : current);
       }
       return ticket;
@@ -694,7 +697,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
     try {
       const ticket = await sendF3Proposal(owner, slot, spec, snapshot, continuation.current);
       setF3ApprovalRows(rows => [...rows, ticket]);
-      setToast("已提交，等待审批后执行");
+      setToast(submittedText(ticket));
       return ticket;
     } finally {
       const retained = listF3Proposals(owner);
@@ -889,7 +892,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
           if (!ticket) note({ tone: "warn", text: isRetryExpired(original) ? RETRY_EXPIRED_TEXT : "没查到原审批单，可以稍后再查。" });
           else if (ticket.status === "pending") note({ tone: "warn", text: "审批单已建，在等批准；批准前不生效。" });
           else setToast(fProposalEndText(ticket.status));
-        } else if (ticket) setToast(ticket.status === "pending" ? "已提交，等待审批后执行" : fProposalEndText(ticket.status));
+        } else if (ticket) setToast(ticket.status === "pending" ? submittedText(ticket) : fProposalEndText(ticket.status));
       }
       return resolved;
     } catch (error) {
@@ -912,7 +915,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
     try {
       const ticket = await sendF4Proposal(owner, slot, spec, snapshot ?? f4Submission.current ?? mc?.f4Snapshot);
       setF4ApprovalRows(rows => [...rows, ticket]);
-      setToast("已提交，等待审批后执行");
+      setToast(submittedText(ticket));
     } finally {
       const records = listF4Proposals(owner);
       setF4Proposals(records);
@@ -1053,7 +1056,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
         return true;
       }
       const ticket = mode === "retry" ? await sendF5Proposal(owner, original.fingerprint) : await queryF5Proposal(owner, original);
-      if (ticket) setToast(ticket.status === "pending" ? "已提交，等待审批后执行" : "原申请已处理，请核对奖励记录。");
+      if (ticket) setToast(ticket.status === "pending" ? submittedText(ticket) : "原申请已处理，请核对奖励记录。");
       else if (mode === "query") setToast("没有查到原审批单，不能据此认定没有提交。");
       return ticket && ["rejected", "withdrawn", "expired"].includes(ticket.status) ? "restore" : !!ticket;
     } finally { await refreshF5(undefined, original.commandKey, anomalyWritten); }
@@ -1076,6 +1079,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
     try {
       const ticket = await sendF5Proposal(owner, slot, spec, snapshot, events);
       setF5ApprovalRows(rows => [...rows.filter(row => row.id !== ticket.id), ticket]);
+      setToast(submittedText(ticket));
     } finally { setF5Proposals(listF5Proposals(owner)); }
   };
 
@@ -1150,7 +1154,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
     }
     try {
       const ticket = await sendF2Proposal(session.adminId, slot, spec, ranked, baseline, spec ? continuation.current : undefined);
-      setToast(ticket.status === "pending" ? "已提交，等待审批后执行" : fProposalEndText(ticket.status));
+      setToast(ticket.status === "pending" ? submittedText(ticket) : fProposalEndText(ticket.status));
       return ticket;
     } finally {
       if (!spec) await refreshF2(original?.commandKey);
@@ -1192,7 +1196,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
       const ticket = mode === "query" ? await queryF1Proposal(current.adminId, original) : await sendF1Proposal(current.adminId, slot);
       resolved = !!ticket;
       restoreDraft = !!ticket && ["rejected", "withdrawn", "expired"].includes(ticket.status);
-      if (ticket) setToast(ticket.status === "pending" ? "已提交，等待审批后执行" : fProposalEndText(ticket.status));
+      if (ticket) setToast(ticket.status === "pending" ? submittedText(ticket) : fProposalEndText(ticket.status));
       return restoreDraft ? "restore" as const : resolved;
     } finally {
       await refreshF1();
@@ -1212,8 +1216,8 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
       if (!current || current.adminId !== session?.adminId) throw new Error("ADMIN_PERMISSION_DENIED");
       if (!f1Overview || f1Loading || f1Error || slot === "f-vrank-bootstrap:current" && f1Overview.rows.length !== 0) throw new Error("会员等级读取失败，请刷新后再操作。");
       try {
-        await sendF1Proposal(current.adminId, slot, spec, continuation.current);
-        setToast("已提交，等待审批后执行");
+        const ticket = await sendF1Proposal(current.adminId, slot, spec, continuation.current);
+        setToast(submittedText(ticket));
       } finally { setF1ProposalEpoch(value => value + 1); }
       return;
     }
@@ -2113,7 +2117,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
             } else {
               throw new Error(`F_BACKEND_ROUTE_MISSING:${mc.paramKey}`);
             }
-            if (tab !== "F4") setToast(mc.name + (target ? " 已更新，下一轮评估使用新值" : " 已提交，等待确认"));
+            if (target) setToast(mc.name + " 已更新，下一轮评估使用新值");
           } else if (mc.op === "param-multi" && mc.paramKeys && businessValue) {
             // 多字段调参只生成一张 A2 票；后端 replay 在单事务内整批写入，任一失败整批回滚。
             if (tab === "F3") {
@@ -2127,7 +2131,6 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
             } else {
               throw new Error(`F_BACKEND_ROUTE_MISSING:${mc.paramKeys.map((item) => item.paramKey).join(",")}`);
             }
-            if (tab !== "F4") setToast(mc.name + " 已提交，等待确认");
           } else if (mc.op === "dispose" && mc.paramKey && mc.fixedVal) {
             if (tab === "F1") {
               await ctx.updateF1Config(mc.paramKey, mc.fixedVal, reason);
@@ -2143,9 +2146,6 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
             } else {
               throw new Error(`F_BACKEND_ROUTE_MISSING:${mc.paramKey}`);
             }
-            // dispose 一律走 A2 propose:此刻只是入了待执行队列,还没落库。原文案「已生效」
-            // 会把冻结这种抢时间的动作误报成完成(票在队列里等执行期间冷却可能到期解锁)。
-            if (tab !== "F4") setToast(mc.name + " 已提交，等待确认");
           } else {
             throw new Error("F_CONFIRM_SHAPE_UNKNOWN:" + (mc.op || mc.name)); // 未知确认形状必须响亮失败,禁静默假成功
           }

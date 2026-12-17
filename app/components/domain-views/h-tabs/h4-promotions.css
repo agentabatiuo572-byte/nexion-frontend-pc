@@ -147,7 +147,7 @@
 /* 打开设置弹窗的入口放在它管的字段或当前值旁边（CP-28）：字段占满，按钮跟在右边、和输入框底边对齐。 */
 .h4-page .h4-field-action:not(.h4-legacy *) { display: flex; align-items: flex-end; gap: 8px; min-width: 0; }
 .h4-page .h4-field-action:not(.h4-legacy *) > .h4-field { flex: 1 1 auto; min-width: 0; }
-.h4-page .h4-value-action:not(.h4-legacy *) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; margin: 12px 0; }
+.h4-page .h4-value-action:not(.h4-legacy *) { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; min-width: 0; margin: 12px 0; }  /* 摘要一项一行时按钮和第一行对齐（VS-67） */
 .h4-page .h4-value-action:not(.h4-legacy *) > .rd-facts { flex: 0 1 auto; min-width: 0; }
 .h4-page :is(.h4-field-action, .h4-value-action):not(.h4-legacy *) > .rd-btn { flex: none; }
 /* 上限名称和弹窗里的字段同名，最长「直接邀请人活动参与上限」，名称列放得下一行。 */

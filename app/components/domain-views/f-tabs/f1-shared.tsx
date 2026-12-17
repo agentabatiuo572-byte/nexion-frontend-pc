@@ -134,8 +134,6 @@ export type F1Confirm = {
   dialogClassName?: string;
   /** 提交：调用 ctx 上现成的函数，成功后由外壳关框。 */
   submit: (reason: string, businessValue?: BusinessFormValue, newValue?: string) => Promise<void>;
-  /** 成功后的提示；不传就不提示（提交函数自己提示了）。 */
-  done?: string;
 };
 
 export function F1ConfirmHost({ confirm, ctx, onClose }: { confirm: F1Confirm; ctx: FViewCtx; onClose: () => void }) {
@@ -193,7 +191,6 @@ export function F1ConfirmHost({ confirm, ctx, onClose }: { confirm: F1Confirm; c
             try { await ctx.runFContinuation(confirm.draft?.commandKey, () => confirm.submit(reason, businessValue, newValue)); }
             finally { command.current = slotRecord()?.commandKey; }
           }
-          if (!recovering && confirm.done) ctx.toast(confirm.done);
           onClose();
         } catch (error) {
           // 错误交回确认框，由框里显示（没权限时框关掉、外壳提示），不再另弹轻提示，免得同一句同屏两次。

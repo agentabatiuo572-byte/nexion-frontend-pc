@@ -1,6 +1,7 @@
 import { businessListTime, businessStamp, parseBusinessDateTimeInput } from "./business-time";
 import type { TeamMembersPage } from "./team-members-client";
-import type { TeamContext, TeamCounts, TeamGroup, TeamPayment, TeamRelation, TeamStats } from "./team-statistics";
+import { TEAM_GROWTH_SUPPORTED, type TeamContext, type TeamCounts, type TeamGroup, type TeamGrowthGroup,
+  type TeamNewMembers, type TeamPayment, type TeamRelation, type TeamStats, type TeamWindow } from "./team-statistics";
 
 const RELATION_REASON = "邀请关系数据有异常，团队数暂不显示；请联系值班人员核对。";
 
@@ -57,6 +58,55 @@ export function teamCellView(row: {
     total: entry(stats?.total, "ALL", allowed),
     paidCount: teamGroupView(stats?.total).paidCount,
   } as const;
+}
+
+export const TEAM_GROWTH_REASONS = {
+  REGISTRATION_TIME_UNKNOWN: "注册时间未知",
+  FIRST_PAYMENT_UNKNOWN: "首次付款时间未知",
+  PAYMENT_TIME_UNKNOWN: "付款时间未知",
+  ORDER_READ_INCOMPLETE: "订单没读全",
+  ONLY_PENDING_ORDERS: "只有待确认单",
+  EARLIER_ORDER_POSSIBLE: "可能有更早的单",
+  REFUND_AMOUNT_UNKNOWN: "订单退款金额暂时无法确认",
+} satisfies Record<NonNullable<TeamGrowthGroup[keyof TeamGrowthGroup]["reason"]>, string>;
+
+export function teamNewMembersView(count: TeamNewMembers) {
+  return metric(count.value, count.reason && TEAM_GROWTH_REASONS[count.reason]);
+}
+
+function growthView(group: TeamGrowthGroup) {
+  const { count, paidCount, amountUsdt } = group;
+  return {
+    count: teamNewMembersView(count),
+    paidCount: metric(paidCount.value, paidCount.reason && TEAM_GROWTH_REASONS[paidCount.reason]),
+    amountUsdt: metric(amountUsdt.value, amountUsdt.reason && TEAM_GROWTH_REASONS[amountUsdt.reason]),
+    noGrowth: count.value === 0 && paidCount.value === 0 && amountUsdt.value !== null && !/[1-9]/.test(amountUsdt.value.split(/[Ee]/)[0]),
+  };
+}
+
+/** 只投影已经校验的同版统计。受限行既不返回付款字段，也不从付款推断「无新增」。 */
+export function teamGrowthView(row: { robot?: boolean; teamStatus?: string; teamStats?: TeamStats | TeamCounts | null }, window: TeamWindow) {
+  const stats = row.teamStats;
+  if (row.robot) return { state: "absent" } as const;
+  if (row.teamStatus === "PENDING") return { state: "pending", text: "待统计" } as const;
+  if (!stats) return { state: "absent" } as const;
+  if ("payment" in stats) {
+    if (stats.reason) return { state: "unavailable", reason: GROUP_REASONS[stats.reason] } as const;
+    return teamGrowthSummaryView(stats.growth, window);
+  }
+  if (!stats.growth) return missingGrowth();
+  const { total, direct } = stats.growth[window];
+  return { state: "restricted", total: { count: teamNewMembersView(total.count) }, direct: { count: teamNewMembersView(direct.count) } } as const;
+}
+
+function missingGrowth() {
+  return TEAM_GROWTH_SUPPORTED ? { state: "failed" } as const : { state: "unsupported", text: "暂未开放" } as const;
+}
+
+export function teamGrowthSummaryView(growth: TeamStats["growth"], window: TeamWindow) {
+  if (!growth) return missingGrowth();
+  const { total, direct } = growth[window];
+  return { state: "ready", total: growthView(total), direct: growthView(direct) } as const;
 }
 
 /** firstPaidAt 是已换算的业务墙钟。与单数、金额是否有确数分开处理。 */

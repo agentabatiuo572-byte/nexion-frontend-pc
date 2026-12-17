@@ -860,7 +860,6 @@ function f3ConfigurationConfirm(ctx: FViewCtx, snapshot: F3ConfirmationSnapshot,
       if (!/^(?:\d+(?:\.\d{1,6})?|\.\d{1,6})$/.test(value)) throw new Error("门槛须填写普通数字，最多 6 位小数，不会自动取整。");
       await ctx.updateF3Config("F.binary.threshold", value, reason, thresholdCurrent === "" ? undefined : Number(value) < Number(thresholdCurrent), snapshot);
     },
-    done: "门槛已提交审批，批准前仍按原设置结算",
   });
 
   const openRate = (): F3Confirm => ({
@@ -887,7 +886,6 @@ function f3ConfigurationConfirm(ctx: FViewCtx, snapshot: F3ConfirmationSnapshot,
       if (!/^(?:\d+(?:\.\d{1,10})?|\.\d{1,10})$/.test(value)) throw new Error("比例须填写普通数字，最多 10 位小数，不会自动四舍五入。");
       await ctx.updateF3Config("F.binary.matchRate", `${value}%`, reason, ratePercent === null ? undefined : Number(value) > Number(ratePercent), snapshot);
     },
-    done: "匹配比例已提交审批，批准前仍按原设置结算",
   });
 
   const openSpillover = (): F3Confirm => ({
@@ -907,7 +905,6 @@ function f3ConfigurationConfirm(ctx: FViewCtx, snapshot: F3ConfirmationSnapshot,
       if (!newValue) throw new Error("请填写新值");
       await ctx.updateF3Config("F.binary.spillover", newValue, reason, undefined, snapshot);
     },
-    done: "自动分组已提交审批，批准前仍按原设置结算",
   });
 
   const resetOption = snapshot.zoneId ? `每月 1 日 00:00 ${snapshot.zoneId}` : "";
@@ -926,7 +923,6 @@ function f3ConfigurationConfirm(ctx: FViewCtx, snapshot: F3ConfirmationSnapshot,
       if (!newValue) throw new Error("请填写新值");
       await ctx.updateF3Config(F3_GV_RESET_PARAM_KEY, newValue, reason, undefined, snapshot);
     },
-    done: "归零说明已提交审批",
   });
 
   const openPeriod = (): F3Confirm => ({
@@ -964,7 +960,6 @@ function f3ConfigurationConfirm(ctx: FViewCtx, snapshot: F3ConfirmationSnapshot,
         { key: "F.binary.residualPolicy", value: String(businessValue.residual ?? "").trim() },
       ], reason, snapshot);
     },
-    done: "结算周期和残额处理已提交审批，批准前仍按原设置结算",
   });
 
   const openPause = (): F3Confirm => (binaryPaused ? {
@@ -979,7 +974,6 @@ function f3ConfigurationConfirm(ctx: FViewCtx, snapshot: F3ConfirmationSnapshot,
     detail: "恢复团队平衡奖励发放。",
     statedBrief: { impact: "批准后，之后的结算不再被拦下；暂停期间没结的周期不自动补。", check: "确认暂停的原因已经处理完。" },
     submit: async (reason) => { await ctx.updateF3Config("F.binary.paused", "off", reason, undefined, snapshot); },
-    done: "恢复发放已提交审批，批准前仍是暂停",
   } : {
     action: "暂停团队平衡奖励发放", title: "暂停发放", briefKind: "record", confirmTone: "danger",
     effect: <StatusTag tone="progress" filled explain={`${CONFIG_APPROVER}（需有团队平衡奖励暂停权限和审批批准权限）在「操作记录与审批」批准后写入；批准前照常发放。`}>批准后生效</StatusTag>,
@@ -993,7 +987,6 @@ function f3ConfigurationConfirm(ctx: FViewCtx, snapshot: F3ConfirmationSnapshot,
     detail: "暂停后全平台的团队平衡奖励结算都会被拦下，只在紧急情况下使用。",
     statedBrief: { impact: "批准后，之后的结算全部被拦下；已经记账的奖励不受影响。提交本身不会马上停。", check: "只在紧急情况下用；理由写清原因和工单号。" },
     submit: async (reason) => { await ctx.updateF3Config("F.binary.paused", "on", reason, undefined, snapshot); },
-    done: "暂停发放已提交审批，批准前照常发放",
   });
 
 

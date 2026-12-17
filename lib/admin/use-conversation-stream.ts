@@ -5,12 +5,13 @@ import { installAdminRealtime,updateAdminRealtime,receiveAdminPresence } from '.
 import { useAdminAuth } from '@/lib/store/admin-auth';
 import { isAdminAuthFailure,resetAdminSession } from './auth-session';
 export interface UseConversationStreamOptions {
+  fallbackPolling?:boolean;
   onEvent:(conversationNo:string,signal:AbortSignal)=>Promise<true|void>;
   onReconnectSnapshot:(signal:AbortSignal)=>Promise<void>;enabled?:boolean;lifecycleSignal?:AbortSignal;
   onScopeInvalidated?:(conversationNo?:string,customerId?:string)=>void;
 }
 /** Every connection first reconciles a full authorized snapshot, then consumes invalidations. */
-export function useConversationStream({onEvent,onReconnectSnapshot,onScopeInvalidated,enabled=true,lifecycleSignal}:UseConversationStreamOptions){
+export function useConversationStream({onEvent,onReconnectSnapshot,onScopeInvalidated,enabled=true,lifecycleSignal,fallbackPolling=true}:UseConversationStreamOptions){
   const onConversation=useRef(onEvent);onConversation.current=onEvent;
   const reconcile=useRef(onReconnectSnapshot);reconcile.current=onReconnectSnapshot;
   const invalidate=useRef(onScopeInvalidated);invalidate.current=onScopeInvalidated;
@@ -33,6 +34,7 @@ export function useConversationStream({onEvent,onReconnectSnapshot,onScopeInvali
         if(!response.ok||result?.code!==0)throw Object.assign(new Error('CONVERSATION_AUTH_FAILED'),{status:response.ok?result?.code:response.status});
         return result.data;
       },
+      fallbackPolling,
       reconcile:signal=>reconcile.current(signal),
       onEvent:(no,signal)=>onConversation.current(no,signal),
       state:(value,terminal,reason,interrupted)=>{setReady(value);setReconnecting(interrupted);setExhausted(terminal||!!reason);setReconnectReason(reason??"");updateAdminRealtime(value);},
@@ -45,7 +47,7 @@ export function useConversationStream({onEvent,onReconnectSnapshot,onScopeInvali
     const stop=()=>{stopped=true;socket.stop();installAdminRealtime(null);clientRef.current=null;};
     lifecycleSignal?.addEventListener('abort',stop,{once:true});document.addEventListener('visibilitychange',visibility);visibility();
     return()=>{stop();lifecycleSignal?.removeEventListener('abort',stop);document.removeEventListener('visibilitychange',visibility);};
-  },[enabled,authorized,authEpoch,lifecycleSignal,nonce]);
+  },[enabled,authorized,authEpoch,lifecycleSignal,nonce,fallbackPolling]);
   return {ready,reconnecting,reconnectExhausted,reconnectReason,retry:()=>{
     // 手动重试优先走同一实例的即时重连(不重建 socket 对象,保留快照轮询);
     // 实例已销毁(生命周期/可见性停表)时才用 nonce 重建。

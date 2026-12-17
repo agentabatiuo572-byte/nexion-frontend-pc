@@ -212,7 +212,7 @@ export function DueBars({ parts, values, digits, explain }: { parts: readonly Ma
           <li key={part.key}>
             <span className="l3-groups-label l3-name">{part.name}<Explain label={`${part.name}怎么算`} content={explain[part.key]} /></span>
             <span className="l3-groups-track" aria-hidden>
-              {values[index] > 0 && <span className="l3-groups-bar" style={barStyle}><i data-slot={part.slot} /></span>}
+              {values[index] > 0 && <span className="l3-groups-bar" style={barStyle}><i data-slot={part.slot} data-soft-flat="" /></span>}
             </span>
             <span className="l3-groups-total" data-empty={values[index] === 0 ? "" : undefined}>{usdt(values[index], digits)}</span>
           </li>
