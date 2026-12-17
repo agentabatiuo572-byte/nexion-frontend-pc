@@ -411,12 +411,12 @@ export async function readE1Preview(assetId: string, signal?: AbortSignal) {
   }
 }
 
-async function withFreshSkuMediaPreview(sku: OpsSku, signal?: AbortSignal): Promise<OpsSku> {
+async function withFreshSkuMediaPreview(sku: OpsSku, preview: typeof refreshAdminMediaPreviewUrl, signal?: AbortSignal): Promise<OpsSku> {
   if (!sku.imageAssetId) {
     return sku;
   }
   try {
-    const asset = await readE1Preview(sku.imageAssetId, signal);
+    const asset = await preview(sku.imageAssetId, signal);
     return {
       ...sku,
       imageAssetId: asset.assetId || sku.imageAssetId,
@@ -432,10 +432,14 @@ async function withFreshSkuMediaPreview(sku: OpsSku, signal?: AbortSignal): Prom
 }
 
 export function fetchE1CatalogProducts(signal?: AbortSignal) {
-  return fetchE1Products(signal, true);
+  return readProducts(true, signal);
 }
 
-export async function fetchE1Products(signal?: AbortSignal, deferPreviews = false): Promise<Pick<E1CatalogSnapshot, "skus" | "invalidSkus" | "seriesCatalog">> {
+export function fetchE1Products() {
+  return readProducts(false);
+}
+
+async function readProducts(deferPreviews: boolean, signal?: AbortSignal): Promise<Pick<E1CatalogSnapshot, "skus" | "invalidSkus" | "seriesCatalog">> {
   const [rawSkuPage, seriesCatalog] = await Promise.all([
     e1Request<unknown>("/skus?pageNum=1&pageSize=100", { signal }), fetchProductSeries(signal).catch(() => undefined),
   ]);
@@ -468,7 +472,8 @@ export async function fetchE1Products(signal?: AbortSignal, deferPreviews = fals
   // Cards and the editor request their own fresh URLs. Keep the legacy lookup only
   // when the catalog lacks the object key needed for media identity and editing.
   const skus = await Promise.all(valid.map(fromSku).map(sku => {
-    if (!deferPreviews || (sku.imageAssetId && !sku.imageObjectKey)) return withFreshSkuMediaPreview(sku, signal);
+    if (!deferPreviews) return withFreshSkuMediaPreview(sku, refreshAdminMediaPreviewUrl);
+    if (sku.imageAssetId && !sku.imageObjectKey) return withFreshSkuMediaPreview(sku, readE1Preview, signal);
     if (sku.imageAssetId) sku.imagePreviewUrl = undefined;
     return sku;
   }));
