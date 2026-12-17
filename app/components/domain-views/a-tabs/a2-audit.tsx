@@ -1713,7 +1713,7 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
       && auth.isAuthenticated && !auth.logoutPending && !auth.logoutUnknown && adminAuthActivityAllowed()
       && canAccessA2Export(auth.session.authorities);
   };
-  const [exportMaskingCapability, setExportMaskingCapability] = useState<{ adminId: number; selectable: boolean; error?: string }>();
+  const [exportMaskingCapability, setExportMaskingCapability] = useState<{ adminId: number; selectable: boolean; failed?: boolean }>();
   const [exportMaskingRead, setExportMaskingRead] = useState(0);
   const exportMaskingRefreshing = canExport && exportMaskingCapability === undefined;
   const canSelectExportMasking = canExport && exportMaskingCapability?.adminId === exportAdminId && exportMaskingCapability?.selectable === true;
@@ -1728,7 +1728,7 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
     let active = true;
     void fetchExportMaskingOptions().then(
       options => { if (active) setExportMaskingCapability({ adminId: exportAdminId, selectable: options.has("A2_AUDIT") }); },
-      error => { if (active) setExportMaskingCapability({ adminId: exportAdminId, selectable: false, error: displayAdminReadError(error) }); },
+      () => { if (active) setExportMaskingCapability({ adminId: exportAdminId, selectable: false, failed: true }); },
     );
     return () => { active = false; };
   }, [canExport, exportAdminId, exportMaskingRead]);
@@ -1926,7 +1926,7 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
     // Coverage and export capabilities already reconnect their own effects on reveal.
     if (!entering) {
       void refreshCoverage();
-      if (exportMaskingCapability?.error) setExportMaskingRead(value => value + 1);
+      if (exportMaskingCapability?.failed) setExportMaskingRead(value => value + 1);
     }
     void reloadMain();
     void loadFiltered(appliedRef.current, displaySignal.current);
@@ -3466,7 +3466,7 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
   /* 导出：按已查询的条件（appliedFilter），和其他写操作一样先存原命令（M2）。能不能导按后端查到的结果判断（M4）。 */
   const exportPending = pendingCommands.some((record) => record.kind === "export");
   const exportReadBlock = mainLoading || recordsLoading || exportMaskingRefreshing ? "操作记录还在读取，读完再导出"
-    : !main || recordsError || !records ? "操作记录读取失败，暂不能导出" : exportMaskingCapability?.error;
+    : !main || recordsError || !records ? "操作记录读取失败，暂不能导出" : undefined;
   const exportBlock = !canExport ? undefined
     : exportPending ? "导出有一次结果未知，先到页面上方核对"
       : exportReadBlock ?? (logRows.length === 0 ? "当前筛选没有可导出的记录" : undefined);
@@ -4343,7 +4343,7 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
         guideExtra={canApprove ? undefined : <p>{cannotApprove}「处理一张审批单」的第二步不适用。</p>}
         actions={tab === "records" && canExport ? <Button icon={<Download size={14} aria-hidden />} disabledReason={submitting ? SUBMITTING : exportBlock} onClick={exportAudit}>导出记录</Button> : undefined}
         meta={<span className="rd-toolbar">
-          {readAt !== null && <span>{`${businessClock(readAt)} 加载（${zone}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
+          {readAt !== null && <span>{`${businessClock(readAt)} 加载（${zone}）`}<Explain label="数据时间说明" content="打开、切回这页和点「刷新」时加载，不自动刷新。" /></span>}
           <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={mainLoading || filteredLoading || retentionLoading || runLoading || coverageLoading || exportMaskingRefreshing} onClick={() => refreshAll()}>刷新</Button>
         </span>}
         readOnly={readOnly} />
