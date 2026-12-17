@@ -439,8 +439,8 @@ export function ColumnPicker({
         <Popover.Content className={hasGroups || title ? "rd-pop rd-col-pop" : "rd-pop"} align="end" sideOffset={6} collisionPadding={12}>
           {title && <h3 className="rd-col-title">{title}</h3>}
           {sub && <p className="rd-col-sub">{sub}</p>}
-          {/* 焦点循环回到被滚出去的选项时（Radix 聚焦不滚动），把它滚进来。 */}
-          <div className="rd-col-list" role="group" aria-label="选择显示的列" onFocus={(event) => event.target.scrollIntoView({ block: "nearest" })}>
+          {/* 键盘焦点循环回到被滚出去的选项时（Radix 聚焦不滚动），把它滚进来；鼠标点半露的选项不滚，免得按下后列表移动、这次点击落空。 */}
+          <div className="rd-col-list" role="group" aria-label="选择显示的列" onFocus={(event) => { if (event.target.matches(":focus-visible")) event.target.scrollIntoView({ block: "nearest" }); }}>
             {hasGroups ? groups.map((group) => (
               <div key={group.name || "__default"} className="rd-col-group">
                 {group.name && (

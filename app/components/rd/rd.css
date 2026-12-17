@@ -485,6 +485,9 @@ main:has(.rd-page) { scrollbar-gutter: stable; }  /* 给滚动条留位，内容
 .rd-col-pop { display: flex; flex-direction: column; width: 320px; max-width: calc(100vw - 24px); max-height: var(--radix-popover-content-available-height, calc(100vh - 24px)); padding: 14px 16px; }
 /* 比屏幕高时只让选项滚动，标题、固定显示和「恢复默认」留在弹层里（DT-17）。左右和下边给勾选框的焦点框（2px 线 + 2px 间距）留 4px，
    上边不留，滚上去的选项不会贴到副标题下面。下面还有选项时底部有一道阴影，滚到底时被跟着内容走的底色盖住（AD-100）；放得下时看不到。 */
+/* .rd-pop p { margin: 0 } 比 .rd-col-sub、.rd-col-fixed 强，这里补回它们自己的间距，滚动的选项区上下都离开说明和分隔线。 */
+.rd-col-pop .rd-col-sub { margin-bottom: 8px; }
+.rd-col-pop .rd-col-fixed { margin-top: 10px; }
 .rd-col-pop .rd-col-list {
   min-height: 0; overflow-y: auto; margin: 0 -4px -4px; padding: 0 4px 4px; scroll-padding-block: 4px;
   background:
