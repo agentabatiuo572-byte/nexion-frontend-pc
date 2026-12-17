@@ -1464,9 +1464,10 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
     { key: "status", label: "服务状态 / 最近活动", locked: "服务状态列不能关" },
     { key: "actions", label: "操作", locked: "操作列不能关" },
   ], [isPersonal, custShowInviter, custShowInviteCounts, isCustomerTeamLegacy, queryState.teamWindow, growthCapability, customerTeam]);
-  const { columns: customerColumns, controls: customerPresets } = useM1CustomerColumns(
+  const { columns: customerColumns, controls: customerPresets, columnsReady } = useM1CustomerColumns(
     "m1-analytics-customers-v3", customerColumnDefs, isCustomerTeamShell && custShowInviteCounts, teamList.deviceCapability, columnsDisabled,
     fromOverview && searchParams.get("view") === "customers" ? searchParams.get("preset") : null);
+  const waitingForColumns = isCustomerStatistics && !columnsReady;
   const includeDeviceCounts = isCustomerStatistics && visibleDeviceColumns(customerColumns).length > 0;
   const deviceReadKey = deviceRead.keyFor(includeDeviceCounts);
   useEffect(() => {
@@ -1852,7 +1853,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
     // 提示中的刷新只递增 retry。条件或页码改变后不能沿用之前的行。
     if (loadedCustomers.current?.query !== queryState || loadedCustomers.current?.sort !== customerQuery.teamSort) setData(null);
     setProfileId(null); setError(""); setLoading(true); setCancelled(false);
-    if (waitingForOpportunity) return () => controller.abort();
+    if (waitingForColumns || waitingForOpportunity) return () => controller.abort();
     let bootstrapPage = false;
     (async () => {
       const query = analyticsWireQuery(queryState, statisticsCalendar ?? []);
@@ -1986,7 +1987,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
       }
     }).finally(() => { if (!controller.signal.aborted && current === generation.current) setLoading(false); });
     return () => { controller.abort(); generation.current++; };
-  }, [showStatistics, waitingForGroup, queryState, retry, scope?.scopeSummary.mode, scope?.generation, statisticsCalendar, customerGrowth, deviceReadKey, clearGrowth, waitingForOpportunity, opportunityError]);
+  }, [showStatistics, waitingForGroup, queryState, retry, scope?.scopeSummary.mode, scope?.generation, statisticsCalendar, customerGrowth, waitingForColumns, deviceReadKey, clearGrowth, waitingForOpportunity, opportunityError]);
   useEffect(() => {
     const origin = personalPeriod?.performance;
     const period = origin?.period?.totals;

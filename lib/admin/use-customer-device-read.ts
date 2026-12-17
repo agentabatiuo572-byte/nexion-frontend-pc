@@ -10,7 +10,7 @@ export function useCustomerDeviceRead() {
   }
   function start(devices: boolean) {
     if (!devices && !last.devices) return;
-    setLast({ key: keyFor(devices), devices, ready: false, adding: devices && !last.devices });
+    setLast({ key: keyFor(devices), devices, ready: false, adding: devices && (!last.devices || last.adding) });
   }
   function complete() {
     setLast(read => read.devices ? { ...read, ready: true, adding: false } : read);

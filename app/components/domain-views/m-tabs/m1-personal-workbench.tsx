@@ -489,7 +489,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
   const showInviteCounts = isTeamLegacy
     ? (listRecords.length > 0 ? listRecords.some(row => row.invitationCounts !== undefined) : (knownInvites ?? false))
     : true;
-  const { columns: personalColumns, controls: customerPresets, initialized } = useM1CustomerColumns(PERSONAL_COLUMNS_ID, [
+  const { columns: personalColumns, controls: customerPresets, columnsReady } = useM1CustomerColumns(PERSONAL_COLUMNS_ID, [
     { key: "customer", label: "客户", locked: "第一列不能关" },
     { key: "status", label: "状态", locked: "状态列不能关" },
     ...(showInviter ? [{ key: "inviter", label: "邀请人", locked: "邀请人列不能关" }] : []),
@@ -506,7 +506,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
     { key: "action", label: "操作", locked: "操作列不能关" },
   ], isTeamShell, teamList.deviceCapability, columnsDisabled, fromOverview ? entry.get("preset") : null);
   const visibleDevices = visibleDeviceColumns(personalColumns);
-  const waitingForColumns = withFunds && !initialized;
+  const waitingForColumns = withFunds && !columnsReady;
   const includeDeviceCounts = withFunds && visibleDevices.length > 0;
   const deviceReadKey = deviceRead.keyFor(includeDeviceCounts);
   // 条件变化清行，保留上次总数给加载中的分页。同条件重读沿用原行。
@@ -1228,7 +1228,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
           </Tr>
         </thead>
         <tbody>
-          {rowsLoading && (
+          {rowsLoading && (!listRecords.length || deviceRead.adding) && (
             <>
               {!listRecords.length && <TableLoading columns={personalColumnCount} rows={Math.min(pageSize, 6)} />}
               <tr className="m1-load-tr">

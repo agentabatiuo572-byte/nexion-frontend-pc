@@ -41,6 +41,9 @@ export function useM1CustomerColumns(tableId: "m1-personal-customers-v3" | "m1-a
   const choices = useTeamTableColumns(tableId, definitions.map(column => column.unavailable ? { ...column, unavailable: undefined } : column), temporary);
   const [initialized, setInitialized] = useState(false);
   useEffect(() => setInitialized(true), []);
+  // 能力未返回时展示层会隐藏设备列，首读要看隐藏前的选列，且只看本表有的列。
+  const waitingForDevices = devices === undefined && definitions.some(column =>
+    deviceKeys.some(key => key === column.key) && choices.isVisible(column.key));
   const all = definitions.flatMap(column => {
     if (deviceKeys.some(key => key === column.key)) return [{ ...column, unavailable: deviceColumnUnavailable(devices) }];
     return showTeam || !column.extra ? [column] : [];
@@ -55,7 +58,7 @@ export function useM1CustomerColumns(tableId: "m1-personal-customers-v3" | "m1-a
   ];
   const active = columns.custom ? "custom" : matchCustomerPreset(visible, distinctCustomerPresets(presets, available));
   return {
-    columns, initialized,
+    columns, columnsReady: initialized && !waitingForDevices,
     controls: <CustomerPresets showLabel presets={presets} availableOptionalColumns={available} active={active}
       disabled={disabled} onApply={preset => columns.setVisible(preset.columns)} />,
   };
