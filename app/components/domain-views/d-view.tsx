@@ -6,16 +6,11 @@ import { RdPage } from "@/app/components/rd";
 import { OperationConfirmModal, useToast } from "./design-kit";
 import { DomainHeader, type DomainViewMeta } from "./domain-header";
 import { KConfirmModal } from "./k-tabs/confirm-modal";
-import { useNavigationLeaveGuard } from "./i-tabs/i5-writes";
-import { D1Recon } from "./d-tabs/d1-recon";
-import { D2Withdrawals } from "./d-tabs/d2-withdrawals";
-import { D3Treasury } from "./d-tabs/d3-treasury";
-import { D4Ledger } from "./d-tabs/d4-ledger";
-import { D5Params } from "./d-tabs/d5-params";
-import { D6Fx } from "./d-tabs/d6-fx";
-import { D8Channels } from "./d-tabs/d8-channels";
+import { useNavigationLeaveGuard } from "@/lib/nav/use-leave-guard";
+import { tabs } from "./page-modules";
 import type { ConfirmReq, DCtx, ActionConfirmReq } from "./d-tabs/types";
 
+const { D1: D1Recon, D2: D2Withdrawals, D3: D3Treasury, D4: D4Ledger, D5: D5Params, D6: D6Fx, D8: D8Channels } = tabs;
 const FOLD: Record<string, string> = { D1: "D1", D2: "D2", D3: "D3", D4: "D4", D5: "D5", D6: "D6", D8: "D8" };
 /** 已改版的页：包 RdPage，页头由页面自己写。 */
 const REDESIGNED = ["D1", "D2", "D4", "D5", "D6", "D8"];

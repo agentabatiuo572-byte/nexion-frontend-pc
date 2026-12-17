@@ -12,13 +12,10 @@ import { RdPage } from "@/app/components/rd";
 import { OperationConfirmModal, useToast } from "./design-kit";
 import { DomainHeader, type DomainViewMeta } from "./domain-header";
 import { KConfirmModal } from "./k-tabs/confirm-modal";
-import { C1Search } from "./c-tabs/c1-search";
-import { C2Actions } from "./c-tabs/c2-actions";
-import { C3Adjust } from "./c-tabs/c3-adjust";
-import { C5Security } from "./c-tabs/c5-security";
-import { C6Regrisk } from "./c-tabs/c6-regrisk";
+import { tabs } from "./page-modules";
 import type { CCtx, ConfirmReq, ActionConfirmReq } from "./c-tabs/types";
 
+const { C1: C1Search, C2: C2Actions, C3: C3Adjust, C5: C5Security, C6: C6Regrisk } = tabs;
 const FOLD: Record<string, string> = { C1: "C1", C2: "C2", C3: "C3", C5: "C5", C6: "C6" };
 /** 已改版的页：包 RdPage，页头由页面自己写。 */
 const REDESIGNED = ["C1", "C2", "C3", "C5", "C6"];

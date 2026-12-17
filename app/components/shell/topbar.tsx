@@ -16,7 +16,7 @@ import { UtcClock } from "./utc-clock";
 import Link from "next/link";
 import { fmtPct } from "@/lib/format";
 import { NotificationBell } from "./notification-bell";
-import { CommandPalette } from "@/app/components/command-palette";
+import { DomainModuleBoundary, DomainModuleLoading } from "../domain-views/domain-module-state";
 import { useShellDashboard } from "@/lib/admin/shell-reads";
 import { displayAdminError, guardedFetch } from "@/lib/admin/error-messages";
 import type { SupportPendingCount } from "./use-service-badges";
@@ -34,6 +34,7 @@ import "./topbar.css";
 
 // 只在点了「更换本人头像」时才加载抽屉和确认框。
 const ShellSelfAvatar = dynamic(() => import("./self-avatar-host"), { ssr: false });
+const CommandPalette = dynamic(() => import("../command-palette").then(m => m.CommandPalette), { loading: DomainModuleLoading });
 
 function RoleSwitcher({ role, operator, identity }: { role: AdminRole; operator: string; identity?: AdminIdentity | null }) {
   const supportReadModes = useAdminAuth((s) => s.session?.supportReadModes);
@@ -213,7 +214,8 @@ function CoveragePill({ enabled, destinationName }: { enabled: boolean; destinat
 // 全局命令面板触发器(设计稿顶栏签名元素)。点击或 ⌘K/Ctrl+K 打开 shadcn(cmdk)命令面板,
 // 跳转到任意运营模块(消费 IA 统一来源 visibleDomains)。真实可再接 A4 事件流 / userId 检索。
 function SearchBox({ domains, showHome }: { domains: NavDomain[]; showHome: boolean }) {
-  const [open, setOpen] = useState(false);
+  // Undefined until first open; keep Radix mounted through close and focus return.
+  const [open, setOpen] = useState<boolean>();
   const triggerRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -242,7 +244,9 @@ function SearchBox({ domains, showHome }: { domains: NavDomain[]; showHome: bool
         </span>
         <kbd className="admin-topbar-search-shortcut font-mono-tabular">⌘K</kbd>
       </button>
-      <CommandPalette domains={domains} showHome={showHome} open={open} onOpenChange={setOpen} triggerRef={triggerRef} />
+      {open !== undefined && <DomainModuleBoundary>
+        <CommandPalette domains={domains} showHome={showHome} open={open} onOpenChange={setOpen} triggerRef={triggerRef} />
+      </DomainModuleBoundary>}
     </>
   );
 }

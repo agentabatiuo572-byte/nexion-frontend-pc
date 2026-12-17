@@ -3,8 +3,7 @@
 import { useSyncExternalStore } from "react";
 import { adminAuthLifecycleEpoch, adminReadCurrent } from "@/lib/admin/auth-lifecycle";
 import { displayAdminReadError, formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
-import { GIFT_CODE_GATE, hasCompleteGateKeys } from "./j1-gates";
-import { UNAVAILABLE_GATES } from "@/lib/admin/j-client";
+import { GIFT_CODE_GATE, hasCompleteGateKeys, UNAVAILABLE_GATES } from "./j1-gates";
 
 type ApiResult<T> = {
   code?: number;

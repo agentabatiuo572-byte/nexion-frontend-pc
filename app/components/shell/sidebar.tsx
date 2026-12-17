@@ -17,6 +17,7 @@ import { useAdminAuth } from "@/lib/store/admin-auth";
 import { useAdminUi, useSidebarGroups } from "@/lib/store/admin-ui";
 import { IconTile } from "@/app/components/rd/icon-tile";
 import { SidebarGroup } from "./sidebar-group";
+import { usePagePrefetch } from "./use-page-prefetch";
 
 /* 两套 Logo 都提前加载：隐藏的那套不能等切换主题时再去取，否则切换后 Logo 会空一下。 */
 function LogoMark() {
@@ -51,6 +52,7 @@ export function Sidebar({
 }) {
   const pathname = usePathname();
   const savedHref = useRememberedMenuHref();
+  const prefetch = usePagePrefetch();
   const navRef = useRef<HTMLElement>(null);
   // 用户主动滚动(wheel/touch)时记录 nav scrollTop;Next.js 导航 scroll-to-top 是 programmatic,
   // 不走 onWheel,故不会被覆盖。pathname 变后双 rAF 等 Next.js 滚完再恢复,避免点后排菜单后侧栏跳回顶。
@@ -148,6 +150,7 @@ export function Sidebar({
             return (
               <Link
                 href={savedHref("/")}
+                onMouseEnter={() => prefetch(savedHref("/"))}
                 prefetch={false}
                 onClick={() => setExpanded([])}
                 title="今日概览"
@@ -162,6 +165,7 @@ export function Sidebar({
           return (
             <Link
               href={savedHref("/")}
+              onMouseEnter={() => prefetch(savedHref("/"))}
               prefetch={false}
               onClick={() => setExpanded([])}
               className="rd-nav-item"
@@ -184,6 +188,7 @@ export function Sidebar({
               collapsed={collapsed}
               isOpen={isOpen}
               badges={badges}
+              onPrefetch={prefetch}
               onToggle={collapsed ? () => onCollapsedOpen(d.code) : () => toggleGroup(d.code)}
             />
           );

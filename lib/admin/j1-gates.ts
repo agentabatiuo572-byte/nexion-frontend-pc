@@ -17,6 +17,11 @@ export function hasCompleteGateKeys(keys: readonly string[]) {
     && REQUIRED_GATE_KEYS.every(key => actual.has(key));
 }
 
+/** 暂不可用的业务开关。代码都留着，以后恢复这项，删掉对应这一行就行。 */
+export const UNAVAILABLE_GATES: Record<string, { note: string; detail: string }> = {
+  staking: { note: "App 已下线质押功能", detail: "App 已下线质押功能，这一项暂不可用。" },
+};
+
 export const J1_GATE_NAMES: Record<J1GateKey, string> = {
   withdraw: "提现开关", staking: "质押开关", genesis: "创世节点开关", exchange: "兑换开关", trial: "试用开关",
   [GIFT_CODE_GATE.key]: GIFT_CODE_GATE.name,

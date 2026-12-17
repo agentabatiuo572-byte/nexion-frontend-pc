@@ -5,10 +5,10 @@ import { usePathname } from "next/navigation";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { adminAuthLifecycleEpoch, adminReadCurrent, adminWriteRevision, AdminAuthEpochChangedError } from "./auth-lifecycle";
 import { readPendingApprovals, type A2OperationRow } from "./a2-client";
-import { isActivePendingApproval } from "./a2-approval-text";
+import { isActivePendingApproval } from "./a2-policy";
 import { displayAdminReadError } from "./error-messages";
 import { announcePermissionDenied, isPermissionDenied } from "./operation-confirm-error";
-import { fetchA3RuntimeFlags } from "./a3-client";
+import { fetchA3RuntimeFlags } from "./a3-runtime";
 import { useBDomainDashboard } from "./b-client";
 import { fetchBusinessCalendar } from "./business-calendar-client";
 

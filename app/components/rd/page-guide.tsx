@@ -8,97 +8,19 @@
  * 不抢焦点、不自动打开、不盖住内容。打开一次抽屉后按账号和页面记住，不再出现；读不到记忆时当已看过，不反复打扰。
  * 提示气泡受控：圆点不在时不打开（Radix 打开时会把气泡的 id 拼进 aria-describedby，气泡不渲染就成了空引用）；
  * 气泡开着时读屏读气泡，关着时读 hidden 的那句，不读两遍，也不在按钮后面按顺序再读一遍。
- *
- * 层级照 Ant Design Typography：三个分区（这页管什么、最常做的三件事、用到的术语）是 16/600 的 h3，
- * 每件事的小标题是 14/500 的 h4，步骤是正文。技术信息收在折叠里，是第三层。
  */
-import { useCallback, useEffect, useId, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
+import dynamic from "next/dynamic";
 import * as Tooltip from "@radix-ui/react-tooltip";
-import { ArrowDown, BookOpen } from "lucide-react";
-import { getPageGuide, type PageGuideBlock, type PageGuideContent, type PageGuideLongSection } from "@/lib/admin/page-guides";
+import { BookOpen } from "lucide-react";
+import { hasPageGuide, type PageGuideContent, type PageGuideExtra } from "@/lib/admin/page-guides";
 import { useAdminAuth } from "@/lib/store/admin-auth";
-import { Fold } from "./fold";
-import { Drawer } from "./overlay";
-import { KeepText } from "./keep-text";
+import { DomainModuleBoundary, DomainModuleLoading } from "../domain-views/domain-module-state";
+
+const GuideDrawer = dynamic(() => import("./page-guide-drawer"), { loading: DomainModuleLoading });
 
 function seenKey(adminId: number | undefined, pageId: string) {
   return `nexion-admin-page-guide-seen-v1:${adminId ?? "anonymous"}:${pageId}`;
-}
-
-function renderLongBlock(block: PageGuideBlock, keep: readonly string[], key: number) {
-  if (block.kind === "paragraph") {
-    return <p key={key}><KeepText text={block.text} phrases={keep} /></p>;
-  }
-  if (block.kind === "list") {
-    const ListTag = block.ordered ? "ol" : "ul";
-    return (
-      <ListTag key={key}>
-        {block.items.map((item, idx) => (
-          <li key={idx}>
-            {typeof item === "string"
-              ? <KeepText text={item} phrases={keep} />
-              : <><b>{item.lead}</b>：<KeepText text={item.text} phrases={keep} /></>}
-          </li>
-        ))}
-      </ListTag>
-    );
-  }
-  if (block.kind === "flow") {
-    return (
-      <ol key={key} className="rd-guide-flow" aria-label={block.ariaLabel}>
-        {block.steps.map((step, idx) => (
-          <li key={idx} className="rd-guide-fitem">
-            {idx > 0 && <div className="rd-guide-farrow" aria-hidden="true"><ArrowDown size={14} /></div>}
-            <div className="rd-guide-fstep">
-              <span className="rd-guide-fno" aria-hidden="true">{idx + 1}</span>
-              <span className="rd-guide-ftx">
-                <b>{step.title}</b>
-                {step.detail && <span><KeepText text={step.detail} phrases={keep} /></span>}
-              </span>
-            </div>
-          </li>
-        ))}
-      </ol>
-    );
-  }
-  return (
-    <div key={key} className="rd-guide-table-wrap">
-      <table className="rd-guide-table">
-        <thead>
-          <tr>
-            {block.columns.map((col, idx) => (
-              <th key={idx} scope="col" style={col.width ? { width: col.width } : undefined}>{col.label}</th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {block.rows.map((row, rIdx) => (
-            <tr key={rIdx}>
-              {row.map((cell, cIdx) => {
-                const text = typeof cell === "string" ? cell : cell.text;
-                const tone = typeof cell === "string" ? undefined : cell.tone;
-                if (cIdx === 0) return <th key={cIdx} scope="row">{text}</th>;
-                return <td key={cIdx} data-tone={tone}>{text}</td>;
-              })}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-function LongGuideSections({ sections, keep }: { sections: readonly PageGuideLongSection[]; keep: readonly string[] }) {
-  return (
-    <div className="rd-guide-long">
-      {sections.map((section, idx) => (
-        <section key={idx}>
-          <h3>{section.title}</h3>
-          {section.blocks.map((block, bIdx) => renderLongBlock(block, keep, bIdx))}
-        </section>
-      ))}
-    </div>
-  );
 }
 
 export function PageGuide({
@@ -111,13 +33,12 @@ export function PageGuide({
 }: {
   pageId: string;
   guideId?: string;
-  extra?: ReactNode;
+  extra?: PageGuideExtra;
   content?: PageGuideContent;
   /** 可选受控开关：供空态「先看运营指南」与页头共用同一个抽屉开关。 */
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
 }) {
-  const guide = content ?? getPageGuide(guideId);
   const adminId = useAdminAuth((state) => state.session?.adminId);
   const [internalOpen, setInternalOpen] = useState(false);
   const isControlled = controlledOpen !== undefined;
@@ -128,6 +49,7 @@ export function PageGuide({
   }, [isControlled, onOpenChange]);
   const [hint, setHint] = useState(false);
   const [tip, setTip] = useState(false);
+  const [opened, setOpened] = useState(false);
   const hintId = useId();
   useEffect(() => {
     try {
@@ -144,20 +66,14 @@ export function PageGuide({
       // 存不下时下次再提示一次。
     }
   }, [adminId, pageId]);
-  // 无论从页头入口还是空态「先看运营指南」打开，看过一次就收起首次提示点。
+  // Keep the drawer mounted after first use for its close transition and focus return.
   useEffect(() => {
-    if (open) dismissHint();
+    if (open) {
+      setOpened(true);
+      dismissHint();
+    }
   }, [open, dismissHint]);
-  const standardGuide = guide && guide.mode !== "replace" ? guide : null;
-  const hasReplacement = guide?.mode === "replace";
-  if (!guide) return null;
-  // 一句一行：技术信息是查证时才看的，不能是一整段（DT-08、VS-51）。
-  const more = guide?.more?.split(/(?<=[。；])/).map((line) => line.trim()).filter(Boolean);
-  const drawerTitle = guide.title ?? "这页怎么用";
-  const drawerSub = guide.subtitle;
-  const resolvedWidth = guide.width ?? "default";
-  const isLongWidth = resolvedWidth === "long";
-  const keep = guide?.keep ?? [];
+  if (!content && !hasPageGuide(guideId)) return null;
   return (
     <>
       <Tooltip.Provider delayDuration={100}>
@@ -172,42 +88,9 @@ export function PageGuide({
         </Tooltip.Root>
       </Tooltip.Provider>
       {hint && <span id={hintId} hidden>第一次来，可以先看这里</span>}
-      <Drawer
-        open={open}
-        onClose={() => setOpen(false)}
-        title={drawerTitle}
-        sub={drawerSub}
-        icon={BookOpen}
-        size={isLongWidth ? "long" : undefined}
-        data-guide-long={hasReplacement || isLongWidth ? "" : undefined}
-      >
-        {hasReplacement ? (
-          <>
-            <LongGuideSections sections={guide.sections} keep={keep} />
-            {extra}
-            {more && <Fold key={guideId} inset title="技术信息" summary={`${more.length} 条`}><ul className="rd-guide-more">{more.map((line) => <li key={line}><KeepText text={line} phrases={keep} /></li>)}</ul></Fold>}
-          </>
-        ) : standardGuide && (
-          <>
-            <section className="rd-guide-section">
-              <h3>这页管什么</h3>
-              <p>{standardGuide.purpose}</p>
-            </section>
-            <section className="rd-guide-section">
-              <h3>最常做的三件事</h3>
-              <ol>{standardGuide.tasks.map((task) => <li key={task.title}><h4>{task.title}</h4><ol>{task.steps.map((step) => <li key={step}><KeepText text={step} phrases={keep} /></li>)}</ol></li>)}</ol>
-            </section>
-            {standardGuide.terms.length > 0 && (
-              <section className="rd-guide-section">
-                <h3>用到的术语</h3>
-                <dl>{standardGuide.terms.map((term) => <div key={term.name}><dt>{term.name}：</dt><dd><KeepText text={term.text} phrases={keep} /></dd></div>)}</dl>
-              </section>
-            )}
-            {extra}
-            {more && <Fold key={guideId} inset title="技术信息" summary={`${more.length} 条`}><ul className="rd-guide-more">{more.map((line) => <li key={line}><KeepText text={line} phrases={keep} /></li>)}</ul></Fold>}
-          </>
-        )}
-      </Drawer>
+      {(open || opened) && <DomainModuleBoundary>
+        <GuideDrawer guideId={guideId} content={content} extra={extra} open={open} onClose={() => setOpen(false)} />
+      </DomainModuleBoundary>}
     </>
   );
 }

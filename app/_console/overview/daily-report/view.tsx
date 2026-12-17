@@ -8,7 +8,7 @@
 import type { ReactNode } from "react";
 import { CalendarDays, CalendarRange, Download, RefreshCw } from "lucide-react";
 import { BlockState, Button, Explain, Fold, Input, Notice, PageHeader, RdPage, Segments } from "@/app/components/rd";
-import { B6_GUIDE_NOTES, getB6PageGuide } from "@/lib/admin/page-guides";
+import { getB6PageGuide } from "@/lib/admin/page-guides";
 import "@/app/_console/command-center/home.css";
 import "./daily-report.css";
 import type { Report } from "./model";
@@ -166,7 +166,7 @@ export function DailyReportView(props: DailyReportViewProps) {
         summary="按天看入金、提现、购机和首充，给活动时段做备注。"
         readOnly={props.readOnly}
         guideContent={getB6PageGuide(!props.readOnly, props.canExport)}
-        guideExtra={(
+        guideExtra={({ B6_GUIDE_NOTES }) => (
           <>
             <Fold inset title="口径说明" summary={`${B6_GUIDE_NOTES.length} 项`}>
               <dl className="dr-guide-notes">{B6_GUIDE_NOTES.map((note) => <div key={note.title}><dt>{note.title}</dt><dd>{note.text}</dd></div>)}</dl>

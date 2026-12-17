@@ -20,12 +20,14 @@ export function SidebarGroup({
   collapsed,
   isOpen,
   badges,
+  onPrefetch,
   onToggle,
 }: {
   domain: NavDomain;
   collapsed: boolean;
   isOpen: boolean;
   badges?: Record<string, number | "—">;
+  onPrefetch: (href: string) => void;
   onToggle: () => void;
 }) {
   const pathname = usePathname();
@@ -101,6 +103,7 @@ export function SidebarGroup({
                 <li key={l2.id}>
                   <Link
                     href={savedHref(l2.path)}
+                    onMouseEnter={() => onPrefetch(savedHref(l2.path))}
                     prefetch={false}
                     className="rd-nav-sub"
                     aria-current={active ? "page" : undefined}

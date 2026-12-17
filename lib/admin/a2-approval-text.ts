@@ -1,3 +1,5 @@
+import { isRetiredExportApproval } from "./a2-policy";
+export { isActivePendingApproval, isRetiredExportApproval } from "./a2-policy";
 import { formatFixedAmount } from "@/app/components/domain-views/d-tabs/d-amount";
 import { H6_BATCH_OPERATION, type A2H6Batch, type A2OperationRow, type A2RoleGrantsReview } from "./a2-client";
 import { isFirstA2DisclosurePublish } from "./disclosure-publication-diagnostic";
@@ -401,9 +403,6 @@ export function actionName(ticket: string | { action: string; obj?: string; afte
 
 /** 放宽单课奖励范围（B154）：后端工单名「放宽课程奖励范围」保留不改，PC 按操作码换显示名，和 I6 一个名字（decisions-boards-1 #9）。 */
 export const REWARD_RANGE_OP = "i7_course_reward_range_adjust";
-export const isRetiredExportApproval = (operationCode?: string) => operationCode === "l5_task_approve";
-export const isActivePendingApproval = (ticket: A2OperationRow) =>
-  ticket.status === "pending" && !isRetiredExportApproval(ticket.operationCode);
 
 export function approvalActionName(ticket: A2OperationRow) {
   if (ticket.operationCode === REWARD_RANGE_OP) return "放宽单课奖励范围";

@@ -2,7 +2,7 @@
 
 import { permName } from "@/lib/admin/rbac-labels";
 import { cancelPageDeparture } from "@/lib/nav/leave-navigation";
-import { useNavigationLeaveGuard } from "../i-tabs/i5-writes";
+import { useNavigationLeaveGuard } from "@/lib/nav/use-leave-guard";
 import type { LeaveIntent } from "@/lib/nav/leave-navigation";
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
