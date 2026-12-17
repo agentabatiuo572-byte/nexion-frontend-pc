@@ -15,8 +15,8 @@ import { Download, RefreshCw } from "lucide-react";
 import { Button, Fact, Facts, InlineRetry, Notice, PageHeader, RdPage, StatusTag } from "@/app/components/rd";
 import { BDomainWarnings } from "@/app/components/dashboard/b-domain-state";
 import type { A2OperationRow } from "@/lib/admin/a2-client";
-import { readShellApprovals, readShellCalendar } from "@/lib/admin/shell-reads";
-import { approvalActionName, isActivePendingApproval } from "@/lib/admin/a2-approval-text";
+import { useShellApprovals, readShellCalendar } from "@/lib/admin/shell-reads";
+import { approvalActionName } from "@/lib/admin/a2-approval-text";
 import { B0_BANK_REVIEW_PATH, B0_SUPPORT_TODO_PATH, b0Blocks, showsB0Flow } from "@/lib/admin/b0-access";
 import { compareDecimal } from "@/lib/admin/f1-rank-benefit";
 import { COVER_UNCOMPUTABLE_COPY, coverDaysText } from "@/lib/admin/treasury-cover-days";
@@ -74,13 +74,12 @@ const countSystemProcessing = async () => (await Promise.all(SYSTEM_PROCESSING.m
 
 const loadYesterday = () => fetchHomeYesterday(readShellCalendar());
 const refreshYesterday = () => fetchHomeYesterday(readShellCalendar(true));
-const refreshApprovals = () => readShellApprovals(true);
 
 // Join shell reads immediately on mount (including failures); only pace independent requests.
 registerOverviewBlocks([
   fetchB2Reserve, fetchB2LiquidityHistory, fetchB0Business, refreshYesterday, fetchB0Devices,
   fetchB0ExchangeQueue, fetchB0ReferralPending, fetchB0PromotionUnfulfilled, fetchD1TopupOverview,
-  fetchB0Redemption, fetchB0Kpis, refreshApprovals, countReviewPending, countSystemProcessing, countOrphaned,
+  fetchB0Redemption, fetchB0Kpis, countReviewPending, countSystemProcessing, countOrphaned,
 ]);
 
 /** 接口给的角色，认不出写「其他」，不丢这一条（B0-H06）。 */
@@ -148,7 +147,7 @@ function OperationsOverview({ home, extension }: { home: SupportHomeContext; ext
   const topup = useBlock(fetchD1TopupOverview, blocks.topup, refreshKey);
   const redemption = useBlock(fetchB0Redemption, blocks.redemption, refreshKey, true);
   const kpis = useBlock(fetchB0Kpis, blocks.kpi, refreshKey, true);
-  const approvals = useBlock(refreshKey ? refreshApprovals : readShellApprovals, canReadApprovals, refreshKey);
+  const approvals = useShellApprovals(canReadApprovals, { refreshKey });
   // 待审核按提现读权读：提现审核页可达时写在待处理，不可达时写在提现卡上，都要有这个数。
   const reviewPending = useBlock(countReviewPending, blocks.withdrawals, refreshKey);
   const systemProcessing = useBlock(countSystemProcessing, blocks.withdrawals, refreshKey);
@@ -222,7 +221,7 @@ function OperationsOverview({ home, extension }: { home: SupportHomeContext; ext
   else if (orphaned.data) rows.push({ key: "orphaned", title: `打款异常 ${orphaned.data} 笔`, sub: "需要人工核对", owner: "财务", href: `/finance/withdrawals?status=${TX_ORPHANED}`, tone: "warn" });
   if (approvals.error) rows.push({ key: "a2", name: "待审批操作", reason: approvals.error, onRetry: approvals.reload });
   else if (approvals.data) {
-    const queue = approvals.data.filter(isActivePendingApproval).sort((a, b) => Date.parse(a.rawTs ?? "") - Date.parse(b.rawTs ?? "") || a.ts.localeCompare(b.ts));
+    const queue = [...approvals.data].sort((a, b) => Date.parse(a.rawTs ?? "") - Date.parse(b.rawTs ?? "") || a.ts.localeCompare(b.ts));
     // 第二行写最早一条的动作名，不带改动摘要；改了什么在审批详情里看（BUG-970）。
     if (queue.length) rows.push({ key: "a2", title: `待审批操作 ${queue.length} 条`, sub: queue.length > 1 ? `最早一条：${approvalActionName(queue[0])}` : approvalActionName(queue[0]), owner: approvalOwner(queue[0]), href: "/platform/audit" });
   }

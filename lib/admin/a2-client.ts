@@ -800,7 +800,7 @@ async function withRoleGrantsNames(rows: A2OperationRow[], signal?: AbortSignal)
       let total = Infinity;
       for (let pageNum = 1; catalogue.size < total; pageNum++) {
         signal?.throwIfAborted();
-        const page = await fetchA8Permissions({ pageNum, pageSize: 100 });
+        const page = await fetchA8Permissions({ pageNum, pageSize: 100 }, signal);
         total = page.total;
         if (!page.records.length && catalogue.size < total) throw new Error("A8_CATALOG_TRUNCATED");
         for (const permission of page.records) {
@@ -822,6 +822,20 @@ async function withRoleGrantsNames(rows: A2OperationRow[], signal?: AbortSignal)
   return rows.map(row => row.roleGrantsDiff ? { ...row, roleGrantsReview: roleGrantsReview(row.roleGrantsDiff,
     permissions.status === "fulfilled" ? permissions.value : undefined,
     menus.status === "fulfilled" ? menus.value : undefined) } : row);
+}
+
+/** The bell only shows catalogue names for permission-only additions. */
+export function readBellGrantNames(rows: A2OperationRow[], signal: AbortSignal) {
+  const additions = rows.filter(row => {
+    const diff = row.roleGrantsDiff;
+    return row.operationCode === "a6_role_grants_update" && diff && diff.permissionCodesAdded.length > 0
+      && !diff.permissionCodesRemoved.length && !diff.menuIdsAdded.length && !diff.menuIdsRemoved.length;
+  });
+  if (!additions.length) return;
+  return withRoleGrantsNames(additions, signal).then(named => {
+    const replacements = new Map(additions.map((row, index) => [row, named[index]]));
+    return rows.map(row => replacements.get(row) ?? row);
+  });
 }
 
 const INVALID_F4_BUSINESS_RESULT = "A2_F4_BUSINESS_RESULT_INVALID";
