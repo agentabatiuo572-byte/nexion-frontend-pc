@@ -298,7 +298,7 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
     ctx.closeActionConfirm?.();
     setOutcome({ kind: "tree-done", rows: result.rowCount, scope: record.scope, depth: record.request.depth,
       ...financeExportMaskingResult(record.request.masked, file.maskingPolicy) });
-    await latestContext.current.reloadBi?.();
+    await latestContext.current.reloadBi?.("readback");
   };
 
   const canQueryTree = session?.authorities.some(code => code === "bi_l5_read" || code === "bi_l4_export_tree") === true;
@@ -318,12 +318,12 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
       setTreeQueried({ reportId: record.result.reportId, at: Date.now(), status: result.status,
         mode: treeHasModeConflict(record) || result.downloadBlocked ? "conflict" : result.maskingStatus === "unconfirmed" ? "unconfirmed" : undefined });
       if (treeHasModeConflict(record)) {
-        await latestContext.current.reloadBi?.();
+        await latestContext.current.reloadBi?.("readback");
         return;
       }
       if (result.status === "FAILED") {
         settleTreeFailure(record, result);
-        await latestContext.current.reloadBi?.();
+        await latestContext.current.reloadBi?.("readback");
         return;
       }
       const priorPolicy = record.result.maskingPolicy;
@@ -338,7 +338,7 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
       saveTree({ ...record, result: { ...result, ...masking, downloadBlocked, status: result.status }, reportStatus: undefined });
       // The snapshot read does not prove the outcome of a lost grant response.
       // Keep that stage and its evidence; never issue a token from this query.
-      await latestContext.current.reloadBi?.();
+      await latestContext.current.reloadBi?.("readback");
       if (masking.maskingStatus !== "confirmed") return;
       ctx.toast(result.status === "PENDING_CONFIRM" ? "已提交，系统升级后自动变成可下载" : `已刷新报表 ${result.reportId}：已就绪，${count(result.rowCount)} 行`, "success");
     } catch (error) {
@@ -546,7 +546,7 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
             if (result.status === "FAILED") {
               settleTreeFailure(record, result);
               ctx.closeActionConfirm?.();
-              await latestContext.current.reloadBi?.();
+              await latestContext.current.reloadBi?.("readback");
               return;
             }
             record = saveTree({ ...record, result });

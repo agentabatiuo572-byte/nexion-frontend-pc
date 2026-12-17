@@ -13,6 +13,7 @@ import { fetchD1BankOrders, type D1BankOrder, type D1BankOrdersPage } from "@/li
 import { d1UserIdFromInput } from "@/lib/admin/d1-user-identity";
 import { D1Reason, d1ReasonText, fixedCatAmount, MidId, useD1Params, usdt, vnd, writeParams, zoneLabel, type D1Count } from "./d1-shared";
 import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, useAdvisorColumn } from "./d1-user";
+import { usePageRead } from "../use-page-read";
 import { CustomerFilterField, withCustomerNotice } from "../customer-cell";
 import { customerFilterChip, useCustomerFilter } from "@/lib/admin/use-customer-filter";
 import { customerFilterLostFromUrl } from "@/lib/admin/customer-phone";
@@ -83,9 +84,11 @@ function creditBlock(order: D1BankOrder, actions: OrderActions) {
   return undefined;
 }
 
-export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefreshOverview, advisors, ...actions }: OrderActions & {
+export function D1BankOrders({ opened, refreshKey, writeKey, onCount, allManualReviewCount, onRefreshOverview, advisors, ...actions }: OrderActions & {
   advisors: AdvisorOptionsState;
-  refreshKey: string;
+  opened: boolean;
+  refreshKey: number;
+  writeKey: number;
   onCount: (count: D1Count) => void;
   allManualReviewCount: number | "failed" | undefined;
   onRefreshOverview: () => Promise<void>;
@@ -98,12 +101,13 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
   const [pageNum, setPageNum] = useState(() => customerFilterLostFromUrl(readParam("bankCustomer")) ? 1 : readPage("bankPage"));
   const [pageSize, setPageSize] = useState(() => Number(readParam("bankPageSize", PAGE_SIZES.map(String)) ?? 20));
   const [data, setData] = useState<D1BankOrdersPage | null>(null);
-  const [reading, setLoading] = useState(false);
+  const [reading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [reviewCounts, setReviewCounts] = useState<{ byStatus: Record<string, number>; manual: number; nonManual: number } | "failed" | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const userHref = useD1UserDetailHref();
   const requestId = useRef(0), countId = useRef(0);
+  const listRead = usePageRead(), countRead = usePageRead();
   // 客服视图（B215）不读待核对数量，不提示待核对。
   const { d1d2ReadOnly: scoped } = useAdvisorScope();
   // 创建日期和专属客服（B216）。
@@ -117,14 +121,15 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
   const { params: bankFilters, waitingForDelivery: bankWaiting } = bankScope;
   const loading = reading || bankWaiting;
   const requestedKeyword = d1UserIdFromInput(query) ?? query;
-  const load = useCallback(async () => {
+  const load = useCallback(async (readback = false) => {
+    if (!opened) return;
     if (!customerParams) { setData(null); setLoading(false); return; }
     if (bankWaiting) return;
     const authEpoch = adminAuthLifecycleEpoch();
     const current = ++requestId.current;
     setLoading(true); setError(""); setData(null);
     try {
-      const next = await fetchD1BankOrders({ paymentRail: "HDPAY", status: status === "MANUAL_REVIEW" ? undefined : status, settlementStatus: status === "MANUAL_REVIEW" ? "MANUAL_REVIEW" : undefined, keyword: requestedKeyword, pageNum, pageSize, ...bankFilters, ...customerParams }, authEpoch);
+      const next = await fetchD1BankOrders({ paymentRail: "HDPAY", status: status === "MANUAL_REVIEW" ? undefined : status, settlementStatus: status === "MANUAL_REVIEW" ? "MANUAL_REVIEW" : undefined, keyword: requestedKeyword, pageNum, pageSize, ...bankFilters, ...customerParams }, authEpoch, false, listRead.start(readback));
       if (authEpoch === adminAuthLifecycleEpoch() && current === requestId.current) {
         const lastPage = Math.max(1, Math.ceil(next.total / pageSize));
         if (pageNum > lastPage) setPageNum(lastPage);
@@ -133,17 +138,18 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
     } catch (failure) {
       if (authEpoch === adminAuthLifecycleEpoch() && current === requestId.current) setError(displayAdminReadError(failure));
     } finally { if (authEpoch === adminAuthLifecycleEpoch() && current === requestId.current) setLoading(false); }
-  }, [status, requestedKeyword, pageNum, pageSize, bankFilters, bankWaiting, customerParams]);
+  }, [opened, status, requestedKeyword, pageNum, pageSize, bankFilters, bankWaiting, customerParams, listRead]);
   // 全量待办独立于列表筛选，三种旧状态扣掉与本地待人工的交集。
-  const loadCounts = useCallback(async () => {
+  const loadCounts = useCallback(async (readback = false) => {
     if (scoped) return;
     const authEpoch = adminAuthLifecycleEpoch();
     const current = ++countId.current;
+    const signal = countRead.start(readback);
     setReviewCounts(null);
     try {
       const [pages, all] = await Promise.all([
-        Promise.all(BANK_REVIEW_STATUSES.map(value => fetchD1BankOrders({ paymentRail: "HDPAY", status: value, pageNum: 1, pageSize: 1 }, authEpoch))),
-        fetchD1BankOrders({ paymentRail: "HDPAY", pageNum: 1, pageSize: 1 }, authEpoch),
+        Promise.all(BANK_REVIEW_STATUSES.map(value => fetchD1BankOrders({ paymentRail: "HDPAY", status: value, pageNum: 1, pageSize: 1 }, authEpoch, false, signal))),
+        fetchD1BankOrders({ paymentRail: "HDPAY", pageNum: 1, pageSize: 1 }, authEpoch, false, signal),
       ]);
       if (authEpoch === adminAuthLifecycleEpoch() && current === countId.current) setReviewCounts({
         byStatus: Object.fromEntries(BANK_REVIEW_STATUSES.map((value, index) => [value, pages[index].total])),
@@ -153,9 +159,16 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
     } catch {
       if (authEpoch === adminAuthLifecycleEpoch() && current === countId.current) setReviewCounts("failed");
     }
-  }, [scoped]);
-  useEffect(() => { void load(); return () => { requestId.current++; }; }, [load, refreshKey]);
-  useEffect(() => { if (!scoped) void loadCounts(); return () => { countId.current++; }; }, [loadCounts, refreshKey, scoped]);
+  }, [scoped, countRead]);
+  useEffect(() => { void load(); return () => { requestId.current++; listRead.cancel(); }; }, [load, refreshKey, listRead]);
+  useEffect(() => { void loadCounts(); return () => { countId.current++; countRead.cancel(); }; }, [loadCounts, refreshKey, countRead]);
+  const lastWrite = useRef(writeKey);
+  useEffect(() => {
+    if (writeKey === lastWrite.current) return;
+    lastWrite.current = writeKey;
+    void load(true); void loadCounts(true);
+  }, [load, loadCounts, writeKey]);
+  const afterCredit = async () => { await Promise.all([load(true), loadCounts(true)]); };
   useEffect(() => {
     onCount(reviewCounts === null || allManualReviewCount === undefined ? undefined
       : reviewCounts === "failed" || allManualReviewCount === "failed" ? "failed"
@@ -247,7 +260,7 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
                     <Td className="d-judge"><Cell main={<StatusTag filled tone={orderTone(order)}>{orderStatusText(order.status)}</StatusTag>} sub={actions.blocked(order) ? "有入账结果未知" : order.settlementStatus === "MANUAL_REVIEW" ? "本地待人工核对" : order.providerStatus == null ? "—" : `支付商：${providerStatusText(order.providerStatus, "未知")}`} /></Td>
                     <Td sticky="end" align="right"><span className="rd-row-actions">
                       {actions.canManage && !done
-                        ? <Button size="sm" disabledReason={block} onClick={() => actions.onManualCredit(order, async () => { await load(); void loadCounts(); })}>人工确认入账</Button>
+                        ? <Button size="sm" disabledReason={block} onClick={() => actions.onManualCredit(order, afterCredit)}>人工确认入账</Button>
                         : <Button size="sm" variant="ghost" onClick={() => setSelected(order.intentNo)}>查看详情</Button>}
                     </span></Td>
                   </Tr>;
@@ -262,7 +275,7 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
       nav={{ hasPrev: index > 0, hasNext: index >= 0 && index < records.length - 1, onPrev: () => setSelected(records[index - 1]?.intentNo ?? selected), onNext: () => setSelected(records[index + 1]?.intentNo ?? selected) }}
       footer={current && actions.canManage && !credited(current) ? <Decision note={creditBlock(current, actions)}
         explain="确认后立即入账到用户钱包，不能撤销。实际到账金额必须等于应付金额。"
-        primary={<Button variant="primary" disabledReason={creditBlock(current, actions)} onClick={() => actions.onManualCredit(current, async () => { await load(); void loadCounts(); })}>人工确认入账</Button>} /> : undefined}>
+        primary={<Button variant="primary" disabledReason={creditBlock(current, actions)} onClick={() => actions.onManualCredit(current, afterCredit)}>人工确认入账</Button>} /> : undefined}>
       {!current ? <BlockState state="loading" title="正在加载订单…" /> : <>
         <JudgmentPoints rows={[
           { label: "应付", icon: Coins, tone: "money", value: `${vnd(current.payableVnd)} ₫`, reason: `申请 ${usdt(current.requestedUsdt)} USDT · 锁价 1 USDT = ${vnd(current.lockedFxRateVndPerUsdt)} ₫` },

@@ -11,6 +11,7 @@ import { DRequestError, d1PendingObjectReason, financeAdminRequest } from "@/lib
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { exceptionId, exceptionObject, exceptionPage, exceptionRead, type ExceptionPage, type ExceptionRecord, type ExceptionRequestScope } from "@/lib/admin/cregis-exceptions";
 import { preparationAmount, preparationConfig, PREPARATION_BLOCKER, PREPARATION_GAS, PREPARATION_NETWORKS, PREPARATION_STATE, type PreparationConfig, type PreparationKind, type PreparationNetwork } from "@/lib/admin/cregis-funds-preparation";
+import { usePageRead } from "../use-page-read";
 import { D1MakerInline, LongValue, catAmount, usdt, useD1Network, zoneLabel } from "./d1-shared";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
 import { businessStamp, parseBusinessTime } from "@/lib/admin/business-time";
@@ -82,8 +83,9 @@ function OwnedPreparation({ canManage, openActionConfirm, onChanged, owner, owne
   const owns = useCallback(() => { try { assertOwner(); return true; } catch { return false; } }, [assertOwner]);
   const scope = useCallback((write = false) => ({ authEpoch: lifecycle, assertOwner: () => assertOwner(write) }), [assertOwner,lifecycle]);
 
-  const refresh = useCallback(async () => {
-    const request = scope(); request.assertOwner(); const at = ++readEpoch.current; setLoading(true); setError(""); setUnconfigured(false);
+  const preparationRead = usePageRead();
+  const refresh = useCallback(async (readback = false) => {
+    const request = { ...scope(), signal: preparationRead.start(readback) }; request.assertOwner(); const at = ++readEpoch.current; setLoading(true); setError(""); setUnconfigured(false);
     try {
       const [nextConfig, nextPage] = await Promise.all([exceptionRead(`${ROOT}/status?network=${network}`, request), readPreparationPlans(network, null, request, planSize.pageSize)]);
       request.assertOwner(); if (at !== readEpoch.current) return;
@@ -95,7 +97,7 @@ function OwnedPreparation({ canManage, openActionConfirm, onChanged, owner, owne
         else setError(displayAdminReadError(failure));
       }
     } finally { if (owns() && at === readEpoch.current) setLoading(false); }
-  }, [scope, owns, network, planSize.pageSize]);
+  }, [scope, owns, network, planSize.pageSize, preparationRead]);
   useEffect(() => { live.current = true; void refresh(); return () => { live.current = false; selection.current++; }; }, [refresh]);
   useEffect(() => {
     if (!switched.current) return;
@@ -139,7 +141,7 @@ function OwnedPreparation({ canManage, openActionConfirm, onChanged, owner, owne
         bankManualAuthEpoch: request.authEpoch, preparationNetwork,
       });
       request.assertOwner();
-    } finally { mutation.current = false; onChanged?.(); if (owns()) { setBusy(false); await refresh(); } }
+    } finally { mutation.current = false; onChanged?.(); if (owns()) { setBusy(false); await refresh(true); } }
   };
   const create = () => {
     try {
@@ -171,7 +173,7 @@ function OwnedPreparation({ canManage, openActionConfirm, onChanged, owner, owne
       run: reason => command(`/plans/${row.planNo}/decision`, { expectedVersion: row.version, decision, reason }, planNetwork) });
   };
   const more = async () => {
-    const request = scope(); request.assertOwner(); setBusy(true);
+    const request = { ...scope(), signal: preparationRead.start() }; request.assertOwner(); setBusy(true);
     try { const next = await readPreparationPlans(network, page.nextBeforeId, request, planSize.pageSize); request.assertOwner(); setPage({ ...next, records: [...page.records,...next.records] }); }
     catch (failure) { if (owns()) setError(displayAdminReadError(failure)); }
     finally { if (owns()) setBusy(false); }

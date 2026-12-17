@@ -282,18 +282,23 @@ function DisclosureTab({ ctx, errorText, writes, has, queueNonce, onHead }: { ct
   useEffect(() => { void loadQueue(); }, [loadQueue, queueNonce]);
 
   useEffect(() => {
-    const timer = window.setInterval(() => {
+    const poll = () => {
       if (document.visibilityState !== "visible") return;
-      void actions.reloadIContent();
+      void actions.reloadIContent("page");
       void loadQueue();
-    }, 10_000);
-    return () => window.clearInterval(timer);
+    };
+    const timer = window.setInterval(poll, 10_000);
+    document.addEventListener("visibilitychange", poll);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", poll);
+    };
   }, [actions, loadQueue]);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (readback = false) => {
     setRefreshing(true);
     try {
-      await Promise.all([actions.reloadIContent(), loadQueue()]);
+      await Promise.all([actions.reloadIContent(readback ? undefined : "page"), loadQueue()]);
     } finally {
       setRefreshing(false);
     }
@@ -559,7 +564,7 @@ function DisclosureTab({ ctx, errorText, writes, has, queueNonce, onHead }: { ct
   };
 
   /** 「读取最新」：重读后把最新内容交给编辑器，自己改过的字段留着（OP-97）。 */
-  const readLatest = () => { void refresh().then(() => setRebaseWanted(true)); };
+  const readLatest = () => { void refresh(true).then(() => setRebaseWanted(true)); };
   useEffect(() => {
     // 读失败时等下一次读到再合并，表单一直留着，这期间写入口是灰的。
     if (!rebaseWanted || errorText) return;

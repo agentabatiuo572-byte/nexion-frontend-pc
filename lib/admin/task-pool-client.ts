@@ -176,9 +176,9 @@ function randomTask(value: unknown): PoolTask {
   return row.baseReward === undefined && row.asset === undefined ? task(row) : deviceTask(row);
 }
 
-async function request(path: string, method = "GET", body?: object): Promise<unknown> {
+async function request(path: string, method = "GET", body?: object, signal?: AbortSignal): Promise<unknown> {
   const isWrite = method !== "GET";
-  const response = await guardedFetch(`/api/admin/devices${path}`, { method, cache: "no-store",
+  const response = await guardedFetch(`/api/admin/devices${path}`, { method, cache: "no-store", signal,
     headers: body ? { "Content-Type": "application/json" } : undefined, body: body ? JSON.stringify(body) : undefined });
   let result: unknown;
   try { result = await response.json(); }
@@ -213,8 +213,8 @@ async function request(path: string, method = "GET", body?: object): Promise<unk
   }
   return envelope.data;
 }
-export async function fetchTaskPools(kind: TaskPool["kind"] = "DEVICE"): Promise<TaskPool[]> {
-  const raw = await request(`/task-pools?kind=${kind}`);
+export async function fetchTaskPools(kind: TaskPool["kind"] = "DEVICE", signal?: AbortSignal): Promise<TaskPool[]> {
+  const raw = await request(`/task-pools?kind=${kind}`, "GET", undefined, signal);
   if (!Array.isArray(raw)) throw new Error("任务池列表不完整，请刷新重试。");
   const pools = raw.map(parseTaskPool);
   if (kind === "DEVICE" && (pools.length !== 4 || new Set(pools.map(pool => pool.code)).size !== 4 || pools.some(pool => pool.kind !== "DEVICE"))) {
@@ -295,8 +295,8 @@ export async function fetchDisableImpact(code: string, ids: string[]): Promise<D
 export async function setPoolTaskStatus(code: string, input: TaskStatusInput): Promise<TaskStatusResult> {
   return sendTaskPoolCommand({ kind: "status", path: `/task-pools/${encodeURIComponent(code)}/tasks/status`, method: "POST", body: input }) as Promise<TaskStatusResult>;
 }
-export async function fetchSkuDatacenterLabels(): Promise<string[]> {
-  const raw = await request("/sku-datacenter-labels");
+export async function fetchSkuDatacenterLabels(signal?: AbortSignal): Promise<string[]> {
+  const raw = await request("/sku-datacenter-labels", "GET", undefined, signal);
   if (!Array.isArray(raw)) throw new Error("托管机房建议加载失败。");
   return raw.map(string);
 }

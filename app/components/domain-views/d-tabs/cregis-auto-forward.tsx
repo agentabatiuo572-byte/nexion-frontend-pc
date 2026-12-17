@@ -11,6 +11,7 @@ import { FUNDS_NETWORKS,exceptionRead,exceptionList,exceptionCommand,exceptionId
 import { d1PendingObjectReason } from "@/lib/admin/d-client";
 import { autoForwardStatus,autoForwardPage,AUTO_STATES,AUTO_ERRORS,type AutoNetwork } from "@/lib/admin/cregis-auto-forward";
 import { autoForwardFlagOn, opensTrc20AutoForward, TRC20_CLOSED } from "@/lib/admin/trc20-closed";
+import { usePageRead } from "../use-page-read";
 import { D1MakerInline, LongValue, SwitchTag, catAmount, usdt, useD1Network } from "./d1-shared";
 import type { DCtx } from "./types";
 type Props={canManage:boolean;openActionConfirm:DCtx["openActionConfirm"];onChanged?:()=>void};
@@ -41,8 +42,9 @@ function Owned({canManage,openActionConfirm,onChanged,owner,epoch,network,onNetw
   },[owner,epoch,lifecycle,canManage]);
   const owns=useCallback(()=>{try{assertOwner();return true;}catch{return false;}},[assertOwner]);
   const scope=useCallback((write=false)=>({authEpoch:lifecycle,assertOwner:()=>assertOwner(write)}),[lifecycle,assertOwner]);
-  const loadStatus=useCallback(async()=>{
-    const request=scope(),at=++statusRead.current;
+  const statusRequest=usePageRead(), tasksRequest=usePageRead();
+  const loadStatus=useCallback(async(readback=false)=>{
+    const request={...scope(),signal:statusRequest.start(readback)},at=++statusRead.current;
     const current=()=>owns()&&at===statusRead.current;
     setStatusLoading(true);setStatusError("");
     try {
@@ -50,9 +52,9 @@ function Owned({canManage,openActionConfirm,onChanged,owner,epoch,network,onNetw
       if(current())setStatus(config);
     }catch(failure){if(current()){setStatus(null);setStatusError(displayAdminReadError(failure));}}
     finally{if(current())setStatusLoading(false);}
-  },[scope,owns,network,networkQuery]);
-  const loadTasks=useCallback(async()=>{
-    const request=scope(),at=++taskRead.current;
+  },[scope,owns,network,networkQuery,statusRequest]);
+  const loadTasks=useCallback(async(readback=false)=>{
+    const request={...scope(),signal:tasksRequest.start(readback)},at=++taskRead.current;
     const current=()=>owns()&&at===taskRead.current;
     setTasksLoading(true);setTasksError("");setMoreError("");
     try {
@@ -60,17 +62,17 @@ function Owned({canManage,openActionConfirm,onChanged,owner,epoch,network,onNetw
       if(current())setPage(next);
     }catch(failure){if(current()){setPage(EMPTY);setTasksError(displayAdminReadError(failure));}}
     finally{if(current())setTasksLoading(false);}
-  },[scope,owns,network,networkQuery,taskSize.pageSize]);
-  const refresh=useCallback(async()=>{
+  },[scope,owns,network,networkQuery,taskSize.pageSize,tasksRequest]);
+  const refresh=useCallback(async(readback=false)=>{
     setError("");
-    await Promise.all([loadStatus(),loadTasks()]);
+    await Promise.all([loadStatus(readback),loadTasks(readback)]);
   },[loadStatus,loadTasks]);
   useEffect(()=>{live.current=true;void refresh();return()=>{live.current=false;statusRead.current++;taskRead.current++;};},[refresh]);
   const command=async(path:string,body:ExceptionRecord)=>{
     const request=scope(true);request.assertOwner();if(mutation.current)throw new Error("上一项操作尚未完成，请先刷新核对");
     mutation.current=true;setBusy(true);
     try{await exceptionCommand(`${ROOT}${path}${networkQuery}`,body,request);request.assertOwner();}
-    finally{mutation.current=false;onChanged?.();if(owns()){setBusy(false);await refresh();}}
+    finally{mutation.current=false;onChanged?.();if(owns()){setBusy(false);await refresh(true);}}
   };
   const approval=<StatusTag tone="progress" filled>另一位管理员复核后生效</StatusTag>;
   const trc20=network==="TRC20";
@@ -142,7 +144,7 @@ function Owned({canManage,openActionConfirm,onChanged,owner,epoch,network,onNetw
     }catch(failure){setError(displayAdminError(failure));}
   };
   const more=async()=>{
-    const request=scope();request.assertOwner();const at=++taskRead.current;setTasksLoading(true);setMoreError("");
+    const request={...scope(),signal:tasksRequest.start()};request.assertOwner();const at=++taskRead.current;setTasksLoading(true);setMoreError("");
     try{const next=await exceptionList(`${ROOT}/tasks${networkQuery}`,page.nextBeforeId??undefined,request,taskSize.pageSize);request.assertOwner();if(at===taskRead.current){const checked=autoForwardPage(next,network);setPage({...checked,records:[...page.records,...checked.records]});}}
     catch(failure){if(owns()&&at===taskRead.current)setMoreError(displayAdminReadError(failure));}
     finally{if(owns()&&at===taskRead.current)setTasksLoading(false);}

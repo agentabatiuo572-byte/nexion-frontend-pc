@@ -49,14 +49,17 @@ export function LDomainView({ meta }: { meta: DomainViewMeta }) {
   const currentOwner = useRef(owner);
   currentOwner.current = owner;
   const readGeneration = useRef(0);
+  const pageRead = useRef<AbortController | null>(null);
   const biData = biOwner === owner ? biSnapshot : null;
   const aggregateExportOptions = useMemo(
     () => allowedAggregateExportOptions(session?.role, session?.authorities ?? []),
     [session?.role, session?.authorities],
   );
 
-  const reloadBi = useCallback(async (keepL2Snapshot = false) => {
+  const reloadBi = useCallback(async (purpose?: "keepL2Snapshot" | "readback") => {
     const generation = ++readGeneration.current;
+    pageRead.current?.abort();
+    pageRead.current = purpose === "readback" ? null : new AbortController();
     const isCurrent = () => generation === readGeneration.current && owner === currentOwner.current;
     setBiOwner(owner);
     if (tab === "L7") {
@@ -71,12 +74,13 @@ export function LDomainView({ meta }: { meta: DomainViewMeta }) {
     }
     setBiLoading(true);
     setBiError(null);
-    if (!keepL2Snapshot || tab !== "L2") setBiData(null);
+    if (purpose !== "keepL2Snapshot" || tab !== "L2") setBiData(null);
     try {
       const nextData = await fetchLBiOverview(
         tab as LModuleCode,
         tab === "L3" ? l3Query : undefined,
         tab === "L4" ? l4Query : undefined,
+        pageRead.current?.signal,
       );
       if (tab === "L4" && !readL4Operations(nextData.l4)) {
         throw new Error(formatAdminApiError("L4_RESPONSE_INVALID", "L4_RESPONSE_INVALID"));
@@ -98,7 +102,7 @@ export function LDomainView({ meta }: { meta: DomainViewMeta }) {
 
   useEffect(() => {
     void reloadBi();
-    return () => { ++readGeneration.current; };
+    return () => { ++readGeneration.current; pageRead.current?.abort(); };
   }, [reloadBi]);
 
   const ctx: LCtx = {
@@ -172,7 +176,7 @@ export function LDomainView({ meta }: { meta: DomainViewMeta }) {
             } catch (error) {
               if (!isLOutcomeUnknownError(error)) throw error;
               setActionConfirm(null);
-              await reloadBi();
+              await reloadBi("readback");
               setToast(displayAdminError(error));
               return;
             }

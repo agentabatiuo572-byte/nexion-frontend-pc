@@ -20,10 +20,11 @@ const base = "/api/admin/finance";
 /** reasonCode 是后端给的拒绝原因码；只有带原因码的 4xx 才算后端明确拒绝（OP-153）。 */
 export class PurchasePaymentApiError extends Error { constructor(message: string, readonly status: number, readonly unknownOutcome = false, readonly reasonCode?: string) { super(message); this.name = "PurchasePaymentApiError"; } }
 export class PurchasePaymentOutcomeUnknownError extends PurchasePaymentApiError { constructor(message: string, status: number, reasonCode?: string) { super(message, status, true, reasonCode); this.name = "PurchasePaymentOutcomeUnknownError"; } }
-async function request(path: string, method = "GET", body?: unknown, key?: string, refundCloseout = false): Promise<unknown> {
+async function request(path: string, method = "GET", body?: unknown, key?: string, refundCloseout = false, signal?: AbortSignal): Promise<unknown> {
   const epoch = adminAuthLifecycleEpoch();
   let response: Response;
-  try { response = await guardedFetch(`${base}${path}`, { method, cache: "no-store", signal: AbortSignal.timeout(25_000), ...(body === undefined ? {} : { headers: { "Content-Type": "application/json", "Idempotency-Key": key! }, body: JSON.stringify(body) }) }); }
+  const timeout = AbortSignal.timeout(25_000);
+  try { response = await guardedFetch(`${base}${path}`, { method, cache: "no-store", signal: signal ? AbortSignal.any([signal, timeout]) : timeout, ...(body === undefined ? {} : { headers: { "Content-Type": "application/json", "Idempotency-Key": key! }, body: JSON.stringify(body) }) }); }
   catch { throw body === undefined ? new PurchasePaymentApiError("订单付款服务暂时无法连接，请重新加载。", 0) : new PurchasePaymentOutcomeUnknownError("操作结果未知，请保留原请求并核对，不能重新提交。", 0); }
   if (epoch !== adminAuthLifecycleEpoch()) throw new AdminAuthEpochChangedError();
   const raw = await response.json().catch(() => null);
@@ -47,17 +48,19 @@ async function request(path: string, method = "GET", body?: unknown, key?: strin
   }
   return raw.data;
 }
-export const fetchPurchasePaymentPolicy = async () => parsePurchasePaymentPolicy(await request("/purchase-payment-policy"));
-export const fetchPurchasePaymentRecord = async (intentNo: string) => parsePurchasePaymentRecord(await request(`/purchase-payment-records/${encodeURIComponent(intentNo)}`), intentNo);
+const readPayment = (path: string, signal?: AbortSignal) => request(path, "GET", undefined, undefined, false, signal);
+export const fetchPurchasePaymentPolicy = async (signal?: AbortSignal) => parsePurchasePaymentPolicy(await readPayment("/purchase-payment-policy", signal));
+export const fetchPurchasePaymentRecord = async (intentNo: string, signal?: AbortSignal) => parsePurchasePaymentRecord(await readPayment(`/purchase-payment-records/${encodeURIComponent(intentNo)}`, signal), intentNo);
 export async function fetchPurchasePaymentRecords(
   query: { status: string; paymentMethod: string; pageNum: number; pageSize: number } & AdvisorOrderFilters & CustomerListQuery,
+  signal?: AbortSignal,
 ) {
   const { createdFrom, createdTo, supportAdminId, customer, userId, ...legacyQuery } = query;
   const params = new URLSearchParams(Object.entries(legacyQuery).map(([key, value]) => [key, String(value)]));
   if (customer) params.set("customer", customer);
   if (userId) params.set("userId", userId);
   appendAdvisorOrderFilters(params, { createdFrom, createdTo, supportAdminId });
-  return parsePurchasePaymentPage(await request(`/purchase-payment-records?${params}`));
+  return parsePurchasePaymentPage(await readPayment(`/purchase-payment-records?${params}`, signal));
 }
 export type PendingPurchasePayment = FundCommandRecord & {
   owner: number; scope: string; path: string; method: "PATCH" | "POST"; body: Record<string, unknown>;

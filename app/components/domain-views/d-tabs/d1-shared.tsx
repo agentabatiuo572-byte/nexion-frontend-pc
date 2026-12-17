@@ -48,6 +48,13 @@ export function D1Reason({ reason, message }: { reason: string; message: string 
 }
 
 export type D1Section = "payments" | "bank" | "usdt" | "ledger";
+/** Open deep-linked sections immediately; later switches retain the first read and its filters. */
+export function useD1Opened(active: boolean) {
+  const [opened, setOpened] = useState(active);
+  useEffect(() => { if (active) setOpened(true); }, [active]);
+  return active || opened;
+}
+
 export const D1_SECTIONS: readonly D1Section[] = ["payments", "bank", "usdt", "ledger"];
 export const D1_SECTION_NAME: Record<D1Section, string> = { payments: "订单付款", bank: "银行卡充值", usdt: "USDT 充值", ledger: "充值流水与对账" };
 const RETURN_LABEL: Record<D1Section, string> = { payments: "返回订单付款", bank: "返回银行卡充值", usdt: "返回 USDT 充值", ledger: "返回充值流水与对账" };

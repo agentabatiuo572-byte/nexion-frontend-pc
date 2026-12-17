@@ -35,7 +35,8 @@ import { CregisPoolPolicy } from "./cregis-pool-policy";
 import { settledText } from "../fund-command-check";
 import { CregisDepositPolicy, type DepositProposalActivity } from "./cregis-deposit-policy";
 import { CregisDustRecords } from "./cregis-dust-records";
-import { D1ErrorInfo, D1MakerInline, LongValue, PendingNotices, withD1Recovery, longText, SwitchTag, countText, d1MakerLabel, d1MakerText, catAmount, fixedCatAmount, useD1Params, usdt, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem } from "./d1-shared";
+import { usePageRead } from "../use-page-read";
+import { useD1Opened, D1ErrorInfo, D1MakerInline, LongValue, PendingNotices, withD1Recovery, longText, SwitchTag, countText, d1MakerLabel, d1MakerText, catAmount, fixedCatAmount, useD1Params, usdt, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem } from "./d1-shared";
 import { DListBand } from "./d-list-band";
 import { formatFixedAmount } from "./d-amount";
 import { amountDisplay } from "@/lib/format";
@@ -513,10 +514,11 @@ export function CregisDepositHistory({ advisors, reloadKey }: { advisors: Adviso
   const depositSize = useListSize(20, undefined, [20, 50]);
   const [page, setPage] = useState<DepositPage | null>(null);
   const [error, setError] = useState<{ detail: string; beforeId: string } | null>(null);
-  const [reading, setLoading] = useState(false);
+  const [reading, setLoading] = useState(true);
   const [selected, setSelected] = useState<string | null>(null);
   const userHref = useD1UserDetailHref();
   const requestId = useRef(0);
+  const depositsRead = usePageRead();
   const { scope } = useAdvisorScope();
   // 发现日期和专属客服（B216）。游标列表：条件变了从头读（beforeId=0），不接着旧游标翻。
   const url = useD1Params();
@@ -535,7 +537,7 @@ export function CregisDepositHistory({ advisors, reloadKey }: { advisors: Adviso
     setError(null);
     if (beforeId === "0") setPage(null);
     try {
-      const next = await fetchD1CregisDeposits({ beforeId, limit: depositSize.pageSize, ...depositFilters, ...customerParams });
+      const next = await fetchD1CregisDeposits({ beforeId, limit: depositSize.pageSize, ...depositFilters, ...customerParams }, undefined, depositsRead.start());
       if (current === requestId.current) setPage((previous) => {
         if (beforeId === "0" || !previous) return next;
         const items = new Map(previous.items.map(item => [item.id, item]));
@@ -549,8 +551,8 @@ export function CregisDepositHistory({ advisors, reloadKey }: { advisors: Adviso
     } finally {
       if (current === requestId.current) setLoading(false);
     }
-  }, [depositSize.pageSize, depositFilters, depositWaiting, customerParams]);
-  useEffect(() => { void load(); return () => { requestId.current++; }; }, [load, reloadKey]);
+  }, [depositSize.pageSize, depositFilters, depositWaiting, customerParams, depositsRead]);
+  useEffect(() => { void load(); return () => { requestId.current++; depositsRead.cancel(); }; }, [load, reloadKey, depositsRead]);
   const items = page?.items ?? [];
   const depositPager = usePagerSnapshot(page?.available && items.length ? { hasMore: page.hasMore, beforeId: page.nextBeforeId } : null, loading);
   const index = items.findIndex((row) => row.id === selected);
@@ -829,6 +831,8 @@ export function useCregisHeldDeliveryPagination(firstPage: CregisExceptions | nu
   const [more, setMore] = useState<{ firstPage: CregisExceptions; data: CregisExceptions; error?: string } | null>(null);
   const [pending, setPending] = useState<CregisExceptions | null>(null);
   const inFlight = useRef<CregisExceptions | null>(null);
+  const heldRead = usePageRead();
+  useEffect(() => () => { inFlight.current = null; heldRead.cancel(); }, [firstPage, heldRead]);
   const current = more?.firstPage === firstPage ? more : null;
   const data = current?.data ?? firstPage;
   const hasMore = data?.heldDeliveriesHasMore === true;
@@ -840,7 +844,7 @@ export function useCregisHeldDeliveryPagination(firstPage: CregisExceptions | nu
     setPending(firstPage);
     setMore({ firstPage, data });
     try {
-      const next = await loadCregisHeldDeliveriesPage(data);
+      const next = await loadCregisHeldDeliveriesPage(data, heldRead.start());
       if (inFlight.current === firstPage && authEpoch === adminAuthLifecycleEpoch()) setMore({ firstPage, data: next });
     } catch (failure) {
       if (inFlight.current === firstPage && authEpoch === adminAuthLifecycleEpoch()) {
@@ -856,7 +860,8 @@ export function useCregisHeldDeliveryPagination(firstPage: CregisExceptions | nu
   return { data, hasMore, loadMore, loadingMore: pending !== null && pending === firstPage, loadMoreError: current?.error };
 }
 
-export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, reloadTick }: {
+export function CregisStatus({ active, ctx, advisors, onCount, onActivity, onAlert, reloadTick }: {
+  active: boolean;
   ctx: DCtx;
   advisors: AdvisorOptionsState;
   onCount: (count: D1Count) => void;
@@ -880,8 +885,13 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
   const { data, hasMore: heldHasMore, loadMore: loadMoreHeld, loadingMore: heldLoadingMore, loadMoreError: heldMoreError } = useCregisHeldDeliveryPagination(firstPage, loading);
   const [busy, setBusy] = useState(false);
   const { readParam } = useD1Params();
-  const [sub, setSub] = useState(() => readParam("sub", ["records", "exceptions", "dust", "settings", "funds"]) ?? "records");
+  const [linkedSub] = useState(() => readParam("sub", ["records", "exceptions", "dust", "settings", "funds"]));
+  const [sub, setSub] = useState(linkedSub ?? "records");
   const subIds = useTabIds();
+  const recordsOpened = useD1Opened(linkedSub === "records" || (active && sub === "records"));
+  const dustOpened = useD1Opened(linkedSub === "dust" || (active && sub === "dust"));
+  const settingsOpened = useD1Opened(linkedSub === "settings" || (active && sub === "settings"));
+  const fundsOpened = useD1Opened(linkedSub === "funds" || (active && sub === "funds"));
   const [extraAlerts, setExtraAlerts] = useState<ExceptionRow[]>([]);
   const [extraReviewCases, setExtraReviewCases] = useState<ExceptionRow[]>([]);
   const [reviewCasesExhausted, setReviewCasesExhausted] = useState(false);
@@ -912,13 +922,19 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
   const [autoReplayPolicy, setAutoReplayPolicy] = useState<Record<string, unknown> | null>(null);
   const needsAutoReplayPolicy = pending.some(record => needsCregisReplayTarget(record).autoForward);
   const [rejectedReviews, setRejectedReviews] = useState<ReturnType<typeof listD1RejectedReviewCommands>>([]);
+  // 原命令恢复、被拒重核和待复核入金可能直接打开处置抽屉，需先读退款占用等处置依据。
+  const exceptionsOpened = useD1Opened(linkedSub === "exceptions" || (active && sub === "exceptions")
+    || pending.length > 0 || rejectedReviews.length > 0 || !!data?.reviewCases?.length
+    || !!data?.heldDeposits.some(row => row.status === "REVIEW_HOLD" || row.status === "DUST_HOLD"));
   const syncPending = useCallback(() => {
     setPending(listD1PendingCommands().filter(command => command.path.startsWith("/cregis/")));
     setRejectedReviews(listD1RejectedReviewCommands());
     setSwitchPending(listD1PendingCregisSwitchCommands());
   }, []);
-  const refresh = useCallback(async () => {
+  const summaryRead = usePageRead(), alertsRead = usePageRead(), casesRead = usePageRead(), targetRead = usePageRead();
+  const refresh = useCallback(async (readback = false) => {
     const current = ++sequence.current, authEpoch = adminAuthLifecycleEpoch();
+    alertsRead.cancel(); casesRead.cancel(); targetRead.cancel();
     setLoading(true);
     setError("");
     setExtraAlerts([]);
@@ -928,7 +944,7 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
     setReviewLookup(null);
     syncPending();
     try {
-      const next = parseExceptions(await financeAdminRequest<unknown>("/cregis/exceptions", { bankManualAuthEpoch: authEpoch }));
+      const next = parseExceptions(await financeAdminRequest<unknown>("/cregis/exceptions", { bankManualAuthEpoch: authEpoch, signal: summaryRead.start(readback) }));
       if (current === sequence.current && authEpoch === adminAuthLifecycleEpoch()) setData(next);
       return true;
     } catch (failure) {
@@ -937,8 +953,11 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
     } finally {
       if (current === sequence.current && authEpoch === adminAuthLifecycleEpoch()) setLoading(false);
     }
-  }, [syncPending]);
-  useEffect(() => { if (canRead) void refresh(); }, [refresh, canRead]);
+  }, [syncPending, summaryRead, alertsRead, casesRead, targetRead]);
+  useEffect(() => {
+    if (canRead) void refresh();
+    return () => { sequence.current++; summaryRead.cancel(); };
+  }, [refresh, canRead, summaryRead]);
   useEffect(() => {
     if (!canRead || !needsAutoReplayPolicy) return;
     let current = true;
@@ -1024,7 +1043,7 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
       if (authEpoch === adminAuthLifecycleEpoch()) {
         setBusy(false);
         syncPending();
-        await refresh();
+        await refresh(true);
       }
     }
   };
@@ -1059,18 +1078,21 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
 
   const loadMoreAlerts = async (beforeId: number) => {
     setBusy(true);
+    const signal = alertsRead.start();
     try {
-      const rows = await financeAdminRequest<ExceptionRow[]>(`/cregis/risk-alerts/${beforeId}`);
+      const rows = await financeAdminRequest<ExceptionRow[]>(`/cregis/risk-alerts/${beforeId}`, { signal });
+      if (signal?.aborted) return;
       setExtraAlerts((previous) => [...previous, ...rows]);
     } catch (failure) {
-      toast(`告警加载失败：${displayAdminReadError(failure)}`, "error");
+      if (!signal?.aborted) toast(`告警加载失败：${displayAdminReadError(failure)}`, "error");
     } finally { setBusy(false); }
   };
   const loadMoreReviewCases = async (request?: ReviewLookupRequest) => {
     if (busy || loading || !hasMoreReviewCases) return;
     const current = sequence.current, authEpoch = adminAuthLifecycleEpoch();
     const intent = reviewIntent.current;
-    const isCurrent = () => current === sequence.current && authEpoch === adminAuthLifecycleEpoch();
+    const signal = casesRead.start();
+    const isCurrent = () => !signal?.aborted && current === sequence.current && authEpoch === adminAuthLifecycleEpoch();
     let beforeId = reviewCases.length ? String(reviewCases.at(-1)?.id) : null;
     let loaded = reviewCases.length;
     setBusy(true);
@@ -1078,7 +1100,7 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
     if (request) setReviewLookup({ ...request, status: "searching" });
     try {
       do {
-        const rows = parseExceptionUserRows(await financeAdminRequest<unknown>(beforeId === null ? "/cregis/review-cases" : `/cregis/review-cases/before/${exceptionId(beforeId)}`, { bankManualAuthEpoch: authEpoch }));
+        const rows = parseExceptionUserRows(await financeAdminRequest<unknown>(beforeId === null ? "/cregis/review-cases" : `/cregis/review-cases/before/${exceptionId(beforeId)}`, { bankManualAuthEpoch: authEpoch, signal }));
         if (!isCurrent()) return;
         for (const row of rows) {
           const id = String(row.id);
@@ -1153,7 +1175,7 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
         releaseD1PendingCommand(record.commandKey);
         const message = `原请求确认成功，结案单 #${result.caseId} 的处理结果为「${ADDRESS_RESOLUTION_LABEL[result.status]}」。`;
         toast(message, "success");
-        await refresh();
+        await refresh(true);
         return message;
       }
       return original.status === "NOT_FOUND" ? "没有查到原请求结果。可按原操作重试。"
@@ -1305,7 +1327,7 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
         } finally { if (authEpoch === adminAuthLifecycleEpoch()) setBusy(false); }
       } : undefined,
       release: () => releaseD1PendingCommand(record.commandKey),
-      after: () => { syncPending(); void refresh(); if (!dustClose) setChildKey(value => value + 1); },
+      after: () => { syncPending(); void refresh(true); if (!dustClose) setChildKey(value => value + 1); },
     };
   };
   const switchItem = (record: D1PendingCommand): D1PendingItem => {
@@ -1328,7 +1350,7 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
     auditHref: "/platform/audit?domain=D",
     retry: restriction ? undefined : async () => { setBusy(true); try { await retryD1PendingCregisSwitchCommand(record.commandKey); } finally { setBusy(false); } },
     release: () => releaseD1PendingCommand(record.commandKey),
-    after: () => { syncPending(); void refresh(); },
+    after: () => { syncPending(); void refresh(true); },
     };
   };
   const pendingItems = pending.map(pendingItem).concat(switchPending.map(switchItem));
@@ -1506,8 +1528,16 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
     if (source.kind === "manual") {
       const intent = reviewIntent.current;
       const authEpoch = adminAuthLifecycleEpoch();
-      const row = exceptionObject(await financeAdminRequest<unknown>(`/cregis/low-amount-target/${exceptionId(target.cid)}`, { bankManualAuthEpoch: authEpoch }));
-      if (intent !== reviewIntent.current || authEpoch !== adminAuthLifecycleEpoch()) return;
+      const signal = targetRead.start();
+      let result: unknown;
+      try {
+        result = await financeAdminRequest<unknown>(`/cregis/low-amount-target/${exceptionId(target.cid)}`, { bankManualAuthEpoch: authEpoch, signal });
+      } catch (failure) {
+        if (signal?.aborted) return;
+        throw failure;
+      }
+      if (signal?.aborted || intent !== reviewIntent.current || authEpoch !== adminAuthLifecycleEpoch()) return;
+      const row = exceptionObject(result);
       if (row.status === "DUST_HOLD") {
         setClaim(lowAmountSource({ ...row, ...parseCustomerPhoneFields(row), d1User: parseCregisUser(row, row.userId, () => { throw new Error("收到的原充值资料不完整"); }, "mark-unreadable") }));
         return;
@@ -1727,7 +1757,7 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
       { value: "settings", label: "充值与地址设置" },
       { value: "funds", label: "归集与转入" },
     ]} />
-    <div {...subIds.panel("records")} hidden={sub !== "records"} className="rd-tab-pane"><CregisDepositHistory advisors={advisors} reloadKey={childKey} /></div>
+    <div {...subIds.panel("records")} hidden={sub !== "records"} className="rd-tab-pane">{recordsOpened && <CregisDepositHistory advisors={advisors} reloadKey={childKey} />}</div>
 
     <div {...subIds.panel("exceptions")} hidden={sub !== "exceptions"} className="rd-tab-pane">
       {/* D8-40d：异常退款的链上打款也受全局链上出款总闸管，这里只读，在通道管理修改。读不到时由下面的异常表说读取失败，不另报一次（DT-12）。 */}
@@ -1788,7 +1818,7 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
           {canManage && <div className="rd-toolbar">
             {/* 标签在框左边，和输入框、按钮同一条线（rubric 28）；输入框撑满这一行，照 D4「按用户查账单」的单框工具条，右边不空一大片（FP-2）。 */}
             <label className="rd-toolbar-note" htmlFor="d1-review-cid">按 CID 发起</label>
-            <FilterField grow><Input id="d1-review-cid" data-search aria-label="待审核 CID" placeholder="CID" inputMode="numeric" value={manualCid} onChange={(event) => { reviewIntent.current++; setManualCid(event.target.value.trim()); }} /></FilterField>
+            <FilterField grow><Input id="d1-review-cid" data-search aria-label="待审核 CID" placeholder="CID" inputMode="numeric" value={manualCid} onChange={(event) => { reviewIntent.current++; targetRead.cancel(); setManualCid(event.target.value.trim()); }} /></FilterField>
             {/* 原工单可能在没加载的页里：点了先查工单，查不到才核验证据，按钮和异常表同叫「入金复核」。 */}
             <Button size="sm" disabledReason={manualReviewBlock} loading={reviewLookup?.status === "searching" && reviewLookup.source.kind === "manual"} onClick={openManualReview}>{manualCase ? "打开工单" : hasMoreReviewCases ? "入金复核" : "实时核验证据"}</Button>
           </div>}
@@ -1810,7 +1840,7 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
           </div>}
         </div>
       </Fold>}
-      {data && <CregisExceptionOperations key={childKey} canManage={canManage} openActionConfirm={openActionConfirm}
+      {exceptionsOpened && data && <CregisExceptionOperations key={childKey} canManage={canManage} openActionConfirm={openActionConfirm}
         recoveredChallenge={recoveredChallenge}
         onPendingChanged={syncPending}
         sources={availableClaimSources}
@@ -1825,17 +1855,17 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
           reviewIntent.current++;
           openReviewForProposal({ cid: source.cid, network: source.network, lowAmount: true, sourceId: source.sourceId, draft: draftFor(source.cid) }, { kind: "low-amount" });
         }}
-        claim={claim} onClaimClose={() => { reviewIntent.current++; setReviewLookup(null); closeClaim(); }} onChanged={() => { syncPending(); void refresh(); }} />}
+        claim={claim} onClaimClose={() => { reviewIntent.current++; setReviewLookup(null); closeClaim(); }} onChanged={() => { syncPending(); void refresh(true); }} />}
     </div>
 
     <div {...subIds.panel("dust")} hidden={sub !== "dust"} className="rd-tab-pane">
-      <CregisDustRecords reloadKey={reloadTick + dustReloadKey} onOpenExceptions={() => setSub("exceptions")} />
+      {dustOpened && <CregisDustRecords reloadKey={reloadTick} writeKey={dustReloadKey} onOpenExceptions={() => setSub("exceptions")} />}
     </div>
 
     <div {...subIds.panel("settings")} hidden={sub !== "settings"} className="rd-tab-pane">
-      <CregisDepositPolicy key={`policy-${childKey}`} canManage={canManage} openActionConfirm={openActionConfirm} onActivityChange={setProposalActivity} />
-      <CregisPoolPolicy key={`pool-${childKey}`} canManage={canManage} openActionConfirm={openActionConfirm} onChanged={syncPending}
-        trc20DepositOn={data?.networkSwitches?.some(row => row.network === "TRC20" && row.depositEnabled) === true} />
+      <CregisDepositPolicy opened={settingsOpened} key={`policy-${childKey}`} canManage={canManage} openActionConfirm={openActionConfirm} onActivityChange={setProposalActivity} />
+      {settingsOpened && <CregisPoolPolicy key={`pool-${childKey}`} canManage={canManage} openActionConfirm={openActionConfirm} onChanged={syncPending}
+        trc20DepositOn={data?.networkSwitches?.some(row => row.network === "TRC20" && row.depositEnabled) === true} />}
       <Panel icon={Power} tone="role-4" title="收款与出款开关" sub="已搬到通道管理，这里只读"
         explain={<><p>BEP20、ERC20 各有一个充值开关。关闭一条网络会停止这条网的地址分配、链上直付新下单和自动入账，原交易继续核验，其他网络不受影响。TRC20 客户端未开放，开关开着时只能关闭。</p><p>全局链上出款总闸是三条网共用的出款上限。开关和总闸都在「通道管理」修改，另一位管理员复核后生效。BEP20、ERC20 分别是否允许提现，在「通道管理」的「USDT · 提现」设置。</p></>}
         actions={reach("/finance/channels", "finance_d5_read") ? <Link className="rd-link" href={financeChannelHref("usdt-withdraw")}>查看 USDT 提现网络 →</Link> : undefined}>
@@ -1899,7 +1929,7 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
       </Panel>
     </div>
     <div {...subIds.panel("funds")} hidden={sub !== "funds"} className="rd-tab-pane">
-      {data ? <>
+      {data ? fundsOpened && <>
         <CregisAutoForward key={`auto-${childKey}`} canManage={canManage} openActionConfirm={openActionConfirm} onChanged={syncPending} />
         <CregisFundsPreparation reloadKey={childKey} canManage={canManage} openActionConfirm={openActionConfirm} onChanged={syncPending} />
       </> : <BlockState state={loading ? "loading" : "error"} title={loading ? "正在加载…" : "收款状态读取失败，自动流程与人工准备先不显示"} onRetry={loading ? undefined : () => void refresh()} />}

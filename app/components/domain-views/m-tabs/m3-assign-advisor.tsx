@@ -48,7 +48,7 @@ export function AssignAdvisorDialog({ adminId, customerId, customerName, canWrit
     const controller = new AbortController();
     setLoadError(""); setItem(null); setAgents(null);
     void (async () => {
-      const pool = await readSupportPoolCustomer(customerId);
+      const pool = await readSupportPoolCustomer(customerId, undefined, controller.signal);
       const groupId = pool.routeGroupId ? Number(pool.routeGroupId) : undefined;
       const page = await supportClient.agents({ pageNum: 1, pageSize: 100, groupId, signal: controller.signal });
       if (controller.signal.aborted) return;

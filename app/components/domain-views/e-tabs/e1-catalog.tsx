@@ -6,7 +6,8 @@ import { nexGridBrandText, datacenterNameText } from "@/lib/admin/brand-copy";
 import { SKU_BADGE_OPTIONS, SKU_TAGLINE_LABELS, skuBadgeKind, skuBadgeReviewText } from "@/lib/admin/e1-product-copy";
 import { operatorSkuTier } from "@/lib/admin/e-operator-display";
 import { supportsDeviceMonthlyTarget, skuSeriesText } from "@/lib/admin/device-monthly-target";
-import { refreshAdminMediaPreviewUrl } from "@/lib/admin/media-client";
+import { readE1Preview } from "@/lib/admin/e1-client";
+import { usePageRead } from "../use-page-read";
 import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import type { E1GenerationRelease, E1Phase } from "@/lib/admin/e1-client";
 import type { OpsSku } from "@/lib/admin/platform-types";
@@ -48,22 +49,37 @@ function SkuMediaThumb({ sku }: { sku: OpsSku }) {
   const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(false);
   const generation = useRef(0);
+  const preview = usePageRead();
+  const placeholder = useRef<HTMLDivElement>(null);
   const refresh = useCallback(async () => {
     if (!sku.imageAssetId) return;
     const id = ++generation.current;
     setLoading(true);
     try {
-      const asset = await refreshAdminMediaPreviewUrl(sku.imageAssetId);
+      const asset = await readE1Preview(sku.imageAssetId, preview.start());
       if (id !== generation.current) return;
       if (!asset.previewUrl) throw new Error("MEDIA_PREVIEW_URL_MISSING");
       setSrc(asset.previewUrl); setFailed(false);
     } catch {
       if (id === generation.current) { setSrc(""); setFailed(true); }
     } finally { if (id === generation.current) setLoading(false); }
-  }, [sku.imageAssetId]);
-  useEffect(() => { setSrc(""); setFailed(false); void refresh(); return () => { generation.current += 1; }; }, [refresh]);
+  }, [sku.imageAssetId, preview]);
+  useEffect(() => {
+    const target = placeholder.current, initial = generation.current;
+    let observer: IntersectionObserver | undefined;
+    if (target && typeof IntersectionObserver !== "undefined") {
+      observer = new IntersectionObserver(entries => {
+        if (entries.some(entry => entry.isIntersecting)) {
+          observer?.disconnect();
+          if (generation.current === initial) void refresh();
+        }
+      });
+      observer.observe(target);
+    } else void refresh();
+    return () => { observer?.disconnect(); generation.current++; preview.cancel(); };
+  }, [refresh, preview]);
   if (!sku.imageAssetId) return <div className="e1-media-placeholder" role="img" aria-label="暂无媒体" title="暂无媒体"><Boxes size={28} aria-hidden /></div>;
-  if (!src || failed) return <div className="e1-media-placeholder" title={failed ? "图片已保存，预览暂时显示不了" : undefined}><IconButton loading={loading} aria-label={loading ? "正在加载…" : "重新加载图片"} aria-description={failed ? "图片已保存，预览暂时显示不了" : undefined} onClick={() => void refresh()}><ImageIcon size={24} aria-hidden /></IconButton></div>;
+  if (!src || failed) return <div ref={placeholder} className="e1-media-placeholder" title={failed ? "图片已保存，预览暂时显示不了" : undefined}><IconButton loading={loading} aria-label={loading ? "正在加载…" : "重新加载图片"} aria-description={failed ? "图片已保存，预览暂时显示不了" : undefined} onClick={() => void refresh()}><ImageIcon size={24} aria-hidden /></IconButton></div>;
   return /\.(mp4|webm|mov)(?:$|\?)/i.test(sku.imageObjectKey || "")
     ? <video src={src} controls muted playsInline preload="metadata" onError={() => { setFailed(true); setSrc(""); }} />
     : <img src={src} alt="" loading="lazy" onError={() => { setFailed(true); setSrc(""); }} />;
@@ -466,7 +482,7 @@ export function E1Catalog({ ctx, detailId, onDetailChange: setDetailId }: { ctx:
             <StatusTag tone={s.trialEligible ? "ok" : "neutral"} icon={s.trialEligible ? CheckCircle2 : Ban} explain="只控制「免费试用设置」能不能选这件商品；礼品码试用选品不看这项。">{s.trialEligible ? "免费试用设置可选" : "免费试用设置不可选"}</StatusTag>
             <StatusTag tone={s.status === "on" && s.publishBlocked === false ? "ok" : s.status === "off" ? "done" : "neutral"} icon={s.status === "on" ? CheckCircle2 : s.status === "off" ? Archive : FileText}>{e1Value(s.status)}</StatusTag>
           </div>
-          <div className="e1-product-media"><SkuMediaThumb sku={s} />{s.badge && <span className="e1-badge" title={nexGridBrandText(skuBadgeReviewText(s.badge) ?? s.badge)}>{skuBadgeKind(s.badge) === "custom" ? nexGridBrandText(s.badge) : SKU_BADGE_OPTIONS.find(option => option.value === skuBadgeKind(s.badge))?.label}</span>}</div>
+          <div className="e1-product-media"><SkuMediaThumb key={s.imageAssetId} sku={s} />{s.badge && <span className="e1-badge" title={nexGridBrandText(skuBadgeReviewText(s.badge) ?? s.badge)}>{skuBadgeKind(s.badge) === "custom" ? nexGridBrandText(s.badge) : SKU_BADGE_OPTIONS.find(option => option.value === skuBadgeKind(s.badge))?.label}</span>}</div>
           <div className="e1-product-title">
             <div className="e1-product-name"><h3>{canWrite ? <E1MiddleText text={s.name} /> : <button className="rd-link e1-detail-link" aria-label={`商品资料 ${s.name}`} onClick={() => openDetail(s.id)}><E1MiddleText text={s.name} /></button>}</h3></div>
             <div className="e1-product-id"><span title={s.id}>{s.id}</span><span>{operatorSkuTier(s.tier ?? "")}</span>{hasUnsupportedSeries(s) ? <StatusTag tone="warn" icon={ShieldAlert}>{skuSeriesText(s.seriesCode)}</StatusTag> : <span>{s.catalogSeriesName ?? skuSeriesText(s.seriesCode)} 系列</span>}{s.lifecycle === "legacy" && <StatusTag tone="done" icon={Archive}>已停产</StatusTag>}</div>
