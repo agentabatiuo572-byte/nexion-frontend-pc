@@ -60,7 +60,8 @@ export function useM3MessagePages(summary: SessionConvo | null, scope: string, o
         // This optional read cannot establish reply authority on failure: keep it unknown.
       });
     }
-    setState(previous => ({ ...(kind === "reset" || previous.key !== requestKey ? empty(requestKey) : previous), loading: true, error: "", failed: kind }));
+    // Preserve the same conversation while revalidating messages and write authority.
+    setState(previous => ({ ...(previous.key !== requestKey ? empty(requestKey) : previous), loading: true, error: "", failed: kind }));
     try {
       const cursor = kind === "older" ? before.cursor! : contextCursor;
       const page = await fetchM3MessagePage(current.id, cursor, abort.signal);
@@ -90,9 +91,15 @@ export function useM3MessagePages(summary: SessionConvo | null, scope: string, o
   useEffect(() => {
     serial.current++; controller.current?.abort(); controller.current = null;
     versionRef.current = version;
-    setState(empty(key));
-    if (key) void request("reset");
+    if (!key) setState(empty(key));
+    else if (stateRef.current.page) {
+      // Reconnect after the parent starts this visit's inbox generation.
+      const generation = serial.current;
+      queueMicrotask(() => { if (generation === serial.current) void request("reset"); });
+    } else void request("reset");
     return () => {
+      setWriteState({ key: "" });
+      setState(previous => previous.page ? { ...previous, loading: true, failed: "reset" } : previous);
       serial.current++; controller.current?.abort(); controller.current = null;
       detailSerial.current++; detailController.current?.abort(); detailController.current = null;
     };

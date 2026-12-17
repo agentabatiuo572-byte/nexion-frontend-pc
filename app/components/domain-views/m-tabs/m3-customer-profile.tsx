@@ -385,7 +385,8 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
       // The new snapshot read completes a pending write readback in the same authorization scope.
       requested.push("annotation-write");
     }
-    const keepProfile = profile !== null && scopeVersion !== previousScopeVersion.current;
+    // profile already checks actor, customer and assignment.
+    const keepProfile = profile !== null && (source === "M3" || scopeVersion !== previousScopeVersion.current);
     previousScopeVersion.current = scopeVersion;
     setError("");
     if (!keepProfile) {
@@ -423,7 +424,8 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
   useEffect(() => { setFlowOpen(new Set()); }, [customerId, flowPage, flowPageSize, currency, flowStatus, from, to]);
   useEffect(() => {
     if (revokedScope.current === scopeKey) return;
-    const controller = new AbortController(), saved = stamp.current; setFundRead(null);
+    const controller = new AbortController(), saved = stamp.current;
+    setFundRead(previous => source === "M3" && previous?.scope === profileAuthorization && previous.summary ? previous : null);
     // 回包已在 fundSummary 里按 B153 校验；null 是旧后端（路由不存在），只这一块写看不到资金，不清资料（PLAN §5）。只有 SUPPORT_CUSTOMER_NOT_FOUND、403、会话过期才走 denied。
     supportEnhancements.fundSummary(customerId, controller.signal)
       .then(summary => { if (!controller.signal.aborted && saved === stamp.current) setFundRead(summary ? { scope: profileAuthorization, summary } : { scope: profileAuthorization, absent: true }); })

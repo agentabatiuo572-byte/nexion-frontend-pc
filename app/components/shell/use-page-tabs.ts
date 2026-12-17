@@ -96,6 +96,7 @@ export function usePageTabs({
   canSeeHome: boolean; denied: boolean; main: RefObject<HTMLElement | null>;
 }) {
   const router = useRouter();
+  const reveal = useRef<((href: string, replace?: boolean) => boolean) | null>(null);
   const entries = usePageTabRecord(state => adminId !== undefined && state.account?.adminId === adminId ? state.account.entries : NO_ENTRIES);
   const [reloadRevision, setReloadRevision] = useState(0);
   const [reopening, setReopening] = useState<string>();
@@ -283,7 +284,7 @@ export function usePageTabs({
         if (warmC1 && remove.length === 0 && sourceHref === "/users/search" && target.href === "/") {
           router.prefetch("/users/search");
         }
-        pageNavigation(router, target.href)(replace);
+        if (!reveal.current?.(target.href, replace)) pageNavigation(router, target.href)(replace);
       }, "leave", () => finish("cancelled"));
     });
   };
@@ -324,5 +325,5 @@ export function usePageTabs({
       });
     },
   };
-  return { props, reloadRevision, detailRead, rememberedHrefs: new Map(tabs.map(tab => [tabPath(tab.href), tab.href])) };
+  return { props, reloadRevision, detailRead, reveal, rememberedHrefs: new Map(tabs.map(tab => [tabPath(tab.href), tab.href])) };
 }

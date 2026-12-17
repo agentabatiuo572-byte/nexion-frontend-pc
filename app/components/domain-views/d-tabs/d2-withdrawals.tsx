@@ -6,7 +6,7 @@ import { currentAdminOperator } from "@/lib/admin/current-operator";
 import { ADMIN_ERROR_MESSAGES, displayAdminReadError, displayAdminError } from "@/lib/admin/error-messages";
 import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
 import { announcePermissionDenied, isPermissionDenied } from "@/lib/admin/operation-confirm-error";
-import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { CUSTOMER_FILTER_NOT_RETAINED, customerFilterLostFromUrl, customerKeywordLostFromUrl, customerKeywordUrlValue, type CustomerListQuery } from "@/lib/admin/customer-phone";
 import { customerFilterChip, useCustomerFilter } from "@/lib/admin/use-customer-filter";
@@ -21,6 +21,7 @@ import {
   TableLoading, TableMessage, Td, Th, Tr, useTableColumns, type JudgmentRow, type RecordListEntry, type StateTone, type TableColumn, type TimelineEntry, ListTime,
 } from "@/app/components/rd";
 import { DListBand, type DListBandItem } from "./d-list-band";
+import { writeParams } from "./d1-shared";
 import { formatFixedAmount, sumDecimalAmounts } from "./d-amount";
 import { businessClock, businessOffsetMinutes, businessZone, formatBusinessTimeCompact, formatBusinessTimeFull, parseBusinessTime } from "@/lib/admin/business-time";
 import { fmtConfigPct, fmtPct, amountDisplay } from "@/lib/format";
@@ -1378,8 +1379,10 @@ function lifecycleOwnerText(owner?: string) {
   return !owner || ["H1_PHASE_COOLDOWN", "H1_ZERO_DAY_AUTO_REVIEW", "K3_EXPIRY_DELAY", "K3_RULE_FREEZE", "K3_RULE_DELAY"].includes(owner) ? "系统自动" : owner;
 }
 
-/** 这两种状态放行一定不生效，入口禁用，不开框（DP-42）。提现开关读不到时照旧开框，后端再查。 */
+/** 放行需等本次开关读回；提交时服务端仍照常核对。 */
 function approveGateText(gate: "open" | "closed" | "unknown" | null, d5: D5Params | null) {
+  if (gate === null) return "正在刷新列表";
+  if (gate === "unknown") return "提现开关状态暂时读不到。";
   if (gate === "closed") return "提现已关停，现在放行不会生效。到「紧急停用开关」恢复提现后再放行。";
   if (d5 && d5.coverageRatio < d5.redlinePct) return `兑付覆盖率 ${fmtPct(d5.coverageRatio)}，低于红线 ${fmtConfigPct(d5.redlinePct)}，现在不能放行。到「资金储备与应付款」补足储备后再放行。`;
   return undefined;
@@ -1426,7 +1429,9 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   // 专属客服筛选（B216）：普通客服不显示。和提交日期一样点「查询」才生效，写进网址 supportAdminId。
   const advisors = useAdvisorOptions(advisorCapabilities.canReadOptions, advisorCapabilities.d2, advisorCapabilities.allowUnbound);
   const { options: advisorOptions, retry: retryAdvisorOptions } = advisors;
-  const advisorFilter = useScopeFilter({ advisor: "supportAdminId" }, advisors);
+  const advisorFilter = useScopeFilter({ advisor: "supportAdminId" }, advisors, true, {
+    readParam: name => searchParams.get(name), writeParams,
+  });
   const { params: { supportAdminId }, waitingForDelivery } = advisorFilter;
   const advisorRead = useRef({ supportAdminId, waitingForDelivery });
   advisorRead.current = { supportAdminId, waitingForDelivery };
@@ -1482,6 +1487,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   /** 单调递增请求号:并发 load 时只有最后一发的响应可以落地,旧响应不许覆盖新筛选结果。 */
   const requestSeq = useRef(0);
   const loadedSubmission = useRef<{ query: D2Query; advisor?: SupportAdminIdFilter; customer: CustomerListQuery } | null>(null);
+  const [snapshot, setSnapshot] = useState<typeof loadedSubmission.current>(null);
   const countSeq = useRef(0);
   const countsDue = useRef(true);
   const pendingRefund = useRef<Promise<WithdrawalPage> | undefined>(undefined);
@@ -1591,6 +1597,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       setRows({ total: 0, pageNum: 1, pageSize: next.pageSize, records: [] });
       setSelected(new Set());
       setReadAt("");
+      setSnapshot(null);
       setWritesEnabled(false);
       writesRef.current = false;
       setLoading(false);
@@ -1604,6 +1611,9 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     const dropped = riskScoreIsValid(rejected) ? "" : rejected;
     if (dropped) setDraft((current) => ({ ...current, minRiskScore: next.minRiskScore }));
     setRiskDropped(dropped);
+    const previouslyEnabled = writesRef.current;
+    writesRef.current = false;
+    if (submitted || readback) setSnapshot(null);
     setLoading(true);
     setWritesEnabled(false);
     // 只共享本轮无筛选的要处理队列。换列表时仍由统计持有原请求和原条件。
@@ -1623,6 +1633,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       if (seq !== requestSeq.current) return;
       setError("");
       setRows(nextRows);
+      setSnapshot({ query: next, advisor, customer });
       setD5(nextD5);
       d5Ref.current = nextD5;
       writesRef.current = true;
@@ -1634,12 +1645,16 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       if (next.page > lastPage) setQuery((current) => ({ ...current, page: lastPage }));
     } catch (cause) {
       if (seq !== requestSeq.current) return;
-      if (cause instanceof DRequestError && cause.status === 400 && cause.reasonCode === DATE_RANGE_INVALID) {
+      if (submitted && cause instanceof DRequestError && cause.status === 400 && cause.reasonCode === DATE_RANGE_INVALID) {
         dateRejected = true;
         setDateError("invalid");
-        setWritesEnabled(writesRef.current);
+        setSnapshot(snapshot);
+        writesRef.current = previouslyEnabled;
+        setWritesEnabled(previouslyEnabled);
         return;
       }
+      setSnapshot(null);
+      setReadAt("");
       setRows({ total: 0, pageNum: 1, pageSize: next.pageSize, records: [] });
       setD5(null);
       d5Ref.current = null;
@@ -1698,6 +1713,8 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const loadGate = async () => {
     if (scoped) return;
     const seq = ++gateSeq.current;
+    gateRef.current = null;
+    setWithdrawGate(null);
     let gate: "open" | "closed" | "unknown";
     try {
       gate = await fetchWithdrawalGateOpen() ? "open" : "closed";
@@ -1711,7 +1728,28 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
 
   // 客服视图不读提现开关（平台闸门，B215 第 4 条）。手动刷新和写后读取都不复用旧快照。
   const refresh = (readback = true) => Promise.all([load(queryRef.current, undefined, readback ? "readback" : "refresh"), loadGate()]);
-  const retryList = () => { countsDue.current = true; setPage(1); void loadGate(); };
+  const retryList = () => void refresh(false);
+
+  // Activity reconnects layout effects before paint. Keep the old queue read-only
+  // until this visit's queue and authorized limits have both been verified.
+  useLayoutEffect(() => {
+    writesRef.current = false;
+    setWritesEnabled(false);
+    setLoading(true);
+    if (gateSeq.current) void loadGate(); // First mount uses the shared J1 read below.
+    if (detailRef.current) void openDetail(detailRef.current);
+    return () => {
+      writesRef.current = false;
+      loadedSubmission.current = null;
+      countsDue.current = true;
+      requestSeq.current++;
+      countSeq.current++;
+      gateSeq.current++;
+      detailRequestSeq.current++;
+      reviewConfirmSeq.current++;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     const submitted = loadedSubmission.current;
@@ -1722,7 +1760,6 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   useEffect(() => {
     setSubscribed(true);
     if (!scoped) syncPending();
-    return () => { countsDue.current = true; requestSeq.current++; countSeq.current++; detailRequestSeq.current++; };
     /* eslint-disable-next-line react-hooks/exhaustive-deps */
   }, []);
   useEffect(() => {
@@ -2684,7 +2721,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const retryPending = async (record: D2PendingCommand) => {
     if (record.expiresAt <= Date.now()) { notePending(record, RETRY_EXPIRED); return; }
     if (!canRetry(record)) { notePending(record, RETRY_NO_PERMISSION); return; }
-    if (submitting || resultsUnavailable || !canReplayOriginal(record)) return;
+    if (submitting || retryBlockOf(record) || !canReplayOriginal(record)) return;
     if (!pendingKeys.isDurablyStored(record.fingerprint, record.commandKey)) {
       notePending(record, "浏览器里查不到这条记录，本次没有发送。记录继续保留，请到操作记录与审批核对。");
       return;
@@ -2767,6 +2804,9 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   };
 
   const resultsUnavailable = loading || !writesEnabled;
+  const refreshingSnapshot = loading && snapshot?.query === query && snapshot.advisor === supportAdminId
+    && customerParams && snapshot.customer.customer === customerParams.customer && snapshot.customer.userId === customerParams.userId;
+  const hideResults = resultsUnavailable && !refreshingSnapshot;
   const coverageBelow = d5 ? d5.coverageRatio < d5.redlinePct : false;
   const approveGateReason = approveGateText(withdrawGate, d5);
 
@@ -2781,7 +2821,8 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const retryBlockOf = (record: D2PendingCommand) => record.replayRejection === BANK_REPLAY_STALE
     ? record.fromStatus === "REFUNDED" ? "原查询不能再重试，请到打款方核对原单" : BANK_REPLAY_STALE_NOTE
     : record.expiresAt <= Date.now() ? RETRY_EXPIRED
-    : resultsUnavailable ? "列表读取失败，已暂停操作，请先刷新列表" : canRetry(record) ? undefined : RETRY_NO_PERMISSION;
+    : resultsUnavailable ? "列表读取失败，已暂停操作，请先刷新列表" : !canRetry(record) ? RETRY_NO_PERMISSION
+    : record.action === "APPROVE" ? approveGateReason : undefined;
 
   /** 抽屉盖住了页顶的待确认条：抽屉里的锁说明按底部给的按钮写下一步，不让人到页面上方（OP-93 第 3 步、DT-11）。和页顶那一行同一个判断。 */
   const drawerLockText = (withdrawalNo: string) => {
@@ -2887,8 +2928,8 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       onSelect: () => setGroup("all"),
     },
   ];
-  const highPriorityCount = resultsUnavailable ? undefined : visibleRows.filter((row) => ["HIGH", "ESCALATED"].includes(routingPriority(row))).length;
-  const pageAmountRaw = resultsUnavailable ? undefined : sumDecimalAmounts(visibleRows.map((row) => row.amountDecimal));
+  const highPriorityCount = hideResults ? undefined : visibleRows.filter((row) => ["HIGH", "ESCALATED"].includes(routingPriority(row))).length;
+  const pageAmountRaw = hideResults ? undefined : sumDecimalAmounts(visibleRows.map((row) => row.amountDecimal));
   const pageAmountFixed = pageAmountRaw === undefined ? undefined : formatFixedAmount(pageAmountRaw, { decimals: 2, currency: "USDT" });
   const pageAmountText = pageAmountFixed ? pageAmountFixed.display : "—";
   const pageAmountFull = pageAmountFixed?.full;
@@ -3240,8 +3281,8 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const auditLink = reach("/platform/audit", "platform_a2_read") && <Link className="rd-link"
     href={d2AuditHref(pendingCommands.length === 1 && pendingCommands[0].kind !== "batch" ? pendingCommands[0].nos[0] : undefined)}>到操作记录与审批核对</Link>;
 
-  const slaText = !canReadD5 ? "无权限" : resultsUnavailable || d5?.payoutSlaHours == null ? "—" : `${d5.payoutSlaHours} 小时`;
-  const limitText = !canReadD5 ? "无权限（不能放行）" : resultsUnavailable || !dailyLimit ? "—" : `${dailyLimit} 次`;
+  const slaText = !canReadD5 ? "无权限" : hideResults || d5?.payoutSlaHours == null ? "—" : `${d5.payoutSlaHours} 小时`;
+  const limitText = !canReadD5 ? "无权限（不能放行）" : hideResults || !dailyLimit ? "—" : `${dailyLimit} 次`;
   const rulePillContent = <>到账时限 <b>{slaText}</b><i aria-hidden />每日提现次数上限 <b>{limitText}</b></>;
   const canOpenParams = canReadD5 && reach("/finance/params", "finance_d5_read");
 
@@ -3349,7 +3390,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
             <FilterField label="排序方向"><Select aria-label="排序方向" value={draft.sortDirection} onChange={(sortDirection) => setDraft({ ...draft, sortDirection })} options={[{ value: "desc", label: "降序" }, { value: "asc", label: "升序" }]} /></FilterField>
           </>}
           applied={appliedChips}
-          result={draftChanged ? "条件未应用" : hasConditions && !resultsUnavailable ? `当前筛选 ${rows.total} 笔` : undefined}
+          result={draftChanged ? "条件未应用" : hasConditions && !hideResults ? `当前筛选 ${rows.total} 笔` : undefined}
           notice={withCustomerNotice(filterNotice, customerFilter.refused ? customerFilter.notice : keywordLost ? CUSTOMER_FILTER_NOT_RETAINED : customerFilter.notice)}
         >
           <FilterField grow><Input aria-label="提现单 / 用户" placeholder="提现单号、用户编码或昵称" value={draft.keyword} onChange={(event) => setDraft({ ...draft, keyword: event.target.value })} /></FilterField>
@@ -3407,9 +3448,9 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
           </tr>
         </thead>
         <tbody>
-          {loading ? <TableLoading columns={tableColumnCount} rows={Math.min(query.pageSize, 10)} />
+          {loading && hideResults ? <TableLoading columns={tableColumnCount} rows={Math.min(query.pageSize, 10)} />
             : error ? <TableMessage columns={tableColumnCount} role="alert" title="提现列表加载失败">已暂停操作。{error} <Button size="sm" onClick={retryList}>重试</Button></TableMessage>
-              : !writesEnabled ? <TableMessage columns={tableColumnCount} role="alert">提现数据暂不可用。 <Button size="sm" onClick={retryList}>重试</Button></TableMessage>
+              : hideResults ? <TableMessage columns={tableColumnCount} role="alert">提现数据暂不可用。 <Button size="sm" onClick={retryList}>重试</Button></TableMessage>
                 : visibleRows.length === 0 ? <TableMessage columns={tableColumnCount} role="status">
                   {rows.records.length > 0 ? <>当前页没有匹配，其他页可能有。 <Button size="sm" onClick={() => setRuleFilter("")}>清除触发规则</Button></>
                     : narrowsResults ? <>没有符合条件的提现单。 <Button size="sm" onClick={clearAllFilters}>清除筛选</Button></>

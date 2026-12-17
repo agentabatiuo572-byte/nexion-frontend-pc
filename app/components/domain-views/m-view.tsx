@@ -244,6 +244,10 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
     // Their progress must not replace a newer result for either M1 source.
     const applySnapshot = (next: MContentData) => setMData(previous => ({
       ...preserveVerifiedSupportAgentsDuringReload(previous, next),
+      // Parallel sections may finish before inbox. Preserve only a pending
+      // same-session read, never a failed or denied one.
+      ...(tab === "M3" && previous?.conversationsAvailable && !next.conversationsAvailable && !next.conversationsFailure
+        ? { conversations: previous.conversations, inbox: previous.inbox, conversationsAvailable: true } : {}),
       ...liveReads.conversations?.result,
       ...liveReads.roster?.result,
     }));

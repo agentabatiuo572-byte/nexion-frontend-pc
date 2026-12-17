@@ -416,7 +416,7 @@ function writeQuery(applied: Applied, page: number, pageSize: number, scoped: bo
   const params = new URLSearchParams(window.location.search);
   writeQueryParams(params, applied, page, pageSize, scoped);
   const search = params.toString();
-  window.history.replaceState(window.history.state, "", `${window.location.pathname}${search ? `?${search}` : ""}${window.location.hash}`);
+  if (window.location.search !== (search ? `?${search}` : "")) window.history.replaceState(null, "", `${window.location.pathname}${search ? `?${search}` : ""}${window.location.hash}`);
 }
 
 /** 条件有误时不发请求（ST-19）：一次只说一处，出错的框描边。 */
@@ -550,6 +550,8 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const [teamUpdatedNotice, setTeamUpdatedNotice] = useState<{ asOfText: string } | null>(null);
   const [freshNow, setFreshNow] = useState(() => Date.now());
   const teamView = useRef<{ scope: string; epoch: typeof phoneEpoch; team: TeamContext } | null>(null);
+  // 切回按新一次查看取最新统计，同次查看内翻页和筛选仍使用同一版。
+  useEffect(() => () => { teamView.current = null; }, []);
   const [lastExportOptions, setLastExportOptions] = useState<{ scope: string; options: UserProfileExportOptions | undefined } | null>(null);
   const exportOptions = canRead && canExport && lastExportOptions?.scope === scope ? lastExportOptions.options : undefined;
   const [listFailure, setListFailure] = useState<unknown>(null);
@@ -953,6 +955,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     }).finally(() => {
       if (requestId === overviewRequest.current) setOverviewLoading(false);
     });
+    return () => { overviewRequest.current += 1; };
   }, [canRead, overviewReload]);
 
   useEffect(() => {
@@ -1096,7 +1099,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     void refreshKnownSponsorTickets(adminId).then(syncSponsorTickets);
   };
 
-  // writeQuery 用 replaceState 改地址，useSearchParams 读不到改后的值，返回地址按当前条件重写一遍。
+  // replaceState 后路由可能还没提交，返回地址按当前条件重写一遍。
   const safeReturnTo = (params: URLSearchParams) => {
     writeQueryParams(params, lostAppliedPhone ? { ...applied, keyword: "", keywordParams: {} } : applied, page, pageSize, scoped);
     return `/users/search${params.size ? `?${params}` : ""}`;
@@ -1878,7 +1881,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       )}
 
       {/* C1 这张表列多：单元格用紧凑档（6/5），1440 不横滚（ST-03、ST-75）；字号按 ST-76 主次分档。 */}
-      <Table id="c1-users-table" label="用户列表" aria-busy={listLoading} data-page-module-loading={listLoading || overviewLoading ? "" : undefined} density="compact" className="c1-list">
+      <Table id="c1-users-table" label="用户列表" aria-busy={listLoading} data-page-module-loading={!shown && (listLoading || overviewLoading) ? "" : undefined} data-page-refreshing={shown && overviewLoading ? "" : undefined} density="compact" className="c1-list">
         <thead>
           <tr className="c1-grp-row">
             {tableGroups.flatMap((group, index) => {

@@ -5,7 +5,7 @@ import { updatePageTabRecord } from "@/lib/nav/page-tab-record";
 
 type TabVisit = { adminId: number; key: string; href: string; scroll?: number; visit: number };
 
-const loadingContent = '[data-page-entering], [data-page-module-loading], [data-state="loading"], [aria-busy="true"], .rd-skeleton';
+const loadingContent = '[data-page-entering], [data-page-module-loading], [data-page-refreshing], [data-state="loading"], [aria-busy="true"], .rd-skeleton';
 const explicitScroll = "nexion:explicit-page-scroll";
 
 export function prioritizeExplicitPageScroll(target: Element) {
@@ -71,8 +71,9 @@ export function usePageTabScroll(
           if (hash) {
             let id = hash;
             try { id = decodeURIComponent(hash); } catch { /* Invalid escapes cannot identify another anchor. */ }
-            const anchor = document.getElementById(id);
-            if (anchor && pane.contains(anchor)) anchor.scrollIntoView({ block: "start" });
+            // Another retained page may have the same anchor.
+            const anchor = [...pane.querySelectorAll(`#${CSS.escape(id)}`)].find(element => element.getClientRects().length);
+            anchor?.scrollIntoView({ block: "start" });
           } else {
             pane.scrollTop = Math.min(desired, height - pane.clientHeight);
           }
@@ -105,7 +106,7 @@ export function usePageTabScroll(
     if (!hash) pane.scrollTop = 0;
     if (content) resize.observe(content);
     mutations.observe(pane, { subtree: true, childList: true, attributes: true,
-      attributeFilter: ["data-state", "data-page-entering", "data-page-module-loading", "aria-busy", "class", "hidden", "open"] });
+      attributeFilter: ["data-state", "data-page-entering", "data-page-module-loading", "data-page-refreshing", "aria-busy", "class", "hidden", "open"] });
     pane.addEventListener("wheel", recordInput, { passive: true });
     pane.addEventListener("touchmove", recordInput, { passive: true });
     pane.addEventListener("keydown", recordKey);

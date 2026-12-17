@@ -36,19 +36,24 @@ export function useM3GiftCodes({
 
   // 网址只恢复同一客户的页码，不打开抽屉。机器人没有兑换或失败记录。
   useLayoutEffect(() => {
-    setClaims(isRobot
-      ? { status: "ready", data: { records: [], total: 0, page: 1, pageSize: GIFT_CLAIMS_PAGE_SIZE } }
-      : { status: "loading" });
-    setAttempts(isRobot
-      ? { status: "ready", data: { records: [], lockedUntil: null } }
-      : { status: "loading" });
+    if (!page || isRobot) {
+      setClaims(isRobot
+        ? { status: "ready", data: { records: [], total: 0, page: 1, pageSize: GIFT_CLAIMS_PAGE_SIZE } }
+        : { status: "loading" });
+      setAttempts(isRobot
+        ? { status: "ready", data: { records: [], lockedUntil: null } }
+        : { status: "loading" });
+    }
     if (!authorization) { setQuery(null); return; }
     const saved = readGiftPage(params);
     const initial = !isRobot && saved?.customerId === customerId ? saved.page : 1;
     setQuery({ owner: authorization, page: initial });
     writePage(customerId, initial);
     const path = window.location.pathname;
-    return () => { if (path === window.location.pathname) writePage(customerId, 1); };
+    // A tab switch commits its address after the old layout cleanup.
+    return () => queueMicrotask(() => {
+      if (path === location.pathname && readGiftPage(new URLSearchParams(location.search))?.customerId === customerId) writePage(customerId, 1);
+    });
   }, [authorization, customerId, isRobot]);
 
   function changePage(next: number) {

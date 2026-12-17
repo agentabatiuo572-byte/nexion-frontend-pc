@@ -386,7 +386,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
   const [screen, setScreen] = useState<"list" | "chat" | "profile">("list");
   const [query, setQuery] = useState("");
   const inboxSize = useListSize(30, size => setListLimit(size), [20, 30, 50, 100]);
-  const [listTab, setListTab] = useState<ListTab>(() => { const tab = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("tab"); return LIST_TABS.some(([value]) => value === tab) ? tab as ListTab : "pending"; }), [listLimit, setListLimit] = useState(inboxSize.pageSize), [archiveIds, setArchiveIds] = useState<Set<string>>(new Set());
+  const [listTab, setListTab] = useState<ListTab>(() => { const tab = searchParams.get("tab"); return LIST_TABS.some(([value]) => value === tab) ? tab as ListTab : "pending"; }), [listLimit, setListLimit] = useState(inboxSize.pageSize), [archiveIds, setArchiveIds] = useState<Set<string>>(new Set());
   const [contentChoice, setContentChoice] = useState<SelectedSupportContent | null>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const refocusComposer = useRef(false);
@@ -531,8 +531,8 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
   }
   const visible = useMemo(() => qualificationUnknown ? [] : all.filter((convo) => validCustomerId(customerIdOf(convo)) && !revokedIds.has(convo.id) && (canReviewAll || convo.ownerAdminId === adminId)).sort((a, b) => b.lastTs - a.lastTs), [all, canReviewAll, adminId, revokedIds, qualificationUnknown]);
   // M-27: supervisors switch between their own customers and reviewing the team, optionally one advisor at a time.
-  const [scopeView, setScopeView] = useState<"mine" | "team" | null>(() => { const value = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("scope"); return value === "mine" || value === "team" ? value : null; });
-  const [agentFilter, setAgentFilter] = useState<number>(() => { const value = typeof window === "undefined" ? 0 : Number(new URLSearchParams(window.location.search).get("agent")); return Number.isSafeInteger(value) && value > 0 ? value : 0; });
+  const [scopeView, setScopeView] = useState<"mine" | "team" | null>(() => { const value = searchParams.get("scope"); return value === "mine" || value === "team" ? value : null; });
+  const [agentFilter, setAgentFilter] = useState<number>(() => { const value = Number(searchParams.get("agent")); return Number.isSafeInteger(value) && value > 0 ? value : 0; });
   // 范围和客服筛选写进网址（ST-23），刷新和复制链接不丢。客户姓名搜索不写。
   const changeScope = (view: "mine" | "team", agent = 0) => {
     setScopeView(view); setAgentFilter(agent);
@@ -823,7 +823,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
   // M-26 / M-54: messages are service replies by default. Per SPEC FEAT-M04 and CONTRACTS §5 (owner decision R05),
   // maintenance is counted only through an explicit 联系维护 intent, so it is an opt-in switch, never inferred.
   const intentSource = requestedCustomerId && !selected ? firstDetail : profileDetail?.customerId === selected?.customerId ? profileDetail : null;
-  const [maintenanceChosen, setMaintenanceChosen] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("intent") === "maintenance");
+  const [maintenanceChosen, setMaintenanceChosen] = useState(() => searchParams.get("intent") === "maintenance");
   // 联系维护 is the advisor's own task; supervisor and super-admin messages never count as maintenance.
   const maintenanceOffered = actsAsAdvisor && Boolean(intentSource?.maintenanceEnabled && intentSource.due === true);
   const intent: Intent = maintenanceOffered && maintenanceChosen ? "MAINTENANCE" : "SERVICE";
@@ -1128,7 +1128,8 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
   }, []);
   useEffect(() => {
     setMetaTarget("");
-    setDraftState({ drafts: {} }); setDraftOwner(0); setActionResult(""); setSendError(""); setMaintenanceChosen(false); setActionChecking(false); setRevokedIds(new Set()); setTicketLinks({}); setContentChoice(null); setBulkOpen(false); setContactOpen(false); setTimeoutOpen(false); seenMessages.current=null; setNewMessageIds(new Set()); clearAttachment();
+    // Auth changes remount the shell. A reveal alone cannot undo a denial.
+    setDraftState({ drafts: {} }); setDraftOwner(0); setActionResult(""); setSendError(""); setMaintenanceChosen(false); setActionChecking(false); setTicketLinks({}); setContentChoice(null); setBulkOpen(false); setContactOpen(false); setTimeoutOpen(false); seenMessages.current=null; setNewMessageIds(new Set()); clearAttachment();
   }, [authEpoch, clearAttachment]);
   useEffect(() => {
     setTimeoutOpen(false); setTimeoutPolicy(null); setTimeoutInput(undefined); setTimeoutPending(null); setTimeoutLatest(null); setTimeoutConflict(false); setTimeoutReadOnly(false); setTimeoutError(""); setTimeoutSaving(false);
@@ -2555,7 +2556,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
                 {scopeWord}没有待回复
               </Conclusion>}
 
-    <section className="m3s-stage" data-screen={screen} aria-label="专属客服会话">
+    <section className="m3s-stage" data-screen={screen} data-page-refreshing={ctx.contentLoading || messagePages.loading ? "" : undefined} aria-label="专属客服会话">
       <div className="m3s-inbox">
         <header className="m3s-inbox-head">
           <div className="m3s-inbox-title">

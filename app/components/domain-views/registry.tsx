@@ -8,6 +8,7 @@ import type { ComponentType } from "react";
 import dynamic from "next/dynamic";
 import type { DomainViewMeta } from "./domain-header";
 import { MDomainView } from "./m-view";
+import { buildDomainViewMeta } from "./ported";
 import { DomainModuleBoundary, DomainModuleLoading } from "./domain-module-state";
 import "./f-domain.css";
 
@@ -39,6 +40,11 @@ const VIEWS: Record<string, ComponentType<{ meta: DomainViewMeta }>> = {
   L: LDomainView,
   M: MDomainView,
 };
+
+export function RetainedDomain({ path }: { path: string }) {
+  const meta = buildDomainViewMeta(path);
+  return meta && <DomainViewSwitch code={meta.domainCode} meta={meta} />;
+}
 
 export function DomainViewSwitch({ code, meta }: { code: string; meta: DomainViewMeta }) {
   if (code === "M" && meta.l2Id === "M6") return <DomainModuleBoundary key="M6"><M6Leaderboard /></DomainModuleBoundary>;

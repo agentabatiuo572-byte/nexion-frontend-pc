@@ -7,7 +7,7 @@
  * mounted 门控:后台权限不从 localStorage 恢复,每次挂载先向服务端 session 端点校验。
  * 服务端会话确认前只渲染校验壳,避免登录框或默认角色后台闪现。
  */
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { toast, useUI } from "@/lib/store/ui";
 import { usePathname, useRouter } from "next/navigation";
@@ -583,13 +583,12 @@ function SessionShell({ sessionKey, hidden, narrow, zoneKey, tabs, children, sup
             </div>
           )}
           <ServicePendingCount.Provider value={servicePending}>
-            <PageTransition>
-              <Fragment key={`${sessionKey}|${zoneKey}|${pageTabs.reloadRevision}`}>
-                <PageTabDetailRead.Provider value={pageTabs.detailRead}>
-                  {denied ? <AdminNoAccessPage pathname={pathname} landingPath={landingPath} pageName={teamPageName(pathname) ?? menu?.name ?? effectiveMenuPageName(pathname, session?.menuNodes) ?? staticMenuPageName(pathname)} /> : children}
-                </PageTabDetailRead.Provider>
-              </Fragment>
-            </PageTransition>
+            <PageTabDetailRead.Provider value={pageTabs.detailRead}>
+              <PageTransition key={`${sessionKey}|${zoneKey}|${pageTabs.reloadRevision}|${denied}`}
+                reveal={pageTabs.reveal} domains={domains} denied={denied}>
+                {denied ? <AdminNoAccessPage pathname={pathname} landingPath={landingPath} pageName={teamPageName(pathname) ?? menu?.name ?? effectiveMenuPageName(pathname, session?.menuNodes) ?? staticMenuPageName(pathname)} /> : children}
+              </PageTransition>
+            </PageTabDetailRead.Provider>
           </ServicePendingCount.Provider>
         </div>
       </main>
