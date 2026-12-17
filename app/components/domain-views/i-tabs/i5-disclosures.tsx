@@ -13,7 +13,7 @@ import { getRequiredContentLanguages, OPERATING_LANGUAGE_CODES, type OperatingLa
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import Link from "next/link";
 import { Copy, FilePen, FileText, Globe2, History, ListChecks, MapPinned, Plus, RefreshCw, ShieldAlert, ShieldCheck, Users } from "lucide-react";
-import { BlockState, Button, Cell, Change, Conclusion, ConfigList, ConfigRow, Decision, Drawer, Explain, Fact, Facts, Field, Fold, IconButton, Input, InlineMeter, InlineRetry, IrreversibleTag, JudgmentPoints, ListBand, ListTime, LocaleTabs, Modal, MoreMenu, Notice, PageHeader, PageTabs, Panel, RecordList, Select, StatusTag, Steps, Table, TableMessage, Td, Textarea, Th, Tr, type JudgmentRow, type StateTone, useTabIds } from "@/app/components/rd";
+import { AdminIdentityCell, AdminIdentityInline, adminIdentityFullText, BlockState, Button, Cell, Change, Conclusion, ConfigList, ConfigRow, Decision, Drawer, Explain, Fact, Facts, Field, Fold, IconButton, Input, InlineMeter, InlineRetry, IrreversibleTag, JudgmentPoints, ListBand, ListTime, LocaleTabs, Modal, MoreMenu, Notice, PageHeader, PageTabs, Panel, RecordList, Select, StatusTag, Steps, Table, TableMessage, Td, Textarea, Th, Tr, type JudgmentRow, type StateTone, useTabIds } from "@/app/components/rd";
 import { fetchA2Overview, type A2OperationRow } from "@/lib/admin/a2-client";
 import { businessClock, businessDay, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { disclosurePublicationIssue, hasStoredDisclosureEnglish } from "@/lib/admin/disclosure-publication-diagnostic";
@@ -781,7 +781,7 @@ function DisclosureTab({ ctx, errorText, writes, has, queueNonce, onHead }: { ct
           <tbody>
             {queue.map((row) => (
               <Tr key={row.id}>
-                <Td><Cell main={queueTitle(row.action)} sub={<>{row.operator} · {listTime(row.rawTs)}</>} title={row.reason} /></Td>
+                <Td><Cell full={Boolean(row.operatorIdentity && !row.operatorIdentity.alias)} main={queueTitle(row.action)} sub={<AdminIdentityInline identity={row.operatorIdentity} fallback={<>{row.operator} · {listTime(row.rawTs)}</>} clip wrap={false} after={<>{"\u00a0·\u00a0"}{listTime(row.rawTs)}</>} showTitle={false} />} title={row.operatorIdentity ? (row.reason ? `${adminIdentityFullText(row.operatorIdentity, row.operator)} · ${row.reason}` : adminIdentityFullText(row.operatorIdentity, row.operator)) : row.reason} /></Td>
                 <Td><StatusTag tone="warn" explain="已提交，还没批准。批准前用户看到的内容不变。">待审批</StatusTag></Td>
                 <Td><Change from={row.before} to={row.after} /></Td>
                 <Td align="right"><span className="rd-row-actions">{publishReview(row) && <Button size="sm" onClick={() => setReviewId(row.id)}>看改动</Button>}{auditReachable ? <Link className="rd-link" href={`${auditHref}&object=${encodeURIComponent(row.obj)}`} prefetch={false}>查看审批</Link> : !publishReview(row) && "—"}</span></Td>
@@ -894,7 +894,7 @@ function DisclosureTab({ ctx, errorText, writes, has, queueNonce, onHead }: { ct
                 <Td><StatusTag tone={status === "active" ? "ok" : status === "disabled" ? "warn" : "done"}>{statusCell(item.status)}</StatusTag></Td>
                 <Td align="right"><Cell num main={item.referencedVersionCount} /></Td>
                 <Td>{item.hasActiveMapping ? "已配置" : "未配置"}</Td>
-                <Td><Cell main={operatorText(item.lastOperator)} sub={<ListTime value={item.updatedAt} />} title={item.lastOperator} /></Td>
+                <Td><AdminIdentityCell identity={item.lastOperatorIdentity} sub={<ListTime value={item.updatedAt} />} fallback={<Cell main={operatorText(item.lastOperator)} sub={<ListTime value={item.updatedAt} />} title={item.lastOperator} />} /></Td>
                 {(canDraft || canPublish) && <Td sticky="end" align="right"><span className="rd-row-actions">
                   {canDraft && status !== "archived" && <Button size="sm" disabledReason={lock} onClick={() => editJurisdiction(item)}>编辑</Button>}
                   {menu.length > 0 && <MoreMenu label={`${item.code} 的更多操作`} items={menu} />}
@@ -979,7 +979,7 @@ function DisclosureTab({ ctx, errorText, writes, has, queueNonce, onHead }: { ct
       </>}
     </Drawer>
 
-    {reviewRow && reviewing && <Modal wide title="发布审批的改动" sub={`${reviewing.target.jurisdiction} · 提交人 ${reviewRow.operator}`} icon={ListChecks} onClose={() => setReviewId(null)}
+    {reviewRow && reviewing && <Modal wide title="发布审批的改动" sub={reviewRow.operatorIdentity ? <>{reviewing.target.jurisdiction} · 提交人 <AdminIdentityInline identity={reviewRow.operatorIdentity} fallback={reviewRow.operator} /></> : `${reviewing.target.jurisdiction} · 提交人 ${reviewRow.operator}`} icon={ListChecks} onClose={() => setReviewId(null)}
       footer={<>{auditReachable && <Link className="rd-link" href={`${auditHref}&object=${encodeURIComponent(reviewRow.obj)}`} prefetch={false}>到操作记录与审批处理</Link>}<Button onClick={() => setReviewId(null)}>关闭</Button></>}>
       <div className="rd-stack">
         <Facts><Fact k="适用范围">{reviewing.target.jurisdiction} · {nameOf(reviewing.target.jurisdiction)}</Fact><Fact k="版本"><Change from={reviewRow.before} to={reviewing.target.version} /></Fact><Fact k="改动" tone={disclosureChange(reviewing.current, reviewing.target).onlySummary ? "warn" : undefined}>{disclosureChange(reviewing.current, reviewing.target).headline}</Fact></Facts>

@@ -19,7 +19,7 @@ import { operatorCopyText } from "@/lib/admin/operator-copy";
 import Link from "next/link";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { CircleSlash, EyeOff, FilePen, History, Hourglass, LayoutList, Plus, RefreshCw, RotateCcw, Send, ShieldAlert, ShieldCheck, Undo2 } from "lucide-react";
-import { BlockState, Button, Cell, Change, Conclusion, Decision, Drawer, Explain, Fact, Facts, Fold, IrreversibleTag, JudgmentPoints, ListTime, LocaleTabs, MoreMenu, Notice, PageHeader, Panel, StatusTag, Table, TableMessage, Td, Th, Tr, type JudgmentRow, type MoreMenuItem, type StateTone } from "@/app/components/rd";
+import { AdminIdentityInline, adminIdentityFullText, BlockState, Button, Cell, Change, Conclusion, Decision, Drawer, Explain, Fact, Facts, Fold, IrreversibleTag, JudgmentPoints, ListTime, LocaleTabs, MoreMenu, Notice, PageHeader, Panel, StatusTag, Table, TableMessage, Td, Th, Tr, type JudgmentRow, type MoreMenuItem, type StateTone } from "@/app/components/rd";
 import { PaginationExemptionList } from "../design-kit";
 import type { ICtx } from "./types";
 import { findHighOp } from "@/lib/admin/high-ops-registry";
@@ -662,7 +662,7 @@ export function I4Trust({ ctx, errorText }: { ctx: ICtx; errorText?: string | nu
     confirmTone: "danger",
     confirmLabel: "删除草稿",
     statedBrief: { impact: "只删这份草稿，用户看到的内容和历史版本都不变。", check: "核对版块和版本号，理由写清为什么删。" },
-    facts: <Facts><Fact k="版块">{sectionName(draft.sectionKey)}</Fact><Fact k="草稿">{draft.version} · {draft.fields.length} 项内容</Fact><Fact k="最近保存">{timeText(draft.updatedAt)} · {operatorText(draft.operator)}</Fact></Facts>,
+    facts: <Facts><Fact k="版块">{sectionName(draft.sectionKey)}</Fact><Fact k="草稿">{draft.version} · {draft.fields.length} 项内容</Fact><Fact k="最近保存">{timeText(draft.updatedAt)} · <AdminIdentityInline identity={draft.operatorIdentity} fallback={operatorText(draft.operator)} /></Fact></Facts>,
     run: (reason) => runBackend(() => actions.deleteI4TrustSectionDraft(
       draft.sectionKey, draft.version, draft.revision, reason, draft,
     ), `${draft.sectionKey} ${draft.version} 草稿已删除`, draft.sectionKey, { sectionKey: draft.sectionKey, reason }),
@@ -1062,7 +1062,7 @@ export function I4Trust({ ctx, errorText }: { ctx: ICtx; errorText?: string | nu
     const section = TRUST_SECTIONS.find((row) => row.key === key);
     const nowCurrent = latestData?.trustSectionVersions.find((row) => row.sectionKey === key && row.version === nowSection?.version);
     const state = (row?: { version: string; status: string }) => row ? `${row.version} · ${isArchivedStatus(row.status) ? "已下架" : statusZh(row.status)}` : "—";
-    const saved = (row?: TrustSectionVersion) => row ? `${row.updatedAt ? timeText(row.updatedAt) : "—"} · ${operatorText(row.operator)}` : "—";
+    const saved = (row?: TrustSectionVersion) => row ? `${row.updatedAt ? timeText(row.updatedAt) : "—"} · ${adminIdentityFullText(row.operatorIdentity, operatorText(row.operator))}` : "—";
     // 内容项按语言分组；一边没有这一项时写「没有这一项」，和空内容「—」分开。
     const fieldRows = (left: { key: string; label: string; value: string }[], right: { key: string; label: string; value: string }[]): IConflictRow[] => {
       const groups = ["中文内容", "越南语内容", "英语内容", "其他内容"];
@@ -1372,7 +1372,7 @@ export function I4Trust({ ctx, errorText }: { ctx: ICtx; errorText?: string | nu
                   <Td><Cell num main={version.version} sub={`${version.fields.length} 项内容`} /></Td>
                   <Td><StatusTag tone={state.tone}>{state.text}</StatusTag></Td>
                   <Td><Cell main={changeText(version)} /></Td>
-                  <Td><Cell num main={<ListTime value={version.updatedAt} />} sub={operatorText(version.operator)} title={version.operator} /></Td>
+                  <Td><Cell num full={Boolean(version.operatorIdentity && !version.operatorIdentity.alias)} main={<ListTime value={version.updatedAt} />} sub={<AdminIdentityInline identity={version.operatorIdentity} fallback={operatorText(version.operator)} clip wrap={false} showTitle={false} />} title={adminIdentityFullText(version.operatorIdentity, version.operator)} /></Td>
                   <Td sticky="end" align="right" data-fit="">{versionActions(version)}</Td>
                 </Tr>
               );
@@ -1439,7 +1439,7 @@ export function I4Trust({ ctx, errorText }: { ctx: ICtx; errorText?: string | nu
                       {stale && <StatusTag tone="warn" explain="内容项和现在公开的版本对不上，不能编辑，删掉后新建。">模板已变</StatusTag>}
                       <span className="i4-vlist-change">{changeText(version)} · {version.fields.length} 项内容</span>
                     </div>
-                    <div className="i4-vlist-meta"><ListTime value={version.updatedAt} /> · {operatorText(version.operator)}</div>
+                    <div className="i4-vlist-meta"><ListTime value={version.updatedAt} /> · <AdminIdentityInline identity={version.operatorIdentity} fallback={operatorText(version.operator)} /></div>
                     <div className="i4-vlist-actions">{versionActions(version)}</div>
                   </li>
                 );

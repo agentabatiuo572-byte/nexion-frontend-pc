@@ -7,6 +7,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent } from "react";
 import { AlertTriangle, Award, ChevronRight, Gift, Info, Lock, Wallet, type LucideIcon } from "lucide-react";
 import {
+  AdminIdentityInline,
   Button,
   Drawer,
   Explain,
@@ -694,8 +695,15 @@ export function I9Editor({
             最近修改{" "}
             {modifier ? (
               <>
-                {modifier.primary}
-                {modifier.account && <span className="i9-acct" title={modifier.account}>{modifier.account}</span>}
+                <AdminIdentityInline
+                  identity={modifier.updatedByIdentity}
+                  fallback={
+                    <>
+                      {modifier.primary}
+                      {modifier.account && <span className="i9-acct" title={modifier.account}>{modifier.account}</span>}
+                    </>
+                  }
+                />
                 {modTime ? ` ${modTime}（${zoneLabel}）` : ""}
               </>
             ) : (

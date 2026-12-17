@@ -1,7 +1,7 @@
 "use client";
 
 // Original K4 confirmation markup, supplied with the saved facts during recovery.
-import { Change, Fact, Facts, IrreversibleTag, Notice, StatusTag } from "@/app/components/rd";
+import { AdminIdentityInline, Change, Fact, Facts, IrreversibleTag, Notice, StatusTag } from "@/app/components/rd";
 import type { K4ScoredUser } from "@/lib/admin/k-client";
 import type { K4Operation } from "@/lib/admin/k4-command";
 import type { ConfirmReq, KCtx } from "./types";
@@ -146,7 +146,7 @@ export function openK4Confirmation(ctx: KCtx, operation: K4Operation,
       facts: (
         <Facts>
           <Fact k="生效版本"><Change from={`v${overview.model.version}`} to={`v${draft.version}`} /></Fact>
-          <Fact k="草稿">{draft.createdBy} 保存于 {formatBusinessTimeCompact(draft.createdAt, draft.createdAt)}（{businessZone().label}）</Fact>
+          <Fact k="草稿"><AdminIdentityInline identity={draft.createdByIdentity} fallback={draft.createdBy} /> 保存于 {formatBusinessTimeCompact(draft.createdAt, draft.createdAt)}（{businessZone().label}）</Fact>
           <Fact k={saved ? "提交时的评分用户" : "评分用户"}>{fmt(overview.totalUsers)} 人，其中人工改分 {fmt(overview.overrideActive)} 人</Fact>
         </Facts>
       ),
@@ -179,7 +179,7 @@ export function openK4Confirmation(ctx: KCtx, operation: K4Operation,
     detail: "",
     facts: (
       <Facts>
-        <Fact k="恢复的版本">v{model.version} · {model.createdBy} 起草于 {formatBusinessTimeCompact(model.createdAt, model.createdAt)}（{businessZone().label}）</Fact>
+        <Fact k="恢复的版本">v{model.version} · <AdminIdentityInline identity={model.createdByIdentity} fallback={model.createdBy} /> 起草于 {formatBusinessTimeCompact(model.createdAt, model.createdAt)}（{businessZone().label}）</Fact>
         <Fact k={`${now}的草稿`}>{overview.draft ? `v${overview.draft.version}，会被 v${model.version} 的配置覆盖` : "没有，恢复后生成新草稿"}</Fact>
         <Fact k="线上">{saved ? "提交时" : ""}按生效的 v{overview.model.version} 评分，恢复为草稿不改线上</Fact>
       </Facts>

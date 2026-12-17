@@ -11,7 +11,7 @@
  */
 import { useState, type ReactNode } from "react";
 import { Ban, CircleHelp, Clock3, FlaskConical, ListChecks, Pencil, Plus, Search, Siren, SkipForward, Trash2, Undo2, Users, Workflow } from "lucide-react";
-import { Button, Checkbox, Drawer, Fact, Facts, Field, Input, ListTime, Modal, NumberInput, Notice, Panel, SearchSelect, Select, StatusTag, Textarea, Check } from "@/app/components/rd";
+import { AdminIdentityInline, Button, Checkbox, Drawer, Fact, Facts, Field, Input, ListTime, Modal, NumberInput, Notice, Panel, SearchSelect, Select, StatusTag, Textarea, Check } from "@/app/components/rd";
 import { businessListTime, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
 import type { J4ActionOption, J4RollbackOption, J4StepImpact, JNotifyTemplateOption, Playbook, PlaybookStep, SopExecution } from "@/lib/admin/j-client";
@@ -540,7 +540,7 @@ export function TraceDrawer({ execution, onClose }: { execution: SopExecution | 
           <Fact k="预案">{e.name}<span className="j4-muted"> · <span data-mono="">{e.code}</span></span></Fact>
           <Fact k="开始时间">{j4Time(e.ts)}（{businessZone().label}）</Fact>
           <Fact k="方式">{executionModeLabel(e.mode) === "未知模式" ? "未知" : executionModeLabel(e.mode)}{drill && <span className="j4-muted">（只检查，没动真实业务）</span>}</Fact>
-          <Fact k="执行人">{e.operator || "—"}</Fact>
+          <Fact k="执行人"><AdminIdentityInline identity={e.operatorIdentity} fallback={e.operator || "—"} /></Fact>
           <Fact k="责任">{roleText(e.roleGate)}</Fact>
           <Fact k="业务原因">{e.trig || "未记录"}</Fact>
           {dispatch.cancelRequested === true && <Fact k="取消" tone="warn">已登记取消{dispatch.cancelRequestedAt ? `（${j4Time(String(dispatch.cancelRequestedAt))}）` : ""}</Fact>}
