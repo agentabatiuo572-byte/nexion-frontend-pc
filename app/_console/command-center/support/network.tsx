@@ -337,13 +337,13 @@ export function SupportCustomerNetwork({
     sourceBody = (
       <div className="sh-src">
         <div className="sh-src-list">
-          <span className="sh-nil" title={sourcesErrorDetail ?? "绑定来源加载失败"}>
-            来源加载失败
+          <span className="sh-nil">
+            {sourcesErrorDetail ? `来源加载失败 · ${sourcesErrorDetail}` : "来源加载失败"}
           </span>
           {onRetrySources && (
             <button type="button" className="sh-btn" data-size="sm" disabled={retryingSources} aria-busy={retryingSources || undefined} onClick={onRetrySources}>
               <RefreshCw size={11} aria-hidden />
-              <span>重试</span>
+              <span>{retryingSources ? "重试中…" : "重试"}</span>
             </button>
           )}
         </div>
