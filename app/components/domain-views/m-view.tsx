@@ -17,6 +17,7 @@ import { canAccessResolvedPath, resolveVisibleDomains } from "@/lib/nav/console-
 import { DomainModuleLoading } from "./domain-module-state";
 import "./m-domain.css";
 import { ADMIN_ERROR_MESSAGES, displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
+import { AdminIdentityInline } from "@/app/components/rd";
 import { Icon, MessageThread, OperationConfirmModal, usePendingReplayDeadline, useToast, type PendingConfirmRecovery, type ThreadMessage } from "./design-kit";
 import { DomainHeader, type DomainViewMeta } from "./domain-header";
 import {
@@ -1874,7 +1875,7 @@ function SessionDock({ ctx, hidden, onScopeInvalidated, snapshotRevision }: { sn
             <b style={{ fontSize: 13, fontWeight: 500 }}>{customer}</b>
             <span className="chip" style={{ height: 18, fontSize: 11 }}>{conv.type === "advisor" ? "专属客服" : "专属客服"}</span>
           </div>
-          <div className="dim2 m-dock-meta" title={`会话编号 ${conv.id}`}>接待 {ownerLabel(conv.owner)} · {dockRelWhen(conv.lastTs)}</div>
+          <div className="dim2 m-dock-meta" title={`会话编号 ${conv.id}`}>接待 <AdminIdentityInline identity={conv.owner !== "Unassigned" ? conv.ownerAgentIdentity : undefined} fallback={ownerLabel(conv.owner)} /> · {dockRelWhen(conv.lastTs)}</div>
         </div>
       </div>
       <div className="ChatBody" style={{ flex: 1, minHeight: 0 }}>

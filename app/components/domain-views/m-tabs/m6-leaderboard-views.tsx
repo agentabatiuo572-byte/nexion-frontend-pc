@@ -7,7 +7,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import * as Tooltip from "@radix-ui/react-tooltip";
 import { ListOrdered, Trophy } from "lucide-react";
-import { BlockState, Button, Cell, Explain, Fact, Facts, Notice, Panel, Select, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr } from "@/app/components/rd";
+import { AdminIdentityInline, adminIdentityFullText, BlockState, Button, Cell, Explain, Fact, Facts, Notice, Panel, Select, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr } from "@/app/components/rd";
 import type { SupportBoardCount, SupportBoardKey, SupportBoardQualification, SupportBoardRow } from "./support-leaderboard";
 import { amountDisplay } from "@/lib/format";
 import { advisorAccountShown } from "@/lib/admin/support-advisor-contract";
@@ -85,10 +85,11 @@ const QUALIFICATION: Record<SupportBoardQualification, { text: string; tone: "do
 export function agentAccount(row: SupportBoardRow) {
   return advisorAccountShown(row.name, row.account);
 }
-/** 悬停和读屏的全文：「名字 · 账号」，没有账号时只写名字。 */
+/** 悬停和读屏的全文：「显示名 · 花名 · 账号」，没有花名或账号时按现值回退。 */
 export function agentText(row: SupportBoardRow) {
   const account = agentAccount(row);
-  return account ? `${row.name} · ${account}` : row.name;
+  const fallback = account ? `${row.name} · ${account}` : row.name;
+  return adminIdentityFullText(row.nameIdentity, fallback);
 }
 
 /* ---------------- 数字写法 ---------------- */
@@ -164,20 +165,22 @@ function PodiumCard({ row, onOpen }: { row: SupportBoardRow; onOpen: (id: string
     return () => observer.disconnect();
   }, [groupLabel]);
 
-  // 账号单独一行，完整显示；回包有账号时名字在卡内换行，不省略（B259）。账号和名字相同时只写名字这一份（data-whole），它也要完整。
+  const hasAlias = Boolean(row.nameIdentity?.alias);
+  // 账号单独一行，完整显示；回包有账号或花名时名字在卡内换行，不省略（B259、A1 花名）。账号和名字相同时只写名字这一份（data-whole），它也要完整。
   const card = (
     <button
       type="button"
       className="m6-podium-card"
       onClick={() => onOpen(row.id)}
+      title={row.nameIdentity ? agentText(row) : undefined}
       aria-label={`${agentText(row)}，${groupLabel}，${rankText(row)}，查看成绩`}
       onFocus={() => { setFocused(true); setDismissed(false); }}
       onBlur={() => setFocused(false)}
     >
       <span className="m6-podium-rank">{row.isTied && <small>并列第</small>}<b>{row.rank}</b></span>
       <Avatar row={row} size="lg" />
-      <span className="m6-podium-name" data-account={row.account ? "" : undefined} data-whole={row.account && !account ? "" : undefined}>{row.name}</span>
-      {account && <span className="m6-podium-account">{account}</span>}
+      <span className="m6-podium-name" data-account={row.account || hasAlias ? "" : undefined} data-whole={row.account && !account && !hasAlias ? "" : undefined}><AdminIdentityInline identity={row.nameIdentity} fallback={row.name} compact showTitle={false} /></span>
+      {account && <span className="m6-podium-account" data-mono={row.nameIdentity ? "" : undefined}>{account}</span>}
       <span className="m6-podium-group">
         <span ref={groupRef} className="m6-podium-group-name" title={groupCut ? groupLabel : undefined}>{groupLabel}</span>
         <QualificationTag row={row} />
@@ -283,8 +286,14 @@ function fitRankingColumns(table: HTMLTableElement) {
       if (!items.length) continue;
       let width = items[items.length - 1].getBoundingClientRect().right - items[0].getBoundingClientRect().left;
       for (const item of items) {
-        const clip = item.classList.contains("m6-group") ? item : item.matches(".m6-name:not([data-whole])") ? item.querySelector(".rd-cell-clip") : null;
-        if (clip) width -= clip.clientWidth - Math.min(clip.scrollWidth, 3 * parseFloat(getComputedStyle(clip).fontSize));
+        const clips = item.classList.contains("m6-group") || item.classList.contains("m6-account-clip")
+          ? [item]
+          : item.matches(".m6-name:not([data-whole])") ? [...item.querySelectorAll(".rd-cell-clip")] : [];
+        for (const clip of clips) {
+          if (clip.classList.contains("rd-aid-alias")) continue;
+          const minChars = clip.classList.contains("m6-account-clip") ? 4 : 3;
+          width -= clip.clientWidth - Math.min(clip.scrollWidth, minChars * parseFloat(getComputedStyle(clip).fontSize));
+        }
       }
       line = Math.max(line, width);
     }
@@ -363,12 +372,13 @@ export function RankingTable({ board, movement: showMovement = true, state, perf
    *  账号和名字相同时只写名字这一份，它同时是账号：一行写完，不省略（data-whole，B259）。 */
   const identity = (row: SupportBoardRow, note: ReactNode, self = false) => {
     const account = agentAccount(row);
+    const hasAlias = Boolean(row.nameIdentity?.alias);
     const full = `${agentText(row)} · ${row.groupName || "待分组"}`;
     return <Cell title={full} main={<span className="m6-identity">
       <Avatar row={row} />
       <span className="m6-identity-text">
-        <span className="sl-person-name"><Button variant="ghost" size="sm" className="m6-name" title={full} data-whole={row.account && !account ? "" : undefined} onClick={() => onOpen(row.id)}><span className="rd-cell-clip">{row.name}</span></Button>{self && <span className="m6-me">我</span>}</span>
-        {(account || note !== undefined) && <span className="rd-note">{account && <><span className="m6-account">{account}</span>{note !== undefined && <span className="m6-account-sep">·</span>}</>}{note}</span>}
+        <span className="sl-person-name"><Button variant="ghost" size="sm" className="m6-name" title={full} data-whole={row.account && !account && !hasAlias ? "" : undefined} onClick={() => onOpen(row.id)}><AdminIdentityInline identity={row.nameIdentity} fallback={<span className="rd-cell-clip">{row.name}</span>} compact clip showTitle={false} /></Button>{self && <span className="m6-me">我</span>}</span>
+        {(account || note !== undefined) && <span className="rd-note">{account && <><span className={hasAlias ? "m6-account m6-account-clip rd-cell-clip" : "m6-account"} data-mono={row.nameIdentity ? "" : undefined}>{account}</span>{note !== undefined && <span className="m6-account-sep">·</span>}</>}{note}</span>}
       </span>
     </span>} />;
   };
@@ -524,7 +534,7 @@ export function PerformanceBody({ row, board, movement: showMovement = true, mon
   return <>
     <div className="m6-detail-who">
       <Avatar row={row} size="lg" />
-      <div><strong>{row.name}</strong><span className="rd-note">{row.groupName || "待分组"}</span></div>
+      <div><strong><AdminIdentityInline identity={row.nameIdentity} fallback={row.name} compact /></strong><span className="rd-note">{row.groupName || "待分组"}</span></div>
       <QualificationTag row={row} always />
     </div>
     {/* 关键数字：当前榜的成绩放最前（VS-102）；「—」和 0 弱化、不放大（VS-11）。 */}

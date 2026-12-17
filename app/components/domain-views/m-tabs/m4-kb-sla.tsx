@@ -24,7 +24,10 @@ import { businessClock, businessZone } from "@/lib/admin/business-time";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { M_RECOVERY, M_RELEASED_TEXT, M_SUBMITTING_VIEW, mNoticeTone, mQueryFailedText, mRecoveryView, mReplayReason, mUnknownReason, type MRecoveryView } from "@/lib/admin/m-recovery-copy";
 import { useAdminAuth } from "@/lib/store/admin-auth";
+import type { AdminIdentity } from "@/lib/admin/admin-identity";
 import {
+  AdminIdentityInline,
+  adminIdentityFullText,
   ListTime,
   Button, Cell, Conclusion, Explain, Fact, Facts, Field, FilterBar, FilterField, Input, IrreversibleTag, Modal, MoreMenu, Notice, NumberInput,
   ListBand, PageHeader, Pager, Panel, Segments, Select, StatusTag, Table, TableLoading, TableMessage, Td, Textarea, Th, Tr,
@@ -161,8 +164,27 @@ export function M4KbSla({ ctx, title, summary, loadError, readAt, onDeleteBlock 
   const faqs = useMemo(() => parseParamArray<SupportFaq>(pget(FAQ_KEY), []), [ctx.params, pget]);
   // 当前版本的修改人：没有这项（旧后端）是 undefined，查不到是 null，不补成别人。
   const faqAuthors = useMemo(() => { const raw = pget("I.support.faqLastModifiedBy"); return raw ? JSON.parse(raw) as Record<string, string | null> : null; }, [ctx.params, pget]);
+  const faqAuthorIdentities = useMemo(() => { const raw = pget("I.support.faqLastModifiedByIdentity"); return raw ? JSON.parse(raw) as Record<string, AdminIdentity | null | undefined> : null; }, [ctx.params, pget]);
   const authorOf = (id: string) => faqAuthors ? faqAuthors[id] ?? null : undefined;
-  const versionLine = (f: SupportFaq) => authorOf(f.id) === undefined ? `第 ${f.version} 版` : `第 ${f.version} 版 · ${authorOf(f.id) ?? "修改人未记录"}`;
+  const authorIdentityOf = (id: string) => faqAuthorIdentities ? faqAuthorIdentities[id] : undefined;
+  const versionLineText = (f: SupportFaq) => {
+    const author = authorOf(f.id);
+    const authorIdentity = authorIdentityOf(f.id);
+    if (author === undefined && authorIdentity === undefined) return `第 ${f.version} 版`;
+    return `第 ${f.version} 版 · ${adminIdentityFullText(authorIdentity, author ?? "修改人未记录")}`;
+  };
+  const versionLineNode = (f: SupportFaq) => {
+    const author = authorOf(f.id);
+    const authorIdentity = authorIdentityOf(f.id);
+    if (author === undefined && authorIdentity === undefined) return `第 ${f.version} 版`;
+    if (!authorIdentity) return `第 ${f.version} 版 · ${author ?? "修改人未记录"}`;
+    return (
+      <span className="m4-upd-ver" data-no-alias={!authorIdentity.alias ? "" : undefined}>
+        <span className="m4-upd-ver-prefix">{`第 ${f.version} 版 · `}</span>
+        <AdminIdentityInline identity={authorIdentity} fallback={author ?? "修改人未记录"} clip wrap={false} showTitle={false} />
+      </span>
+    );
+  };
   const showWriteActions = canWriteM4 && knowledgeAvailable;
   const canEdit = showWriteActions && !needsRead && !ctx.contentLoading;
 
@@ -899,7 +921,7 @@ export function M4KbSla({ ctx, title, summary, loadError, readAt, onDeleteBlock 
                         <Td><Cell main={surfaceName(f.surface)} sub={audienceSub(f)} /></Td>
                         <Td><FaqStatusTag status={f.status} /></Td>
                         <Td align="right"><Cell num main={f.sortOrder} /></Td>
-                        <Td><Cell num main={<ListTime value={f.updatedAtRaw} />} sub={versionLine(f)} title={authorOf(f.id) === undefined ? undefined : versionLine(f)} /></Td>
+                        <Td><Cell num full={Boolean(authorIdentityOf(f.id) && !authorIdentityOf(f.id)?.alias)} main={<ListTime value={f.updatedAtRaw} />} sub={versionLineNode(f)} title={authorOf(f.id) === undefined && authorIdentityOf(f.id) === undefined ? undefined : versionLineText(f)} /></Td>
                         {showWriteActions && <Td sticky="end" data-fit="">
                           <span className="m4-row-actions">
                             <Button size="sm" variant="ghost" icon={<Pencil size={14} aria-hidden />} disabled={!canEdit || writePending || blocked(f.id)} onClick={() => openEdit(f)}>编辑</Button>
@@ -916,7 +938,7 @@ export function M4KbSla({ ctx, title, summary, loadError, readAt, onDeleteBlock 
         {knowledgeAvailable && filteredFaqs.length > 0 && <Pager label="问答列表" total={filteredFaqs.length} page={currentPage} pageSize={pageSize} sizes={[5, 10, 20, 50]} onPage={setPage} onPageSize={(size) => { setPageSize(size); setPage(1); }} />}
       </Panel>
 
-      <M4FaqDrawer faq={current} author={current ? authorOf(current.id) : undefined} nav={drawerNav} busy={writePending} canWrite={showWriteActions && !blocked(current?.id)} writeDisabled={!canEdit}
+      <M4FaqDrawer faq={current} author={current ? authorOf(current.id) : undefined} authorIdentity={current ? authorIdentityOf(current.id) : undefined} nav={drawerNav} busy={writePending} canWrite={showWriteActions && !blocked(current?.id)} writeDisabled={!canEdit}
         onClose={() => setOpenId(null)} onEdit={() => current && openEdit(current)} onStatus={() => current && openStatus(current)} onDelete={() => current && requestDeleteFaq(current)} />
 
       {statusTarget && !releasing && <M4StatusConfirm faq={statusTarget} returnFocus={() => returnToFaq(dialogOpener.current, statusTarget.id)} busy={writePending || Boolean(activeRecovery?.state?.busy)} disabled={activeRecovery ? Boolean(activeRecovery.blockedReason || activeRecovery.state?.replayBlock) : Boolean(statusBlock)}
@@ -927,7 +949,7 @@ export function M4KbSla({ ctx, title, summary, loadError, readAt, onDeleteBlock 
           if (await changeFaqStatus(statusTarget.id, statusTarget.status === "draft" ? "published" : "draft", setStatusFailure)) setStatusTarget(null);
         }} />}
 
-      {(showAddFaq || editFaq) && !releasing && <FaqModal key={recovery?.commandKey ?? `${editFaq?.id ?? "new"}:${draftRevision}`} returnFocus={() => returnToFaq(dialogOpener.current, editFaq?.id)} row={editFaq} draft={recoveredDraft} authorOf={authorOf} recovery={recovery} recoveryBindings={activeRecovery} info={activeInfo} gone={Boolean(!recovery && editFaq && knowledgeAvailable && !faqs.some(faq => faq.id === editFaq.id))} pending={writePending || Boolean(activeRecovery?.state?.busy)} disabled={activeRecovery ? Boolean(activeRecovery.blockedReason || activeRecovery.state?.replayBlock) : !canEdit} onClose={() => { createFaqTempId.current = null; setRecoveredDraft(null); setRecovery(null); setShowAddFaq(false); setEditFaq(null); }} onSave={saveFaq} />}
+      {(showAddFaq || editFaq) && !releasing && <FaqModal key={recovery?.commandKey ?? `${editFaq?.id ?? "new"}:${draftRevision}`} returnFocus={() => returnToFaq(dialogOpener.current, editFaq?.id)} row={editFaq} draft={recoveredDraft} authorOf={authorOf} authorIdentityOf={authorIdentityOf} recovery={recovery} recoveryBindings={activeRecovery} info={activeInfo} gone={Boolean(!recovery && editFaq && knowledgeAvailable && !faqs.some(faq => faq.id === editFaq.id))} pending={writePending || Boolean(activeRecovery?.state?.busy)} disabled={activeRecovery ? Boolean(activeRecovery.blockedReason || activeRecovery.state?.replayBlock) : !canEdit} onClose={() => { createFaqTempId.current = null; setRecoveredDraft(null); setRecovery(null); setShowAddFaq(false); setEditFaq(null); }} onSave={saveFaq} />}
     </>
   );
 }
@@ -936,6 +958,7 @@ function FaqModal({
   row,
   draft,
   authorOf,
+  authorIdentityOf,
   pending,
   recovery,
   recoveryBindings,
@@ -949,6 +972,7 @@ function FaqModal({
   row: SupportFaq | null;
   draft: RecoveredFaqDraft | null;
   authorOf: (id: string) => string | null | undefined;
+  authorIdentityOf: (id: string) => AdminIdentity | null | undefined;
   pending: boolean;
   recovery: MCommandRecord | null;
   recoveryBindings?: FaqRecoveryBindings;
@@ -1020,7 +1044,7 @@ function FaqModal({
       dirty={dirty && !gone}
       sub={<>
         {gone ? null : live ? <StatusTag tone="progress" filled>{row?.status === "published" && status === "draft" ? "保存后立即下架" : "保存后立即生效"}</StatusTag> : <StatusTag tone="neutral" filled>保存草稿，线上不变</StatusTag>}
-        {row && <span className="m4-form-id"><span data-mono="">{row.id} · 第 {row.version} 版</span>{authorOf(row.id) && <> · {authorOf(row.id)} 改</>}</span>}
+        {row && <span className="m4-form-id"><span data-mono="">{row.id} · 第 {row.version} 版</span>{(authorOf(row.id) || authorIdentityOf(row.id)) && <span className="m4-form-author"> · <AdminIdentityInline identity={authorIdentityOf(row.id)} fallback={authorOf(row.id)} /> 改</span>}</span>}
       </>}
       onClose={onClose}
       returnFocus={returnFocus}
@@ -1039,7 +1063,7 @@ function FaqModal({
       {row?.status === "published" && !recovery && !gone && <Notice tone="warn">这条在线上，保存后几分钟内用户就会看到新内容。</Notice>}
       {failure && !unknown && !latest && <Notice tone="danger" title="没有保存成功"><p>{failure?.message}</p></Notice>}
       {latest && opened && <Notice tone="warn" title={failure ? "没有保存：这条问答刚被别人改过" : "这条问答刚被别人改过"}>
-        <p>现在是第 {latest.version} 版{authorOf(latest.id) && <>（{authorOf(latest.id)} 改的）</>}，你改的是第 {opened.version} 版。你改过的项目已带到最新问答。核对后重新填写理由并保存。</p>
+        <p>现在是第 {latest.version} 版{(authorOf(latest.id) || authorIdentityOf(latest.id)) && <>（<AdminIdentityInline identity={authorIdentityOf(latest.id)} fallback={authorOf(latest.id)} /> 改的）</>}，你改的是第 {opened.version} 版。你改过的项目已带到最新问答。核对后重新填写理由并保存。</p>
         {latestChanges.length > 0 && <ul className="m5-plain-list">{latestChanges.map((line) => <li key={line}>{line}</li>)}</ul>}
       </Notice>}
       {info && <Notice tone={mNoticeTone(info.view)} title={info.view.label} action={info.audit ? <MAuditLink /> : undefined}>

@@ -999,7 +999,7 @@ export function M3Sessions({ ctx }: { ctx: MCtx }) {
             <TransferBanner transfer={selected.transfer} canWrite={canWriteM3 && conversationsAvailable && !writePending} canAccept={canAcceptSelectedTransfer} onAccept={acceptTransfer} onWait={waitTransfer} onReturn={() => setShowReturn(true)} />
           )}
           <div className="ChatBody">
-            <MessageThread messages={threadMessages} relWhen={relWhen} resetKey={selected.id} agentName={ownerLabel(selected.owner)} agentAvatar={selected.owner !== "Unassigned" ? <MAvatar name={selected.owner} size="sm" /> : undefined} handlerRole={selected.type === "advisor" ? "顾问" : "客服"} />
+            <MessageThread messages={threadMessages} relWhen={relWhen} resetKey={selected.id} agentName={ownerLabel(selected.owner)} agentIdentity={selected.owner !== "Unassigned" ? selected.ownerAgentIdentity : undefined} agentAvatar={selected.owner !== "Unassigned" ? <MAvatar name={selected.owner} size="sm" /> : undefined} handlerRole={selected.type === "advisor" ? "顾问" : "客服"} />
           </div>
           {selected.transfer ? (
             <div className="m3-xfer-lock">

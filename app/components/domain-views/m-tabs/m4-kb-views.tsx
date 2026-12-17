@@ -6,7 +6,8 @@
  */
 import { useState, type ReactNode } from "react";
 import { Bot, BookOpenText, CheckCircle2, CircleHelp, EyeOff, FilePen, Headset, Pencil, Smartphone, Trash2, Upload, Archive } from "lucide-react";
-import { ListTime, Button, Change, Decision, Drawer, Explain, Fact, Facts, Fold, JudgmentPoints, Modal, Notice, StatusTag, type DrawerNav, type StateTone } from "@/app/components/rd";
+import type { AdminIdentity } from "@/lib/admin/admin-identity";
+import { AdminIdentityInline, ListTime, Button, Change, Decision, Drawer, Explain, Fact, Facts, Fold, JudgmentPoints, Modal, Notice, StatusTag, type DrawerNav, type StateTone } from "@/app/components/rd";
 import { OPEN_RESULT_LABELS, useFreshFirst } from "../recovery-panel";
 import { M_RECOVERY_INTRO, mNoticeTone } from "@/lib/admin/m-recovery-copy";
 import { MAuditLink } from "./m-release";
@@ -118,10 +119,11 @@ function Translations({ faq }: { faq: M4Faq }) {
   );
 }
 
-export function M4FaqDrawer({ faq, author, nav, busy, canWrite, writeDisabled, onClose, onEdit, onStatus, onDelete }: {
+export function M4FaqDrawer({ faq, author, authorIdentity, nav, busy, canWrite, writeDisabled, onClose, onEdit, onStatus, onDelete }: {
   faq: M4Faq | null;
   /** 当前这一版的修改人：undefined 后端没给，null 查不到。 */
   author?: string | null;
+  authorIdentity?: AdminIdentity | null;
   nav?: DrawerNav;
   busy: boolean;
   canWrite: boolean;
@@ -148,7 +150,7 @@ export function M4FaqDrawer({ faq, author, nav, busy, canWrite, writeDisabled, o
         { label: "分类", value: catCN(faq.category) },
         { label: "排序", value: <span data-num="">{faq.sortOrder}</span>, reason: "小值靠前" },
         { label: "最近更新", value: <><span data-num="">{formatBusinessTimeCompact(faq.updatedAtRaw, "—")}</span>（{businessZone().label}）· 第 {faq.version} 版</> },
-        ...(author === undefined ? [] : [{ label: "这一版谁改的", value: author ?? "—", reason: author === null ? "迁移或预置的问答、修改人账号已删除时查不到" : undefined }]),
+        ...(author === undefined && authorIdentity === undefined ? [] : [{ label: "这一版谁改的", value: <AdminIdentityInline identity={authorIdentity} fallback={author ?? "—"} />, reason: author === null && !authorIdentity ? "迁移或预置的问答、修改人账号已删除时查不到" : undefined }]),
       ]} />
       <section className="m4-drawer-block" aria-label={published ? "现在谁读得到" : "发布后谁读得到"}>
         <h3 className="m4-block-title">{published ? "现在谁读得到" : "发布后谁读得到"}</h3>
