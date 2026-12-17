@@ -231,8 +231,8 @@ export function fundFlowsRequest(filters: FundFlowsAsk, strict = false) {
 const bulk = "/support-workbench/bulk";
 const customer = (customerId: string) => `/support-workbench/customers/${id(customerId, "customer")}`;
 export const supportEnhancements = {
-  customerDetail: async (customerId: string): Promise<SupportCustomerDetailWithProfile> => {
-    const { profile, performance, ...detail } = await supportClient.performanceCustomerDetail(customerId);
+  customerDetail: async (customerId: string, signal?: AbortSignal): Promise<SupportCustomerDetailWithProfile> => {
+    const { profile, performance, ...detail } = await supportClient.performanceCustomerDetail(customerId, signal);
     return profile === undefined ? detail : { ...detail, profile: supportProfile({ profile }, profile, performance) };
   },
   profile: (customerId: string, signal?: AbortSignal) => supportRequest(`${customer(customerId)}/360`, value => parseSupportProfile(value), { signal }),

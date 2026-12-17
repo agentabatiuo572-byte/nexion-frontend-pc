@@ -54,12 +54,24 @@ export function SelfAvatarEditor({ name, ctx, onChanged, onSnapshot, onImRead, l
   const verifiedRelease = useVerifiedRelease(ctx.toast);
   usePendingReplayDeadline(pending && !pending.acknowledged && !pending.replayRejection ? pending.expiresAt : undefined);
   const generation = useRef(0), controller = useRef<AbortController | null>(null);
+  const writing = useRef(false);
+  const owner = useRef<string>("");
   const active = (token: number) => generation.current === token && useAdminAuth.getState().session?.adminId === actorId && useAdminAuth.getState().authEpoch === epoch;
   useEffect(() => {
-    generation.current++; controller.current?.abort(); setOpen(false); setSnapshot(null); setAllowed(false); setAssetId(undefined); setBlocking(false); setBusy(false); setError(""); setReadError(""); setVersionNotice("");
+    const key = `${epoch}|${actorId}`;
+    if (owner.current === key && writing.current) return;
+    if (owner.current !== key) {
+      owner.current = key;
+      setOpen(false); setSnapshot(null); setAssetId(undefined); setBlocking(false);
+    }
+    generation.current++; controller.current?.abort(); setAllowed(false); setBusy(false); setError(""); setReadError(""); setVersionNotice("");
+    verifiedRelease.inline?.cancel();
     setPending(selfAvatarCommands.list().find(row => row.actorId === actorId) ?? null);
-    if (onSnapshot) void read(true);
-    return () => { generation.current++; controller.current?.abort(); };
+    if (onSnapshot || open && !launch) void read(true);
+    return () => {
+      if (!writing.current) generation.current++;
+      controller.current?.abort();
+    };
   }, [actorId, epoch]);
   useEffect(() => { window.dispatchEvent(new Event("m1-pending-changed")); }, [pending]);
   const instance = useRef({}).current;
@@ -134,20 +146,24 @@ export function SelfAvatarEditor({ name, ctx, onChanged, onSnapshot, onImRead, l
       setReadError("");
       if (!hydrate && record && isCurrentAvatar(record, current)) complete(record, current);
       else {
-        setSnapshot(current); setGender(current.avatarGender ?? "UNSPECIFIED"); setAllowed(true); onSnapshot?.(current);
+        setSnapshot(current); setAllowed(true); onSnapshot?.(current);
+        if (!open || !snapshot) setGender(current.avatarGender ?? "UNSPECIFIED");
         if (!hydrate && record?.acknowledged) setError("读到的头像资料版本早于保存回执，请刷新核对。");
       }
     } catch (e) {
       if (!active(token)) return;
       if (isSupportAccessFailure(e)) clearDenied(e);
-      else if (hydrate) imFailure(e);
-      else setReadError(displayAdminReadError(e));
+      else {
+        if (hydrate) imFailure(e);
+        if (!hydrate || open) setReadError(displayAdminReadError(e));
+      }
     }
     finally { if (active(token)) setBusy(false); }
   }
   async function submit(record: SelfAvatarPending, firstAttempt?: { current: SelfAvatarSnapshot; versionConflict: () => ConfirmReadConflict }) {
     if (record.acknowledged || (!firstAttempt && selfAvatarSaveRecovery.state(record).replayBlock)) return false;
-    const token = generation.current, abort = new AbortController(); controller.current = abort; setBusy(true); setError("");
+    // The write and its readback outlive the display-read controller.
+    const token = generation.current, abort = new AbortController(); writing.current = true; setBusy(true); setError("");
     let sent = false, saved = false;
     try {
       if (!active(token) || record.actorId !== actorId) return false;
@@ -208,7 +224,7 @@ export function SelfAvatarEditor({ name, ctx, onChanged, onSnapshot, onImRead, l
       setError(sent ? displayAdminError(e) : displayAdminReadError(e));
       setAllowed(false);
       return false;
-    } finally { if (active(token)) setBusy(false); }
+    } finally { writing.current = false; if (active(token)) setBusy(false); }
   }
   function askRelease(record: SelfAvatarPending) {
     const token = generation.current;

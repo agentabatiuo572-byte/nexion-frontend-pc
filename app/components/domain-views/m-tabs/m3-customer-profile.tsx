@@ -8,6 +8,7 @@ import { mAnnotationObject, mConversationObject, sharedWriteBody } from "@/lib/a
 import { nexGridBrandText } from "@/lib/admin/brand-copy";
 import { userNicknameText} from "@/lib/admin/brand-copy";
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useM1SectionRead } from "./m1-refresh";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useReach } from "@/lib/nav/use-reach";
 import { useAdminAuth } from "@/lib/store/admin-auth";
@@ -169,7 +170,7 @@ export function invalidateProfileRead(ctx: MCtx, cause: unknown, page: "M1" | "M
   if (!supportCustomerNotFound(cause)) announcePermissionDenied({ silent: true });
 }
 
-export function M3CustomerProfile({ ctx, customerId, source, transferEntry = true, conversation, firstContactRobot = false, scopeVersion, onHistory, messageError, onRetryMessages, openRequest = 0, onShowLockedOperation, onFullProfileNavigate }: { ctx: MCtx; customerId: string; source: "M1" | "M3"; transferEntry?: boolean; conversation?: SessionConvo; firstContactRobot?: boolean; scopeVersion?: number; onHistory?: (no: string) => void; messageError?: string; onRetryMessages: () => void; /** 每加一次打开一次全部资料：窄宽时入口在对话头的菜单里。 */ openRequest?: number; /** 标签和备注被原操作锁住时「去看原操作」的去处；不传就不显示这个按钮。 */ onShowLockedOperation?: () => void; onFullProfileNavigate?: () => void }) {
+export function M3CustomerProfile({ ctx, customerId, source, m1WriteBlock, onM1Refreshing, transferEntry = true, conversation, firstContactRobot = false, scopeVersion, onHistory, messageError, onRetryMessages, openRequest = 0, onShowLockedOperation, onFullProfileNavigate }: { ctx: MCtx; customerId: string; source: "M1" | "M3"; m1WriteBlock?: string; onM1Refreshing?: (reading: boolean) => void; transferEntry?: boolean; conversation?: SessionConvo; firstContactRobot?: boolean; scopeVersion?: number; onHistory?: (no: string) => void; messageError?: string; onRetryMessages: () => void; /** 每加一次打开一次全部资料：窄宽时入口在对话头的菜单里。 */ openRequest?: number; /** 标签和备注被原操作锁住时「去看原操作」的去处；不传就不显示这个按钮。 */ onShowLockedOperation?: () => void; onFullProfileNavigate?: () => void }) {
   const pathname = usePathname(), searchParams = useSearchParams();
   const reach = useReach();
   const session = useAdminAuth(s => s.session), epoch = useAdminAuth(s => s.authEpoch);
@@ -234,7 +235,7 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
   const profileAuthorization = `${paymentScope}:${conversation?.ownerAdminId ?? ""}:${conversation?.assignmentId ?? ""}`;
   const profileScope = `${profileAuthorization}:${scopeVersion ?? ""}`;
   const profile = !scopeDenied && profileRead?.scope === profileAuthorization ? profileRead.data : null;
-  const previousScopeVersion = useRef(scopeVersion);
+  const lastCustomer = useRef({ customerId, epoch });
   const annotationWrite = useRef<AnnotationWrite | null>(null);
   const requestStamp = `${profileScope}:${reload}:${scopeDenied}`;
   const stamp = useRef(""), mounted = useRef(true); stamp.current = requestStamp;
@@ -266,6 +267,7 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
     settleAnnotationReadback();
     setStatisticsRetryError(""); setGroupReadErrors({});
     setProfileRead(null); setPaymentIdentity(null); setDeviceGroup(null); setFlowGroup(null); setMaintenance(null); setView360(false);
+    if (source === "M1") setFundRead(null);
     setTag(""); setNote(""); annotationWrite.current = null; setWriting(false); setWriteError("");
     setError(message);
   };
@@ -386,8 +388,7 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
       requested.push("annotation-write");
     }
     // profile already checks actor, customer and assignment.
-    const keepProfile = profile !== null && (source === "M3" || scopeVersion !== previousScopeVersion.current);
-    previousScopeVersion.current = scopeVersion;
+    const keepProfile = profile !== null;
     setError("");
     if (!keepProfile) {
       setProfileRead(null); setPaymentIdentity(null);
@@ -402,13 +403,21 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
   }, [customerId, epoch, reload, profileRetry, profileScope]);
   useEffect(() => {
     if (revokedScope.current === scopeKey) return;
-    const controller = new AbortController(), saved = stamp.current; setDeviceGroup(null); setPageError(e => ({ ...e, devices: "" }));
-    supportEnhancements.devices(customerId, devicePage, controller.signal, deviceSize.pageSize).then(g => { if (!controller.signal.aborted && saved === stamp.current) setDeviceGroup({ ...g, page: devicePage, pageSize: deviceSize.pageSize }); }).catch(e => { if (!controller.signal.aborted && saved === stamp.current && !denied(e, true)) setPageError(v => ({ ...v, devices: displayAdminReadError(e) })); });
+    const controller = new AbortController(), saved = stamp.current;
+    if (source !== "M1" || !profile || deviceGroup?.page !== devicePage || deviceGroup.pageSize !== deviceSize.pageSize) setDeviceGroup(null);
+    setPageError(e => ({ ...e, devices: "" }));
+    supportEnhancements.devices(customerId, devicePage, controller.signal, deviceSize.pageSize).then(g => { if (!controller.signal.aborted && saved === stamp.current) setDeviceGroup({ ...g, page: devicePage, pageSize: deviceSize.pageSize }); }).catch(e => { if (!controller.signal.aborted && saved === stamp.current && !denied(e, true)) { setDeviceGroup(null); setPageError(v => ({ ...v, devices: displayAdminReadError(e) })); } });
     return () => controller.abort();
   }, [customerId, epoch, devicePage, deviceSize.pageSize, pageRetry, reload, profileScope]);
+  const flowKey = JSON.stringify([scopeKey, flowPage, flowPageSize, currency, flowStatus, from, to]);
+  const lastFlows = useRef("");
   useEffect(() => {
     if (revokedScope.current === scopeKey) return;
-    const controller = new AbortController(), saved = stamp.current; setFlowGroup(null); setPageError(e => ({ ...e, flows: "" }));
+    const controller = new AbortController(), saved = stamp.current;
+    if (source !== "M1" || lastFlows.current !== flowKey) setFlowGroup(null);
+    if (lastFlows.current !== flowKey) setFlowOpen(new Set());
+    lastFlows.current = flowKey;
+    setPageError(e => ({ ...e, flows: "" }));
     supportEnhancements.flows(customerId, { pageNum: flowPage, pageSize: flowPageSize, currency: currency || undefined, status: flowStatus || undefined, from: from ? businessDayStart(from) : undefined, to: to ? businessDayStart(to) : undefined }, controller.signal)
       .then(g => {
         if (controller.signal.aborted || saved !== stamp.current) return;
@@ -417,15 +426,13 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
         if (flowPage > last) { setFlowPage(last); return; }
         setFlowGroup({ ...g, page: flowPage, pageSize: flowPageSize });
       })
-      .catch(e => { if (!controller.signal.aborted && saved === stamp.current && !denied(e, true)) setPageError(v => ({ ...v, flows: supportContractReadError(e) ?? displayAdminReadError(e) })); });
+      .catch(e => { if (!controller.signal.aborted && saved === stamp.current && !denied(e, true)) { setFlowGroup(null); setPageError(v => ({ ...v, flows: supportContractReadError(e) ?? displayAdminReadError(e) })); } });
     return () => controller.abort();
   }, [customerId, epoch, flowPage, flowPageSize, currency, flowStatus, from, to, pageRetry, reload, profileScope]);
-  // 换页、换条件时收起展开的行。
-  useEffect(() => { setFlowOpen(new Set()); }, [customerId, flowPage, flowPageSize, currency, flowStatus, from, to]);
   useEffect(() => {
     if (revokedScope.current === scopeKey) return;
     const controller = new AbortController(), saved = stamp.current;
-    setFundRead(previous => source === "M3" && previous?.scope === profileAuthorization && previous.summary ? previous : null);
+    setFundRead(previous => previous?.scope === profileAuthorization && previous.summary ? previous : null);
     // 回包已在 fundSummary 里按 B153 校验；null 是旧后端（路由不存在），只这一块写看不到资金，不清资料（PLAN §5）。只有 SUPPORT_CUSTOMER_NOT_FOUND、403、会话过期才走 denied。
     supportEnhancements.fundSummary(customerId, controller.signal)
       .then(summary => { if (!controller.signal.aborted && saved === stamp.current) setFundRead(summary ? { scope: profileAuthorization, summary } : { scope: profileAuthorization, absent: true }); })
@@ -438,13 +445,22 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
   }, [customerId, epoch, fundRetry, reload, profileScope]);
   useEffect(() => {
     if (revokedScope.current === scopeKey) return;
-    const controller = new AbortController(), saved = stamp.current; setMaintenance(null); setMaintenanceError("");
+    const controller = new AbortController(), saved = stamp.current;
+    if (source !== "M1" || !profile || maintenance?.pageNum !== maintenancePage || maintenance.pageSize !== maintenanceSize.pageSize) setMaintenance(null);
+    setMaintenanceError("");
     supportClient.maintenanceHistory(customerId, { pageNum: maintenancePage, pageSize: maintenanceSize.pageSize, signal: controller.signal })
       .then(v => { if (!controller.signal.aborted && saved === stamp.current) setMaintenance(v); })
-      .catch(e => { if (!controller.signal.aborted && saved === stamp.current && !denied(e, true)) setMaintenanceError(displayAdminReadError(e)); });
+      .catch(e => { if (!controller.signal.aborted && saved === stamp.current && !denied(e, true)) { setMaintenance(null); setMaintenanceError(displayAdminReadError(e)); } });
     return () => controller.abort();
   }, [customerId, epoch, maintenancePage, maintenanceSize.pageSize, reload, profileScope]);
-  useEffect(() => { setDevicePage(1); setFlowPage(1); setHistoryPage(1); setTicketPage(1); setMaintenancePage(1); setView360(false); setTag(""); setNote(""); annotationWrite.current = null; setWriting(false); setWriteError(""); }, [customerId, epoch]);
+  useEffect(() => {
+    if (source === "M1" && lastCustomer.current.customerId === customerId && lastCustomer.current.epoch === epoch) {
+      if (!paymentWriteBusy) setPaySub(null);
+      return;
+    }
+    lastCustomer.current = { customerId, epoch };
+    setDevicePage(1); setFlowPage(1); setHistoryPage(1); setTicketPage(1); setMaintenancePage(1); setView360(false); setTag(""); setNote(""); annotationWrite.current = null; setWriting(false); setWriteError("");
+  }, [customerId, epoch, source]);
   useEffect(() => {
     const onInvalidated = (event: Event) => {
       const { conversationNo, customerId: affectedCustomer } = (event as CustomEvent<{ conversationNo?: string; customerId?: string }>).detail ?? {};
@@ -467,6 +483,7 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
     return readProfile([groupReadErrors.statistics ? "refresh" : key]);
   };
   const refreshInFlight = activeReadIntents.has("refresh");
+  useM1SectionRead(refreshInFlight || activeReadIntents.has("initial"), onM1Refreshing);
   const groupRereading = (key: ProfileGroup) => refreshInFlight || activeReadIntents.has(key);
   const conversationId = conversation?.id;
   const profileQuery = new URLSearchParams();
@@ -546,7 +563,8 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
   const statisticsRetrying = activeReadIntents.has("statistics");
   const statisticsInFlight = refreshInFlight || statisticsRetrying;
   const statisticsRetry = { onRetry: () => void retryStatistics(), retrying: statisticsInFlight || writing || paymentWriteBusy, rereading: statisticsInFlight };
-  const invitationWriteBlock = statisticsRetrying ? INVITATION_REREAD_BLOCK : undefined;
+  const profileBlock = source === "M1" ? m1WriteBlock || (refreshInFlight ? "正在刷新客户资料" : groupReadErrors.identity || error || undefined) : undefined;
+  const invitationWriteBlock = profileBlock || (statisticsRetrying ? INVITATION_REREAD_BLOCK : undefined);
   const counts: CountsView = statisticsRetryError
     ? { kind: "failed", reason: statisticsRetryError, ...statisticsRetry }
     : supportCountsView(statistics?.invitations, statisticsRetry);
@@ -881,7 +899,7 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
     </Group>
     <Group title="服务与维护" open={opens("服务与维护")} summary={advisorName ? <>当前专属客服 <AdminIdentityInline identity={advisor?.agentIdentity} fallback={String(advisorName)} /></> : service?.assignmentState === "UNBOUND" ? "无专属客服" : service?.assignmentState === "BOUND" ? "专属客服名字没读到" : "专属客服未知"} {...groupReadProps("service")} failed={Boolean(error)}>
       <div className="cvp-row"><span className="k">当前专属客服</span><span className="v m3-profile-advisor"><SupportAvatar name={String(advisorName??"专属客服")} size={22} path={advisorId&&service?.advisorAvatar?advisorAvatarPath(advisorId,customerId):undefined} version={typeof (service?.advisorAvatar as Record<string,unknown>|undefined)?.version==="number"?(service?.advisorAvatar as {version:number}).version:undefined}/>{advisorName ? <AdminIdentityInline identity={advisor?.agentIdentity} fallback={String(advisorName)} /> : service?.assignmentState === "UNBOUND" ? <span className="rd-weak">无</span> : service?.assignmentState === "BOUND" ? `${EMPTY} · 名字没读到` : EMPTY}</span></div><Row label="归属状态" value={labelState(service?.assignmentState)}/>{assignmentSource && <Row label="绑定来源" value={assignmentSource}/>}<NodeRow label="会话状态">{service?.conversationCount===0?<span className="rd-weak">无</span>:labelState(serviceConversationStatus)}</NodeRow><Row label="账户活动" value={labelState(service?.activityStatus)}/><Row label="主动维护" value={service?.maintenanceEnabled==null?"未知":service.maintenanceEnabled?"正常维护":"不再维护"}/><Row label="有效活动" value={dates(service?.lastEffectiveAt)}/><Row label="下次维护" value={dates(service?.nextMaintenanceAt)}/><Row label="最近服务" value={dates(lastServiceAt)}/><Row label="首次待联系" value={service?.firstContact}/><Row label="待专属客服回复" value={waitingReply}/>
-      {transferEntry && <div className="m3-profile-actions">{accountActionsBlockedByRobot ? <Button size="sm" disabledReason={ROBOT_WRITE_BLOCKED}>维护状态与正式转绑</Button> : <a className="rd-btn" data-variant="secondary" data-size="sm" href={`/service/overview?customerId=${customerId}&action=transfer`}><span className="rd-btn-face">维护状态与正式转绑</span></a>}</div>}
+      {transferEntry && <div className="m3-profile-actions">{accountActionsBlockedByRobot || profileBlock ? <Button size="sm" disabledReason={accountActionsBlockedByRobot ? ROBOT_WRITE_BLOCKED : profileBlock}>维护状态与正式转绑</Button> : <a className="rd-btn" data-variant="secondary" data-size="sm" href={`/service/overview?customerId=${customerId}&action=transfer`}><span className="rd-btn-face">维护状态与正式转绑</span></a>}</div>}
     </Group>
     <Fold inset title="最近服务记录" {...recordFold("最近服务记录")} summary={conversation?.detailReady ? `最近 ${Math.min(4, conversation.messages.length)} 条` : "打开后查看"}>
       {!conversation ? <p>{profile?.service.status === "READY" && service?.conversationCount === 0 ? "暂无服务记录。" : "尚未打开服务会话，可从历史会话查看记录。"}</p>
@@ -921,7 +939,7 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
         {accountLinks.map(([label,anchor])=><a key={anchor} className="rd-btn" data-variant="secondary" data-size="sm" href={`/users/search/${encodeURIComponent(customerId)}#${anchor}`}><span className="rd-btn-face">{label}</span></a>)}
       </div>}
       {accountActions.length > 0 && <div className="m3-profile-actions">
-        {accountActions.map(([key,label,path])=>accountActionsBlockedByRobot ? <Button key={key} size="sm" variant={key === "freeze" ? "danger-outline" : "secondary"} disabledReason={ROBOT_WRITE_BLOCKED}>{label}</Button> : <a key={key} className="rd-btn" data-variant="secondary" data-size="sm" href={`${path}?userCode=${encodeURIComponent(String(identity?.userNo))}&userId=${encodeURIComponent(customerId)}${path==="/users/actions"?`&source=${source}`:""}&returnTo=${encodeURIComponent("/service/sessions?customerId="+customerId)}`}><span className="rd-btn-face">{label}</span></a>)}
+        {accountActions.map(([key,label,path])=>accountActionsBlockedByRobot || profileBlock ? <Button key={key} size="sm" variant={key === "freeze" ? "danger-outline" : "secondary"} disabledReason={accountActionsBlockedByRobot ? ROBOT_WRITE_BLOCKED : profileBlock}>{label}</Button> : <a key={key} className="rd-btn" data-variant="secondary" data-size="sm" href={`${path}?userCode=${encodeURIComponent(String(identity?.userNo))}&userId=${encodeURIComponent(customerId)}${path==="/users/actions"?`&source=${source}`:""}&returnTo=${encodeURIComponent("/service/sessions?customerId="+customerId)}`}><span className="rd-btn-face">{label}</span></a>)}
       </div>}
       {!accountActionsBlockedByRobot && !canResetPassword && <p className="m-admin-muted m3-account-note">重置密码：{passwordWho}</p>}
       {!accountActionsBlockedByRobot && accountActions.length < 3 && <p className="m-admin-muted m3-account-note">冻结、恢复账户、调整余额：{accountWho}</p>}

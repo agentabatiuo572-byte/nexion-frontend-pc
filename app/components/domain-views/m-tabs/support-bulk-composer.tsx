@@ -3,7 +3,8 @@ import { avatarFileHash } from "@/lib/admin/account-avatar-pending";
 import { userNicknameText } from "@/lib/admin/brand-copy";
 
 import { nexGridBrandText } from "@/lib/admin/brand-copy";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useInsertionEffect, useLayoutEffect, useRef, useState } from "react";
+import { useM1Resume } from "./m1-refresh";
 import { BellRing } from "lucide-react";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { supportEnhancements, bulkCandidateSizes, parseBulkJob, type BulkFilters, type BulkCandidatePage, type BulkPreview, type BulkContent, type BulkJob, type BulkRecipient, type SupportProfile } from "@/lib/admin/m-support-enhancements";
@@ -79,7 +80,7 @@ export function bulkPendingSummaries(actorId: number) {
   ];
 }
 export const hasBulkPending=(actorId:number)=>commands.list().some(r=>r.actorId===actorId) || uploads.list().some(r=>r.actorId===actorId);
-export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClose:()=>void;createBlocked?:string}) {
+export function SupportBulkComposer({ctx,onClose,createBlocked,workbench}:{ctx:MCtx;onClose:()=>void;createBlocked?:string;workbench?:boolean}) {
   const session=useAdminAuth(s=>s.session),epoch=useAdminAuth(s=>s.authEpoch),actorId=session?.adminId??0;
   const canWrite=session?.role==="super"||session?.role==="superadmin"||Boolean(session?.authorities.includes("service_m3_write"));
   const canSubmit=canWrite&&!createBlocked;
@@ -140,7 +141,7 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
   // 内容不全时不能进第 3 步；「下一步：确认名单」和离开提示的「提交群发后继续」用同一个原因。
   // 与 SupportHumanMessageService 的 Java String.trim() 一致，保留不换行空格。
   const content=text.replace(/^[\x00-\x20]+|[\x00-\x20]+$/g,"");
-  const contentBlocked=content.length>2000?"发送文案最多 2,000 字，请删减后再继续":uploading?"图片正在上传，上传完再继续":uploads.list().some(r=>r.actorId===actorId)?"先核对原图片上传结果":(image?!image.assetId:!content)?(image?"先上传图片":"先写发送内容"):undefined;
+  const contentBlocked=workbench && createBlocked ? createBlocked : content.length>2000?"发送文案最多 2,000 字，请删减后再继续":uploading?"图片正在上传，上传完再继续":uploads.list().some(r=>r.actorId===actorId)?"先核对原图片上传结果":(image?!image.assetId:!content)?(image?"先上传图片":"先写发送内容"):undefined;
   // 「提交群发后继续」不直接发送：第 2 步内容齐了先进第 3 步确认，第 3 步回到确认；名单还没确定或内容不全时不能点（OP-29）。
   const selectionExpired=Boolean(selection&&Date.parse(selection.expiresAt)<=Date.now());
   const leaveSubmitBlocked=step===1?"名单还没确定":selectionExpired?"名单已过期，请返回选人重新核对":contentBlocked;
@@ -225,8 +226,13 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
   },[scopeKey]);
   useEffect(()=>{if(!actorId)return;try{const saved=JSON.parse(sessionStorage.getItem(`nexion-bulk-draft:${actorId}`)??"{}");setText(typeof saved.text==="string"?saved.text:"");setIntent(saved.intent==="MAINTENANCE"?"MAINTENANCE":"SERVICE");}catch{setError("群发草稿暂不能恢复，请在本页核对。");}setDraftOwner(actorId);},[actorId,epoch]);
   useEffect(()=>{if(!actorId||draftOwner!==actorId)return;try{sessionStorage.setItem(`nexion-bulk-draft:${actorId}`,JSON.stringify({text,intent}));}catch{setError("群发草稿无法保存在浏览器里，请在本页一次完成。");}},[actorId,draftOwner,text,intent]);
-  // 开发模式的重挂载也走这里：重新挂上时先把 stamp 对回来，不然后面的读取都被判成过期，名单一直停在加载中。
-  useEffect(()=>{stamp.current=`${scopeKey}:${generation.current}`;return()=>{generation.current++;stamp.current=`unmounted:${generation.current}`;imageSelection.current++;const current=imageRef.current;if(current)URL.revokeObjectURL(current.url);imageRef.current=null;};},[]);
+  // Activity 隐藏会断开普通 effect，但不会卸下 insertion effect。只在真正卸载时释放图片、作废在途工作。
+  useInsertionEffect(() => () => {
+    stamp.current = `unmounted:${++generation.current}`;
+    imageSelection.current++;
+    if (imageRef.current) URL.revokeObjectURL(imageRef.current.url);
+    imageRef.current = null;
+  }, []);
   const closeForAccessFailure = (error: unknown) => {
     onClose();
     refreshSupportAccess(error);
@@ -273,6 +279,14 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
     return()=>controller.abort();
   },[jobsPage,jobsPageSize,resultRetry,jobsRetry,scopeKey]);
   const resultBatchId=recoveryBatchId??job?.batchId;
+  useM1Resume(() => {
+    if (!workbench || busy) return;
+    setNotReceived(false); setAck(false); setMutationAction(null);
+    if (step === 3 && !pending) setStep(2);
+    if (job) setBatchReadsRequired(current => ({ ...current, [job.batchId]: {
+      after: resultReadSequence.current, reason: "正在读取批次最新状态",
+    } }));
+  });
   const batchReadBlock=job ? batchReadsRequired[job.batchId]?.reason : undefined;
   useEffect(()=>{
     if(!resultBatchId)return;const controller=new AbortController(),owner=stamp.current;let timer:ReturnType<typeof setTimeout>|undefined;

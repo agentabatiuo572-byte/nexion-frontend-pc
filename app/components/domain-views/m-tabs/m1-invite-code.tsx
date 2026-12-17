@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useM1Resume, useM1SectionRead } from "./m1-refresh";
 import qrcode from "qrcode-generator";
 import { canReplayGroupCommand, groupPendingCommands, isInvitePending, supportGroupClient, type InviteCodeView, type InviteIssueRecord } from "@/lib/admin/support-group-client";
 import { explicitRejectionCode } from "@/lib/admin/explicit-rejection";
@@ -75,6 +76,14 @@ export function useSelfInviteCode(toast: (message: string) => void, refreshKey =
   const [denied, setDenied] = useState(false);
   const verifiedRelease = useVerifiedRelease(toast);
   const resetButton = useRef<HTMLButtonElement>(null);
+  const visit = useRef(0);
+  useM1Resume(() => {
+    visit.current++;
+    verifiedRelease.inline?.cancel();
+    const saved = findPending();
+    setPending(saved); setConfirming(false); setUnresolved(false);
+    setError(""); setReading(!saved);
+  });
   const clearDenied = (cause: unknown) => {
     setDenied(true); setView(null); setConfirming(false); setUnresolved(false);
     setError(errorText(cause));
@@ -112,7 +121,7 @@ export function useSelfInviteCode(toast: (message: string) => void, refreshKey =
     const controller = new AbortController();
     setReading(true); setReadFailed(false);
     readCurrent(adminId, controller.signal)
-      .then(next => { if (!controller.signal.aborted && next) setView(next); })
+      .then(next => { if (!controller.signal.aborted && next) { setDenied(false); setView(next); } })
       .catch(cause => {
         if (controller.signal.aborted) return;
         if (isSupportAccessFailure(cause)) clearDenied(cause);
@@ -244,7 +253,7 @@ export function useSelfInviteCode(toast: (message: string) => void, refreshKey =
   };
 
   const issue = async (fromConfirm = false) => {
-    if (busy || reading || !view || pending || !adminId) return;
+    if (busy || reading || readFailed || denied || !view || pending || !adminId) return;
     const original = findPending();
     if (original) { setConfirming(false); setPending(original); return; }
     const reportUnsubmitted = (message: string) => {
@@ -277,6 +286,8 @@ export function useSelfInviteCode(toast: (message: string) => void, refreshKey =
   // Sharing comes back only after a fresh read of the current code.
   const reconcile = async () => {
     if (!pending || busy) return;
+    const started = visit.current;
+    setUnresolved(false);
     setBusy(true); setError("");
     try {
       let known = pending;
@@ -293,6 +304,7 @@ export function useSelfInviteCode(toast: (message: string) => void, refreshKey =
       await finishKnown(known, terminal === "SUCCEEDED" ? "原操作已生效，已刷新邀请码。" : "原操作没有生效，已刷新邀请码。");
     } catch (cause) {
       if (isSupportAccessFailure(cause)) { clearDenied(cause); return; }
+      if (started !== visit.current) return;
       const absent = cause instanceof SupportClientError && cause.status === 404 && cause.backendMessage === "SUPPORT_COMMAND_NOT_FOUND";
       if (pending.replayRejection) {
         setError(absent ? "还没查到原操作的结果，请核实后再解除。" : displayAdminReadError(cause));
@@ -341,10 +353,12 @@ export function useSelfInviteCode(toast: (message: string) => void, refreshKey =
     terminal, inviteAction, canReplay };
 }
 
-export function SelfInviteCodeBar({ toast }: { toast: (message: string) => void }) {
-  const { view, pending, busy, readFailed, denied, errorLine, confirming, confirmBox, verifiedRelease,
+export function SelfInviteCodeBar({ toast, onReading }: { toast: (message: string) => void; onReading?: (reading: boolean) => void }) {
+  const { view, pending, busy, reading, readFailed, denied, errorLine, confirming, confirmBox, verifiedRelease,
     resetButton, setConfirming, setError, setReload, qr, issue, reconcile, releaseRejected, replay, copy, saveQr,
     terminal, inviteAction, canReplay } = useSelfInviteCode(toast);
+  useM1SectionRead(reading, onReading);
+  const readBlock = reading ? "正在加载邀请码…" : undefined;
   return <section className="m1-invite" aria-label="我的邀请码">
     {confirmBox}
     {!denied && verifiedRelease.dialog}
@@ -358,7 +372,7 @@ export function SelfInviteCodeBar({ toast }: { toast: (message: string) => void 
     </> : !view ? <p className="m1-invite-note m1-invite-muted" role="status">正在加载邀请码…</p>
       : view.code === null ? <>
         <p className="m1-invite-note">生成后可以复制邀请码、链接或二维码发给新用户。</p>
-        <Button type="button" variant="primary" disabled={busy} onClick={() => void issue()}>{busy ? "正在生成…" : "生成邀请码"}</Button>
+        <Button type="button" variant="primary" disabled={busy} disabledReason={readBlock} onClick={() => void issue()}>{busy ? "正在生成…" : "生成邀请码"}</Button>
       </> : <>
         <div className="m1-invite-box">
           <div className="m1-invite-field"><span>邀请码</span><strong className="m1-invite-code">{view.code}</strong></div>
@@ -374,7 +388,7 @@ export function SelfInviteCodeBar({ toast }: { toast: (message: string) => void 
             <Button type="button" size="sm" className="m1-invite-btn" icon={<InviteIcon name="save" />} onClick={() => saveQr(view.code!)}>保存二维码</Button>
           </div>
         </> : <p className="m1-invite-note m1-invite-muted">分享地址未配置，暂时只能复制邀请码</p>}
-        <Button ref={resetButton} type="button" size="sm" variant="ghost" icon={<InviteIcon name="reset" />} onClick={() => { setError(""); setConfirming(true); }}>重置</Button>
+        <Button ref={resetButton} disabledReason={readBlock} type="button" size="sm" variant="ghost" icon={<InviteIcon name="reset" />} onClick={() => { setError(""); setConfirming(true); }}>重置</Button>
       </>)}
     {!confirming && errorLine}
   </section>;

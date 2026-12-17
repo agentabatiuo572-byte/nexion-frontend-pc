@@ -60,9 +60,15 @@ function updateTransferNote(commandKey: string, note = "") {
   noteRevision++;
   for (const listener of noteSubscribers) listener();
 }
-function transferView(record: TransferRecord, canRelease: boolean) {
+function currentRecovery(record: TransferRecord, checked?: string) {
+  const state = transferRecovery.state(record);
+  return state.conclusion === "not-found" && checked !== record.commandKey
+    ? { ...state, conclusion: "unknown" as const, replayBlock: state.replayBlock ?? "needs-not-found" as const }
+    : state;
+}
+function transferView(record: TransferRecord, canRelease: boolean, checked?: string) {
   return submittingTransfers.has(record.commandKey) ? M_SUBMITTING_VIEW
-    : mRecoveryView(transferRecovery.state(record), { last: transferNotes.get(record.commandKey), canRelease });
+    : mRecoveryView(currentRecovery(record, checked), { last: transferNotes.get(record.commandKey), canRelease });
 }
 
 function transferReturnFocus(opener: HTMLElement | null, customerId: string) {
@@ -110,18 +116,19 @@ export async function readTransferTargets(agentAdminId: number, mode: "ALL" | "M
 }
 
 /** Unconfirmed transfers of this operator; each row reopens the dialog on the original command. */
-export function TransferPendingNotes({ onOpen }: { onOpen: (customerId: string) => void }) {
+export function TransferPendingNotes({ onOpen, checked }: { checked?: string; onOpen: (customerId: string) => void }) {
   const adminId = useAdminAuth((state) => state.session?.adminId);
   const canQuery = useAdminAuth(state => Boolean(state.session?.authorities.includes("service_m1_read")));
   const [releasing, setReleasing] = useState<TransferRecord | null>(null);
   const releaseOpener = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => { setReleasing(null); }, []);
   useSyncExternalStore(transferRecovery.subscribe, transferRecovery.getRevision, () => 0);
   useSyncExternalStore(subscribeToNotes, noteSnapshot, () => 0);
   const records = transferCommands.list().filter(record => record.actorId === adminId);
   usePendingReplayDeadline(records.reduce<number | undefined>((first, row) =>
     !transferRecovery.state(row).expired && (first === undefined || row.expiresAt < first) ? row.expiresAt : first, undefined));
   const items: RecoveryItem[] = records.map((record) => {
-    const state = transferRecovery.state(record), view = transferView(record, canQuery);
+    const state = transferRecovery.state(record), view = transferView(record, canQuery, checked);
     const submitting = submittingTransfers.has(record.commandKey);
     return { key: record.commandKey, createdAt: record.createdAt,
       object: `正式转绑 · ${record.customerName ?? m1CustomerCode(record.payload.customers[0].id)}`,
@@ -145,7 +152,7 @@ export function TransferPendingNotes({ onOpen }: { onOpen: (customerId: string) 
 }
 
 /** BUG-114 / BUG-040: 正式转绑 for one customer, for every role that may do it. Authorization stays on the server; this only shows what it allows. */
-export function CustomerTransferDialog({ customerId, mode, onClose, onDone, onOpenOwn }: { customerId: string; mode: "ALL" | "MANAGED"; onClose: () => void; onDone: (notice: string) => void; onOpenOwn?: () => void }) {
+export function CustomerTransferDialog({ customerId, mode, onClose, onDone, onOpenOwn, scopeBlock, checked, onChecked }: { scopeBlock?: string; checked?: string; onChecked: (key?: string) => void; customerId: string; mode: "ALL" | "MANAGED"; onClose: () => void; onDone: (notice: string) => void; onOpenOwn?: () => void }) {
   const adminId = useAdminAuth((state) => state.session?.adminId);
   const canWrite = useAdminAuth(state => Boolean(state.session?.authorities.includes("service_m1_write")));
   const canQuery = useAdminAuth(state => Boolean(state.session?.authorities.includes("service_m1_read")));
@@ -167,7 +174,7 @@ export function CustomerTransferDialog({ customerId, mode, onClose, onDone, onOp
   useSyncExternalStore(subscribeToNotes, noteSnapshot, () => 0);
   const submittingKey = pending?.commandKey ?? firstKey.current;
   const saving = busy || Boolean(submittingKey && submittingTransfers.has(submittingKey));
-  const recoveryState = pending ? transferRecovery.state(pending) : undefined;
+  const recoveryState = pending ? currentRecovery(pending, checked) : undefined;
   usePendingReplayDeadline(pending?.expiresAt);
   useEffect(() => {
     if (recoveryState?.replayBlock === "missing") setPending(null);
@@ -201,8 +208,9 @@ export function CustomerTransferDialog({ customerId, mode, onClose, onDone, onOp
   const reasonRule = useMOperationReason(canWrite && !pending && Boolean(detail && targets), reason);
 
   async function send(record: TransferRecord, replay = false) {
-    if (isRobot || submittingTransfers.has(record.commandKey) || !transferActor(record.actorId)?.authorities.includes("service_m1_write")
-      || replay && transferRecovery.state(record).replayBlock) return;
+    if (scopeBlock || isRobot || submittingTransfers.has(record.commandKey) || !transferActor(record.actorId)?.authorities.includes("service_m1_write")
+      || replay && currentRecovery(record, checked).replayBlock) return;
+    onChecked();
     const actor = actorStamp();
     let written = false;
     if (replay) setBusy(true);
@@ -248,7 +256,7 @@ export function CustomerTransferDialog({ customerId, mode, onClose, onDone, onOp
     }
   }
   async function submit() {
-    if (isRobot || !detail?.assignmentId || !chosen || !reasonRule.ok || !adminId || saving || pending
+    if (scopeBlock || isRobot || !detail?.assignmentId || !chosen || !reasonRule.ok || !adminId || saving || pending
       || !transferActor(adminId)?.authorities.includes("service_m1_write")
       || transferCommands.list().some(row => row.payload.customers.some(item => item.id === customerId))) return;
     const payload: TransferPayload = { targetAgentAdminId: chosen.adminId, customers: [{ id: detail.customerId, expectedAssignmentId: detail.assignmentId, expectedVersion: detail.assignmentVersion }], reason: trimmed };
@@ -260,7 +268,7 @@ export function CustomerTransferDialog({ customerId, mode, onClose, onDone, onOp
   async function check() {
     if (!pending || saving || submittingTransfers.has(pending.commandKey) || !canQuery || !transferActor(pending.actorId)) return;
     const actor = actorStamp();
-    setBusy(true); setError("");
+    setBusy(true); setError(""); onChecked();
     updateTransferNote(pending.commandKey);
     const signal = AbortSignal.timeout(TRANSFER_TIMEOUT_MS);
     try {
@@ -283,6 +291,7 @@ export function CustomerTransferDialog({ customerId, mode, onClose, onDone, onOp
         window.dispatchEvent(new Event("support-todo-changed"));
         if (mounted.current) onDone("原转绑已完成，并核对了最新归属。");
       } else if (result.conclusion === "not-found") {
+        if (mounted.current) onChecked(pending.commandKey);
         const state = transferRecovery.state(pending);
         updateTransferNote(pending.commandKey, state.expired || state.replayRejection ? M_RECOVERY.notFoundShort : "");
       } else updateTransferNote(pending.commandKey, M_RECOVERY.unsettled);
@@ -292,13 +301,13 @@ export function CustomerTransferDialog({ customerId, mode, onClose, onDone, onOp
   }
 
   const querying = recoveryState?.busy === "query";
-  const view = pending && transferView(pending, canQuery);
+  const view = pending && transferView(pending, canQuery, checked);
   const footer = pending && recoveryState
     ? <><Button type="button" disabled={saving} onClick={onClose}>取消</Button>
       <Button type="button" variant={recoveryState.replayBlock && !recoveryState.replayRejection ? "primary" : "secondary"} loading={querying} loadingText="查询中…" disabled={saving} disabledReason={canQuery ? undefined : "当前账号没有客服工作台查看权限"} onClick={() => void check()}>查询原操作</Button>
       {recoveryState.replayRejection ? canQuery && <Button type="button" disabled={saving} onClick={() => setReleasing(true)}>核实后解除</Button>
-        : <Button type="button" variant={recoveryState.replayBlock ? "secondary" : "primary"} loading={recoveryState.busy === "replay"} loadingText="提交中…" disabled={saving} disabledReason={saving ? undefined : mReplayReason(recoveryState, "当前账号没有办理转绑的权限，不能重试。")} onClick={() => void send(pending, true)}>按原操作重试</Button>}</>
-    : <><Button type="button" disabled={saving} onClick={onClose}>取消</Button>{onOpenOwn && denied && detail?.agentAdminId === adminId && <Button type="button" onClick={onOpenOwn}>查看我的客户资料</Button>}{targets && <Button type="button" variant="primary" disabled={saving} loading={saving} loadingText="提交中…" disabledReason={isRobot ? ROBOT_WRITE_BLOCKED : !chosen ? "请选择目标专属客服" : reasonRule.blocked} onClick={() => void submit()}>确认正式转绑</Button>}</>;
+        : <Button type="button" variant={recoveryState.replayBlock ? "secondary" : "primary"} loading={recoveryState.busy === "replay"} loadingText="提交中…" disabled={saving} disabledReason={saving ? undefined : scopeBlock || mReplayReason(recoveryState, "当前账号没有办理转绑的权限，不能重试。")} onClick={() => void send(pending, true)}>按原操作重试</Button>}</>
+    : <><Button type="button" disabled={saving} onClick={onClose}>取消</Button>{onOpenOwn && denied && detail?.agentAdminId === adminId && <Button type="button" onClick={onOpenOwn}>查看我的客户资料</Button>}{targets && <Button type="button" variant="primary" disabled={saving} loading={saving} loadingText="提交中…" disabledReason={scopeBlock || (isRobot ? ROBOT_WRITE_BLOCKED : !chosen ? "请选择目标专属客服" : reasonRule.blocked)} onClick={() => void submit()}>确认正式转绑</Button>}</>;
 
   if (releasing && pending) return <TransferRelease record={pending} returnFocus={returnFocus} onCancel={() => setReleasing(false)} onReleased={onClose} />;
   return <Modal title="正式转绑客户" icon="users" busy={saving} returnFocus={returnFocus} onClose={onClose} footer={footer}><div className="m1-transfer-form">

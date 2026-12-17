@@ -219,7 +219,7 @@ export interface PerfExportPorts {
   lookupSubmit(): Promise<SubmitLookup>;
   tasks(page: number, pageSize: number, signal?: AbortSignal): Promise<{ rows: ExportTask[]; total: number }>;
   /** Read-only task read-back, including conflicts attached to archived submissions. */
-  task(taskId: string): Promise<ExportTask>;
+  task(taskId: string, signal?: AbortSignal): Promise<ExportTask>;
   downloadBlock(taskId: string): "MASKING_CONFLICT" | undefined;
   download(taskId: string): Promise<ExportDownload>;
 }

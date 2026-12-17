@@ -147,6 +147,7 @@ export type TodoPanelProps = {
   canClear: boolean;
   onClear: () => void;
   querying: boolean;
+  startBlocked?: boolean;
   /** 换条件或翻页读取中：上一次读到的总数。表格换成占位，分页条留着、按钮禁用；读完再按新结果校正，失败或 0 条时移除（ST-13、ST-32）。 */
   keptTotal?: number;
   noGroups: boolean;
@@ -226,7 +227,7 @@ export function M1TodoPanel(props: TodoPanelProps) {
           <Td key="inviter" className="m1-todo-col-inviter"><InviterCell view={row.inviter} /></Td>,
           <Td key="reasons" className="m1-todo-col-reasons"><TodoReasons row={row} quietReply={repliesOnly} /></Td>,
           <Td key="login"><ListTime value={row.lastLoginAt} /></Td>,
-          <Td key="action" sticky="end" data-fit=""><TodoRowActions row={row} access={props.access} checking={props.checkingId === row.customerId} refreshing={props.querying} onStart={() => props.onStart(row)} onRead={() => props.onRead(row)} onProfile={() => props.onProfile(row)} /></Td>,
+          <Td key="action" sticky="end" data-fit=""><TodoRowActions row={row} access={props.access} checking={props.checkingId === row.customerId} refreshing={props.querying || !!props.startBlocked} onStart={() => props.onStart(row)} onRead={() => props.onRead(row)} onProfile={() => props.onProfile(row)} /></Td>,
         ])}</Tr>)}</tbody>
       </Table>
       <Pager label="待跟进客户" total={list.total} page={props.page} pageSize={props.pageSize} sizes={TODO_PAGE_SIZES} loading={props.querying} onPage={props.onPage} onPageSize={props.onPageSize} />

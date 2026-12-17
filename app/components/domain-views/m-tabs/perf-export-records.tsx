@@ -162,21 +162,22 @@ export function PerfExportRecords({ ports, refreshKey = 0, onRefreshingChange, r
     return () => { controller.abort(); onRefreshingChange?.(false); };
   }, [canReadList, listQuery, refresh, refreshKey, onRefreshingChange]);
 
-  // 页头「刷新」（refreshKey）也重读打开着的这条：列表换成新的，抽屉不留旧内容（ST-36）。
+  // 同一任务重读时保留抽屉，禁用下载；失败不留旧内容（ST-32、ST-36）。
   useEffect(() => {
-    setDetail(null); setDetailStatus(null);
-    if (!openId || recoveryOnly) return;
-    let active = true;
+    setDetail(current => current?.taskId === openId && !recoveryOnly ? current : null);
+    if (!openId || recoveryOnly) { setDetailStatus(null); return; }
+    const controller = new AbortController();
     setDetailStatus("loading");
-    ports.task(openId).then(task => {
-      if (active) { setDetail(task); setDetailStatus(null); }
+    ports.task(openId, controller.signal).then(task => {
+      if (!controller.signal.aborted) { setDetail(task); setDetailStatus(null); }
     }, error => {
-      if (!active || isSupportSessionExpired(error)) return;
+      if (controller.signal.aborted || isSupportSessionExpired(error)) return;
+      setDetail(null);
       if (isExportPermissionDenied(error)) { permissionLost(); return; }
       if (exportTaskHidden(error)) { forgetTaskRead(openId); return; }
       setDetailStatus("error");
     });
-    return () => { active = false; };
+    return () => controller.abort();
   }, [openId, ports.task, taskRefresh, refreshKey, recoveryOnly]);
 
   const download = (task: ExportTask) => {
@@ -296,10 +297,10 @@ export function PerfExportRecords({ ports, refreshKey = 0, onRefreshingChange, r
       {canReadList && !readError && pager && <Pager label="导出记录" sizeLabel="导出记录每页条数" {...pager} loading={!rows || refreshing} sizes={EXPORT_SIZES} onPage={setPage} onPageSize={size => { setPageSize(size); setPage(1); }} />}
     </Panel>
 
-    {openId && detailStatus && <Drawer open title="导出记录" onClose={() => setOpenId(null)}>
+    {openId && !open && detailStatus && <Drawer open title="导出记录" onClose={() => setOpenId(null)}>
       <BlockState state={detailStatus} title={detailStatus === "loading" ? "正在加载…" : "导出记录加载失败"} onRetry={detailStatus === "error" ? () => setTaskRefresh(value => value + 1) : undefined} />
     </Drawer>}
-    {open && <TaskDrawer task={open} zone={zone} rows={rows ?? []} refreshing={refreshing} conflict={ports.downloadBlock(open.taskId) === "MASKING_CONFLICT"}
+    {open && <TaskDrawer task={open} zone={zone} rows={rows ?? []} refreshing={refreshing || detailStatus === "loading"} conflict={ports.downloadBlock(open.taskId) === "MASKING_CONFLICT"}
       downloadFailed={downloadFailed?.taskId === open.taskId ? downloadFailed.outcome : undefined}
       onNav={setOpenId} onClose={() => setOpenId(null)} onDownload={() => download(open)} onReread={() => setTaskRefresh(value => value + 1)} />}
   </>;
@@ -352,7 +353,7 @@ function TaskDrawer({ task, zone, rows, refreshing, conflict, downloadFailed, on
     nav={{ onPrev: () => onNav(rows[index - 1].taskId), onNext: () => onNav(rows[index + 1].taskId), hasPrev: index > 0, hasNext: index >= 0 && index < rows.length - 1 }}
     footer={footer}>
     {/* 模式不符时底部那句已经写了不能下载和下一步，不再另出一条（DT-12）。 */}
-    {downloadFailed && !(downloadFailed.kind === "masking-conflict" && conflictNote) && <Notice tone="warn" title="下载没有完成" actionBelow action={downloadFailed.kind === "retry" && <Button size="sm" onClick={onDownload}>重新获取下载链接</Button>}>{exportDownloadMessage(downloadFailed.kind)}</Notice>}
+    {downloadFailed && !(downloadFailed.kind === "masking-conflict" && conflictNote) && <Notice tone="warn" title="下载没有完成" actionBelow action={downloadFailed.kind === "retry" && <Button size="sm" disabledReason={refreshing ? REFRESHING : undefined} onClick={onDownload}>重新获取下载链接</Button>}>{exportDownloadMessage(downloadFailed.kind)}</Notice>}
     <Steps label="导出进度" items={steps} />
     <Facts>
       {task.scopeLost ? <>

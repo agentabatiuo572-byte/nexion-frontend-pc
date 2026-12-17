@@ -105,7 +105,7 @@ export function M1CustomerFunds({ customerId, absent = false, onDenied, reader =
   useEffect(() => {
     if (!ready || !segment || datesInvalid) return;
     const controller = new AbortController();
-    setExpanded(new Set());
+    if (flowsRead_?.key !== askedKey) setExpanded(new Set());
     // 分组请求本身的状态先看，READY 时回显和每一行已在 fundFlows 里核对过，对不上按收到的数据不完整报错（ST-37）。
     reader.fundFlows(customerId, asked, controller.signal)
       .then(result => {
@@ -121,7 +121,7 @@ export function M1CustomerFunds({ customerId, absent = false, onDenied, reader =
       .catch(error => { if (!controller.signal.aborted && !onDeniedRef.current(error)) setFlows({ key: askedKey, scope: scopeKey, state: { kind: "error", message: supportContractReadError(error) ?? displayAdminReadError(error) } }); });
     return () => controller.abort();
     // asked 由下面这些算出，askedKey 已含 flowsRead。
-  }, [customerId, ready, segment, datesInvalid, askedKey, reader]);
+  }, [customerId, summary.kind, segment, datesInvalid, askedKey, reader]);
 
   // 记录表列间隙均分（层级表「通用写法」），记录或展开行变了重新量。
   useEvenGaps("m1-funds-table-" + customerId, [flows, expanded, currency]);

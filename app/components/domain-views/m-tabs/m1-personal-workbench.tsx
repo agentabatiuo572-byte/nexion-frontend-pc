@@ -31,6 +31,7 @@ import "./m-support-workbench.css";
 import "./m1-personal-workbench.css";
 import { SupportBulkComposer } from "./support-bulk-composer";
 import { SupportAvatar, advisorAvatarPath } from "./support-avatar";
+import { m1MayKeep, m1Stale, useM1Resume, useM1SectionRead, type M1SectionRead } from "./m1-refresh";
 import { SelfAvatarEditor } from "./self-avatar-editor";
 import { SelfImBar, type SelfImState } from "./m-im-views";
 import { SelfInviteCodeBar } from "./m1-invite-code";
@@ -230,7 +231,7 @@ const HISTORY_STATES: Record<string, string> = { OPEN: "进行中", SUCCEEDED: "
 const HISTORY_KINDS: Record<string, string> = { EXECUTION: "主动联系", MAINTENANCE_EXECUTION: "主动联系", CYCLE: "维护周期", MAINTENANCE_CYCLE: "维护周期" };
 function historyLabel(value: string, labels: Record<string, string>): string { return labels[value] ?? "记录未同步"; }
 function customerName(row: SupportCustomer): string { return operatorNicknameText(row.displayName || "") || m1CustomerCode(row.customerId); }
-export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewChange, primarySummary, navigation, active = true, onInvitationProjection, onBrowseCustomers, onTransfer, transferRevision = 0 }: { permission: Permission; ctx: MCtx; teamList: ReturnType<typeof useM1Team>; view: PersonalWorkbenchView; onViewChange: (view: PersonalWorkbenchView) => void; primarySummary?: ReactNode; navigation?: ReactNode; active?: boolean; onInvitationProjection?: (available: boolean) => void; onBrowseCustomers?: (filter: Exclude<SupportCustomerFilter, "WITHDRAWING">) => void; onTransfer?: (customerId: string) => void; transferRevision?: number }) {
+export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewChange, primarySummary, navigation, active = true, onInvitationProjection, onBrowseCustomers, onTransfer, transferRevision = 0, scopeBlock, onRefreshingChange }: M1SectionRead & { permission: Permission; ctx: MCtx; teamList: ReturnType<typeof useM1Team>; view: PersonalWorkbenchView; onViewChange: (view: PersonalWorkbenchView) => void; primarySummary?: ReactNode; navigation?: ReactNode; active?: boolean; onInvitationProjection?: (available: boolean) => void; onBrowseCustomers?: (filter: Exclude<SupportCustomerFilter, "WITHDRAWING">) => void; onTransfer?: (customerId: string) => void; transferRevision?: number }) {
   const router = useRouter();
   const reach = useReach();
   const session = useAdminAuth((state) => state.session);
@@ -257,16 +258,17 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
     ? { kind: "maintenance", overview, choice: maintenanceChoice } : null, [overview, maintenanceChoice]);
   const rows = snapshot?.customers.available ? snapshot.customers : null;
   const [customerTotal, setCustomerTotal] = useState(0);
-  const [overviewLoading, setOverviewLoading] = useState(true);
   const [overviewError, setOverviewError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [rowsLoading, setRowsLoading] = useState(true);
+  const [inviteReading, setInviteReading] = useState(false);
   const [rowsError, setRowsError] = useState<string | null>(null);
   const [rowsFilterRejected, setRowsFilterRejected] = useState(false);
   /** 旧后端的判定记住最近一次带 includeFunds 读回来的有行的一页（每行都没有 funds 才是旧后端），名单重读的空档里不翻回去，资金视图也就不去问 fund-summary。 */
   const [fundsMissing, setFundsMissing] = useState(false);
   const [rowsRefresh, setRowsRefresh] = useState(0);
   const [recent, setRecent] = useState<Awaited<ReturnType<typeof fetchMRecentAdvisorConversations>> | null>(null);
+  const [recentReading, setRecentReading] = useState(false);
   const [recentError, setRecentError] = useState<string | null>(null);
   const [recentRefresh, setRecentRefresh] = useState(0);
   const [entry] = useState(() => {
@@ -307,6 +309,8 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
   const [detailGeneration, setDetailGeneration] = useState(0);
   const [detailActorKey, setDetailActorKey] = useState("");
   const [detailLoading, setDetailLoading] = useState(false);
+  const detailRead = useRef<AbortController | null>(null);
+  const historyRead = useRef<AbortController | null>(null);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [invitationRetrying, setInvitationRetrying] = useState(false);
   const [invitationError, setInvitationError] = useState<string | null>(null);
@@ -314,6 +318,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
   const [history, setHistory] = useState<SupportMaintenanceHistory | null>(null);
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [historyLoading, setHistoryLoading] = useState(false);
+  const suspendedReason = useRef<{ assignmentId: string; version: number; reason: string } | null>(null);
   const [maintenanceAction, setMaintenanceAction] = useState<"stop" | "resume" | null>(null);
   const [reason, setReason] = useState("");
   const reasonRule = useReasonRule(!!maintenanceAction);
@@ -332,6 +337,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
   const [maintenanceChecks, setMaintenanceChecks] = useState<Record<string, string>>({});
   const failedMaintenance = useRef(new Map<string, MaintenanceRecord>());
   // null while unchecked or unreadable: the dialog then gives the real answer. false hides the entry (BUG-040).
+  const [transferError, setTransferError] = useState("");
   const [transferInScope, setTransferInScope] = useState<boolean | null>(null);
   const detailsGeneration = useRef(0);
   const snapshotController = useRef<AbortController | null>(null);
@@ -392,8 +398,10 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
     setRowsRefresh(n => n + 1);
   }
   const inviteesTrigger = useRef<HTMLButtonElement | null>(null);
+  const focusedNotice = useRef(0);
   useEffect(() => {
-    if (noticeFocusTick === 0) return;
+    if (noticeFocusTick === 0 || noticeFocusTick === focusedNotice.current) return;
+    focusedNotice.current = noticeFocusTick;
     const focusFallback = () => {
       const target = inviteesTrigger.current?.isConnected
         ? inviteesTrigger.current
@@ -433,16 +441,20 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
   const robotDetailKey = detail?.customerNo || (typeof detail?.profile?.identity.data?.userNo === "string" ? detail.profile.identity.data.userNo : undefined) || detail?.customerId;
   const robotAdminHref = isRobotDetail && canOpenRobotAdmin && robotDetailKey ? `/users/robots/${encodeURIComponent(robotDetailKey)}` : undefined;
   const paymentSecurityPort = useMemo(() => {
-    if (!detail || detailLoading || detailError || detail.customerId !== detailId || detailActorKey !== sessionKey) return null;
-    return paymentSecurityPorts.support(detail.customerId, isRobotDetail);
-  }, [detail, detailLoading, detailError, detailId, detailActorKey, sessionKey, isRobotDetail]);
+    if (!detailId || detail?.customerId !== detailId || detailActorKey !== sessionKey) return null;
+    return paymentSecurityPorts.support(detailId, isRobotDetail);
+  }, [detail?.customerId, detailId, detailActorKey, sessionKey, isRobotDetail]);
 
+  const owner = useRef(sessionKey);
   useEffect(() => {
+    if (owner.current === sessionKey) return;
+    owner.current = sessionKey;
+    closeDetail();
     setSelfAvatarSnapshot(null); setMaintenanceChoice(null); setInviteesView(null);
     setCustomerTotal(0);
     setDetailId(null); setDetail(null); setSnapshot(null); setFundsMissing(false);
     setLastTeam(null); setKnownInviter(null); setKnownInvites(null);
-  }, [authEpoch]);
+  }, [sessionKey]);
 
   useEffect(() => {
     if (!active || view !== "customers") return;
@@ -510,22 +522,27 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
   const includeDeviceCounts = withFunds && visibleDevices.length > 0;
   const deviceReadKey = deviceRead.keyFor(includeDeviceCounts);
   // 条件变化清行，保留上次总数给加载中的分页。同条件重读沿用原行。
-  useEffect(() => {
-    setSnapshot(null);
-    if (!withFunds) setCustomerTotal(0);
-  }, [authEpoch, view, page, pageSize, keyword, activeFilter, active, withFunds, teamOrder, bindingSource, requestOrder.teamSort]);
+  const queryKey = JSON.stringify([sessionKey, view, page, pageSize, keyword, activeFilter, active, withFunds, teamOrder, bindingSource, requestOrder.teamSort]);
+  const snapshotKey = useRef("");
+  const refreshFirstPage = useRef(false);
   useEffect(() => {
     const controller = new AbortController();
     snapshotController.current = controller;
-    if (!withFunds) setSnapshot(null);
-    setRowsLoading(true); setOverviewLoading(true); setRowsError(null); setOverviewError(null); setRowsFilterRejected(false);
+    const sameQuery = snapshotKey.current === queryKey;
+    if (!sameQuery) {
+      setSnapshot(null);
+      if (!withFunds) setCustomerTotal(0);
+    }
+    setRowsLoading(true); setRowsError(null); setOverviewError(null); setRowsFilterRejected(false);
     if (!active) return () => controller.abort();
     if (waitingForColumns || withFunds && waitingForOpportunity) return () => controller.abort();
     if (withFunds && opportunityError) {
       setSnapshot(null); setCustomerTotal(0); setRowsError(opportunityError);
-      setRowsLoading(false); setOverviewLoading(false);
+      setRowsLoading(false);
       return () => controller.abort();
     }
+    const freshTeam = sameQuery && refreshFirstPage.current;
+    refreshFirstPage.current = false;
     const load = async () => {
       const signal = controller.signal;
       if (!withFunds) return supportClient.snapshot({ mode: "PERSONAL", pageNum: 1, pageSize: 6, filter: "TODO", signal });
@@ -534,8 +551,10 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
         supportClient.teamCustomers({ pageNum, pageSize, keyword: keyword || undefined, filter: activeFilter, signal },
           { ...(teamList.allowed && { ...requestOrder, growthCapability, expectedTeamVersion }),
             includeDeviceCounts, bindingSource, opportunity: teamOrder.opportunity, expectedPayableVersion });
-      if (page === 1 && (bindingSource || payable) && !teamList.version.current) return readSupportFirstPage(() => read(1), signal);
-      if (page === 1) return read(1, teamList.version.current);
+      // Refresh page one against the latest publication. A continuation or an
+      // open team drawer still needs the previous version to prevent mixing.
+      if (page === 1 && (bindingSource || payable) && (freshTeam || !teamList.version.current)) return readSupportFirstPage(() => read(1), signal);
+      if (page === 1) return read(1, freshTeam ? undefined : teamList.version.current);
       if (teamList.known.current && (!payable || teamList.payableVersion.current)) {
         return read(page, teamList.version.current, payable ? teamList.payableVersion.current : undefined);
       }
@@ -562,6 +581,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
             changeTeamOrder({});
             return;
           }
+          if (freshTeam && next.team.mode === "PUBLISHED" && teamList.version.current && teamList.version.current !== next.team.teamVersion) teamList.changing.current = true;
           teamList.accept(next.team, id => {
             const row = next.customers.records.find(item => item.customerId === id);
             const counts = row?.invitationCounts;
@@ -570,11 +590,15 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
               directCount: counts.direct, indirectCount: counts.indirect };
           });
         }
+        const present = (id: string) => next.customers.available && next.customers.records.some(row => row.customerId === id);
+        // 筛选和分页不证明归属；切回和维护后的单客读回会核对本人归属。
+        setInviteesView(current => current && present(current.subject.targetId) ? current : null);
         if (view === "customers" && next.customers.available) {
           const lastPage = Math.max(1, Math.ceil(next.customers.total / pageSize));
           if (page > lastPage) { setPage(lastPage); return; }
         }
         setCustomerTotal(view === "customers" && next.customers.available ? next.customers.total : 0);
+        snapshotKey.current = queryKey;
         setSnapshot(next);
         if (withFunds && next.customers.available) deviceRead.complete();
         const real = next.customers.records.find(row => !row.robot);
@@ -589,6 +613,12 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
       // 旧后端不认「提现中」：422 SUPPORT_FILTER_INVALID（SupportWorkbenchService.java:60），和算不出（available=false）、0 人分开写（customersState）。
       .catch((error) => {
         if (controller.signal.aborted) return;
+        if (sameQuery && snapshot && m1MayKeep(error)) {
+          setRowsError(errorText(error)); setOverviewError(errorText(error)); return;
+        }
+        if (isSupportScopeDenial(error) || isSupportSessionExpired(error)) {
+          closeDetail(); setInviteesView(null); setRecent(null); setSnapshot(null); teamList.reset();
+        }
         const failure = teamReadFailure(error);
         if (withFunds && failure.kind === "changed" && !teamList.changing.current) return onTeamFailure(failure);
         setSnapshot(null);
@@ -608,17 +638,18 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
         setCustomerTotal(0); setRowsError(errorText(error)); setOverviewError(errorText(error));
         setRowsFilterRejected(error instanceof SupportClientError && (error.status === 422 || error.status === 200 && error.apiCode === 422) && error.backendMessage === "SUPPORT_FILTER_INVALID");
       })
-      .finally(() => { if (!controller.signal.aborted) { setRowsLoading(false); setOverviewLoading(false); } });
+      .finally(() => { if (!controller.signal.aborted) setRowsLoading(false); });
     return () => { controller.abort(); if (snapshotController.current === controller) snapshotController.current = null; };
   }, [authEpoch, view, page, pageSize, keyword, activeFilter, rowsRefresh, active, withFunds, onInvitationProjection, teamOrder, bindingSource, customerGrowth, waitingForColumns, deviceReadKey, waitingForOpportunity, opportunityError]);
   useEffect(() => {
-    if (!adminId || view !== "dashboard") { setRecent(null); return; }
+    if (!adminId || view !== "dashboard") { setRecentReading(false); setRecent(null); return; }
     const controller = new AbortController();
     recentController.current = controller;
-    setRecent(null); setRecentError(null);
+    setRecentReading(true); setRecentError(null);
     void fetchMRecentAdvisorConversations(adminId, controller.signal)
       .then((next) => { if (!controller.signal.aborted) setRecent(next); })
-      .catch(() => { if (!controller.signal.aborted) setRecentError("最近会话暂无法同步，请稍后重试。"); });
+      .catch(() => { if (!controller.signal.aborted) { setRecent(null); setRecentError("最近会话暂无法同步，请稍后重试。"); } })
+      .finally(() => { if (!controller.signal.aborted) setRecentReading(false); });
     return () => { controller.abort(); if (recentController.current === controller) recentController.current = null; };
   }, [adminId, authEpoch, recentRefresh, view]);
 
@@ -633,42 +664,88 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
   refreshAssignments.current = ctx.refreshConversations;
   const dismissScopeNotice = useRef(ctx.scopeNotice?.dismiss);
   dismissScopeNotice.current = ctx.scopeNotice?.dismiss;
-  const openDetail = useCallback(async (customerId: string) => {
-    const generation = ++detailsGeneration.current;
+  const openDetail = useCallback(async (customerId: string, refresh = false) => {
+    detailRead.current?.abort();
+    const controller = new AbortController(); detailRead.current = controller;
+    const { signal } = controller;
+    const generation = refresh ? detailsGeneration.current : ++detailsGeneration.current;
     // 打开下一位客户时撤下上一位的失权提示，免得读成这一位的结论（rev-m1-personal-gift F01）。
     dismissScopeNotice.current?.();
     const actorKey = actorStamp();
     const pending = maintenanceCommands.list().find((row) => row.actorId === adminId && row.payload.customerId === customerId) ?? null;
     setInvitationRetrying(false); setInvitationError(null);
-    setDetailId(customerId); setDetail(null); setHistory(null); setHistoryLoading(false); setHistoryError(null); setDetailLoading(true); setDetailError(null); setMaintenanceAction(null); setSaveError(null); setReason(""); setMaintenancePending(pending);
+    if (!refresh) {
+      historyRead.current?.abort();
+      suspendedReason.current = null;
+      setDetailId(customerId); setDetail(null); setHistory(null); setHistoryLoading(false); setHistoryError(null); setReason("");
+    }
+    setDetailLoading(true); setDetailError(null); setMaintenanceAction(null); setSaveError(null); setMaintenancePending(pending); setTransferError("");
     setTransferInScope(null); setMaintenanceNeedsRefresh(false);
+    const revokeDetail = () => {
+      // 重新核对范围可能重挂个人版，提示由工作台保留，和礼品码失权走同一出口。
+      invalidateScope(undefined, customerId, { text: "客户归属已变化，详情已关闭。", page: "M1" });
+      setNotice(null);
+    };
     try {
-      const next = await supportEnhancements.customerDetail(customerId);
-      if (actorStamp() !== actorKey) return;
+      const next = await supportEnhancements.customerDetail(customerId, signal);
+      if (signal.aborted || actorStamp() !== actorKey) return;
+      if (next.agentAdminId !== adminId) { revokeDetail(); return; }
       latestDetailSuccess.current.set(customerId, Math.max(generation, latestDetailSuccess.current.get(customerId) ?? 0));
       if (detailsGeneration.current !== generation) return;
       setDetail(next); setDetailActorKey(actorKey); setDetailGeneration(generation);
-      if (permission !== "agent") void readTransferTargets(next.agentAdminId, "MANAGED").then((targets) => { if (detailsGeneration.current === generation) setTransferInScope(targets !== null); }).catch(() => undefined);
+      if (permission !== "agent") void readTransferTargets(next.agentAdminId, "MANAGED", signal)
+        .then(targets => { if (!signal.aborted) setTransferInScope(targets !== null); })
+        .catch(error => { if (!signal.aborted) setTransferError(errorText(error)); });
     }
     catch (error) {
-      if (actorStamp() !== actorKey) return;
+      if (signal.aborted || actorStamp() !== actorKey) return;
       if ((latestDetailSuccess.current.get(customerId) ?? 0) > generation) {
         if (isSupportScopeDenial(error)) void refreshAssignments.current().catch(cause => setNotice(errorText(cause)));
         return;
       }
-      if (!invalidateCustomerOnDenied(customerId, error) && detailsGeneration.current === generation) setDetailError(errorText(error));
+      if (isSupportScopeDenial(error)) {
+        if (actorKey === sessionKey) revokeDetail();
+        return;
+      }
+      if (detailsGeneration.current === generation) {
+        if (!m1MayKeep(error)) setDetail(null);
+        setDetailError(errorText(error));
+      }
     }
-    finally { if (detailsGeneration.current === generation) setDetailLoading(false); }
-  }, [adminId, permission, invalidateCustomerOnDenied]);
+    finally { if (!signal.aborted && detailsGeneration.current === generation) setDetailLoading(false); }
+  }, [adminId, permission, sessionKey, invalidateScope]);
   const closeDetail = useCallback(() => {
+    suspendedReason.current = null;
+    detailRead.current?.abort(); historyRead.current?.abort();
     setInvitationRetrying(false); setInvitationError(null);
-    detailsGeneration.current += 1; setDetailId(null); setDetail(null); setHistory(null); setHistoryLoading(false); setHistoryError(null); setMaintenanceAction(null); setReason(""); setSaveError(null); setMaintenancePending(null); setTransferInScope(null); setMaintenanceNeedsRefresh(false);
+    detailsGeneration.current += 1;
+    setDetailId(null); setDetail(null); setDetailLoading(false); setDetailError(null);
+    setHistory(null); setHistoryLoading(false); setHistoryError(null);
+    setMaintenanceAction(null); setReason(""); setSaveError(null); setMaintenancePending(null); setTransferInScope(null); setMaintenanceNeedsRefresh(false);
     setDrawerView("profile"); setFundsFor(null); setPaySub(null); setPayFrame(null); setPayState(null);
   }, []);
   const openCustomer = (customerId: string, nextView: "profile" | "funds") => { setInviteesView(null); setDrawerView(nextView); setFundsFor(nextView === "funds" ? customerId : null); void openDetail(customerId); };
-  useEffect(() => { closeDetail(); }, [authEpoch, closeDetail]);
-  // A finished transfer moves the customer away from this list; drop the open drawer and reload.
-  useEffect(() => { if (transferRevision) { closeDetail(); setRowsRefresh((value) => value + 1); } }, [transferRevision, closeDetail]);
+  const lastTransfer = useRef(transferRevision);
+  useEffect(() => {
+    if (lastTransfer.current === transferRevision) return;
+    lastTransfer.current = transferRevision;
+    closeDetail(); setRowsRefresh(value => value + 1);
+  }, [transferRevision, closeDetail]);
+  useM1Resume(() => {
+    refreshFirstPage.current = page === 1 && !inviteesView;
+    setRowsLoading(true); setMaintenanceChecks({});
+    if (!saving && maintenanceAction && detail?.assignmentId) {
+      suspendedReason.current = { assignmentId: detail.assignmentId, version: detail.maintenanceVersion, reason };
+      setMaintenanceAction(null);
+    }
+    if (!paymentWriteBusy) setPaySub(null);
+    if (detailId) {
+      void openDetail(detailId, true);
+      if (history || historyLoading) void loadHistory(1, historyPageSize, history?.pageNum);
+    }
+  });
+  useEffect(() => () => { detailRead.current?.abort(); historyRead.current?.abort(); }, []);
+  useM1SectionRead(active && (rowsLoading || recentReading || detailLoading || historyLoading || inviteReading || selfIm?.state.status === "loading"), onRefreshingChange);
   useEffect(() => {
     const onScope = (event: Event) => {
       const customerId = (event as CustomEvent<{ customerId?: string }>).detail?.customerId;
@@ -681,7 +758,10 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
     window.addEventListener("support-scope-invalidated", onScope);
     return () => window.removeEventListener("support-scope-invalidated", onScope);
   }, [detailId, closeDetail]);
+  const entryHandled = useRef(false);
   useEffect(() => {
+    if (entryHandled.current) return;
+    entryHandled.current = true;
     const params = new URLSearchParams(window.location.search);
     const customerId = params.get("customerId");
     if (!customerId || !/^[1-9]\d*$/.test(customerId)) return;
@@ -697,31 +777,43 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
   const showCustomers = (next: SupportCustomerFilter) => { setFilter(next); setPage(1); setView("customers"); };
   // M-54: opening a due customer from the maintenance to-do pre-selects the explicit 联系维护 intent (still changeable).
   const openChat = (customerId: string, maintenance = false) => router.push(`/service/sessions?customerId=${encodeURIComponent(customerId)}${maintenance ? "&intent=maintenance" : ""}`);
-  const loadHistory = async (pageNum = 1, size = historyPageSize) => {
+  const loadHistory = async (pageNum = 1, size = historyPageSize, through = pageNum) => {
     if (!detailId) return;
     const generation = detailsGeneration.current;
+    historyRead.current?.abort();
+    const controller = new AbortController(); historyRead.current = controller;
     setHistoryError(null); setHistoryLoading(true);
     if (pageNum === 1) setHistoryPageSize(size);
     try {
-      const result = await supportClient.maintenanceHistory(detailId, { pageNum, pageSize: size });
+      const read = (page: number) => supportClient.maintenanceHistory(detailId, { pageNum: page, pageSize: size, signal: controller.signal });
+      let result = await read(pageNum);
+      // “加载更多” appends pages. On return replace the visible range together.
+      for (let page = pageNum + 1; page <= through && (result.cycles.length < result.totalCycles || result.executions.length < result.totalExecutions); page++) {
+        controller.signal.throwIfAborted();
+        const next = await read(page);
+        result = { ...next, cycles: [...result.cycles, ...next.cycles], executions: [...result.executions, ...next.executions] };
+      }
+      if (controller.signal.aborted) return;
       if (detailsGeneration.current === generation) setHistory((old) => pageNum === 1 || !old ? result : { ...result, cycles: [...old.cycles, ...result.cycles], executions: [...old.executions, ...result.executions] });
     }
     catch (error) {
-      if (detailsGeneration.current === generation && !invalidateCustomerOnDenied(detailId, error)) {
+      if (!controller.signal.aborted && detailsGeneration.current === generation && !invalidateCustomerOnDenied(detailId, error)) {
         if (pageNum === 1) setHistory(null);
         setHistoryError(errorText(error));
       }
     }
-    finally { if (detailsGeneration.current === generation) setHistoryLoading(false); }
+    finally { if (!controller.signal.aborted && detailsGeneration.current === generation) setHistoryLoading(false); }
   };
   const retryInvitations = async () => {
     if (!detailId || !detail || detailLoading || invitationRetrying || saving || paymentWriteBusy) return;
     const generation = detailsGeneration.current;
     const actor = actorStamp();
-    const active = () => detailsGeneration.current === generation && actorStamp() === actor;
+    detailRead.current?.abort();
+    const controller = new AbortController(); detailRead.current = controller;
+    const active = () => !controller.signal.aborted && detailsGeneration.current === generation && actorStamp() === actor;
     setInvitationRetrying(true);
     try {
-      const next = await supportEnhancements.customerDetail(detailId);
+      const next = await supportEnhancements.customerDetail(detailId, controller.signal);
       if (active()) {
         setDetail(next);
         setDetailActorKey(actor);
@@ -736,16 +828,18 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
   const reloadMaintenanceDetail = async () => {
     if (!detailId || saving || detailLoading || invitationRetrying) return;
     const generation = detailsGeneration.current, actor = actorStamp();
+    detailRead.current?.abort();
+    const controller = new AbortController(); detailRead.current = controller;
     setDetailLoading(true); setSaveError(null);
     try {
-      const current = await supportEnhancements.customerDetail(detailId);
-      if (detailsGeneration.current !== generation || actorStamp() !== actor) return;
+      const current = await supportEnhancements.customerDetail(detailId, controller.signal);
+      if (controller.signal.aborted || detailsGeneration.current !== generation || actorStamp() !== actor) return;
       setDetail(current); setDetailActorKey(actor); setMaintenanceNeedsRefresh(false);
-    } catch (error) { if (detailsGeneration.current === generation && !invalidateCustomerOnDenied(detailId, error)) setSaveError(errorText(error)); }
-    finally { if (detailsGeneration.current === generation) setDetailLoading(false); }
+    } catch (error) { if (!controller.signal.aborted && detailsGeneration.current === generation && !invalidateCustomerOnDenied(detailId, error)) setSaveError(errorText(error)); }
+    finally { if (!controller.signal.aborted && detailsGeneration.current === generation) setDetailLoading(false); }
   };
   const saveMaintenance = async () => {
-    if (isRobotDetail || !detail || !detail.assignmentId || !maintenanceAction || saving || detailLoading || invitationRetrying || maintenanceNeedsRefresh || maintenancePending || detail.agentAdminId !== adminId) return;
+    if (invitationWriteBlock || isRobotDetail || !detail || !detail.assignmentId || !maintenanceAction || saving || detailLoading || invitationRetrying || maintenanceNeedsRefresh || maintenancePending || detail.agentAdminId !== adminId) return;
     const actor = actorStamp();
     const generation = detailsGeneration.current;
     const payload: MaintenancePayload = { customerId: detail.customerId, assignmentId: detail.assignmentId, enabled: maintenanceAction === "resume", reason: reason.trim(), expectedVersion: detail.maintenanceVersion };
@@ -838,12 +932,15 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
   const maintenanceBlocked = maintenancePending ? "这位客户有一次维护调整结果未知，暂时不能再调整。关闭资料后，到页面上方查询原操作。" : undefined;
   const maintenanceLocked = "这位客户有一次维护调整结果未知，先到页面上方查询原操作";
   const openMaintenance = (customer: SupportCustomerDetailWithProfile) => {
-    if (customer.robot || customer.profile?.identity.data?.robot) return;
+    if (invitationWriteBlock || customer.robot || customer.profile?.identity.data?.robot) return;
     const failed = failedMaintenance.current.get(customer.customerId);
     const original = failed && failed.actorId === adminId ? failed.payload : undefined;
     const enabled = !customer.maintenanceEnabled;
     setMaintenanceAction(enabled ? "resume" : "stop");
-    setReason(original && original.assignmentId === customer.assignmentId
+    const draft = suspendedReason.current;
+    suspendedReason.current = null;
+    setReason(draft && draft.assignmentId === customer.assignmentId && draft.version === customer.maintenanceVersion ? draft.reason
+      : original && original.assignmentId === customer.assignmentId
       && original.expectedVersion === customer.maintenanceVersion && original.enabled === enabled ? original.reason : "");
     setReasonLeft(false); setSaveError(null);
   };
@@ -861,9 +958,11 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
     if (capabilityFailed) teamList.retryCapability();
     else setRowsRefresh(n => n + 1);
   };
-  const listState = rowsLoading ? <BlockState state="loading" title="正在加载客户列表…" /> : rowsError ? <BlockState state="error" title="客户列表加载失败" detail={rowsError} onRetry={retryRows} /> : !listRecords.length ? <BlockState state="empty" title="当前筛选下没有客户。可切换筛选或等待主管分配。" /> : null;
+  const listState = rowsLoading && !rows ? <BlockState state="loading" title="正在加载客户列表…" /> : rowsError && !rows ? <BlockState state="error" title="客户列表加载失败" detail={rowsError} onRetry={retryRows} /> : !listRecords.length ? <BlockState state="empty" title="当前筛选下没有客户。可切换筛选或等待主管分配。" /> : null;
 
-  const invitationWriteBlock = invitationRetrying ? INVITATION_REREAD_BLOCK : undefined;
+  const listBlock = scopeBlock || (rowsLoading ? "客户列表正在加载" : rowsError || (!rows ? "客户列表加载失败" : undefined));
+  const invitationWriteBlock = listBlock || (detailLoading ? "正在刷新客户资料" : detailError || (invitationRetrying ? INVITATION_REREAD_BLOCK : undefined));
+  const transferBlock = invitationWriteBlock || transferError || (transferInScope === null ? "正在加载…" : undefined);
   const canOpenInvitees = teamList.allowed && !!activeTeam && activeTeam.mode !== "NO_ACCESS" && !rowsError;
   const isTeamNoStats = teamList.allowed && activeTeam?.mode === "NO_STATS";
   const isTeamNoAccess = !teamList.allowed || activeTeam?.mode === "NO_ACCESS";
@@ -975,7 +1074,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
       <SelfAvatarEditor name={adminIdentityFullText(selfIdentity, selfAgent?.name ?? (operatorName || "本人账号"))} ctx={ctx} onChanged={setSelfAvatarSnapshot} onSnapshot={setSelfAvatarSnapshot} onImRead={onImRead} />
     </div>
     <SelfImBar state={selfIm?.state ?? { status: "loading" }} role={permission === "agent" ? "agent" : "supervisor"} onCopy={copySelfIm} onRetry={selfIm?.onRetry} />
-    <Fold title="我的邀请码" summary="生成、重置与分享" explain="注册时使用客服码建立专属客服绑定。重置会作废旧码，已有绑定保留。"><SelfInviteCodeBar key={sessionKey} toast={ctx.toast} /></Fold></section>;
+    <Fold title="我的邀请码" summary="生成、重置与分享" explain="注册时使用客服码建立专属客服绑定。重置会作废旧码，已有绑定保留。"><SelfInviteCodeBar key={sessionKey} toast={ctx.toast} onReading={setInviteReading} /></Fold></section>;
   return <section className="m1-personal" data-proof="s5a-workbench">
     <RecoveryPanel title={recoveryTitle(pendingRecords.length)} explainLabel="结果未知怎么处理" explain="维护调整发出后没收到明确结果，可能已经生效。先查询原操作；查到前这位客户不能再调整维护。" items={pendingRecords.map(record => ({ key: record.commandKey, createdAt: record.createdAt,
       object: `${record.payload.enabled ? "恢复维护" : "不再维护"} · ${m1CustomerCode(record.payload.customerId)}`, tag: <StatusTag tone="warn">结果未知</StatusTag>,
@@ -983,19 +1082,20 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
       actions: <Button size="sm" icon={<Search size={14} aria-hidden />} disabled={saving} onClick={() => void checkMaintenance(record)}>查询原操作</Button>,
       // 原命令号放第三层的「技术信息」折叠，可以复制给值班同事（OP-154）。
       tech: <Fold inset title="技术信息" summary="操作编号"><Facts><Fact k="操作编号"><span data-mono>{record.commandKey}</span><Button size="sm" variant="ghost" aria-label="复制操作编号" onClick={() => { void navigator.clipboard.writeText(record.commandKey).then(() => ctx.toast("已复制操作编号", "success"), () => ctx.toast("复制失败，请手动选择", "error")); }}>复制</Button></Fact></Facts></Fold> }))} />
+    {rowsError && rows && <Notice tone="warn" title={m1Stale(rows.evaluatedAt)} action={<Button size="sm" onClick={retryRows}>重试</Button>}>{rowsError}</Notice>}
     {notice && <Notice tone="warn" action={<Button ref={noticeActionRef} size="sm" onClick={() => setNotice(null)}>关闭提示</Button>}>{notice}</Notice>}
     {view === "dashboard" && <>
       {identity}
       {/* 结果未知只在页面上方的恢复面板说（OP-93 第 1 项写原操作和时间），结论句照常说待办，不再写一遍（DT-12）。 */}
       <Conclusion state={todoTotal === null ? "unknown" : "neutral"} icon={todoTotal ? ListChecks : undefined} hint={overview?.counts.waitingReplyCustomers ? "先打开待回复客户，继续处理会话。" : "从下方客户卡开始联系。"} explain="待办客户数按人算，一位客户有几类待办也只算一次；三类待办会重叠，不能相加。">{todoTotal === null ? "待办客户暂未读到" : todoTotal ? `有 ${todoTotal} 位待办客户` : "当前没有待办客户"}</Conclusion>
-      {overviewError && <BlockState state="error" compact title={overviewError} onRetry={() => setRowsRefresh(n => n + 1)} />}
+      {overviewError && !overview && <BlockState state="error" compact title={overviewError} onRetry={() => setRowsRefresh(n => n + 1)} />}
       <ListBand label="今日服务待办" mode="summary" items={[
         { key: "todo", label: "待办客户", dot: "neutral", value: todoTotal ?? "—", unit: "位", onSelect: () => showCustomers("TODO"), explain: { label: "待办客户的说明", content: "按客户算的待办总数，同一客户只算一次。" } },
         ...([["waitingReplyCustomers", "待专属客服回复", "WAITING_REPLY"], ["firstContactCustomers", "首次待联系", "FIRST_CONTACT"], ["dueMaintenanceCustomers", "待维护", "DUE"]] as const).map(([key, label, target]) => ({
           key,
           label,
           dot: "neutral" as const,
-          value: overviewLoading ? "—" : overview?.counts[key] ?? "—",
+          value: overview?.counts[key] ?? "—",
           unit: "位",
           onSelect: () => showCustomers(target),
           explain: { label: `${label}的说明`, content: key === "waitingReplyCustomers" ? "已读不会清除待回复，须由专属客服回复。" : key === "firstContactCustomers" ? "按当前绑定识别首次待联系。" : "需要主动联系的客户；暂停维护的客户不计入。" },
@@ -1087,7 +1187,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
             disabled={columnsDisabled && !(rowsLoading && deviceRead.adding && rows)}
           />
         )}
-        {canBulk && <Button onClick={() => setBulkOpen(true)}>圈选群发</Button>}
+        {canBulk && <Button disabledReason={listBlock} onClick={() => { if (!listBlock) setBulkOpen(true); }}>圈选群发</Button>}
       </>}
     >
       <FilterBar onSubmit={() => { setPage(1); setKeyword(keywordDraft.trim()); }} onClear={clearFilters} canClear={filter !== "TODO" || Boolean(keyword || bindingSource || teamOrder.opportunity)}
@@ -1228,7 +1328,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
           </Tr>
         </thead>
         <tbody>
-          {rowsLoading && (!listRecords.length || deviceRead.adding) && (
+          {rowsLoading && (!rows || deviceRead.adding) && (
             <>
               {!listRecords.length && <TableLoading columns={personalColumnCount} rows={Math.min(pageSize, 6)} />}
               <tr className="m1-load-tr">
@@ -1241,11 +1341,11 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
               </tr>
             </>
           )}
-          {rowsLoading && !listRecords.length ? null : rowsFilterRejected && withdrawingFilter ? (
+          {rowsLoading && !rows ? null : rowsFilterRejected && withdrawingFilter ? (
             <TableMessage columns={personalColumnCount} role="status">
               <BlockState state="empty" title="现在还不能按「提现中」筛选" detail="这里暂时看不到资金。可以清除筛选，或在「服务状态」里选「全部客户」。" onRetry={clearFilters} retryLabel="清除筛选" />
             </TableMessage>
-          ) : rowsError ? (
+          ) : rowsError && !rows ? (
             <TableMessage columns={personalColumnCount} role="alert">
               <BlockState state="error" title="客户列表加载失败" detail={filterUnavailable && withdrawingFilter ? "提现中的客户暂时筛不出来。筛选条件已保留，可以稍后重试。" : rowsError} onRetry={retryRows} />
             </TableMessage>
@@ -1327,7 +1427,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
       </Table>
       {customerTotal > 0 && <Pager label="我的客户" hideTotal total={customerTotal} page={page} pageSize={pageSize} sizes={PAGE_SIZES} loading={rowsLoading} onPage={next => { forgetDrawerSource(); setPage(next); }} onPageSize={size => { setPageSize(size); setPage(1); }} />}
     </Panel>}
-    {bulkOpen && <SupportBulkComposer ctx={ctx} onClose={() => setBulkOpen(false)} />}
+    {bulkOpen && <SupportBulkComposer workbench createBlocked={listBlock} ctx={ctx} onClose={() => setBulkOpen(false)} />}
     <InviteesDrawer
       open={canOpenInvitees && inviteesView !== null}
       subject={inviteesView?.subject ?? null}
@@ -1349,7 +1449,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
       footer={paySub ? payFrame?.footer ? <div ref={setPayFooter} className="m1-pay-foot" /> : undefined : drawerView === "funds" ? <div className="m1-drawer-actions"><Button onClick={() => openChat(detailId)}>联系客户</Button></div> : detail && <div className="m1-drawer-actions">{isRobotDetail
         // 机器人：底部只写一次原因，旁边给去机器人管理的入口；联系客户照常，维护和转绑灰掉（PRD §6.5、OP-126、DT-12）。
         ? <><p className="rd-toolbar-note c7-robot-reason">{ROBOT_WRITE_BLOCKED}</p><RobotAdminLink href={robotAdminHref} /></>
-        : invitationWriteBlock && (canMaintain && !maintenancePending || permission !== "agent" && detail.assignmentId && transferInScope !== false) && <p className="rd-toolbar-note">{invitationWriteBlock}</p>}<Button onClick={() => openChat(detail.customerId)}>联系客户</Button>{canMaintain && <Button disabled={saving} disabledReason={isRobotDetail ? ROBOT_WRITE_BLOCKED : maintenancePending ? maintenanceLocked : invitationWriteBlock} onClick={() => openMaintenance(detail)}>{detail.maintenanceEnabled ? "不再维护" : "恢复维护"}</Button>}{permission !== "agent" && detail.assignmentId && transferInScope !== false && <Button data-transfer-customer={detail.customerId} disabledReason={isRobotDetail ? ROBOT_WRITE_BLOCKED : invitationWriteBlock} onClick={() => onTransfer?.(detail.customerId)}>正式转绑客户</Button>}</div>}>
+        : invitationWriteBlock && (canMaintain && !maintenancePending || permission !== "agent" && detail.assignmentId && transferInScope !== false) && <p className="rd-toolbar-note">{invitationWriteBlock}</p>}<Button onClick={() => openChat(detail.customerId)}>联系客户</Button>{canMaintain && <Button disabled={saving} disabledReason={isRobotDetail ? ROBOT_WRITE_BLOCKED : maintenancePending ? maintenanceLocked : invitationWriteBlock} onClick={() => openMaintenance(detail)}>{detail.maintenanceEnabled ? "不再维护" : "恢复维护"}</Button>}{permission !== "agent" && detail.assignmentId && transferInScope !== false && <Button data-transfer-customer={detail.customerId} disabledReason={isRobotDetail ? ROBOT_WRITE_BLOCKED : transferBlock} onClick={() => { if (!transferBlock) onTransfer?.(detail.customerId); }}>正式转绑客户</Button>}</div>}>
       {/* 支付安全详情子页：返回只在顶部，底栏只有「解除锁定」（有权限时），确认框叠在抽屉上（04、11，PG-38）。 */}
       {paySub && detail && paymentSecurityPort && <PaymentSecurityDetail key={`${sessionKey}|${paymentSecurityPort.key}|${paySub.id}`} port={paymentSecurityPort} recordId={paySub.id} userLabel={`${customerName(detail)} · ${m1CustomerCode(detail.customerId)}`} objectNoun="客户" initialAction={paySub.release} retryMissingRelease writeBlockedReason={isRobotDetail ? ROBOT_WRITE_BLOCKED : invitationWriteBlock} onWriteBusy={setPaymentWriteBusy} onClose={closePaySub}
         host={{ footer: payFooter, backLabel: "返回客户资料", onBack: closePaySub, onFrame: setPayFrame }} />}
@@ -1360,7 +1460,8 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
         {switchLock && <span className="m1-view-lock" role="status">{switchLock}</span>}
       </div>
       <div {...drawerTabs.panel("profile")} className="m1-view-pane" hidden={drawerView !== "profile"}>
-      {detailLoading ? <BlockState state="loading" title="正在加载…" /> : detailError ? <BlockState state="error" title="客户资料加载失败" detail={detailError} onRetry={() => void openDetail(detailId)} /> : detail && <>
+      {detail && (detailError || transferError) && <Notice tone="warn" title={detailError ? m1Stale(detail.evaluatedAt) : undefined} action={<Button size="sm" onClick={() => void openDetail(detailId, true)}>重试</Button>}>{detailError || transferError}</Notice>}
+      {detailLoading && !detail ? <BlockState state="loading" title="正在加载…" /> : detailError && !detail ? <BlockState state="error" title="客户资料加载失败" detail={detailError} onRetry={() => void openDetail(detailId)} /> : detail && <>
         {/* 开头 3 行判断要点：要不要维护、有没有待办、支付安全有没有事（OP-149、DP-16）；其余事实收进「客户信息」（04 N1）。 */}
         <JudgmentPoints rows={[
           { label: "维护", value: <>{labelForMaintenance(detail)}{detail.nextMaintenanceAt && <> · 下次维护 {formatTime(detail.nextMaintenanceAt)}</>}</> },
@@ -1414,7 +1515,7 @@ export function SupportSeatRolesButton({ permission, ctx }: { permission: Permis
   const operatorName = useAdminAuth((state) => state.operator || state.session?.operator || state.session?.username || "");
   const canManageSupportSeats = useAdminAuth((state) => state.session?.role === "super" || state.session?.role === "superadmin" || Boolean(state.session?.authorities.includes("service_m1_write"))) && permission !== "agent";
   const supportAgentsAvailable = ctx.pget("I.support.agentsAvailable") === "1";
-  const supportAgentsPending = !supportAgentsAvailable && ctx.pget("I.support.agentsError") === "none";
+  const supportAgentsPending = ctx.contentLoading || ctx.liveSourceRefreshing.roster || !supportAgentsAvailable && ctx.pget("I.support.agentsError") === "none";
   const seatAssignmentAgents = useMemo(() => {
     try {
       const agents = JSON.parse(ctx.pget("I.support.agents") ?? "[]") as MSupportAgent[];
@@ -1422,14 +1523,15 @@ export function SupportSeatRolesButton({ permission, ctx }: { permission: Permis
     } catch { return []; }
   }, [ctx.params, ctx.pget]);
   const [showSeatRoles, setShowSeatRoles] = useState(false);
+  useM1Resume(() => setShowSeatRoles(false));
   if (permission === "agent") return null;
   return <>
     <Button
       type="button"
       data-proof="m1-seat-role-entry"
-      disabled={!canManageSupportSeats || !supportAgentsAvailable}
+      disabled={!canManageSupportSeats || supportAgentsPending || !supportAgentsAvailable}
       title={!canManageSupportSeats ? "只有总管理员或客服主管可以分配坐席" : supportAgentsPending ? "坐席数据正在同步，请稍候" : !supportAgentsAvailable ? "坐席数据暂不可用，请刷新后重试" : "去「运营账号与权限」设置接待资格和主管资格"}
-      onClick={() => { if (canManageSupportSeats && supportAgentsAvailable) setShowSeatRoles(true); }}
+      onClick={() => { if (canManageSupportSeats && !supportAgentsPending && supportAgentsAvailable) setShowSeatRoles(true); }}
     >客服资格</Button>
     {showSeatRoles && canManageSupportSeats && <SupportSeatRoleModal
       ctx={ctx}

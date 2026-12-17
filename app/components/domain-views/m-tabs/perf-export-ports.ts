@@ -541,13 +541,13 @@ function exportPorts(operator: Operator, invalidateAccess: () => void, updateOpt
     const maskingConflict = task.maskingConflict ? { requestId, taskId: task.taskId, masking: "NONE" as const } : undefined;
     return { ...record, acceptedRequestId: requestId, customerTaskId: task.taskId, maskingConflict };
   };
-  const readTask = (taskId: string) => {
+  const readTask = (taskId: string, signal?: AbortSignal) => {
     requireCurrentOperator();
     return read(`/${id(taskId)}`, value => {
       const task = parseTaskResponse(value);
       if (task.taskId !== taskId) invalid("export.taskIdentity");
       return reconcileTaskMasking(task, object(value).masking);
-    }, undefined, requireCurrentResponse);
+    }, signal, requireCurrentResponse);
   };
   const requireCurrentMasking = (revision: number | undefined) => {
     if (revision !== undefined && revision !== maskingOptions.revision()) throw new Error("重新检查导出内容后再提交。");

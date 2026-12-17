@@ -14,10 +14,12 @@ export class PaymentPasswordApiError extends Error { constructor(message: string
 class PaymentPasswordOutcomeUnknownError extends PaymentPasswordApiError {
   constructor(status: number, backendMessage?: string) { super("处理结果未知，请查询原操作，不要重复提交。", status, true, backendMessage); }
 }
-async function request(path: string, body?: unknown, key?: string, originalBody?: string): Promise<unknown> {
+async function request(path: string, body?: unknown, key?: string, originalBody?: string, displaySignal?: AbortSignal): Promise<unknown> {
   let response: Response;
+  const timeout = AbortSignal.timeout(20_000);
+  const signal = displaySignal && body === undefined ? AbortSignal.any([displaySignal, timeout]) : timeout;
   try {
-    response = await guardedFetch(path, { method: body === undefined ? "GET" : "POST", cache: "no-store", signal: AbortSignal.timeout(20_000), ...(body === undefined ? {} : { headers: { "Content-Type": "application/json", "Idempotency-Key": key! }, body: originalBody ?? JSON.stringify(body) }) });
+    response = await guardedFetch(path, { method: body === undefined ? "GET" : "POST", cache: "no-store", signal, ...(body === undefined ? {} : { headers: { "Content-Type": "application/json", "Idempotency-Key": key! }, body: originalBody ?? JSON.stringify(body) }) });
   } catch {
     throw new PaymentPasswordApiError(body === undefined ? "支付密码服务暂时连不上，请稍后重试。" : "处理结果未知，请查询原操作，不要重复提交。", 0, body !== undefined);
   }
@@ -101,7 +103,7 @@ export async function queryPaymentPolicy(owner: number) {
 
 export interface PaymentSecurityPort {
   readonly key: string; readonly surface: "global" | "support"; readonly userId: string; readonly isRobot?: boolean;
-  summary(): Promise<PaymentSecuritySummary>;
+  summary(signal?: AbortSignal): Promise<PaymentSecuritySummary>;
   detail(recordId: string): Promise<PaymentSecurityDetail>;
   attempts(recordId: string, page: number, pageSize: number): ReturnType<typeof fetchPaymentAttempts>;
   receipt(commandKey: string): Promise<unknown>;
@@ -116,7 +118,11 @@ function securityPort(surface: "global" | "support", userId: string, isRobot = f
   const identity = () => { if (!valid) throw new Error("客户身份尚未确认，请重新打开客户资料。"); };
   return {
     key: `${surface}:${userId}`, surface, userId, isRobot,
-    async summary() { identity(); return parsePaymentSecuritySummary(await request(surface === "global" ? `/api/admin/users/profiles/${userId}/security/payment-password/summary` : `${scoped}/summary`), userId); },
+    async summary(signal) {
+      identity();
+      const path = surface === "global" ? `/api/admin/users/profiles/${userId}/security/payment-password/summary` : `${scoped}/summary`;
+      return parsePaymentSecuritySummary(await request(path, undefined, undefined, undefined, signal), userId);
+    },
     async detail(recordId) { identity(); return parsePaymentSecurityDetail(await request(`${records}/${encodeURIComponent(recordId)}`), userId, recordId); },
     async attempts(recordId, page, pageSize) { identity(); return parsePaymentAttempts(await request(`${records}/${encodeURIComponent(recordId)}/attempts?pageNum=${page}&pageSize=${pageSize}`), userId); },
     async receipt(commandKey) { identity(); return request(`${records}/commands/${encodeURIComponent(commandKey)}`); },
