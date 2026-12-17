@@ -92,6 +92,11 @@ function errorMessage(error: unknown) {
   return displayAdminError(error);
 }
 
+/** 卡片上的重试被后台明确拒绝：原因写在卡片上，不只在提示条里闪一下（OP-82）。 */
+function replayRejectedText(code: string, expired: boolean) {
+  return `后台已拒绝重试（${errorMessage(new Error(code)).replace(/[。.]$/, "")}），请先核实原操作。${expired ? RETRY_EXPIRED_TEXT : ""}`;
+}
+
 function roleKeyFromCode(roleCode: string) {
   const normalized = roleCode.trim().toUpperCase().replaceAll("-", "_");
   const builtins: Record<string, string> = {
@@ -1689,7 +1694,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
         : intent.kind === "create" ? <>{intent.form.displayName} · <span data-mono>{intent.form.username}</span> · {roleName(record.snapshot.roles, intent.form.role)} · {intent.form.email || "未填邮箱"}</>
         : intent.kind === "permission" ? `${intent.draft.code} · ${intent.draft.name}` : <AdminIdentityInline identity={operatorIdentity(intent.account)} fallback={operatorDisplayLabel(intent.account)} />,
       submittedAt: record.createdAt,
-      note: replayRejection ? `后台已拒绝重试（${errorMessage(new Error(replayRejection)).replace(/[。.]$/, "")}），请先核实原操作。${expired ? RETRY_EXPIRED_TEXT : ""}` : expired ? RETRY_EXPIRED_TEXT
+      note: replayRejection ? replayRejectedText(replayRejection, expired) : expired ? RETRY_EXPIRED_TEXT
         : record.ticket?.status === "pending" ? undefined : record.received ? "请查询原操作，核对当前业务记录。"
           : retryBlock ?? (canRetry && capability === "replay" ? "按原操作重试会原样重新发送一次，不会重复执行。" : undefined),
       tag: record.ticket?.status === "pending" ? approvalPendingTag()
@@ -1736,7 +1741,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
       : governanceFrozen ? "有效的超级管理员不足 2 人，暂时不能改资格"
         : pendingReplayReason(status, errorMessage(new Error("A1_COMMAND_STORAGE_UNAVAILABLE")));
     recoveryRows.push({ key: record.commandKey, name: record.label, nameIdentity: record.labelIdentity, change: ({ ENABLED: "已启用", DISABLED: "已停用", REMOVED: "已移除" } as Record<string, string>)[intent.payload.state] ?? intent.payload.state, submittedAt: record.createdAt,
-      note: status.expired ? RETRY_EXPIRED_TEXT : canManageQualifications ? retryBlock : undefined,
+      note: status.replayRejection ? replayRejectedText(status.replayRejection, status.expired) : status.expired ? RETRY_EXPIRED_TEXT : canManageQualifications ? retryBlock : undefined,
       tag: status.expired ? expiredTag(RETRY_EXPIRED_TEXT) : unknownTag("direct", "提交时没收到确定结果，资格可能已经改了。请查询原操作。"),
       actions: <>
         {canReadQualifications && <Button size="sm" disabled={!!status.busy} onClick={open}>查询原操作</Button>}
@@ -1764,7 +1769,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
     const name = cancellation ? "取消账号头像" : "准备账号头像";
     recoveryRows.push({ key: cancellation?.commandKey ?? draft.commandKey, name, change: <>{draft.kind === "UPLOAD" ? draft.fileName ?? "上传的图片" : "随机默认头像"} · {target === "new" ? "新建账号" : <>账号编号 <span data-mono>{target}</span></>}</>,
       submittedAt: cancellation?.createdAt ?? draft.createdAt,
-      note: replay.expired ? RETRY_EXPIRED_TEXT : avatarRetryBlock,
+      note: replay.replayRejection ? replayRejectedText(replay.replayRejection, replay.expired) : replay.expired ? RETRY_EXPIRED_TEXT : avatarRetryBlock,
       tag: replay.expired ? expiredTag(RETRY_EXPIRED_TEXT)
         : unknownTag("direct", replay.replayRejection ? "后台已拒绝重试，请先核实原操作。" : cancellation
           ? avatarRetryBlock ?? "提交时没收到确定结果，取消可能已经生效。"
@@ -1830,7 +1835,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
       note: record.readbackFailed
         ? `原操作已成功：花名已改为 ${record.newAlias}，但最新列表没读到。点「刷新」更新，不要重发。`
         : record.replayRejection
-          ? `后台已拒绝重试（${errorMessage(new Error(record.replayRejection)).replace(/[。.]$/, "")}），请先核实原操作。${expired ? RETRY_EXPIRED_TEXT : ""}`
+          ? replayRejectedText(record.replayRejection, expired)
           : expired
             ? RETRY_EXPIRED_TEXT
             : canRetry ? retryBlock ?? "按原操作重试会原样重新发送一次，不会重复执行。" : undefined,
