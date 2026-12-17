@@ -455,8 +455,6 @@ function makeSupGrowthRows(sessionLabel?: string): SupportOpportunityGrowthRow[]
       customer: { customerId: "1055618", name: "Bui Thanh Son", code: "U01055618", avatarTone: 3 },
       advisor: { name: "许嘉宁", account: "xu.jn" },
       ...previewLeader(29, 13, "7905.00", 8, 4),
-      teamDirect: null,
-      teamIndirect: null,
       selfPaid: true,
       newMembersHref: "#members-1055618",
       lastLoginAt: supListTime("12-16 11:30"),

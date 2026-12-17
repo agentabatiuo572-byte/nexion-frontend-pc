@@ -527,8 +527,6 @@ function makeGrowthRows(sessionLabel?: string, hasTeam = true): SupportOpportuni
     {
       customer: { customerId: "1048273", name: "陈嘉怡", code: "U01048273", avatarTone: 0 },
       ...previewLeader(31, 9, "5120.00", null, 3),
-      teamDirect: null,
-      teamIndirect: null,
       lastLoginAt: listTime("12-16 13:53"),
       sessionAction: act("U01048273"),
       teamAction: teamAct("U01048273"),
