@@ -13,6 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Calculator, CircleHelp, Coins, Copy, FilePen, FileText, History, Hourglass, Inbox, Info, RefreshCw, Scale, User } from "lucide-react";
 import { RecoveryPanel, recoveryTitle } from "@/app/components/domain-views/recovery-panel";
 import {
+  AdminIdentityCell, AdminIdentityInline, adminIdentityFullText,
   ListTime,
   Button, Cell, Change, ColumnPicker, Conclusion, Decision, Drawer, Explain, Fact, Facts, Field, FilterBar, Fold, IconButton,
   InlineRetry, Input, IrreversibleTag, JudgmentPoints, KeepText, Notice, NumberInput, PageHeader, Pager, Panel, ReleaseModal, SearchSelect, Segments,
@@ -914,7 +915,7 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
         {kind === "approve" && upper(row.direction) === "CREDIT" && coverage?.reliable && !coverageSettled && <Fact k="兑付覆盖率">
           <Change from={pct(coverage.ratio)} to={`批准后约 ${coverageAfter == null ? "应付款为 0" : pct(coverageAfter)}`} /> · 红线 {fmtConfigPct(coverage.redline)}
         </Fact>}
-        {(kind === "approve" || kind === "reject") && <Fact k="提交人">{text(row.maker)}</Fact>}
+        {(kind === "approve" || kind === "reject") && <Fact k="提交人"><AdminIdentityInline identity={row.makerIdentity} fallback={text(row.maker)} /></Fact>}
         {(kind === "approve" || kind === "reject") && <Fact k="原因分类">{reasonCodeLabel(row.reasonCode)}</Fact>}
         {(kind === "approve" || kind === "reject") && <Fact k="凭证">{text(row.evidenceRef)}</Fact>}
         {kind === "approve" && <Fact k="能否撤销" tone="warn">批准后不能撤回；调错了可以冲正一次</Fact>}
@@ -1107,6 +1108,7 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
     const verb = record.kind === "approve" ? "批准" : record.kind === "reject" ? "驳回" : record.kind === "withdraw" ? "撤回" : "冲正";
     const tail = !isRetryExpired(record) && canRetry(record) ? "按原操作重试可确认，不会重复执行。" : "原记录继续保留。";
     const checker = text(row.checker, "").trim();
+    const checkerText = checker ? adminIdentityFullText(row.checkerIdentity, checker) : "";
     const byMe = !!checker && checker.toLowerCase() === makerUsername;
     const label = statusOf(row).label;
     const status = upper(row.status);
@@ -1116,9 +1118,9 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
         : `读取结果：这张单还没有冲正，这次冲正还没生效。${tail}`
       : isPendingRow(row) ? `读取结果：这张单还是「待审批」，这次${verb}还没生效。${tail}`
       : record.kind === "withdraw" && status === "WITHDRAWN" ? `读取结果：这张单现在是「已撤回」，和这次撤回对得上。${tail}`
-      : byMe && status === (record.kind === "approve" ? "APPROVED" : "REJECTED") ? `读取结果：这张单现在是「${label}」，处理人 ${checker}，和这次${verb}对得上。${tail}`
-      : byMe && record.kind === "approve" && status === "REJECTED" ? `读取结果：这张单现在是「已驳回」，处理人 ${checker}。兑付覆盖率低于红线时，批准会被系统改成驳回，可能就是这次。${tail}`
-      : `读取结果：这张单现在是「${label}」${checker ? `，处理人 ${checker}` : ""}，不是这次的${verb}${byMe ? "" : "，可能是别人处理的"}。原记录继续保留。`);
+      : byMe && status === (record.kind === "approve" ? "APPROVED" : "REJECTED") ? `读取结果：这张单现在是「${label}」，处理人 ${checkerText}，和这次${verb}对得上。${tail}`
+      : byMe && record.kind === "approve" && status === "REJECTED" ? `读取结果：这张单现在是「已驳回」，处理人 ${checkerText}。兑付覆盖率低于红线时，批准会被系统改成驳回，可能就是这次。${tail}`
+      : `读取结果：这张单现在是「${label}」${checkerText ? `，处理人 ${checkerText}` : ""}，不是这次的${verb}${byMe ? "" : "，可能是别人处理的"}。原记录继续保留。`);
     setCurrent({ row, source: isPendingRow(row) ? "queue" : "history" });
     setDetail(latest);
     setDetailError("");
@@ -1335,7 +1337,7 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
                     <Td><Cell main={userText(row)} title={userText(row)} /></Td>
                     <Td align="right"><Cell num main={directedAmount(row, nexGridBrandText(text(row.asset)))} sub={amountSub} title={[equivalent, row.escalated ? "超过 500 USDT 等值" : ""].filter(Boolean).join(" · ") || undefined} /></Td>
                     <Td grow><Cell main={text(row.reason)} sub={`${reasonCodeLabel(row.reasonCode)} · ${text(row.evidenceRef)}`} title={text(row.reason)} /></Td>
-                    <Td><Cell main={text(row.maker)} sub={isMine(row) ? "本人" : undefined} /></Td>
+                    <Td><AdminIdentityCell identity={row.makerIdentity} sub={isMine(row) ? "本人" : undefined} fallback={<Cell main={text(row.maker)} sub={isMine(row) ? "本人" : undefined} />} /></Td>
                     {queueActions && <Td sticky="end">{queueAction(row)}</Td>}
                   </Tr>
                 );
@@ -1446,7 +1448,7 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
       value: detailLoading ? "正在加载…" : !detail ? <span className="rd-weak">读不到</span> : !shownCoverage?.reliable ? "算不出来"
         : <><Change from={pct(shownCoverage.ratio)} to={`批准后约 ${shownCoverageAfter == null ? "应付款为 0" : pct(shownCoverageAfter)}`} /> · 红线 {fmtConfigPct(shownCoverage.redline)}</>,
     }] : []),
-    { label: "提交人", value: text(shown.maker), reason: <span title={formatBusinessTimeFull(shown.createdAt, "") || undefined}>{formatBusinessTimeCompact(shown.createdAt, "—")}</span> },
+    { label: "提交人", value: <AdminIdentityInline identity={shown.makerIdentity} fallback={text(shown.maker)} />, reason: <span title={formatBusinessTimeFull(shown.createdAt, "") || undefined}>{formatBusinessTimeCompact(shown.createdAt, "—")}</span> },
     // 能不能批只写结论，原因只在底部一句（DT-12）。
     ...(shownPending && canApprove && !shownMine ? [{ label: "能不能批", value: shownApproveBlock ? "不能" : "能" }] : []),
   ];
@@ -1570,7 +1572,7 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
           <Fact k="原因分类">{reasonCodeLabel(shown.reasonCode)}</Fact>
           <Fact k="详细原因">{text(shown.reason)}</Fact>
           <Fact k="凭证">{text(shown.evidenceRef)}</Fact>
-          {!shownPending && <Fact k="复核人">{text(shown.checker)}</Fact>}
+          {!shownPending && <Fact k="复核人"><AdminIdentityInline identity={shown.checkerIdentity} fallback={text(shown.checker)} /></Fact>}
           {!shownPending && <Fact k="复核理由">{reviewReasonText}</Fact>}
           {!shownPending && <Fact k="复核时间"><span title={formatBusinessTimeFull(shown.reviewedAt, "") || undefined}>{formatBusinessTimeCompact(shown.reviewedAt, "—")}</span></Fact>}
           {shown.reversalOf && <Fact k="原调整单"><span data-mono>{text(shown.reversalOf)}</span></Fact>}

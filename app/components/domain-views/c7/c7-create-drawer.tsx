@@ -16,6 +16,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Plus } from "lucide-react";
 import {
+  AdminIdentityInline, adminIdentityFullText,
   Button, Check, CheckGroup, Decision, Drawer, Fact, Facts, Field, Fold, Input, SearchSelect, Select, Textarea, type SearchOption,
 } from "@/app/components/rd";
 import { useToast } from "@/app/components/domain-views/design-kit";
@@ -288,9 +289,9 @@ export function C7CreateDrawer({ sponsor, onClose, onCreated, recovery, writeBlo
     ?? (sponsor?.supportAgent && String(sponsor.supportAgent.id) === form.supportAgentId ? sponsor.supportAgent : undefined);
   const supportAgentName = supportAgent?.name;
   const supportAgentOptions = useMemo(() => {
-    const list = options?.supportAgents.map((agent) => ({ value: String(agent.id), label: agent.name, labelIdentity: agent.nameIdentity })) ?? [];
+    const list = options?.supportAgents.map((agent) => ({ value: String(agent.id), label: adminIdentityFullText(agent.nameIdentity, agent.name) })) ?? [];
     // 预填的客服不在名单里（已停用）时照样显示，提交时后端按 ROBOT_SUPPORT_AGENT_INVALID 拒（OP-81）。
-    if (form.supportAgentId && supportAgentName && !list.some((option) => option.value === form.supportAgentId)) list.unshift({ value: form.supportAgentId, label: supportAgentName, labelIdentity: supportAgent?.nameIdentity });
+    if (form.supportAgentId && supportAgentName && !list.some((option) => option.value === form.supportAgentId)) list.unshift({ value: form.supportAgentId, label: adminIdentityFullText(supportAgent?.nameIdentity, supportAgentName) });
     return list;
   }, [options, form.supportAgentId, supportAgentName, supportAgent]);
   const timeValue = registeredAtValue(form.registeredAt);
@@ -307,7 +308,7 @@ export function C7CreateDrawer({ sponsor, onClose, onCreated, recovery, writeBlo
   const facts = [
     { label: T.nickname, value: form.nickname.trim() },
     { label: T.language, value: INTERFACE_LANGUAGES.find((language) => language.code === form.language)?.zhName ?? "—" },
-    { label: T.supportAgent, value: supportAgentName ?? "—", valueIdentity: supportAgent?.nameIdentity },
+    { label: T.supportAgent, value: supportAgentName ? <AdminIdentityInline identity={supportAgent?.nameIdentity} fallback={supportAgentName} /> : "—" },
     { label: T.factSponsor, value: form.sponsor ? <>{form.sponsor.nickname} <span data-mono="" className="rd-weak">{form.sponsor.userNo}</span></> : T.none },
     { label: T.tags, value: form.tags.length ? form.tags.map((tag) => TAG_LABEL[tag]).join("、") : T.none },
     { label: T.registeredAt, value: timeValue ? `${businessStamp(timeValue)}（${businessZone().label}）` : T.now },

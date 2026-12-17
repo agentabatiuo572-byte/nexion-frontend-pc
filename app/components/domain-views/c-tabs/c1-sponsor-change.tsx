@@ -9,7 +9,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { UserPen } from "lucide-react";
 import {
-  BlockState, Button, Change, Explain, Fact, Facts, Field, Input, Modal, Notice, ReleaseModal, Segments, StatusTag, Steps, Textarea,
+  AdminIdentityInline, BlockState, Button, Change, Explain, Fact, Facts, Field, Input, Modal, Notice, ReleaseModal, Segments, StatusTag, Steps, Textarea,
 } from "@/app/components/rd";
 import type { InviterView } from "@/app/components/invitation/invitation-view";
 import { fetchA2ReasonPolicy, visibleReasonLength } from "@/lib/admin/a2-client";
@@ -256,7 +256,9 @@ export function SponsorChangeModal({ subject, onClose, onDone, submit, auditHref
         <Fact k="新邀请人">{lookup.candidate.nickname} · <span data-mono>{lookup.candidate.userNo}</span></Fact>
         {lookup.candidate.referralCode && <Fact k="邀请码"><span data-mono>{lookup.candidate.referralCode}</span></Fact>}
         <Fact k="状态和等级">{statusLine(lookup.candidate.status, lookup.candidate.vRank, true)}</Fact>
-        <Fact k="专属客服">{lookup.candidate.supportAdvisorName ?? <span className="rd-weak">无</span>}</Fact>
+        <Fact k="专属客服">{lookup.candidate.supportAdvisorName
+          ? <AdminIdentityInline identity={lookup.candidate.supportAdvisorIdentity} fallback={lookup.candidate.supportAdvisorName} />
+          : <span className="rd-weak">无</span>}</Fact>
       </Facts>
     </section>}
   </>;
