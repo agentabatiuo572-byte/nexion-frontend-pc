@@ -16,8 +16,7 @@ import { UtcClock } from "./utc-clock";
 import Link from "next/link";
 import { fmtPct } from "@/lib/format";
 import { NotificationBell } from "./notification-bell";
-import { preloadPage } from "../domain-views/page-modules";
-import { palette, useIdleOverlays } from "./shell-overlays";
+import { palette, useIdlePreload } from "./shell-overlays";
 import { useShellDashboard } from "@/lib/admin/shell-reads";
 import { displayAdminError, guardedFetch } from "@/lib/admin/error-messages";
 import type { SupportPendingCount } from "./use-service-badges";
@@ -313,7 +312,6 @@ export function TopBar({
   authorities: string[];
   servicePending: SupportPendingCount;
 }) {
-  useIdleOverlays();
   const supportOnly = role === "support";
   const session = useAdminAuth((s) => s.session);
   const adminId = session?.adminId;
@@ -323,15 +321,14 @@ export function TopBar({
   const coverageDestinationName = findByPath(COVERAGE_PATH, domains)?.l2.name;
   const sessionsReachable = canAccessResolvedPath(domains, "/service/sessions");
   const pending = blocks.supportHome || workbenchReachable ? servicePending : undefined;
-  // Warm the authorized route and its code together, without starting any M1 reads.
   const router = useRouter();
-  const warmOverview = servicePending === undefined && session?.supportReadModes?.includes("ALL")
+  const overviewReader = !!session?.supportReadModes?.includes("ALL")
     && authorities.includes("service_m1_read") && workbenchReachable;
+  useIdlePreload(overviewReader);
+  // Fetch only the authorized route shell while the toolbar still awaits the task count.
+  const warmOverview = servicePending === undefined && overviewReader;
   useEffect(() => {
-    if (warmOverview && location.pathname !== B0_SUPPORT_TODO_PATH) {
-      router.prefetch(B0_SUPPORT_TODO_PATH);
-      preloadPage("M1");
-    }
+    if (warmOverview && location.pathname !== B0_SUPPORT_TODO_PATH) router.prefetch(B0_SUPPORT_TODO_PATH);
   }, [router, warmOverview]);
   return (
     <header
