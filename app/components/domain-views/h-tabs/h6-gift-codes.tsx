@@ -892,7 +892,7 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
     } else if (batch.state === "REJECTED" || batch.state === "WITHDRAWN") {
       sub = "不生成";
     }
-    return <Cell num full main={<span className="h6-main-strong">{fmtNum(batch.total)}</span>} sub={sub} title={cellTitle} />;
+    return <Cell num full main={<span className="h6-main-strong">{fmtNum(batch.total)}</span>} sub={sub} title={cellTitle ?? (typeof sub === "string" ? sub : undefined)} />;
   };
 
   const renderCountCell = (batch: H6Batch, value: number) => {
