@@ -10,7 +10,7 @@ import type { SupportBindingsChartProps } from "./types";
 import { readHomeFirstPage, useHomeAsOf, useSupportRead, type SupportHomeScope } from "./use-support-read";
 
 // 只有兼任本人设备依赖 B314。入口共享能力读取，业务数据和重试各自独立。
-export function useHomeFeatureRead<T>(scope: SupportHomeScope, feature: "B310" | "B314" | undefined,
+export function useHomeFeatureRead<T>(scope: SupportHomeScope, feature: "B310" | "B314" | "B315" | undefined,
   key: string | null, load: (signal: AbortSignal) => Promise<T>) {
   const { capabilities } = scope;
   const capability = feature ? capabilities.data && capabilityStatus(feature, capabilities.data) : "supported";
