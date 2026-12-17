@@ -168,8 +168,24 @@ export function SupportBindingsChart({
   const showDenseTick = (index: number, isLast: boolean) => {
     if (!dense) return true;
     if (index === 0 || isLast) return true;
-    return index % 5 === 0 && index < days.length - 2;
+    return index % 5 === 0 && days.length - 1 - index >= 3;
   };
+
+  const legendItems = [
+    { key: "inv", color: "inv", label: "客服邀请码", value: totalAdvisor },
+    { key: "inh", color: "inh", label: "邀请继承", value: totalInherited },
+    {
+      key: "oth",
+      color: "oth",
+      label: compactLegend ? "其他" : "其他（分配、历史迁移）",
+      title: compactLegend ? "其他（分配、历史迁移）" : undefined,
+      value: totalOther,
+    },
+  ];
+  const orderedLegend = [
+    ...legendItems.filter((item) => item.value > 0),
+    ...legendItems.filter((item) => item.value === 0),
+  ];
 
   return (
     <div className={className ? `sh-zone2 ${className}` : "sh-zone2"}>
@@ -179,21 +195,21 @@ export function SupportBindingsChart({
           <span className="sh-z2-k">{rangeLabel}新增</span>
           <SupportCount value={totalSum} unit="位" size="subhero" />
           <div className="sh-z2-legend">
-            <span>
-              <i className="sh-sw" data-color="inv" aria-hidden />
-              客服邀请码
-              <b>{fmtNum(totalAdvisor)}</b>
-            </span>
-            <span>
-              <i className="sh-sw" data-color="inh" aria-hidden />
-              邀请继承
-              <b>{fmtNum(totalInherited)}</b>
-            </span>
-            <span title={compactLegend ? "其他（分配、历史迁移）" : undefined}>
-              <i className="sh-sw" data-color="oth" aria-hidden />
-              {compactLegend ? "其他" : "其他（分配、历史迁移）"}
-              <b>{fmtNum(totalOther)}</b>
-            </span>
+            {orderedLegend.map((item) => {
+              const isZero = item.value === 0;
+              return (
+                <span key={item.key} data-zero={isZero ? "" : undefined} title={item.title}>
+                  <i
+                    className="sh-sw"
+                    data-color={isZero ? undefined : item.color}
+                    data-zero={isZero ? "" : undefined}
+                    aria-hidden
+                  />
+                  {item.label}
+                  <b>{fmtNum(item.value)}</b>
+                </span>
+              );
+            })}
           </div>
         </div>
         <div className="sh-z2-chart">
@@ -230,7 +246,6 @@ export function SupportBindingsChart({
                     {day.other > 0 && (
                       <i className="sh-c-oth" data-solid="" style={{ height: segHeight(day.other) }} aria-hidden />
                     )}
-                    {dayTotal === 0 && <i data-zero-tick="" aria-hidden />}
                   </div>
                 </div>
               );

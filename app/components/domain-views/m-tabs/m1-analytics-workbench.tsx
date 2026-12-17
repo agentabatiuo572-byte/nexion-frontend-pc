@@ -2416,7 +2416,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
       ? `按当前设备 · 不取历史首充和累计业绩额 · 活跃按${activityWindowText}`
       : `按现在名下客户 · 首充按注册以来 · 活跃按${activityWindowText} · 充值、邀请累充排序按 ${currencyUnit}`;
   const customerTeamExplain = isCustomerStatistics && (isCustomerTeamShell || isCustomerTeamNoStats)
-    ? <p>团队列（含更多列）固定为累计 USDT，按当前邀请关系统计，和奖励结算记录不一定一致；带下划线的人数可点开名单，其余团队数和金额只显示。</p>
+    ? <p>团队列固定为累计 USDT，按当前邀请关系统计，和奖励结算记录不一定一致；带下划线的人数可点开名单，其余团队数和金额只显示。</p>
     : null;
   const calendarBlocked = queryState.basis === "PERIOD_EVENT" && (!monthCalendar || monthCalendar.length === 0);
   const cancelLoading = () => {
@@ -2584,7 +2584,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
                 <Lock size={12} strokeWidth={2} aria-hidden />
                 <span>
                   {isCustomerTeamShell
-                    ? "团队列（含更多列）固定为累计 USDT，不随这几项变"
+                    ? "团队列固定为累计 USDT，不随这几项变"
                     : "团队人数按当前邀请关系统计，不随这几项变"}
                 </span>
               </span>
