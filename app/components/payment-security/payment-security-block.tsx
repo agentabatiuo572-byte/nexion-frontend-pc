@@ -42,7 +42,7 @@ export function PaymentSecurityBlock({ port, userLabel, reloadKey = 0, canReleas
   writeBlockedReason?: string;
   onWriteBusy?: (busy: boolean) => void;
   /** summary：这一块的一句话（同折叠摘要），页面的判断要点可以直接用。 */
-  onState?: (state: PaymentSecurityState, pending: boolean, summary: string) => void;
+  onState?: (state: PaymentSecurityState, pending: boolean, summary: string, reading: boolean) => void;
   /** 点了失败卡的「重试」或块里的「刷新」：页面可以让这一块所在的折叠组读到后也保持展开（焦点不被收起藏掉）。 */
   onRetry?: () => void;
   /** 宿主自己放详情（同一抽屉、同一弹窗里换内容，BUG-826）：传了就交给宿主，不再开详情抽屉。 */
@@ -115,7 +115,8 @@ export function PaymentSecurityBlock({ port, userLabel, reloadKey = 0, canReleas
   const showPending = pending && !denied;
   // 重试在途只有「重试中…」一种状态，摘要先不写「加载失败」（ST-30、ST-31）。
   const line = error ? loading ? "" : "加载失败" : denied ? "· 无权限" : loading && !summary ? "正在加载…" : record ? summaryText(record) : "支付密码无异常";
-  useEffect(() => { onState?.(state, showPending, line); }, [onState, state, showPending, line]);
+  const reading = flat && loading;
+  useEffect(() => { onState?.(state, showPending, line, reading); }, [onState, state, showPending, line, reading]);
   const open = (next: { id: string; release: boolean }) => onOpenDetail ? onOpenDetail(next) : setSelected(next);
   const pendingRow = showPending ? pendingPaymentRelease(owner, port.userId) : null;
   // 折叠标题的摘要：有待确认的解除时说这件事（注意色），不在「无异常」上标橙（DT-13）；页面拿到的 line 不变。
@@ -163,7 +164,11 @@ export function PaymentSecurityBlock({ port, userLabel, reloadKey = 0, canReleas
             )}
           </div>
         </section>
-        {selected && <PaymentSecurityDetail key={`${port.key}:${owner}:${epoch}:${selected.id}`} port={port} recordId={selected.id} userLabel={userLabel} initialAction={selected.release} retryMissingRelease={retryMissingRelease} writeBlockedReason={writeBlockedReason} onWriteBusy={onWriteBusy} onClose={() => { setSelected(null); setPending(!!pendingPaymentRelease(owner, port.userId)); }} />}
+        {selected && <PaymentSecurityDetail key={`${port.key}:${owner}:${epoch}:${selected.id}`} port={port} recordId={selected.id} userLabel={userLabel} initialAction={selected.release} retryMissingRelease={retryMissingRelease}
+          writeBlockedReason={writeBlockedReason ?? (loading ? "正在重新加载支付安全，读到后再解除"
+            : record?.id !== selected.id ? "支付安全信息未确认，请重新加载。"
+            : !record.capabilities.releaseAllowed ? record.capabilities.disabledReason || "现在不能解除" : undefined)}
+          onWriteBusy={onWriteBusy} onClose={() => { setSelected(null); setPending(!!pendingPaymentRelease(owner, port.userId)); }} />}
       </>
     );
   }
