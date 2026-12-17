@@ -209,7 +209,8 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
     });
     return () => controller.abort();
   }, [supervisesSupport, authEpoch]);
-  useSupportInboxAlerts(mData?.conversationsAvailable ? mData.conversations : null, session?.adminId ?? 0, supervisesSupport, alertMinutes ?? null);
+  useSupportInboxAlerts(mData?.conversationsAvailable ? mData.conversations : null, session?.adminId ?? 0,
+    supervisesSupport, alertMinutes ?? null, undefined, tab === "M3" ? mData?.inbox ?? null : undefined);
   const [mLoading, setMLoading] = useState(true);
   const [mError, setMError] = useState<string | null>(null);
   const [uiParams, setUiParams] = useState<Record<string, string>>({});

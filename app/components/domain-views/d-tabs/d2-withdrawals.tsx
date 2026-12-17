@@ -1379,6 +1379,11 @@ function lifecycleOwnerText(owner?: string) {
   return !owner || ["H1_PHASE_COOLDOWN", "H1_ZERO_DAY_AUTO_REVIEW", "K3_EXPIRY_DELAY", "K3_RULE_FREEZE", "K3_RULE_DELAY"].includes(owner) ? "系统自动" : owner;
 }
 
+// 重新打款会把原单重新放行，后端 retryPayoutPreflight 也核对同一开关和覆盖率。
+function requiresApprovalGate(action?: D2SingleReviewAction) {
+  return action === "APPROVE" || action === "RETRY_PAYOUT";
+}
+
 /** 放行需等本次开关读回；提交时服务端仍照常核对。 */
 function approveGateText(gate: "open" | "closed" | "unknown" | null, d5: D5Params | null) {
   if (gate === null) return "正在刷新列表";
@@ -1947,7 +1952,8 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   </>;
 
   /** 这次失败后刷新读到的阻断：框留着，理由留着，但不能按旧依据再点一次（OP-127、OP-128）。 */
-  const staleBlock = (action: D2ReviewAction) => (!writesRef.current ? "列表读取失败，已暂停操作，请先刷新列表" : action === "APPROVE" ? approveGateText(gateRef.current, d5Ref.current) : undefined);
+  const staleBlock = (action: D2SingleReviewAction) => !writesRef.current ? "列表读取失败，已暂停操作，请先刷新列表"
+    : requiresApprovalGate(action) ? approveGateText(gateRef.current, d5Ref.current) : undefined;
 
   const submitReview = (
     row: D2Withdrawal,
@@ -2072,6 +2078,9 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     withdrawalNo: string, input: D2RetryPayoutInput, fromStatus: string, operator: string,
     onRefused?: (cause: unknown, latest: D2Withdrawal | null) => Error | void,
   ) => {
+    // 已打开的确认框和旧命令重放都要按此刻的读取结果再查一次。
+    const blocked = staleBlock("RETRY_PAYOUT");
+    if (blocked) throw new Error(blocked);
     const { reason, ...retryPayout } = input;
     return sendCommand(
       retryPayoutScope(withdrawalNo, input.payoutAttemptNo),
@@ -2132,10 +2141,10 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
             if (largeRoleDenied) announcePermissionDenied({ silent: true });
             return new Error(blockedReason);
           }
+          const stale = staleBlock("RETRY_PAYOUT");
           const locked = code === "RETRY_ROUND_STALE" || !!latest && latest.payoutAttemptNo !== payoutAttemptNo
             ? retryStaleText(row, latest)
-            : !writesRef.current ? "列表读取失败，已暂停操作，请先刷新列表"
-            : !latest ? "最新情况没读到，关闭后重新打开详情再处理。"
+            : stale ? stale : !latest ? "最新情况没读到，关闭后重新打开详情再处理。"
             : !retryCandidate(latest) ? ADMIN_ERROR_MESSAGES.INVALID_STATE_TRANSITION
             : latest.addressVerificationRequired !== row.addressVerificationRequired
               ? retryBlockFor(latest) ?? ADMIN_ERROR_MESSAGES.WITHDRAWAL_STATE_CONFLICT : retryBlockFor(latest);
@@ -2153,12 +2162,13 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       : ADMIN_ERROR_MESSAGES.RETRY_ROUND_STALE;
 
   const confirmRetryPayout = async (row: D2Withdrawal) => {
-    if (!canRetryPayout || detailBlockedReason(row) || retryBlockFor(row)) return;
+    if (!canRetryPayout || detailBlockedReason(row, "RETRY_PAYOUT") || retryBlockFor(row)) return;
     const seq = ++reviewConfirmSeq.current;
     const listSeq = requestSeq.current;
     const detailSeq = detailRequestSeq.current;
     const latest = await fetchD2WithdrawalDetail(row.withdrawalNo).catch(() => null);
     if (seq !== reviewConfirmSeq.current || listSeq !== requestSeq.current || detailSeq !== detailRequestSeq.current) return;
+    if (staleBlock("RETRY_PAYOUT")) return;
     const block = latest?.withdrawalNo !== row.withdrawalNo ? "最新情况没读到，关闭后重新打开详情再处理。"
       : latest.payoutAttemptNo !== row.payoutAttemptNo ? retryStaleText(row, latest)
       : !retryCandidate(latest) ? ADMIN_ERROR_MESSAGES.INVALID_STATE_TRANSITION : retryBlockFor(latest);
@@ -2825,7 +2835,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     ? record.fromStatus === "REFUNDED" ? "原查询不能再重试，请到打款方核对原单" : BANK_REPLAY_STALE_NOTE
     : record.expiresAt <= Date.now() ? RETRY_EXPIRED
     : listBlock ? listBlock : !canRetry(record) ? RETRY_NO_PERMISSION
-    : record.action === "APPROVE" ? approveGateReason : undefined;
+    : requiresApprovalGate(record.action) ? approveGateReason : undefined;
 
   /** 抽屉盖住了页顶的待确认条：抽屉里的锁说明按底部给的按钮写下一步，不让人到页面上方（OP-93 第 3 步、DT-11）。和页顶那一行同一个判断。 */
   const drawerLockText = (withdrawalNo: string) => {
@@ -2839,15 +2849,15 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   };
 
   /** 现在不能做的原因，写给人看（OP-126）。没有权限的动作不走这里，直接隐藏（OP-124）。 */
-  function blockedReason(row: D2Withdrawal, action?: D2ReviewAction, inDrawer = false) {
+  function blockedReason(row: D2Withdrawal, action?: D2ReviewAction | "RETRY_PAYOUT", inDrawer = false) {
     if (action === "REFUND" && erc20ConfirmationLost(row)) return "这笔 ERC20 提现已丢失链上确认，保持冻结并继续占提现额度，不能退款；原操作记录继续保留，请核对链上结果";
     if (pendingNos.has(row.withdrawalNo)) return inDrawer ? drawerLockText(row.withdrawalNo) : pendingChannelRecovery(row.withdrawalNo)
       ? "这笔有结果未知的操作，先到页面上方查看待确认操作" : "这笔有结果未知的操作，先到页面上方查询原操作";
     if (listBlock) return listBlock;
-    if (roleBlock(action)) return roleBlock(action);
+    if (action !== "RETRY_PAYOUT" && roleBlock(action)) return roleBlock(action);
     if (action === "APPROVE" && !canReadD5) return "你没有「提现规则」的查看权限，读不到额度和覆盖率，不能放行";
     if (action === "APPROVE" && approveBlock(row)) return approveBlock(row);
-    if (action === "APPROVE" && approveGateReason) return approveGateReason;
+    if (requiresApprovalGate(action) && approveGateReason) return approveGateReason;
     if (action === "APPROVE" && bankDetail?.withdrawalNo === row.withdrawalNo && bankDetail.beneficiaryEligibility?.canWithdraw !== true) {
       const reason = bankDetail.beneficiaryEligibility?.reasonCode;
       return reason === "BANK_CODE_MISSING" ? displayAdminError(new Error(reason)) : BANK_BLOCK;
@@ -2855,7 +2865,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     return undefined;
   }
 
-  function detailBlockedReason(row: D2Withdrawal, action?: D2ReviewAction) {
+  function detailBlockedReason(row: D2Withdrawal, action?: D2ReviewAction | "RETRY_PAYOUT") {
     if (detailLoading) return "正在加载详情";
     if (detailError || channelDetailMissing || row.status === "REFUNDED" && channelError) return "为避免按旧数据操作，已暂停处理";
     const blocked = blockedReason(row, action, true);
@@ -3055,7 +3065,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   // D2: B235 候选同时要求退款权限、角色和额度读权，业务原因及确认锁保留在决定区。
   const retryRow = shown && canRetryPayout && retryCandidate(shown) ? shown : undefined;
   // 这笔自己不能重打的原因常显在按钮旁（OP-126）：后端的码、门槛读不到（B235 规则 3）、超管遇到大额。加载、读取失败和待确认锁照 detailBlockedReason。
-  const retryBlocked = retryRow ? retryBlockFor(retryRow) : undefined;
+  const retryBlocked = retryRow ? detailBlockedReason(retryRow, "RETRY_PAYOUT") ?? retryBlockFor(retryRow) : undefined;
   // D2: B239 冲突、重查及登记事实取新投影；旧后端沿用渠道证据。
   const conflict = refunded ? shown?.lateConflict ?? undefined : undefined;
   // 迟到的「失败」只标出来、不用处理；已登记结论的不再要核对（D2 说明「待定与已定」第 7 项）。
@@ -3307,7 +3317,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       action={reach("/emergency/kill-switch", "emergency_j1_read") ? <Link className="rd-link" href="/emergency/kill-switch">去紧急停用开关 →</Link> : undefined}>
       用户现在不能提交新提现；放行会被系统拒绝，单子和钱都不动。拒绝、延迟、冻结、解冻和退款照常可用。
     </Notice>}
-    {!scoped && withdrawGate === "unknown" && <Notice tone="warn" action={<Button size="sm" onClick={() => void loadGate()}>重试</Button>}>提现开关状态暂时读不到，放行已暂停。拒绝、延迟、冻结、解冻和退款照常可用。</Notice>}
+    {!scoped && withdrawGate === "unknown" && <Notice tone="warn" action={<Button size="sm" onClick={() => void loadGate()}>重试</Button>}>提现开关状态暂时读不到，放行和重新打款已暂停。拒绝、延迟、冻结、解冻和退款照常可用。</Notice>}
     {coverageBelow && d5 && hasAuthority(ACTION_AUTHORITY.APPROVE) && <Notice tone="danger" title="兑付覆盖率低于红线，放行已暂停"
       action={reach("/finance/pool", "finance_d3_read") ? <Link className="rd-link" href="/finance/pool">去资金储备与应付款 →</Link> : undefined}>
       现在 {fmtPct(d5.coverageRatio)}，红线 {fmtConfigPct(d5.redlinePct)}。补足储备后再放行。拒绝、延迟、冻结、解冻和退款照常可用。
@@ -3545,7 +3555,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
           {reviewNext && lateReviewButton}
           {simulation && <Button variant="primary" disabled={!!submitting} disabledReason={simulationBlockedReason(shown)} onClick={() => confirmDevelopmentSimulation(shown)}>模拟冷却到期</Button>}
           {(["UNFREEZE", "APPROVE"] as const).filter((action) => detailActions.includes(action)).map((action) => decisionButton(shown, action))}
-          {retryRow && <Button variant="primary" disabled={!!submitting} disabledReason={detailBlockedReason(retryRow) ?? retryBlocked}
+          {retryRow && <Button variant="primary" disabled={!!submitting} disabledReason={retryBlocked}
             onClick={() => void confirmRetryPayout(retryRow)}>重新打款</Button>}
         </>} />}>
       {shown && <>
