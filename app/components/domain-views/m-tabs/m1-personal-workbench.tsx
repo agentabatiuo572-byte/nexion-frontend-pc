@@ -15,6 +15,7 @@ import { fetchMRecentAdvisorConversations, type MSupportAgent } from "@/lib/admi
 import { adminShellSessionKey } from "@/lib/admin/shell-authorities";
 import { supportClient, isSupportFundDenial, isSupportSessionExpired, isSupportScopeDenial, SupportClientError, isIndeterminateSupportError, type SupportAgentCandidate, type SupportCustomer, type SupportCustomerFilter, type SupportMaintenanceHistory, type SupportWorkbenchSnapshot, type SupportTeamOrder } from "@/lib/admin/m-support-client";
 import { supportEnhancements, type SupportCustomerDetailWithProfile } from "@/lib/admin/m-support-enhancements";
+import { useCustomerDeviceRead } from "@/lib/admin/use-customer-device-read";
 import { useReasonRule } from "@/lib/admin/use-reason-rule";
 import { visibleReasonLength } from "@/lib/admin/a2-client";
 import { useReach } from "@/lib/nav/use-reach";
@@ -481,7 +482,9 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
   const isTeamPublished = teamList.allowed && activeTeam?.mode === "PUBLISHED";
   const teamUnresolved = teamList.allowed && activeTeam === undefined;
   const isTeamShell = isTeamPublished || teamUnresolved;
-  const columnsDisabled = teamUnresolved || rowsLoading || !!rowsError;
+  const deviceRead = useCustomerDeviceRead();
+  const canRemoveDevices = deviceRead.requested && !!rowsError && !opportunityError;
+  const columnsDisabled = !canRemoveDevices && (teamUnresolved || rowsLoading || !!rowsError);
   const showInviter = listRecords.length > 0 ? listRecords.some(row => row.inviter !== undefined) : (knownInviter ?? true);
   const showInviteCounts = isTeamLegacy
     ? (listRecords.length > 0 ? listRecords.some(row => row.invitationCounts !== undefined) : (knownInvites ?? false))
@@ -505,6 +508,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
   const visibleDevices = visibleDeviceColumns(personalColumns);
   const waitingForColumns = withFunds && !initialized;
   const includeDeviceCounts = withFunds && visibleDevices.length > 0;
+  const deviceReadKey = deviceRead.keyFor(includeDeviceCounts);
   // 条件变化清行，保留上次总数给加载中的分页。同条件重读沿用原行。
   useEffect(() => {
     setSnapshot(null);
@@ -525,6 +529,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
     const load = async () => {
       const signal = controller.signal;
       if (!withFunds) return supportClient.snapshot({ mode: "PERSONAL", pageNum: 1, pageSize: 6, filter: "TODO", signal });
+      deviceRead.start(includeDeviceCounts);
       const read = (pageNum: number, expectedTeamVersion?: string, expectedPayableVersion?: string) =>
         supportClient.teamCustomers({ pageNum, pageSize, keyword: keyword || undefined, filter: activeFilter, signal },
           { ...(teamList.allowed && { ...requestOrder, growthCapability, expectedTeamVersion }),
@@ -571,6 +576,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
         }
         setCustomerTotal(view === "customers" && next.customers.available ? next.customers.total : 0);
         setSnapshot(next);
+        if (withFunds && next.customers.available) deviceRead.complete();
         const real = next.customers.records.find(row => !row.robot);
         if (real && next.team?.mode !== "PUBLISHED") onInvitationProjection?.(real.invitationCounts !== undefined);
         if (withFunds && next.customers.available && next.customers.records.length) {
@@ -604,7 +610,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
       })
       .finally(() => { if (!controller.signal.aborted) { setRowsLoading(false); setOverviewLoading(false); } });
     return () => { controller.abort(); if (snapshotController.current === controller) snapshotController.current = null; };
-  }, [authEpoch, view, page, pageSize, keyword, activeFilter, rowsRefresh, active, withFunds, onInvitationProjection, teamOrder, bindingSource, customerGrowth, waitingForColumns, includeDeviceCounts, waitingForOpportunity, opportunityError]);
+  }, [authEpoch, view, page, pageSize, keyword, activeFilter, rowsRefresh, active, withFunds, onInvitationProjection, teamOrder, bindingSource, customerGrowth, waitingForColumns, deviceReadKey, waitingForOpportunity, opportunityError]);
   useEffect(() => {
     if (!adminId || view !== "dashboard") { setRecent(null); return; }
     const controller = new AbortController();
@@ -1078,7 +1084,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
             sub="按账号记住你的选择。"
             groupHints={{ 团队: "只显示，不能点" }}
             showLockedAsNote
-            disabled={columnsDisabled}
+            disabled={columnsDisabled && !(rowsLoading && deviceRead.adding && rows)}
           />
         )}
         {canBulk && <Button onClick={() => setBulkOpen(true)}>圈选群发</Button>}
@@ -1221,10 +1227,10 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
             <Th sticky="end" className="m1-col-op">操作</Th>
           </Tr>
         </thead>
-        <tbody inert={rowsLoading && listRecords.length > 0}>
-          {rowsLoading && !listRecords.length ? (
+        <tbody>
+          {rowsLoading && (
             <>
-              <TableLoading columns={personalColumnCount} rows={Math.min(pageSize, 6)} />
+              {!listRecords.length && <TableLoading columns={personalColumnCount} rows={Math.min(pageSize, 6)} />}
               <tr className="m1-load-tr">
                 <td colSpan={personalColumnCount}>
                   <div className="m1-load-line" role="status">
@@ -1234,7 +1240,8 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
                 </td>
               </tr>
             </>
-          ) : rowsFilterRejected && withdrawingFilter ? (
+          )}
+          {rowsLoading && !listRecords.length ? null : rowsFilterRejected && withdrawingFilter ? (
             <TableMessage columns={personalColumnCount} role="status">
               <BlockState state="empty" title="现在还不能按「提现中」筛选" detail="这里暂时看不到资金。可以清除筛选，或在「服务状态」里选「全部客户」。" onRetry={clearFilters} retryLabel="清除筛选" />
             </TableMessage>
@@ -1249,7 +1256,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
           ) : listRecords.map(row => {
             const inviteCounts = row.robot ? undefined : team?.mode === "PUBLISHED" ? teamInvitationCounts(row.teamStats) : row.invitationCounts;
             return (
-              <Tr key={row.customerId} data-customer-row={row.customerId} selected={row.customerId === detailId || inviteesView?.subject.targetId === row.customerId} onOpen={() => openCustomer(row.customerId, "profile")}>
+              <Tr key={row.customerId} inert={rowsLoading} data-customer-row={row.customerId} selected={row.customerId === detailId || inviteesView?.subject.targetId === row.customerId} onOpen={() => openCustomer(row.customerId, "profile")}>
                 <Td sticky="start" className="m1-col-customer">
                   <div className="m1-customer-name">
                     <SupportAvatar name={customerName(row)} path={row.customerAvatarRef ?? undefined} />

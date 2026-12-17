@@ -106,7 +106,7 @@ export function SupportCustomerListPreview({
   if (status === "error") {
     return (
       <section className={className ? `sh-panel ${className}` : "sh-panel"} aria-label={title}>
-        <div className="sh-hd">{titleBlock}</div>
+        {activeCombo === "devices" ? renderHeader() : <div className="sh-hd">{titleBlock}</div>}
         <SupportBlockMessage
           kind="error"
           icon={Users}
@@ -308,8 +308,8 @@ export function SupportCustomerListPreview({
     ];
   };
 
-  return (
-    <section className={className ? `sh-panel ${className}` : "sh-panel"} aria-label={title}>
+  function renderHeader() {
+    return (
       <div className="sh-hd">
         {titleBlock}
         <div className="sh-hd-end">
@@ -336,6 +336,12 @@ export function SupportCustomerListPreview({
           {asOf && <span className="sh-asof">{asOf}</span>}
         </div>
       </div>
+    );
+  }
+
+  return (
+    <section className={className ? `sh-panel ${className}` : "sh-panel"} aria-label={title}>
+      {renderHeader()}
 
       {isFundsFailed && fundsError && (
         <SupportInlineNote

@@ -19,6 +19,7 @@ import { PERFORMANCE_EXPORT_DETAIL, PERFORMANCE_EXPORT_SUMMARY, sameCoveredPerfo
 import { isSupportScopeDenial, isSupportSessionExpired, SupportClientError, supportClient, supportCustomerNotFound, SUPPORT_SESSION_ROLE_LABEL, type SupportSessionHold, type SupportTeamOrder } from "@/lib/admin/m-support-client";
 import { formatBusinessTimeCompact, parseBusinessTime } from "@/lib/admin/business-time";
 import { todoListHref, todoSessionsHref } from "@/lib/admin/support-todo-route";
+import { useCustomerDeviceRead } from "@/lib/admin/use-customer-device-read";
 import { useCanSeeHome } from "@/app/components/shell/console-menu";
 import { fixedOrderFor, fixedOrders } from "@/lib/admin/support-opportunities";
 import { bindingSourceLabels, isBindingSource, type BindingSource } from "@/lib/admin/support-binding-sources";
@@ -1384,8 +1385,10 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
   const isCustomerTeamLegacy = customerTeam?.mode === "LEGACY";
   const teamUnresolved = teamList.allowed && customerTeam === undefined;
   const isCustomerTeamShell = isCustomerTeamPublished || teamUnresolved;
-  const columnsDisabled = teamUnresolved || loading || !!error || cancelled;
-  const teamControlsDisabled = !isCustomerTeamPublished || columnsDisabled;
+  const deviceRead = useCustomerDeviceRead();
+  const canRemoveDevices = deviceRead.requested && !!error && !opportunityError;
+  const columnsDisabled = cancelled || (!canRemoveDevices && (teamUnresolved || loading || !!error));
+  const teamControlsDisabled = !isCustomerTeamPublished || loading || !!error || cancelled;
   const canOpenInvitees = teamList.allowed && (isCustomerStatistics
     ? !!customerTeam && !isCustomerTeamNoAccess && !error && !cancelled
     : data?.team?.mode !== "NO_ACCESS");
@@ -1465,6 +1468,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
     "m1-analytics-customers-v3", customerColumnDefs, isCustomerTeamShell && custShowInviteCounts, teamList.deviceCapability, columnsDisabled,
     fromOverview && searchParams.get("view") === "customers" ? searchParams.get("preset") : null);
   const includeDeviceCounts = isCustomerStatistics && visibleDeviceColumns(customerColumns).length > 0;
+  const deviceReadKey = deviceRead.keyFor(includeDeviceCounts);
   useEffect(() => {
     if (!isCustomerStatistics || !isCustomerTeamPublished) return;
     const id = window.setInterval(() => setFreshNow(Date.now()), 15_000);
@@ -1868,6 +1872,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
       // 范围探测永远走原接口，不能充当带团队统计的客户表结果。
       if (query.view === "CUSTOMERS") {
         if (opportunityError) throw new AnalyticsEntryError(opportunityError);
+        deviceRead.start(includeDeviceCounts);
         const read = (pageNum: number, expectedVersion?: string, expectedTeamVersion?: string) =>
           analytics.teamCustomers({ ...query, pageNum, expectedVersion, signal: controller.signal },
             { ...(teamList.allowed && { teamSort: customerQuery.teamSort, teamDirection: customerQuery.teamDirection,
@@ -1942,6 +1947,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
           return;
         }
       }
+      if (next.view === "CUSTOMERS") deviceRead.complete();
       loadedCustomers.current = next.view === "CUSTOMERS" ? { query: queryState, sort: customerQuery.teamSort } : null;
       setPendingPager(null);
       setData(next);
@@ -1980,7 +1986,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
       }
     }).finally(() => { if (!controller.signal.aborted && current === generation.current) setLoading(false); });
     return () => { controller.abort(); generation.current++; };
-  }, [showStatistics, waitingForGroup, queryState, retry, scope?.scopeSummary.mode, scope?.generation, statisticsCalendar, customerGrowth, includeDeviceCounts, clearGrowth, waitingForOpportunity, opportunityError]);
+  }, [showStatistics, waitingForGroup, queryState, retry, scope?.scopeSummary.mode, scope?.generation, statisticsCalendar, customerGrowth, deviceReadKey, clearGrowth, waitingForOpportunity, opportunityError]);
   useEffect(() => {
     const origin = personalPeriod?.performance;
     const period = origin?.period?.totals;
@@ -2501,7 +2507,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
             groupHints={{ 团队: "只显示，不能点" }}
             groupNotes={{ 团队: "累计 USDT，不随月份、统计规则、币种变" }}
             showLockedAsNote
-            disabled={columnsDisabled}
+            disabled={columnsDisabled && !(loading && deviceRead.adding && custRecords)}
           />
         )}
       </> : undefined}

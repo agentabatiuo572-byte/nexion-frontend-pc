@@ -14,6 +14,7 @@ import { checkHomeAnalytics, checkHomeOverview, homeGrowth7d, homeOpportunitySta
 import type { FixedOrder } from "@/lib/admin/support-opportunities";
 import { teamStatsView } from "@/lib/admin/team-display";
 import type { TeamRow } from "@/lib/admin/team-statistics";
+import { useCustomerDeviceRead } from "@/lib/admin/use-customer-device-read";
 import { supportHomeM1Href } from "@/lib/nav/support-home";
 import type { SupportAgentIdentity, SupportCustomerCombo, SupportCustomerComboOption, SupportCustomerIdentity, SupportCustomerListPreviewProps,
   SupportCustomerPreviewRow, SupportMaintenanceStatus, SupportTodoReason } from "./types";
@@ -179,8 +180,16 @@ export function useSupportCustomers(scope: SupportHomeScope, onOpen: (customer: 
   const devices = scope.capabilities.data && capabilityStatus("B311", scope.capabilities.data);
   const selected = selection?.preference === preference ? selection?.combo : null;
   const includeDeviceCounts = devices === "supported" && selected === "devices";
-  const preview = useSupportRead(enabled && selection?.preference === preference ? `${key}|${includeDeviceCounts}` : null, refreshKey, signal =>
-    readHomeFirstPage(() => readPreview(customers!, scope.team, includeDeviceCounts, signal, listTime), signal));
+  const deviceRead = useCustomerDeviceRead();
+  const waitingForDevices = selected === "devices" && devices === undefined;
+  const previewKey = enabled && selection?.preference === preference && !waitingForDevices
+    ? `${key}|${deviceRead.keyFor(includeDeviceCounts)}` : null;
+  const preview = useSupportRead(previewKey, refreshKey, async signal => {
+    deviceRead.start(includeDeviceCounts);
+    const result = await readHomeFirstPage(() => readPreview(customers!, scope.team, includeDeviceCounts, signal, listTime), signal);
+    if (!signal.aborted) deviceRead.complete();
+    return result;
+  });
   const { data } = preview;
   const asOf = useHomeAsOf(data?.asOf);
   const teamAsOf = useHomeTeamAsOf(data?.team);
