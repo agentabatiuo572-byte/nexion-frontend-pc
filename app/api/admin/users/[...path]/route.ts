@@ -28,6 +28,7 @@ function isNonEmpty(value: string | undefined) {
 
 function isC1ReadPath(parts: string[]) {
   if (parts.length === 2 && parts[0] === "team-stats" && parts[1] === "profiles") return true;
+  if (parts.length === 2 && parts[0] === "team-stats" && parts[1] === "capabilities") return true;
   if (parts[0] === "profiles" && /^[Uu]?[0-9]+$/.test(parts[1] ?? "") && (
     parts.length === 3 && (parts[2] === "team-members" || parts[2] === "team-analysis")
     || parts.length === 4 && parts[2] === "360" && parts[3] === "team-stats"
@@ -97,6 +98,7 @@ function sanitizePhoneMasked(value: unknown): unknown {
 function backendPath(parts: string[]) {
   if (parts.length === 1 && parts[0] === "presence-summary") return PRESENCE_SUMMARY_PATH;
   if (parts.length === 2 && parts[0] === "team-stats" && parts[1] === "profiles") return "/api/admin/users/team-stats/profiles";
+  if (parts.length === 2 && parts[0] === "team-stats" && parts[1] === "capabilities") return "/api/admin/users/team-stats/capabilities";
   if (isC1ReadPath(parts)) return `/api/admin/users/profiles/${encodeURIComponent(parts[1])}/${parts.slice(2).join("/")}`;
   const paymentPassword = paymentPasswordRoute(parts);
   if (paymentPassword) return paymentPassword.path;
