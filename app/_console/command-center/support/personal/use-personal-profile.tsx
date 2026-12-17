@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useState } from "react";
 import { useToast } from "@/app/components/domain-views/design-kit";
 import { imToolLabel } from "@/app/components/domain-views/m-tabs/m-im-views";
 import { useSelfInviteCode } from "@/app/components/domain-views/m-tabs/m1-invite-code";
@@ -23,6 +23,14 @@ import type { PersonalInviteCodeData, PersonalProfileCardProps, PersonalRecovery
 function useInviteProps(model: ReturnType<typeof useSelfInviteCode>): PersonalInviteCodeData {
   const { pending, terminal, error, view, busy, reading } = model;
   const [replaying, setReplaying] = useState(false);
+  const [checked, setChecked] = useState(false);
+  const resetConfirmation = useEffectEvent(() => {
+    model.setConfirming(false);
+    model.verifiedRelease.inline?.cancel();
+    if (model.canReplay) model.setError("");
+    setChecked(false);
+  });
+  useLayoutEffect(() => { resetConfirmation(); }, []);
   if (model.denied) return { status: "denied", deniedReason: error };
   const rejection = pending?.replayRejection && !terminal && !pending.receiptAccountPending
     ? displayAdminError(pending.replayRejection) : undefined;
@@ -35,9 +43,12 @@ function useInviteProps(model: ReturnType<typeof useSelfInviteCode>): PersonalIn
       : error || (pending.receiptAccountPending ? "已收到原操作结果，当前登录账号还没核对上。"
         : terminal === "SUCCEEDED" ? `邀请码已${model.inviteAction}，最新的邀请码暂时读不到。`
         : terminal === "FAILED" ? "原操作没有生效，当前邀请码暂时读不到。" : undefined),
-    onReconcile: !terminal || pending.receiptAccountPending ? model.reconcile : undefined,
+    onReconcile: !terminal || pending.receiptAccountPending ? () => {
+      setChecked(true);
+      return model.reconcile();
+    } : undefined,
     onRefresh: terminal && !pending.receiptAccountPending && !busy ? model.reconcile : undefined,
-    onReplay: model.canReplay || replaying ? async () => {
+    onReplay: (checked && model.canReplay) || replaying ? async () => {
       setReplaying(true);
       try { await model.replay(); } finally { setReplaying(false); }
     } : undefined,

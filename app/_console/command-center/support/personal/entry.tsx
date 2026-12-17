@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { RefreshCw } from "lucide-react";
 import { Button, PageHeader } from "@/app/components/rd";
 import { M1StatisticDetails, type MaintenanceChoice, type StatisticSource } from "@/app/components/domain-views/m-tabs/m1-statistic-details";
@@ -79,7 +79,8 @@ function usePersonalDrawer(scope: SupportHomeScope) {
 
 function PersonalOverview({ home, scope }: { home: SupportHomeEntryProps; scope: SupportHomeScope }) {
   const zone = useSyncExternalStore(subscribeBusinessZone, businessZone, businessZone);
-  const loadedAt = useMemo(() => Date.now(), [home.refreshKey]);
+  const [loadedAt, setLoadedAt] = useState(Date.now);
+  useEffect(() => { setLoadedAt(Date.now()); }, [home.refreshKey]);
   const boards = usePersonalBoards(scope);
   const network = useSupportNetwork(scope, home.replace);
   const current = network.network;
