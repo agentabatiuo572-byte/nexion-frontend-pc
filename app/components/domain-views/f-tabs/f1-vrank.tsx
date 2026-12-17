@@ -133,6 +133,7 @@ export function F1Vrank({ ctx }: { ctx: FViewCtx }) {
     ...ctx.f1ApprovalRanks,
     ...policyOperations.filter(record => record.ticket?.status === "pending").map(record => record.original.values.rank),
   ]);
+  const pendingApproval = (rank: string) => [...ctx.f1Approvals, ...policyOperations.flatMap(record => record.ticket?.status === "pending" ? [record.ticket] : [])].find(ticket => ticket.obj === rank);
   const rowPending = (rank: string) => policyOperations.filter(item => !item.ticket && item.original.values.rank === rank).length;
   const policyLock = (rank: string) => pendingApprovalRanks.has(rank) ? "等审批结果：批准、驳回或撤回后再改"
     : ctx.f1Loading || ctx.f1Error ? "请先成功刷新会员等级。"
@@ -477,7 +478,7 @@ export function F1Vrank({ ctx }: { ctx: FViewCtx }) {
 
   const openThreshold = (row: F1VRankRow, field: F1ConditionField) => setPolicyEditor({ row, action: "threshold", field, valuation: ctx.f1RewardValuation });
   const detail = <RankDetail row={selected} rows={rows} ctx={ctx} rewards={rewardsOf(selected.v)} title={titlesByLevel[selected.v] && titlesByLevel[selected.v] !== selected.v ? titlesByLevel[selected.v] : ""}
-    panel={ladderIds.panel(selected.v)} canWrite={canWrite} pendingOf={pendingOf} hasPendingApproval={pendingApprovalRanks.has(selected.v)} lock={policyLock(selected.v)}
+    panel={ladderIds.panel(selected.v)} canWrite={canWrite} pendingOf={pendingOf} hasPendingApproval={pendingApprovalRanks.has(selected.v)} approval={pendingApproval(selected.v)} lock={policyLock(selected.v)}
     onThreshold={openThreshold} onBenefit={(field) => setPolicyEditor({ row: selected, action: "threshold", field, valuation: ctx.f1RewardValuation })}
     onGoV8={v8Review ? () => setView("v8") : undefined} salaryPresent={salaryPresent}
     onReward={(action, reward, recoveryCommandKey) => setPolicyEditor({ row: selected, action, reward, valuation: ctx.f1RewardValuation, recoveryCommandKey })}
@@ -717,7 +718,7 @@ export function F1Vrank({ ctx }: { ctx: FViewCtx }) {
 }
 
 /** 选中一级的详情：上排晋升条件 | 等级权益，下排晋级奖励 | 这一级的其他设置（画板 A1、A5）。 */
-function RankDetail({ row, rows, ctx, rewards, title, panel, canWrite, pendingOf, hasPendingApproval, lock, onThreshold, onBenefit, onReward, onGoV8, salaryPresent }: {
+function RankDetail({ row, rows, ctx, rewards, title, panel, canWrite, pendingOf, hasPendingApproval, approval, lock, onThreshold, onBenefit, onReward, onGoV8, salaryPresent }: {
   row: F1VRankRow;
   rows: F1VRankRow[];
   ctx: FViewCtx;
@@ -727,6 +728,7 @@ function RankDetail({ row, rows, ctx, rewards, title, panel, canWrite, pendingOf
   canWrite: boolean;
   pendingOf: (editor: Omit<F1PolicyEditor, "valuation">) => ReturnType<typeof pendingF1Policy>;
   hasPendingApproval: boolean;
+  approval?: FViewCtx["f1Approvals"][number];
   lock?: string;
   onThreshold: (row: F1VRankRow, field: F1ConditionField) => void;
   onBenefit: (field: F1BenefitField) => void;
@@ -831,7 +833,11 @@ function RankDetail({ row, rows, ctx, rewards, title, panel, canWrite, pendingOf
       sub={`${fmt(row.pop)} 人 · 占 ${pct(row.pop, total)}`} icon={Layers3} tone="role-3"
       explain={top ? "左边是升到 V8 要满足什么，右边是 V8 拿什么。V8 不自动晋级，审核后人工升级。" : "左边是升到这一级要满足什么，右边是升到这一级拿什么。用户每次被评估最多升一级，所以不能跳过这一级。"}>
       {hasPendingApproval && <Notice tone="warn" title={`${row.v} 有一张待审批的申请`}
-        action={canOpenA2 ? <Link className="rd-link" href="/platform/audit" prefetch={false}>去操作记录与审批查看 →</Link> : undefined}>批准、驳回或撤回前，这一级的条件、权益和晋级奖励都改不了。</Notice>}
+        action={canOpenA2 ? <Link className="rd-link" href="/platform/audit" prefetch={false}>去操作记录与审批查看 →</Link> : undefined}>
+        {/* 后端给的改前改后带「V1 · 」前缀，标题已写等级，不重复。 */}
+        {approval && approval.after !== "—" && <p><Change from={approval.before.replace(`${row.v} · `, "")} to={approval.after.replace(`${row.v} · `, "")} /></p>}
+        <p>批准、驳回或撤回前，这一级的条件、权益和晋级奖励都改不了。</p>
+      </Notice>}
       <div className="rd-split f1-detail-split">
         <Panel plain headingLevel={3} title="晋升条件" icon={Lock} tone="role-4" sub={top ? "4 项数值 · 2 项人工审核" : `${needCount} 项`}
           explain={top

@@ -2239,7 +2239,7 @@ export function BusinessFormBlock({ spec, value, attempted = false, onChange, on
                 setAssetErrors((current) => ({
                   ...current,
                   // D1 上传没有查询入口，结果未知只能按原号重发（OP-95）；不沿用通用提示里的「先刷新」「先核对」。
-                  [f.key]: unknown && key ? "请保留这个窗口。按原操作重试会用原号重发同一张图片，有效期内不会重复保存。" : displayAdminError(error),
+                  [f.key]: unknown && key ? `${rejected ? `后台已拒绝这次重试（${displayAdminError(error).replace(/[。.]$/, "")}），上一次的结果仍未确认。` : ""}请保留这个窗口。按原操作重试会用原号重发同一张图片，有效期内不会重复保存。` : displayAdminError(error),
                 }));
               }).finally(() => {
                 setAssetUploading((current) => ({ ...current, [f.key]: false }));

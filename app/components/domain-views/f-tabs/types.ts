@@ -110,6 +110,8 @@ export interface FViewCtx {
   f1Error: string | null;
   f1ProposalEpoch: number;
   f1ApprovalRanks: string[];
+  /** 等级规则的待审批单（读得到操作记录的账号能看到别人的，其余只有自己提交的）。 */
+  f1Approvals: A2OperationRow[];
   f1Proposals: FDomainAttempt[];
   recoverF1: (slot: string, mode: "query" | "retry" | "release") => Promise<boolean | "restore">;
   refreshF1Approvals: () => Promise<void>;

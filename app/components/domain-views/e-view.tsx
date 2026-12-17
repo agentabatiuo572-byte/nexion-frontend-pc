@@ -1097,7 +1097,7 @@ function ELegacyDomainView({ meta }: { meta: DomainViewMeta }) {
             ? "批准后生效：提交后请另一位超级管理员（需有商品修改权限和审批批准权限）在「操作记录与审批」中批准。"
             : "批准后生效：提交后请另一位超级管理员在「操作记录与审批」中批准。"}
         effect={mc.effect}
-        confirmLabel={mc.confirmLabel}
+        confirmLabel={mc.confirmLabel ?? "提交审批"}
         confirmTone={mc.confirmTone}
         coverageLead={mc.coverageLead}
         facts={mc.facts}

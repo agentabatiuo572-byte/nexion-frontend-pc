@@ -197,7 +197,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
   const f1BenefitCoverage = bDomain.hasData && !bDomain.error && bDomain.ledger.valuationReliable
     ? { coverageRatio: bDomain.ledger.coverageRatio, redlinePct: bDomain.ledger.redlinePct, redlineBreached: bDomain.ledger.redlineBreached }
     : undefined;
-  const [f1ApprovalRanks, setF1ApprovalRanks] = useState<string[]>([]);
+  const [f1Approvals, setF1Approvals] = useState<A2OperationRow[]>([]);
   const [f1ProposalEpoch, setF1ProposalEpoch] = useState(0);
   const [f1Overview, setF1Overview] = useState<F1VRankOverview | null>(null);
   const [f1Loading, setF1Loading] = useState(tab === "F1");
@@ -1175,7 +1175,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
     if (useAdminAuth.getState().session?.adminId !== current.adminId) return;
     const queue = results.flatMap(result => result.status === "fulfilled" && result.value && "operationQueue" in result.value ? result.value.operationQueue : []);
     const owned = listF1PolicyOperations(current.adminId).flatMap(row => row.ticket ? [row.ticket] : []);
-    setF1ApprovalRanks([...new Set([...queue, ...owned].filter(row => row.status === "pending" && row.operationCode === "f1_rank_policy_change" && /^V[0-8]$/.test(row.obj)).map(row => row.obj))]);
+    setF1Approvals([...queue, ...owned].filter(row => row.status === "pending" && row.operationCode === "f1_rank_policy_change" && /^V[0-8]$/.test(row.obj)));
     setF1ProposalEpoch(value => value + 1);
   }, []);
   useEffect(() => { if (tab === "F1") void refreshF1Approvals(); }, [tab, session?.adminId, refreshF1Approvals]);
@@ -1470,7 +1470,8 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
     leadership: f1Overview?.leadership ?? null,
     f1Loading,
     f1Error,
-    f1ApprovalRanks,
+    f1Approvals,
+    f1ApprovalRanks: f1Approvals.map(row => row.obj),
     f1Proposals: session ? listF1Proposals(session.adminId) : [],
     f1ProposalEpoch,
     recoverF1,
