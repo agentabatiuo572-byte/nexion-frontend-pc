@@ -542,7 +542,7 @@ export function M6Leaderboard() {
   const verifyingMonth = pendingMonth || rangeNeedsCalendar && range.preset === "lastMonth" && !dataStart;
   const exportBlocked = exportsPorts?.persona.exportBlocked ?? (reading
     ? lastBlock ?? (verifyingMonth ? "正在核对所选时间段…" : REREADING_REASON)
-    : boardBlock ?? (exportRead === "reading" ? "正在加载导出内容…" : exportRead === "failed" ? "导出内容没加载出来" : undefined));
+    : boardBlock ?? (exportRead === "reading" ? "正在加载导出内容…" : exportRead === "failed" ? "导出内容没加载出来，点页头「刷新」重试" : undefined));
   const gapText = gap === null ? "" : board === "netContribution" ? amountText(gap, places) : countText(gap) === "—" ? amountText(gap, 0) : countText(gap);
   const selfConfirmed = !!selfRow && selfRow.rankStatus === "confirmed" && selfRow.rank !== null;
   const rankRule = "名次按发布时的精确成绩从高到低排；成绩相同名次并列，下一名跳过（1、2、2、4）。"
@@ -663,7 +663,7 @@ export function M6Leaderboard() {
           </>}
         </>}
         meta={<span className="rd-toolbar">
-          {data && <span><span role="status">数据时间 <ListTime value={data.asOf} timeZone={rangeAvailable ? data.businessZone : undefined} />（{rangeAvailable ? zoneLabel : businessZone().label}）</span><Explain label="数据时间说明" content={rangeAvailable ? "系统定时发布新的一版；打开和点「刷新」时加载最新发布的一版，不自动刷新。" : "系统每 10 分钟发布一版；打开和点「刷新」时加载最新发布的一版，不自动刷新。"} /></span>}
+          {data && <span><span role="status">数据时间 <ListTime value={data.asOf} timeZone={rangeAvailable ? data.businessZone : undefined} />（{rangeAvailable ? zoneLabel : businessZone().label}）</span><Explain label="数据时间说明" content={rangeAvailable ? "系统定时发布新的一版；打开、切回这页和点「刷新」时加载最新发布的一版，不自动刷新。" : "系统每 10 分钟发布一版；打开、切回这页和点「刷新」时加载最新发布的一版，不自动刷新。"} /></span>}
           {!denied && <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={reading || exportRead === "reading"} onClick={reload}>刷新</Button>}
         </span>} />
       <PageTabs label="榜单" ids={tabs} value={board} onChange={(next: SupportBoardKey) => changeQuery({ ...currentQuery, board: next })}
@@ -714,7 +714,7 @@ export function M6Leaderboard() {
         {/* 榜单已更新（409）只在错误卡里说一次（ST-34、DT-12）。 */}
         {!conflict && notice && notice !== "正在重新加载…" && <Notice tone={notice === SELECTOR_RECOVERED || notice.startsWith("已") ? "ok" : "progress"}>{notice}</Notice>}
         {/* 最新一版没发布成功、上一版还没过时限时也提示（R12）：数据截至在页头。 */}
-        {data && (error || data.stale || data.refreshFailed) && <Notice tone="warn" title={error ? "榜单加载失败" : "当前显示上次发布的榜单"} action={<Button size="sm" loading={reading} onClick={reload}>{error ? "重试" : "重新加载"}</Button>}>{error ?? (data.refreshFailed ? "最新一版没有发布成功。" : "最新一版发布延迟。")}</Notice>}
+        {data && (error || data.stale || data.refreshFailed) && <Notice tone="warn" title={error ? <>以下是 <ListTime value={data.asOf} timeZone={rangeAvailable ? data.businessZone : undefined} />（{rangeAvailable ? zoneLabel : businessZone().label}）的数据，刷新失败</> : "当前显示上次发布的榜单"} action={<Button size="sm" loading={reading} onClick={reload}>{error ? "重试" : "重新加载"}</Button>}>{error ?? (data.refreshFailed ? "最新一版没有发布成功。" : "最新一版发布延迟。")}</Notice>}
         {!retrying && conclusion}
         {!data && denied ? <BlockState state="denied" title="这个账号不能查看业绩榜"
             detail={<>看榜要有客服工作台或专属会话的查看权限，并且是专属客服、客服主管或超级管理员；需要时联系超级管理员。{landing && landing !== "/service/leaderboard" && <> <Link className="rd-link" href={landing} prefetch={false}>返回有权限的页面</Link></>}</>}
