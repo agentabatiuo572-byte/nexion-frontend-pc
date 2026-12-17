@@ -1370,11 +1370,10 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     { key: "user", label: "用户", locked: "第一列不能关" },
     { key: "status", label: "状态 · 等级", locked: "状态和等级不能关" },
     ...(showInviter ? [{ key: "inviter", label: "邀请人", locked: "邀请人不能关" }] : []),
-    ...(showInviteCounts ? [{
-      key: "inviteCounts",
-      label: isTeamPublished || isTeamNoStats ? "团队" : "邀请人数",
-      locked: isTeamPublished || isTeamNoStats ? "团队列不能关" : "邀请人数不能关",
-    }] : []),
+    // 「团队」列收进「显示更多列」，默认不显示（为 1440 放下专属客服的三段名字）；旧后端的「邀请人数」照旧不能关。
+    ...(showInviteCounts ? [isTeamPublished || isTeamNoStats
+      ? { key: "inviteCounts", label: "团队", extra: true, group: showTeamExtra ? "团队" : undefined }
+      : { key: "inviteCounts", label: "邀请人数", locked: "邀请人数不能关" }] : []),
     { key: "teamAmount", label: "团队订单额", extra: true, group: "团队" },
     { key: "directTeam", label: "直接邀请付费人数和订单额", extra: true, group: "团队" },
     { key: "indirectTeam", label: "间接邀请付费人数和订单额", extra: true, group: "团队" },
@@ -1402,6 +1401,17 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const recentTeamAmountVisible = showTeamExtra && columns.isVisible("recentTeamAmount");
   const recentDirectAmountVisible = showTeamExtra && columns.isVisible("recentDirectAmount");
   const recentDirectPaidVisible = showTeamExtra && columns.isVisible("recentDirectPaidCount");
+  // 按团队人数排，或按没显示的团队列排时，排序标记在「团队」列上，这一列就一直显示。
+  const teamSortOnTeamColumn = isTeamPublished && (
+    applied.teamSort === "TEAM_COUNT"
+    || applied.teamSort === "TEAM_PAID_COUNT"
+    || applied.teamSort === "RECENT_TEAM_COUNT"
+    || applied.teamSort === "RECENT_TEAM_PAID_COUNT"
+    || (applied.teamSort === "TEAM_AMOUNT_USDT" && !teamAmountVisible)
+    || (applied.teamSort === "DIRECT_PAID_COUNT" && !directTeamVisible)
+    || (applied.teamSort === "RECENT_TEAM_AMOUNT_USDT" && !recentTeamAmountVisible)
+  );
+  const inviteCountsVisible = showInviteCounts && (columns.isVisible("inviteCounts") || teamSortOnTeamColumn);
   const teamExtraCount = Number(teamAmountVisible) + Number(directTeamVisible) + Number(indirectTeamVisible)
     + Number(firstSevenTeamVisible) + Number(selfPaymentVisible)
     + Number(recentTeamAmountVisible) + Number(recentDirectAmountVisible) + Number(recentDirectPaidVisible);
@@ -1422,7 +1432,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       && (column.key !== "device" || showDevice)
     ),
   };
-  const columnCount = 2 + Number(showInviter) + Number(showInviteCounts) + teamExtraCount + Number(advisorVisible) + (canReadRisk ? 1 : 0) + (showBalance ? 1 : 0) + (showFunds ? 1 : 0) + Number(totalsVisible)
+  const columnCount = 2 + Number(showInviter) + Number(inviteCountsVisible) + teamExtraCount + Number(advisorVisible) + (canReadRisk ? 1 : 0) + (showBalance ? 1 : 0) + (showFunds ? 1 : 0) + Number(totalsVisible)
     + Number(loginVisible) + Number(registeredVisible) + Number(deviceVisible) + (showActionColumn ? 1 : 0);
   // 用表头的名字，新手才对得上（DT-14）。
   const hidden = [
@@ -1504,7 +1514,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     changeSeg(next);
     segBandRef.current?.querySelectorAll<HTMLElement>('[role="tab"]')[segTabs.indexOf(next)]?.focus();
   };
-  const userGroupCols = 2 + Number(showInviter) + Number(showInviteCounts) + teamExtraCount + Number(advisorVisible);
+  const userGroupCols = 2 + Number(showInviter) + Number(inviteCountsVisible) + teamExtraCount + Number(advisorVisible);
   const financeGroupCols = Number(canReadRisk) + Number(showBalance) + Number(showFunds) + Number(totalsVisible);
   const activityGroupCols = Number(loginVisible) + Number(registeredVisible) + Number(deviceVisible);
   const tableGroups: { key: string; label: string; cols: number }[] = [
@@ -1682,9 +1692,9 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     )}
 
     <Panel flush className="c1-list-panel" title="用户"
-      sub={showInviteCounts && isTeamPublished ? (
+      sub={inviteCountsVisible && isTeamPublished ? (
         <>带<span className="tm-hint-u">下划线</span>的人数可点开名单，其余团队数和金额只显示 · 时间为{businessZone().label}{!TEAM_GROWTH_SUPPORTED && ` · ${TEAM_GROWTH_UNSUPPORTED_TABLE_NOTE}`}</>
-      ) : showInviteCounts && isTeamNoStats ? (
+      ) : inviteCountsVisible && isTeamNoStats ? (
         <>新注册的在前 · 带<span className="tm-hint-u">下划线</span>的人数可点开名单 · 时间为{businessZone().label}</>
       ) : `新注册的在前 · 时间为${businessZone().label}`}
       explain={tableExplain}
@@ -1712,7 +1722,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
             columns={pickerColumns}
             title={showTeamExtra ? "显示更多列" : undefined}
             sub={showTeamExtra ? "按账号记住你的选择，不影响导出。" : undefined}
-            groupHints={showTeamExtra ? { 团队: "只显示，不能点" } : undefined}
+            groupHints={showTeamExtra ? { 团队: "「团队」列的人数可点开名单，其余只显示" } : undefined}
             showLockedAsNote={showTeamExtra}
           />
         </>
@@ -1869,7 +1879,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
                 {isTeamPublished || isTeamNoStats ? <TeamTh main="邀请人" sub="当前直接邀请人" /> : "邀请人"}
               </Th>
             ),
-            showInviteCounts && (
+            inviteCountsVisible && (
               isTeamPublished ? (
                 <Th
                   key="inviteCounts"
@@ -1879,15 +1889,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
                   <TeamTh
                     main="团队"
                     sortMark={
-                      applied.teamSort !== "DEFAULT" && (
-                        applied.teamSort === "TEAM_COUNT"
-                        || applied.teamSort === "TEAM_PAID_COUNT"
-                        || applied.teamSort === "RECENT_TEAM_COUNT"
-                        || applied.teamSort === "RECENT_TEAM_PAID_COUNT"
-                        || (applied.teamSort === "TEAM_AMOUNT_USDT" && !teamAmountVisible)
-                        || (applied.teamSort === "DIRECT_PAID_COUNT" && !directTeamVisible)
-                        || (applied.teamSort === "RECENT_TEAM_AMOUNT_USDT" && !recentTeamAmountVisible)
-                      ) ? <TeamSortMark sort={applied.teamSort} direction={applied.teamDirection} /> : undefined
+                      teamSortOnTeamColumn && applied.teamSort !== "DEFAULT" ? <TeamSortMark sort={applied.teamSort} direction={applied.teamDirection} /> : undefined
                     }
                     sub={teamFresh?.state === "delayed" ? "统计延迟" : teamFresh?.state === "failed" ? "更新失败" : teamFresh?.text ?? "统计截至 —"}
                     subTone={teamFresh?.state === "delayed" || teamFresh?.state === "failed" ? "warn" : undefined}
@@ -2033,7 +2035,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
                 <Td key="status"><StatusLevelCell status={row.status} level={`${textOf(row.userLevel)} · ${textOf(row.vRank)}`} /></Td>,
                 showInviter && <Td key="inviter" className="c1-col-inviter"><InviterIconCell view={inviterView(row.inviter)} href={inviterHref} blockedNote={inviterBlocked}
                   unknownNote={inviter?.state === "UNKNOWN" && inviter.reason === "DANGLING_SPONSOR" ? "原记录里的邀请人已不存在。" : undefined} /></Td>,
-                showInviteCounts && (
+                inviteCountsVisible && (
                   shown?.team.mode === "PUBLISHED" ? (
                     <Td key="inviteCounts" className="c1-col-invites">
                       <TeamListCell
