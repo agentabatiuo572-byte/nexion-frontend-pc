@@ -174,7 +174,7 @@ export function useManagedService(home: SupportHomeContext, scope: SupportHomeSc
   const stale = [staleInbox, staleFollow].filter(Boolean).join("；");
   const now: ManagedNowPanelProps = {
     status: "ready", sessionReadAt: inbox?.asOf, reconnectingNotice: home.connection?.notice,
-    subtitle: state.groupId && inbox ? "当前 · 所选组组员名下的会话，一位客户只算一次" : undefined,
+    subtitle: state.groupId && inbox ? "当前 · 所选组组员名下和分到本组没人接的会话，一位客户只算一次" : undefined,
     staleNotice: stale ? { message: stale, onRetry: () => {
       if (staleInbox) inbox?.index.onRetry();
       if (staleFollow) follow.onRetry();

@@ -148,7 +148,7 @@ export interface ManagedNowGroupReplyData {
   count?: number | null;
   /** null 表示超时策略未读到；0 表示「没有严重超时」；>0 显示「其中严重超时 N 位」。 */
   severeCount?: number | null;
-  /** 严重超时胶囊动作（B317 后跳筛选，B317 前展开横幅下名单；无动作时不可点）。 */
+  /** 严重超时胶囊动作（跳严重超时筛选；无权限或暂未开放时不传，胶囊不可点）。 */
   severeAction?: SupportActionSpec;
   lane?: SupportWaitLaneProps | null;
   policyError?: {

@@ -1005,11 +1005,11 @@ function makeSeatWallRows(
 
 function previewUnassigned(groupId?: string) {
   const readAt = Date.parse("2026-12-16T07:20:00Z");
-  const rows = [[101, 1, 4], [101, 1, 12], [102, 2, 8], [103, 0, 6]].map(([userId, group, minutes], i) =>
+  const rows = [[101, 1, 4], [101, 1, 12], [102, 2, 8], [103, 2, 6]].map(([userId, group, minutes], i) =>
     parseInboxHistoryRow({ id: i + 1, conversationNo: `preview-${i}`, userId, ownerAgentId: null,
       conversationType: "SUPPORT", status: "OPEN", archived: false, version: 1, unreadCount: 1,
       updatedAt: new Date(readAt).toISOString(), pendingReplyCount: 1, pendingReplySince: new Date(readAt - minutes * 60_000).toISOString(),
-      ...(groupId && (group ? { routeState: "GROUP", routeGroupId: group } : { routeState: "GLOBAL_UNROUTED" })),
+      ...(groupId && { routeState: "GROUP", routeGroupId: group }),
     }, !!groupId));
   const result = readUnassignedWaits(rows, readAt, groupId ? Number(groupId) : undefined);
   if (!result.waits) throw new Error(result.errorDetail);
@@ -1260,6 +1260,7 @@ export function buildManagedFixture(stateName: ManagedStateName, selectedGroupId
 
   const nowPanel: ManagedNowPanelProps = {
     status: isLoading ? "loading" : "ready",
+    subtitle: groupId ? "当前 · 所选组组员名下和分到本组没人接的会话，一位客户只算一次" : undefined,
     sessionReadAt: "读取于 14:20",
     sessionError: isBlockFailed
       ? {
