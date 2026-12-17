@@ -1091,7 +1091,7 @@ export function I3Campaign({ ctx, errorText }: { ctx: ICtx; errorText: string | 
       summary="给一批 App 用户发站内通知，排期或立即发送。"
       meta={<span className="rd-toolbar">
         {readAt ? <span>{readStamp}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span> : null}
-        <Button variant="ghost" size="sm" loading={contentLoading} icon={<RefreshCw size={14} aria-hidden />} onClick={() => void actions.reloadIContent()}>刷新</Button>
+        <Button variant="ghost" size="sm" loading={contentLoading} icon={<RefreshCw size={14} aria-hidden />} onClick={() => void actions.reloadIContent("page")}>刷新</Button>
       </span>}
       actions={canWriteI3 && data ? <Button variant="primary" icon={<Plus size={14} aria-hidden />} disabledReason={lockReason("create")} onClick={openNew}>新建通知</Button> : undefined}
       readOnly={!canWriteI3 ? `你只能查看；修改需要「${permName("content_i3_write")}」权限` : undefined}
@@ -1150,7 +1150,7 @@ export function I3Campaign({ ctx, errorText }: { ctx: ICtx; errorText: string | 
   return (
     <div className="i3-page-body">
       {header}
-      {data && errorText && <Notice tone="warn" title="数据没有读到最新" action={<Button size="sm" loading={contentLoading} onClick={() => void actions.reloadIContent()}>重新加载</Button>}>{`${errorText} 下面是上次读到的内容。`}</Notice>}
+      {data && errorText && <Notice tone="warn" title="数据没有读到最新" action={<Button size="sm" loading={contentLoading} onClick={() => void actions.reloadIContent("page")}>重新加载</Button>}>{`${errorText} 下面是上次读到的内容。`}</Notice>}
       <I3RecoveryNotice rows={recoveryRows} />
       {release.dialog}
       {closing && <FundClosureModal label={`${I3_ACTION[closing.action]} · ${closing.name}`} createdAt={closing.createdAt}
@@ -1170,7 +1170,7 @@ export function I3Campaign({ ctx, errorText }: { ctx: ICtx; errorText: string | 
         }} />}
       {conflictUi}
       <I3PendingCapNotice rows={pendingCapRows} link={auditReachable ? <Link className="rd-link" href={AUDIT_HREF} prefetch={false}>到操作记录与审批看</Link> : undefined} />
-      {!data ? contentLoading ? <BlockState state="loading" title="正在加载通知活动…" /> : <BlockState state="error" title="通知活动加载失败" detail={errorText ?? "暂时读不到，请稍后重试。"} onRetry={() => void actions.reloadIContent()} /> : <>
+      {!data ? contentLoading ? <BlockState state="loading" title="正在加载通知活动…" /> : <BlockState state="error" title="通知活动加载失败" detail={errorText ?? "暂时读不到，请稍后重试。"} onRetry={() => void actions.reloadIContent("page")} /> : <>
       {conclusion}
 
       <ListBand label="通知活动概况" items={statsBasis ? [
@@ -1445,7 +1445,7 @@ export function I3Campaign({ ctx, errorText }: { ctx: ICtx; errorText: string | 
           return <>
             <div className="rd-toolbar i3-detail-read">
               <span>{readStamp || "—"}</span>
-              <Button variant="ghost" size="sm" loading={contentLoading} icon={<RefreshCw size={14} aria-hidden />} onClick={() => void actions.reloadIContent()}>刷新</Button>
+              <Button variant="ghost" size="sm" loading={contentLoading} icon={<RefreshCw size={14} aria-hidden />} onClick={() => void actions.reloadIContent("page")}>刷新</Button>
             </div>
             {!shownDetail && <Notice tone="warn">刷新后的列表里没有这条了，可能已被删除。下面是之前读到的内容。</Notice>}
             {retiredCta(c.ctaHref) && RETIRED_CTA_FIX[liveSt(c)] && <Notice tone="warn">{`${RETIRED_CTA_FIX[liveSt(c)]}。`}</Notice>}

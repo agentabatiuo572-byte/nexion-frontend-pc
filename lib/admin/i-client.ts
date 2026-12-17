@@ -586,8 +586,8 @@ async function prepareI4DraftCommand(path: string, init: RequestInit, snapshot?:
   return sendI4DraftCommand(command, false);
 }
 
-export async function fetchI1CopyOverview(): Promise<CopyAbOverview> {
-  return parseIOverview("I1", await apiRequest("/copy-ab/overview")) as CopyAbOverview;
+export async function fetchI1CopyOverview(signal?: AbortSignal): Promise<CopyAbOverview> {
+  return parseIOverview("I1", await apiRequest("/copy-ab/overview", { signal })) as CopyAbOverview;
 }
 
 function validateI2TemplatePlaceholders(body: Record<string, unknown>, translations?: NovaTemplateView["translations"]) {
@@ -610,16 +610,16 @@ function i2TemplateWriteBody(body: Record<string, unknown>, reason: string, snap
   return JSON.stringify(withReason(expectedRevision === undefined ? body : { ...body, expectedRevision }, reason));
 }
 
-export async function fetchI2NovaOverview(): Promise<NovaOverview> {
-  return parseIOverview("I2", await apiRequest("/nova/overview")) as NovaOverview;
+export async function fetchI2NovaOverview(signal?: AbortSignal): Promise<NovaOverview> {
+  return parseIOverview("I2", await apiRequest("/nova/overview", { signal })) as NovaOverview;
 }
 
-export async function fetchI6LearningOverview(): Promise<I18nLearningOverview> {
-  return parseIOverview("I6", await apiRequest("/i18n-learning/overview")) as I18nLearningOverview;
+export async function fetchI6LearningOverview(signal?: AbortSignal): Promise<I18nLearningOverview> {
+  return parseIOverview("I6", await apiRequest("/i18n-learning/overview", { signal })) as I18nLearningOverview;
 }
 
-export async function fetchI4TrustOverview(): Promise<TrustDisclosureOverview> {
-  return parseIOverview("I4", await apiRequest("/trust-disclosure/overview")) as TrustDisclosureOverview;
+export async function fetchI4TrustOverview(signal?: AbortSignal): Promise<TrustDisclosureOverview> {
+  return parseIOverview("I4", await apiRequest("/trust-disclosure/overview", { signal })) as TrustDisclosureOverview;
 }
 
 /** I4-only read; the backend requires content_i4_read, including for unavailable snapshots. */
@@ -790,8 +790,11 @@ async function sendI3Command(command: I3Command, retry: boolean): Promise<void> 
 }
 
 /** Read-only reconciliation does not claim that a current row is the original command's receipt. */
-export async function fetchI3CampaignOverview(): Promise<NotificationCampaignOverview> {
-  const overview = parseIOverview("I3", await apiRequest<unknown>("/campaigns/overview")) as NotificationCampaignOverview;
+export async function fetchI3CampaignOverview(signal?: AbortSignal): Promise<NotificationCampaignOverview> {
+  const raw = signal
+    ? await apiRequest<unknown>("/campaigns/overview", { signal })
+    : await apiRequest<unknown>("/campaigns/overview");
+  const overview = parseIOverview("I3", raw) as NotificationCampaignOverview;
   return { ...overview, deliveryCatalog: { ...overview.deliveryCatalog,
     ctaRoutes: overview.deliveryCatalog.ctaRoutes.filter(option => !I3_RETIRED_CTAS.includes(option.value.trim())),
   } };
@@ -1961,7 +1964,7 @@ export type IContentReadResult =
   | { ok: false; superseded: true };
 
 export type IContentActions = {
-  reloadIContent: (section?: "i18nLearning") => Promise<IContentReadResult>;
+  reloadIContent: (section?: "i18nLearning" | "page") => Promise<IContentReadResult>;
   createI1Copy: (body: Record<string, unknown>, reason: string) => Promise<void>;
   createI1CopyPosition: (body: Record<string, unknown>, reason: string) => Promise<void>;
   deleteI1CopyPosition: (positionKey: string, reason: string) => Promise<void>;
@@ -2045,15 +2048,16 @@ export type IContentActions = {
   updateI6FeaturedCourse: (courseId: string, reason: string, snapshot?: I6CommandSnapshot) => Promise<void>;
 };
 
-export async function fetchIContentOverviews(): Promise<IContentData> {
-  const trust = apiRequest<unknown>("/trust-disclosure/overview");
+export async function fetchIContentOverviews(tab: string, signal?: AbortSignal): Promise<IContentData> {
+  // I6 also attributes translated messages to their source copy experiment.
   const [copyAb, nova, campaigns, trustDisclosure, disclosures, i18nLearning] = await Promise.allSettled([
-    apiRequest<unknown>("/copy-ab/overview").then((value) => parseIOverview("I1", value) as CopyAbOverview),
-    apiRequest<unknown>("/nova/overview").then((value) => parseIOverview("I2", value) as NovaOverview),
-    fetchI3CampaignOverview(),
-    trust.then(value => parseIOverview("I4", value) as TrustDisclosureOverview),
-    trust.then(value => parseIOverview("I5", value) as TrustDisclosureOverview),
-    apiRequest<unknown>("/i18n-learning/overview").then((value) => parseIOverview("I6", value) as I18nLearningOverview),
+    tab === "I1" || tab === "I6" ? fetchI1CopyOverview(signal) : undefined,
+    tab === "I2" ? fetchI2NovaOverview(signal) : undefined,
+    tab === "I3" ? fetchI3CampaignOverview(signal) : undefined,
+    tab === "I4" ? fetchI4TrustOverview(signal) : undefined,
+    tab === "I5" ? apiRequest<unknown>("/trust-disclosure/overview", { signal })
+      .then(value => parseIOverview("I5", value) as TrustDisclosureOverview) : undefined,
+    tab === "I6" ? fetchI6LearningOverview(signal) : undefined,
   ]);
 
   const safeError = (moduleId: string, result: PromiseSettledResult<unknown>) => {

@@ -240,9 +240,9 @@ export function I4Trust({ ctx, errorText }: { ctx: ICtx; errorText?: string | nu
       && ["published", "superseded", "PUBLISHED", "SUPERSEDED"].includes(row.status)
       && (row.version !== section.v || section.status.toLowerCase() === "archived"))
     .map((row) => row.version);
-  const reloadSectionFacts = async () => {
+  const reloadSectionFacts = async (pageRead = false) => {
     const approvedKeys = pendingI4SectionCommands().filter(record => record.ticketStatus === "approved").map(record => record.commandKey);
-    const read = await actions.reloadIContent();
+    const read = await actions.reloadIContent(pageRead && !approvedKeys.length ? "page" : undefined);
     if (read.ok && read.data.trustDisclosure && approvedKeys.length
       && settleI4ApprovedSections(read.data.trustDisclosure, approvedKeys)) syncCommands();
     return read;
@@ -411,29 +411,40 @@ export function I4Trust({ ctx, errorText }: { ctx: ICtx; errorText?: string | nu
   };
 
   useEffect(() => {
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") void reloadSectionFacts();
-    }, 10_000);
-    return () => window.clearInterval(timer);
+    const poll = () => {
+      if (document.visibilityState === "visible") void reloadSectionFacts(true);
+    };
+    const timer = window.setInterval(poll, 10_000);
+    document.addEventListener("visibilitychange", poll);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", poll);
+    };
   }, [actions]);
   // 读取时间只用来显示（北京时间）。
   useEffect(() => { if (data) setReadAt(businessClock(Date.now())); }, [data]);
   // App 实际公开的状态：打开、刷新、有版块换版时取样；读不到不挡整页，卡片退回按后台版本推断。
   const [snapshot, setSnapshot] = useState<SnapshotState>({ loading: true });
   const snapshotSeq = useRef(0);
+  const snapshotRead = useRef<AbortController | null>(null);
   const readSnapshot = () => {
     const seq = ++snapshotSeq.current;
     setSnapshot((old) => ({ ...old, loading: true }));
-    fetchI4PublishedSnapshot().then(
+    snapshotRead.current?.abort();
+    snapshotRead.current = new AbortController();
+    fetchI4PublishedSnapshot(snapshotRead.current.signal).then(
       (view) => { if (seq === snapshotSeq.current) setSnapshot({ view, loading: false }); },
       (cause) => { if (seq === snapshotSeq.current) setSnapshot({ loading: false, error: displayAdminError(cause) }); });
   };
   const publishedKey = TRUST_SECTIONS.map((s) => `${s.key}:${s.v}:${s.status}`).join("|");
-  useEffect(() => { if (publishedKey) readSnapshot(); }, [publishedKey]);
+  useEffect(() => {
+    if (publishedKey) readSnapshot();
+    return () => { snapshotSeq.current++; snapshotRead.current?.abort(); };
+  }, [publishedKey]);
   const refresh = () => {
     setRefreshing(true);
     readSnapshot();
-    void reloadSectionFacts().finally(() => setRefreshing(false));
+    void reloadSectionFacts(true).finally(() => setRefreshing(false));
   };
 
   const liveTrustStatus = (s: TrustSection): string => s.status;

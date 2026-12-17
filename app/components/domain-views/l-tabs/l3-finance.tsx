@@ -151,7 +151,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
 
   const settleDetail = async (record: PendingL3Detail, receipt: L3DetailReceipt) => {
     if (detailHasModeConflict(record)) {
-      await ctx.reloadBi?.();
+      await ctx.reloadBi?.("readback");
       return;
     }
     const masking = mergeL3DetailMasking(record.masking, receipt, record.request.masked);
@@ -169,7 +169,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
         owner: record.owner, request: record.request, reportId: receipt.reportId, masking,
       });
       syncDetail();
-      await ctx.reloadBi?.();
+      await ctx.reloadBi?.("readback");
       return;
     }
     l3DetailCommands.forget(record.fingerprint, record.commandKey);
@@ -182,7 +182,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
       range: record.request.timeRange.replace("/", " 至 "), fields: record.request.fields.split(",").length,
       recipient: record.request.recipient, ticket: record.request.ticket, reportId: receipt.reportId, reason: failed ? receipt.reason : undefined,
     });
-    await ctx.reloadBi?.();
+    await ctx.reloadBi?.("readback");
   };
 
   const queryDetail = async (record: PendingL3Detail) => {
@@ -247,7 +247,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
             recipient: "财务管理员",
             ticket: "L3-FINANCE",
           }, reason);
-          await ctx.reloadBi?.();
+          await ctx.reloadBi?.("readback");
           setOutcome({ kind: "summary-done" });
         } catch (error) {
           // 结果未知仍交给外壳关框、重读、提示（l-view）；这里只记下来，在页面上留一条核对提示（决定 B4-PD02）。
@@ -441,7 +441,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
               if (masking.maskingStatus === "confirmed") l3DetailCommands.forget(record.fingerprint, record.commandKey);
               // 要找同事核对，不能只用会消失的短提示（ST-57）：留一条结果条。
               setOutcome({ kind: "detail-created", range: record.request.timeRange.replace("/", " 至 "), fields: record.request.fields.split(",").length, recipient: record.request.recipient, ticket: record.request.ticket, reportId: receipt.reportId });
-              await ctx.reloadBi?.();
+              await ctx.reloadBi?.("readback");
               return;
             }
             try {

@@ -126,9 +126,10 @@ async function responseData(response: Response, write: boolean) {
   return data?.data;
 }
 
-export async function fetchNoticeOverview(actorId: number, saved?: NoticeCommand): Promise<NoticeOverview> {
+export async function fetchNoticeOverview(actorId: number, saved?: NoticeCommand, signal?: AbortSignal): Promise<NoticeOverview> {
   requireAccess(actorId);
-  const response = await guardedFetch(TEMPLATES, { cache: "no-store", signal: AbortSignal.timeout(12_000) });
+  const timeout = AbortSignal.timeout(12_000);
+  const response = await guardedFetch(TEMPLATES, { cache: "no-store", signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
   const data = await responseData(response, false);
   requireAccess(actorId);
   if (!isOverview(data)) throw new Error("I9_RESPONSE_INVALID");

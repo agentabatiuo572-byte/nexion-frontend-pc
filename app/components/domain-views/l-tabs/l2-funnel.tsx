@@ -257,12 +257,18 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   const [detailReads, setDetailReads] = useState<Partial<Record<DetailRequest["kind"], DetailRead>>>({});
   const detailScope = useRef<DetailScope>({ tab: "retention", cohortKind: "周" });
   const queryGeneration = useRef(0);
+  const queryRead = useRef<AbortController | null>(null);
+  const beginQuery = () => {
+    queryRead.current?.abort();
+    queryRead.current = new AbortController();
+    return ++queryGeneration.current;
+  };
   // 以下只管显示：哪个输入框填错了、下面看哪个页签、导出后的结果条。不参与请求。
   const [invalidField, setInvalidField] = useState<"cohort" | "locale" | "ref" | null>(null);
   const [tab, setTab] = useState<"retention" | "cross">("retention");
   const [exportOutcome, setExportOutcome] = useState<"full" | "stages" | "unknown" | null>(null);
 
-  useEffect(() => () => { queryGeneration.current += 1; }, []);
+  useEffect(() => () => { queryGeneration.current += 1; queryRead.current?.abort(); }, []);
 
   const resetDetailOverrides = () => {
     setMatrixOverride(null);
@@ -272,6 +278,7 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
 
   const cancelQuery = () => {
     queryGeneration.current += 1;
+    queryRead.current?.abort();
     setQueryLoading(false);
     setSliceLoading(false);
     setRefreshingPrimary(false);
@@ -325,7 +332,8 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   const activeQuery: L2FunnelQuery = ctx.l2Query ?? {};
 
   const loadDetail = async (request: DetailRequest, conditions = activeQuery, refreshGeneration?: number) => {
-    const generation = refreshGeneration ?? ++queryGeneration.current;
+    const generation = refreshGeneration ?? beginQuery();
+    const signal = queryRead.current?.signal;
     const current = () => generation === queryGeneration.current;
     const update = (result: Omit<DetailRead, "request">) => setDetailReads(previous => ({
       ...previous, [request.kind]: { request, ...result },
@@ -333,9 +341,9 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     if (refreshGeneration === undefined) setQueryLoading(true);
     update({ loading: true });
     try {
-      const response = request.kind === "cohorts" ? await fetchL2RetentionMatrix(conditions, request.windows)
-        : request.kind === "curve" ? await fetchL2RetentionCurve(request.cohort, conditions)
-          : await fetchL2Cross(request.metric === "ret" ? "retention" : request.metric, conditions);
+      const response = request.kind === "cohorts" ? await fetchL2RetentionMatrix(conditions, request.windows, signal)
+        : request.kind === "curve" ? await fetchL2RetentionCurve(request.cohort, conditions, signal)
+          : await fetchL2Cross(request.metric === "ret" ? "retention" : request.metric, conditions, signal);
       if (!current()) return;
       if (isL2EmptyDetailResponse(response, request.kind)) {
         update({ empty: true });
@@ -399,7 +407,7 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   };
 
   const readSlice = async (query: L2FunnelQuery, refreshGeneration?: number) => {
-    const generation = refreshGeneration ?? ++queryGeneration.current;
+    const generation = refreshGeneration ?? beginQuery();
     const refreshing = refreshGeneration !== undefined;
     setQueryError(null);
     if (!refreshing) {
@@ -410,7 +418,7 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
       setDetailReads({});
     }
     try {
-      const response = await fetchL2FunnelDrilldown(query);
+      const response = await fetchL2FunnelDrilldown(query, queryRead.current?.signal);
       if (generation !== queryGeneration.current) return false;
       if (!validL2CollectionDate(response.retentionCollectionFrom)) throw new Error("L2_RESPONSE_PROTOCOL_ERROR");
       const empty = isEmptyL2Cohort(response);
@@ -452,7 +460,7 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   };
 
   const refresh = async () => {
-    const generation = ++queryGeneration.current;
+    const generation = beginQuery();
     setQueryLoading(true);
     setRefreshingPrimary(true);
     setInvalidField(null);
@@ -465,7 +473,7 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
         setQueryError(null);
         setQueryData(null);
         ctx.setL2SliceExportable?.(true);
-        await ctx.reloadBi?.(true);
+        await ctx.reloadBi?.("keepL2Snapshot");
         if (generation !== queryGeneration.current) return;
         resetDetailOverrides();
       }
@@ -600,7 +608,7 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
           if (isLOutcomeUnknownError(error)) setExportOutcome("unknown");
           throw error;
         }
-        await ctx.reloadBi?.();
+        await ctx.reloadBi?.("readback");
         ctx.toast(complete ? "用户转化与留存数据已生成导出" : "用户各阶段人数已生成导出", "success");
         setExportOutcome(complete ? "full" : "stages");
       },
