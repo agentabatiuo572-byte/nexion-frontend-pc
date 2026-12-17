@@ -2205,7 +2205,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
                 registeredVisible && <Td key="registered" className="c1-aux"><ListTime value={row.registeredAt} /></Td>,
                 deviceVisible && <Td key="device" align="right"><Cell num main={textOf(row.deviceCount)} sub={present(row.activeDeviceCount) ? `活跃 ${row.activeDeviceCount}` : undefined} /></Td>,
                 showActionColumn && (
-                  // 显示邀请人数列时列表较挤，按用户要求把「查看资料」收进「⋯」；不显示这一列的角色（如财务）「查看资料」照规范写在行尾，「⋯」只在有「修改邀请人」时出现（ST-06、OP-05、CP-31）。没有 C1 详情读权但有 C7 读权的机器人行仍保留去机器人管理入口（PRD §6.5）。
+                  // 表格显示「团队」列或「专属客服」列时较挤（1440 放不下），按用户要求把「查看资料」收进「⋯」；两列都不显示时「查看资料」照规范写在行尾，「⋯」只在有「修改邀请人」时出现（ST-06、OP-05、CP-31）。没有 C1 详情读权但有 C7 读权的机器人行仍保留去机器人管理入口（PRD §6.5）。
                   <Td key="action" sticky="end" data-fit="">
                     {canOpenDetail ? (() => {
                       const inviterAction = canChangeInviter ? [{
@@ -2220,7 +2220,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
                       }] : [];
                       return (
                         <span className="c1-ops">
-                          {showInviteCounts ? (
+                          {inviteCountsVisible || advisorVisible ? (
                             <MoreMenu
                               label={`更多操作 ${userNo || "未生成"}`}
                               items={[
