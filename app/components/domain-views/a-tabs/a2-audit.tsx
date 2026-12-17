@@ -1097,6 +1097,8 @@ type A2PendingCommand = PendingMutationRecord & {
   monthlyTargetRefusal?: { code: string; text: string };
   obj?: string;
   fundEffect?: A2OperationRow["fundEffect"];
+  /** 原单离开队列后，放大类批准重试仍须等覆盖率读成功。 */
+  requiresCoverageRead?: boolean;
   /** 退款单的原订单号：重试前要先读到退款金额（F01）。 */
   refundOrderNo?: string;
   refundAmountUsdtText?: string;
@@ -1732,8 +1734,12 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
     );
     return () => { active = false; };
   }, [canExport, exportAdminId, exportMaskingRead]);
-  const h5ApproveBlock = (w: A2OperationRow) =>
-    w.operationCode === "h5_power_up_config" && approvalCoverageMode(w) ? h5CoverageBlock : undefined;
+  const coverageReadBlock = coverageLoading || coverageUnavailable ? h5CoverageBlock : undefined;
+  const approvalCoverageBlock = (w: A2OperationRow) => {
+    const mode = approvalCoverageMode(w);
+    if (w.operationCode === "h5_power_up_config" && mode) return h5CoverageBlock;
+    return mode === "amplifies" ? coverageReadBlock : undefined;
+  };
   const canWrite = canAccessA2Write(principal.authorities);
   const canPropose = principal.authorities.includes("platform_a2_proposal_create");
   const canMakeV8 = canWrite && ["network_f1_read", "network_f1_promote_user"].every((code) => principal.authorities.includes(code));
@@ -1789,7 +1795,7 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
   const [retentionPreview, setRetentionPreview] = useState<RetentionPreview | null>(null);
   const [retentionPreviewError, setRetentionPreviewError] = useState<string | null>(null);
   const [retentionLoading, setRetentionLoading] = useState(true);
-  const [readOverview] = useState(createA2PageReader);
+  const [{ readOverview, clearNames }] = useState(createA2PageReader);
   const canRead = principal.authorities.includes("platform_a2_read");
   const { reload: reloadBell } = useShellApprovals(canRead, { pathname: "/platform/audit" });
   const displaySignal = useRef<AbortSignal | undefined>(undefined);
@@ -1925,6 +1931,7 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
   const refreshAll = (entering = false) => {
     // Coverage and export capabilities already reconnect their own effects on reveal.
     if (!entering) {
+      clearNames();
       void refreshCoverage();
       if (exportMaskingCapability?.failed) setExportMaskingRead(value => value + 1);
     }
@@ -2330,7 +2337,7 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
     }
   };
 
-  type DecisionTicket = TicketIdentity & Pick<A2OperationRow, "id" | "refundOrderNo" | "refundAmountUsdtText" | "createRequestId"> & { rule?: DecisionRule | null };
+  type DecisionTicket = TicketIdentity & Pick<A2OperationRow, "id" | "refundOrderNo" | "refundAmountUsdtText" | "createRequestId"> & { rule?: DecisionRule | null; requiresCoverageRead?: boolean };
   const sponsorDecisionSnapshot = (overview: A2Overview, id: string, status: "approved" | "rejected") =>
     overview.operationQueue.find(item => item.id === id && item.status === status && isSponsorTicket(item))?.sponsorChangeSnapshot
       ?? overview.operationHistory.find(item => item.id === id && item.st === status && isSponsorTicket(item))?.sponsorChangeSnapshot;
@@ -2379,6 +2386,7 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
     const outcome = await sendCommand(
     `${kind}|${w.id}`,
     { kind, label: `${DECISION_VERB[kind]} · ${w.operationCode === REWARD_RANGE_OP ? "放宽单课奖励范围" : actionName(w)}`, target: w.id, reason, operator: by, rule: w.rule !== undefined ? w.rule : decisionRule(w),
+      requiresCoverageRead: w.requiresCoverageRead,
       operationCode: w.operationCode, createRequestId: w.createRequestId, obj: w.obj, fundEffect: w.fundEffect, refundOrderNo: w.refundOrderNo, refundAmountUsdtText: w.refundAmountUsdtText ?? undefined, action: w.action, ruleTaskAction: w.ruleTaskAction },
     `a2-${kind}-${w.id}`,
     async (key) => {
@@ -2666,12 +2674,16 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
     if (mainLoading) return RELOADING;
     if (!main) return mainError;
     if (!canOfferRetry(record)) return RETRY_NO_PERMISSION;
-    if (isDecisionKind(record.kind)) {
+    // 原号重试由回执判定结果，不要求原单仍待审，也不套用新批准的红线等门槛。
+    if (record.kind === "approve") {
+      const quotaConflict = quotaApprovalConflicts.get(record.target);
+      if (quotaConflict) return quotaConflict;
+      if (oldPayoutTickets.current.has(record.target)) return F4_PAYOUT_REVIEW_REQUIRED;
       const queued = recordTicket(record);
-      if (!queued) return record.kind === "withdraw" && record.operationCode === "f_vrank_override" && !record.action
-        ? "这条旧记录缺少原动作，请先核对原审批单。" : displayAdminReadError("A2_OPERATION_NOT_FOUND");
-      const block = decideBlock(queued, record.kind, true);
-      if (block) return block;
+      if (coverageReadBlock && (queued ? approvalCoverageMode(queued) === "amplifies" : record.requiresCoverageRead)) return coverageReadBlock;
+    }
+    if (record.kind === "withdraw" && record.operationCode === "f_vrank_override" && !record.action && !recordTicket(record)) {
+      return "这条旧记录缺少原动作，请先核对原审批单。";
     }
     if (record.kind === "retention" && (retentionLoading || !retentionPreview)) return retentionPreviewError || "正在加载清理范围，请稍后重试";
     if (record.kind === "export" && exportReadBlock) return exportReadBlock;
@@ -2709,6 +2721,7 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
     try {
       const queued = recordTicket(record);
       const ticketLike = { id: record.target, action: record.action ?? queued?.action ?? record.target, obj: record.obj ?? queued?.obj ?? "",
+        requiresCoverageRead: queued ? approvalCoverageMode(queued) === "amplifies" : record.requiresCoverageRead,
         createRequestId: record.createRequestId ?? queued?.createRequestId,
         ruleTaskAction: record.ruleTaskAction ?? queued?.ruleTaskAction,
         before: queued?.before ?? "", after: queued?.after ?? "", operationCode: record.operationCode ?? queued?.operationCode,
@@ -2842,10 +2855,10 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
   const subject = (name: string) => <span className="a2-confirm-subject" title={name}>{shortCodes(name)}</span>;
 
   /** 本人、已退役、解析不了、有未确认操作、正在加载、读不到退款金额：入口先禁用并写原因（第五节）。没有业务权限的入口不显示（OP-124），这里只兜底。 */
-  const decideBlock = (w: A2OperationRow, kind: A2DecisionKind, replay = false) => {
+  const decideBlock = (w: A2OperationRow, kind: A2DecisionKind) => {
     if (isRetiredExportApproval(w.operationCode)) return RETIRED_OPERATION_COPY;
     if (submitting) return SUBMITTING;
-    if (!replay && pendingTicketIds.has(w.id)) return PENDING_LOCK;
+    if (pendingTicketIds.has(w.id)) return PENDING_LOCK;
     if (mainLoading) return RELOADING;
     // The drawer retains its last row during its closing animation.
     if (!pendingQueue.includes(w)) return mainError || RELOADING;
@@ -2866,8 +2879,7 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
     const amount = kind === "approve" ? refundAmount(w) : undefined;
     if (amount?.state === "loading") return "正在加载退款金额，读完再批准";
     if (amount && amount.state !== "ok") return REFUND_AMOUNT_REQUIRED;
-    if (kind === "approve" && approvalCoverageMode(w) === "amplifies" && (coverageLoading || coverageUnavailable)) return h5CoverageBlock;
-    return kind === "approve" ? h5ApproveBlock(w) : undefined;
+    return kind === "approve" ? approvalCoverageBlock(w) : undefined;
   };
 
   /** 已被别人处理（终态、状态变了）：框留着，写最新状态，确认按钮禁用（OP-97）。 */
@@ -3261,7 +3273,7 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
         if (block) throw new Error(d5Trc20Reason(block, false));
         let e1CoverageRefused = false;
         try {
-          const { outcome, businessResult, sponsorStale, h6PendingMessage } = await runDecision("approve", w, reason, operator, e1Create ? cause => {
+          const { outcome, businessResult, sponsorStale, h6PendingMessage } = await runDecision("approve", { ...w, requiresCoverageRead: amplifies }, reason, operator, e1Create ? cause => {
             if (backendCode(cause) !== "COVERAGE_BELOW_REDLINE" || !(cause instanceof Error
               && "apiCode" in cause && cause.apiCode === 409 && "status" in cause && cause.status === 409)) return;
             e1CoverageRefused = true;
@@ -3775,6 +3787,7 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
   };
   const showActions = qPageRows.some(rowCanAct);
   const queueColumns = showActions ? 5 : 4;
+  const coverageBlockedRows = h5CoverageBlock ? qPageRows.filter(w => canDecide(w, "approve") && decideBlock(w, "approve") === h5CoverageBlock) : [];
 
   /** 有结果未确认的操作时这一行也标出来，滚下去看不到上方的待确认条也知道（建议 4）。 */
   const markers = (w: A2OperationRow) => {
@@ -3798,7 +3811,7 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
       {w.sos && <StatusTag tone="danger" icon={Siren}>应急</StatusTag>}
       {amplifies && w.operationCode !== REWARD_RANGE_OP && (enablesAutoPayout(fundTicket(w)) || checksH8TimingCoverage(w) ? <StatusTag tone="warn" icon={Coins}>批准时查覆盖率</StatusTag> : <StatusTag tone="warn" icon={Flame}>{e1CreateUnlisted ? "上架后可能多付" : "多付钱"}</StatusTag>)}
       {/* 覆盖率挡住批准：行里标「暂不能批准」，完整原因和下一步常显在列表上方（OP-126）。 */}
-      {canDecide(w, "approve") && h5ApproveBlock(w) && <StatusTag tone="warn">暂不能批准</StatusTag>}
+      {w.operationCode === "h5_power_up_config" && canDecide(w, "approve") && approvalCoverageBlock(w) && <StatusTag tone="warn">暂不能批准</StatusTag>}
     </>;
     return w.sos || amplifies || pendingTicketIds.has(w.id) ? <span className="rd-row-actions">{tags}</span> : TYPE_NAME[w.type];
   };
@@ -3846,7 +3859,7 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
           },
         ]} />
 
-        {h5CoverageBlock && qPageRows.some(w => canDecide(w, "approve") && h5ApproveBlock(w)) && <Notice tone="warn">签到倍率提前解锁或调高倍率的单：{h5CoverageBlock}</Notice>}
+        {coverageBlockedRows.length > 0 && <Notice tone="warn">{coverageBlockedRows.every(w => w.operationCode === "h5_power_up_config") && "签到倍率提前解锁或调高倍率的单："}{h5CoverageBlock}</Notice>}
         {/* 从 C1 带单号进来、单子不在这里（已处理完或不在你能看的范围）：写明没找到，留着的对象条件写出来，能一键清掉（ST-61）。 */}
         {linkedTicketMiss && <Notice tone="warn" title={<>没找到审批单 <span data-mono>{linkedTicketMiss.ticketId}</span></>}
           action={<Button size="sm" onClick={clearQueueFilters}>{linkedPendingObject ? "清除对象条件" : "看全部待审批"}</Button>}>
@@ -4124,7 +4137,7 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
     : shown.retiredOperation ? RETIRED_OPERATION_COPY
       : shown.phoneCalibrationError ?? shown.ambassadorMaterialError
         ?? (isMine(shown) ? OWN_TICKET_REASON : !shownCanApprove ? shown.approveDeniedMessage ?? NO_DECIDE
-          : shownAmount && shownAmount.state !== "ok" && shownAmount.state !== "loading" ? REFUND_AMOUNT_REQUIRED : quotaApprovalConflicts.get(shown.id) ?? shownD5Block ?? h5ApproveBlock(shown)));
+          : shownAmount && shownAmount.state !== "ok" && shownAmount.state !== "loading" ? REFUND_AMOUNT_REQUIRED : quotaApprovalConflicts.get(shown.id) ?? shownD5Block ?? approvalCoverageBlock(shown)));
   const shownK1 = shown ? k1TicketView(shown) : undefined;
   const shownH6 = shown && isH6BatchTicket(shown) ? shown : undefined;
   const shownH6Batch = shownH6?.giftCodeBatch;

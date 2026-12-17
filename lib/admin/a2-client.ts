@@ -801,14 +801,20 @@ async function withRoleGrantsNames(rows: A2OperationRow[], signal?: AbortSignal,
   const [permissions, menus] = await Promise.allSettled([
     (async () => {
       if (!authorities.includes("platform_a8_read") || !diffs.some(diff => diff.permissionCodesAdded.length || diff.permissionCodesRemoved.length)) return undefined;
-      if (names.permissions) return names.permissions;
+      if (names.permissions) {
+        const cached = await names.permissions;
+        if (diffs.every(diff => [...diff.permissionCodesAdded, ...diff.permissionCodesRemoved].every(code => cached.has(code)))) return cached;
+      }
       const read = readPermissionNames(signal);
       names.permissions = read;
       try { return await read; } catch (error) { delete names.permissions; throw error; }
     })(),
     (async () => {
       if (!authorities.includes("platform_a7_read") || !diffs.some(diff => diff.menuIdsAdded.length || diff.menuIdsRemoved.length)) return undefined;
-      if (names.menus) return names.menus;
+      if (names.menus) {
+        const cached = await names.menus;
+        if (diffs.every(diff => [...diff.menuIdsAdded, ...diff.menuIdsRemoved].every(id => cached.has(id)))) return cached;
+      }
       const read = readMenuNames();
       names.menus = read;
       try { return await read; } catch (error) { delete names.menus; throw error; }
@@ -1455,7 +1461,7 @@ let overviewForBell: Promise<BackendOverview> | undefined;
 export function createA2PageReader() {
   let revision = adminWriteRevision();
   let names: GrantCatalogues = {};
-  return async (filter: A2AuditFilter, signal?: AbortSignal, reloadBell?: () => void) => {
+  const readOverview = async (filter: A2AuditFilter, signal?: AbortSignal, reloadBell?: () => void) => {
     const query = buildA2FilterQuery(filter).toString();
     const shared = !query && reloadBell;
     const request = a2Request<BackendOverview>(`/overview${query ? `?${query}` : ""}`, { signal: shared ? undefined : signal });
@@ -1476,6 +1482,7 @@ export function createA2PageReader() {
     }
     return normalizeOverview(data, undefined, signal, names);
   };
+  return { readOverview, clearNames: () => { names = {}; } };
 }
 
 /** The bell and home need ticket facts, not A2's permission and menu catalogues. */
