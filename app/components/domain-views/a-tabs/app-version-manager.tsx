@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Bot, History, Layers3, PackageCheck, RefreshCw, Smartphone } from "lucide-react";
-import { BlockState, Button, Explain, Fact, Facts, Field, Input, Modal, Notice, PageHeader, Panel, ReleaseModal, Segments, Select, StatusTag, Steps, Table, Td, Th, Timeline, Tr } from "@/app/components/rd";
+import { AdminIdentityInline, BlockState, Button, Explain, Fact, Facts, Field, Input, Modal, Notice, PageHeader, Panel, ReleaseModal, Segments, Select, StatusTag, Steps, Table, Td, Th, Timeline, Tr } from "@/app/components/rd";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { maskAuditActor } from "@/lib/admin/audit-actor";
 import { APP_VERSION_RETRY_READ_BLOCKED, APP_VERSION_WRITE_BLOCKED, canReplayAppVersionWrite, eligibleArtifacts, isSigningRelease, languages, livePolicies, pendingAppVersionWrite, platforms, releaseAppVersionWrite, requestUpdates, sendAppVersionWrite, targetPolicies, useAppVersionWriteBusy, type Action, type Language, type PendingAppVersionWrite, type Platform, type PlatformUpdates, type Snapshot, type VersionWriteTargets } from "@/lib/admin/app-updates-client";
@@ -154,7 +154,7 @@ function VersionDetails({ state, pending, blockedReason, replayReadBlock, isPlat
           {state.status !== "idle" && <Steps label="发布步骤" items={(state.autoPublishOnApproval
             ? ["准备草稿", "超管审批后发布并推送"] : ["准备草稿", "独立审批", state.androidPublishPush ? "发布并推送" : "发布生效"]).map((label, index) =>
             ({ label, state: index < step ? "done" : index === step ? "current" : "todo" }))} />}
-          {submitted && <p className="rd-note">发起人 {maskAuditActor(submitted.actor)}{approved && ` · 审批人 ${maskAuditActor(approved.actor)}`}</p>}
+          {submitted && <p className="rd-note">发起人 <AdminIdentityInline identity={submitted.actorIdentity} fallback={maskAuditActor(submitted.actor)} />{approved && <> · 审批人 <AdminIdentityInline identity={approved.actorIdentity} fallback={maskAuditActor(approved.actor)} /></>}</p>}
           {state.requestReason && <p className="rd-note">申请理由 · {state.requestReason}</p>}
           {state.status === "pending" && !allowed.includes("approve") && <p className="rd-note">等待未参与本次编辑或提交的{state.autoPublishOnApproval ? "超管" : "有权管理员"}审核。</p>}
           {signingAddressRequired ? <Notice tone="warn" title={signingAddressRequired} />
