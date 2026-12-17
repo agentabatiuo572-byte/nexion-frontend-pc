@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, Gauge, Headset, LogOut, Search, UserRound, UserRoundPen } from "lucide-react";
 import dynamic from "next/dynamic";
-import { usePathname, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { canAccessResolvedPath, findByPath, roleLabel, type AdminRole, type NavDomain } from "@/lib/nav/console-nav";
 import { isCommandPaletteBlockedByModal } from "@/lib/nav/leave-navigation";
 import { useReach } from "@/lib/nav/use-reach";
@@ -17,7 +17,7 @@ import Link from "next/link";
 import { fmtPct } from "@/lib/format";
 import { NotificationBell } from "./notification-bell";
 import { CommandPalette } from "@/app/components/command-palette";
-import { useBDomainDashboard } from "@/lib/admin/b-client";
+import { useShellDashboard } from "@/lib/admin/shell-reads";
 import { displayAdminError, guardedFetch } from "@/lib/admin/error-messages";
 import type { SupportPendingCount } from "./use-service-badges";
 import { useSupportUnreadTotal } from "@/lib/admin/support-alerts";
@@ -170,8 +170,7 @@ const COVERAGE_PATH = "/overview/dual-ledger";
 
 // 顶栏兑付覆盖率；目标页可达时可打开双账本。
 function CoveragePill({ enabled, destinationName }: { enabled: boolean; destinationName?: string }) {
-  // 外壳不随切页重挂：每次切页重读，读回前保留当前数值。
-  const bDomain = useBDomainDashboard(enabled, "default", usePathname());
+  const bDomain = useShellDashboard(enabled);
   const reach = useReach();
   const cov = bDomain.ledger.coverageRatio;
   const redline = bDomain.ledger.redlinePct;

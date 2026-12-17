@@ -1291,11 +1291,6 @@ function preserveF4BusinessResultAmounts(text: string) {
 
 async function a2Request<T>(path: string, init?: RequestInit & { idempotencyPrefix?: string; commandKey?: string; strictOutcome?: boolean | "proposal"; f5Status?: boolean; f4Payout?: boolean; h6Approval?: boolean; createRequestId?: string }) {
   const headers = new Headers(init?.headers);
-  // Reuse the proxy's byte-preserving compression for the full overview on these two routes.
-  if (path === "/overview" && !init && typeof window !== "undefined"
-      && (window.location.pathname === "/" || window.location.pathname === "/users/search")) {
-    headers.set("X-Support-Bell", "1");
-  }
   if (init?.body && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
@@ -1418,15 +1413,16 @@ function downloadBlob(blob: Blob, fileName: string) {
   URL.revokeObjectURL(url);
 }
 
-/** The M1/M3 bell only renders pending approvals. Keep the same ticket parsing and enrich only these rows. */
-export async function readSupportBellApprovals(signal: AbortSignal): Promise<A2OperationRow[]> {
-  const data = await a2Request<BackendOverview>("/overview", {
-    signal, priority: "low", headers: { "X-Support-Bell": "1" },
-  });
-  if (!Array.isArray(data?.operationQueue)) throw new Error("F2_APPROVAL_RESPONSE_INVALID");
-  const rows = data.operationQueue.map(ticket => fromTicket(ticket, true));
+/** The bell and home need ticket facts, not A2's permission and menu catalogues. */
+export async function readPendingApprovals(signal: AbortSignal): Promise<A2OperationRow[]> {
+  const data = await a2Request<BackendOverview>("/overview", { signal, priority: "low" });
   signal.throwIfAborted();
-  return withRoleGrantsNames(rows.filter(ticket => ticket.status === "pending"), signal);
+  if (!Array.isArray(data?.operationQueue)) throw new Error("F2_APPROVAL_RESPONSE_INVALID");
+  return data.operationQueue.filter(ticket => {
+    const status = ticket?.status?.trim().toLowerCase();
+    if (!status || !["pending", "approved", "rejected", "withdrawn", "expired"].includes(status)) throw new Error("F2_APPROVAL_RESPONSE_INVALID");
+    return status === "pending";
+  }).map(ticket => fromTicket(ticket, true));
 }
 
 export async function fetchA2Overview(filter: A2AuditFilter = {}, requireQueue = false): Promise<A2Overview> {

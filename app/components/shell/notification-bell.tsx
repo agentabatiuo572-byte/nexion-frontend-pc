@@ -7,7 +7,7 @@
  * 只放要处理的事(DP-65):覆盖率正常、风险结论行这类正常状态不进列表。铃铛数字 = 列表里的告警 + 待确认,两边一致。
  */
 import { useReach } from "@/lib/nav/use-reach";
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Bell, AlertTriangle, ChevronRight } from "lucide-react";
@@ -15,8 +15,9 @@ import { InlineRetry } from "@/app/components/rd/block-state";
 import { Fold } from "@/app/components/rd/fold";
 import { Drawer } from "@/app/components/rd/overlay";
 import { ListTime } from "@/app/components/rd/list-time";
-import { useBDomainDashboard } from "@/lib/admin/b-client";
-import { fetchA2Overview, readSupportBellApprovals, type A2OperationRow } from "@/lib/admin/a2-client";
+import { ADMIN_AUDIT_WRITE_EVENT } from "@/lib/admin/auth-lifecycle";
+import { readShellApprovals, SHELL_REFRESH_EVENT, useShellDashboard } from "@/lib/admin/shell-reads";
+import type { A2OperationRow } from "@/lib/admin/a2-client";
 import { businessZone, subscribeBusinessZone } from "@/lib/admin/business-time";
 import { opsAlertHref, type OpsDashboardAlert, useC2HighRiskAlerts, useJ1DutyAlerts, useJ2GeoAlerts, useJ3TamperConfigAlerts } from "@/lib/admin/ops-dashboard-client";
 import { useAdminAuth } from "@/lib/store/admin-auth";
@@ -103,8 +104,7 @@ export function NotificationBell() {
   const [pendingOperations, setPendingOperations] = useState<A2OperationRow[] | null>(null);
   const [a2Error, setA2Error] = useState<string | null>(null);
   const [a2Loading, setA2Loading] = useState(false);
-  const [a2ReadRequest, setA2ReadRequest] = useState(0);
-  const refreshA2 = () => setA2ReadRequest((count) => count + 1);
+  const a2Read = useRef<Promise<A2OperationRow[]> | null>(null);
   const session = useAdminAuth((state) => state.session);
   const pathname = usePathname();
   const authorities = session?.authorities ?? [];
@@ -119,39 +119,42 @@ export function NotificationBell() {
   const { alerts: j2Alerts, error: j2AlertError } = useJ2GeoAlerts(canReadJ2Alerts);
   const { alerts: j3Alerts, error: j3AlertError } = useJ3TamperConfigAlerts(canReadJ3Alerts);
   const { alerts: c2Alerts, error: c2AlertError } = useC2HighRiskAlerts(canReadC2Alerts);
-  // 外壳不随切页重挂：打开抽屉和每次切页都重读待审批，读回前铃铛数不清空。
+  const loadA2 = useCallback((force: boolean) => {
+    if (!canReadA2) return;
+    const read = readShellApprovals(force);
+    if (a2Read.current === read) return;
+    a2Read.current = read;
+    setA2Loading(true);
+    read.then(rows => {
+      if (a2Read.current !== read) return;
+      setPendingOperations(rows.filter(isActivePendingApproval));
+      setA2Error(null);
+    }).catch((error: unknown) => {
+      if (a2Read.current !== read) return;
+      setPendingOperations(null);
+      setA2Error(displayAdminReadError(error));
+    }).finally(() => {
+      if (a2Read.current === read) setA2Loading(false);
+    });
+  }, [canReadA2]);
+  const refreshA2 = useCallback(() => loadA2(true), [loadA2]);
   useEffect(() => {
     if (!canReadA2) {
       setPendingOperations(null);
       setA2Error(null);
       setA2Loading(false);
-      return undefined;
+      return;
     }
-    let alive = true;
-    setA2Loading(true);
-    const controller = new AbortController();
-    const pending = pathname === "/service/overview" || pathname === "/service/sessions"
-      ? readSupportBellApprovals(controller.signal)
-      : fetchA2Overview().then(overview => overview.operationQueue);
-    pending.then((rows) => {
-        if (!alive) return;
-        setPendingOperations(rows.filter(isActivePendingApproval));
-        setA2Error(null);
-      })
-      .catch((error: unknown) => {
-        if (!alive) return;
-        setPendingOperations(null);
-        setA2Error(displayAdminReadError(error));
-      })
-      .finally(() => {
-        if (alive) setA2Loading(false);
-      });
+    window.addEventListener(ADMIN_AUDIT_WRITE_EVENT, refreshA2);
+    window.addEventListener(SHELL_REFRESH_EVENT, refreshA2);
     return () => {
-      alive = false;
-      controller.abort();
+      a2Read.current = null;
+      window.removeEventListener(ADMIN_AUDIT_WRITE_EVENT, refreshA2);
+      window.removeEventListener(SHELL_REFRESH_EVENT, refreshA2);
     };
-  }, [canReadA2, a2ReadRequest, pathname]);
-  const bDomain = useBDomainDashboard(canReadBDomain, "default", pathname);
+  }, [canReadA2, refreshA2]);
+  useEffect(() => loadA2(false), [loadA2, pathname]);
+  const bDomain = useShellDashboard(canReadBDomain);
   // 外壳不随切页重挂：页面换了就收起抽屉（经离开确认放行的跳转不会走链接自己的关闭回调）。
   useEffect(() => setOpen(false), [pathname]);
   const bAlerts: ShellAlert[] = (() => {
@@ -220,7 +223,7 @@ export function NotificationBell() {
     <>
       <button
         type="button"
-        onClick={() => { if (!open) refreshA2(); setOpen(true); }}
+        onClick={() => { if (!open) window.dispatchEvent(new Event(SHELL_REFRESH_EVENT)); setOpen(true); }}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-label={`告警和待审批的申请${badge > 0 ? ` · ${fmtNum(badge)} 条` : ""}`}

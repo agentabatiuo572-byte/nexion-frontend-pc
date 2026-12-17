@@ -1,7 +1,7 @@
 import { AdminAuthEpochChangedError, adminAuthLifecycleEpoch } from "@/lib/admin/auth-lifecycle";
 import { isAdminAuthFailure, resetAdminSession } from "@/lib/admin/auth-session";
 import { absoluteUnitsText, decimalValues } from "@/lib/admin/b0-decimal";
-import { fetchBusinessCalendar, type BusinessCalendarView } from "@/lib/admin/business-calendar-client";
+import type { BusinessCalendarView } from "@/lib/admin/business-calendar-client";
 import { businessClock, businessDay, businessStamp, parseBusinessTime } from "@/lib/admin/business-time";
 import { visibleReasonLength } from "@/lib/admin/a2-client";
 import { formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
@@ -287,11 +287,11 @@ export function parseExportReceipt(raw: unknown): ExportReceipt {
   return { exportNo, recordedAt, operator: parseOperator(operator) };
 }
 
-export async function fetchHomeYesterday(): Promise<HomeYesterday | HomeYesterdayIssue> {
+export async function fetchHomeYesterday(calendarRead: Promise<BusinessCalendarView>): Promise<HomeYesterday | HomeYesterdayIssue> {
   const epoch = adminAuthLifecycleEpoch();
   let calendar: BusinessCalendarView;
   try {
-    calendar = await fetchBusinessCalendar();
+    calendar = await calendarRead;
   } catch (error) {
     const status = (error as { httpStatus?: number } | null)?.httpStatus;
     if (status === 401 || status === 403 || epoch !== adminAuthLifecycleEpoch()) throw error;

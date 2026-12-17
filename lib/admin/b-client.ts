@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { adminAuthActivityAllowed, adminAuthLifecycleEpoch, adminReadCurrent, AdminAuthEpochChangedError } from "@/lib/admin/auth-lifecycle";
+import { adminAuthActivityAllowed, adminAuthLifecycleEpoch, adminReadCurrent, adminWriteRevision, AdminAuthEpochChangedError } from "@/lib/admin/auth-lifecycle";
 import { isAdminAuthFailure, resetAdminSession } from "@/lib/admin/auth-session";
 import { displayAdminError, formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
 import { adminShellSessionKey } from "@/lib/admin/shell-authorities";
@@ -642,17 +642,16 @@ export function normalizeBDomainDashboard(raw: Record<string, unknown> | null | 
 }
 
 type RiskFeedMode = "default" | "OPEN_BY_CATEGORY";
-type DashboardRead = { data: BDomainDashboard; at: string };
+type DashboardRead = { data: BDomainDashboard; at: string; revision?: number };
 
 const cachedDashboards = new Map<string, DashboardRead>();
-type InflightDashboard = { task: Promise<DashboardRead>; replacedBy?: Promise<DashboardRead> };
+type InflightDashboard = { revision: number; task: Promise<DashboardRead>; replacedBy?: Promise<DashboardRead> };
 const inflightDashboards = new Map<string, InflightDashboard>();
 const dashboardSubscribers = new Map<string, Set<(read: DashboardRead) => void>>();
 
 // The retained snapshots must not survive logout/relogin.
 useAdminAuth.subscribe((state, previous) => {
-  if (state.logoutPending) inflightDashboards.clear();
-  if (state.authEpoch === previous.authEpoch) return;
+  if (!state.logoutPending && state.authEpoch === previous.authEpoch) return;
   cachedDashboards.clear();
   inflightDashboards.clear();
 });
@@ -666,8 +665,8 @@ function dashboardKey(sessionKey: string, mode: RiskFeedMode) {
   return `${sessionKey}:${mode}`;
 }
 
-function publishDashboard(sessionKey: string, dashboard: BDomainDashboard, mode: RiskFeedMode = "default") {
-  const read = { data: dashboard, at: new Date().toISOString() };
+function publishDashboard(sessionKey: string, dashboard: BDomainDashboard, mode: RiskFeedMode = "default", revision?: number) {
+  const read = { data: dashboard, at: new Date().toISOString(), revision };
   if (adminAuthActivityAllowed() && sessionKey === currentSessionKey()) {
     const key = dashboardKey(sessionKey, mode);
     cachedDashboards.set(key, read);
@@ -697,14 +696,17 @@ async function readBDomainDashboard(mode: RiskFeedMode, epoch: number) {
 function loadBDomainDashboard(sessionKey: string, mode: RiskFeedMode, force = false) {
   const key = dashboardKey(sessionKey, mode);
   const existing = inflightDashboards.get(key);
-  if (existing && !force) return existing.task;
+  const revision = adminWriteRevision();
+  if (existing && !force && existing.revision === revision) return existing.task;
   const epoch = adminAuthLifecycleEpoch();
-  const pending: InflightDashboard = { task: readBDomainDashboard(mode, epoch)
+  const pending: InflightDashboard = { revision, task: readBDomainDashboard(mode, epoch)
     .then(data => {
       if (!adminReadCurrent(epoch)) throw new AdminAuthEpochChangedError();
-      return pending.replacedBy ?? publishDashboard(sessionKey, data, mode);
+      return pending.replacedBy ?? publishDashboard(sessionKey, data, mode, revision);
     }, cause => {
       if (pending.replacedBy) return pending.replacedBy;
+      const cached = cachedDashboards.get(key);
+      if (cached && adminReadCurrent(epoch)) cachedDashboards.set(key, { ...cached, revision: undefined });
       throw cause;
     })
     .finally(() => {
@@ -776,7 +778,7 @@ export async function updateB5BankRunThresholds(
   return dashboard;
 }
 
-/** refreshKey：值一变就再读一次，读回前保留已显示的数据（外壳用当前路径，切页时刷新顶栏覆盖率和铃铛）。 */
+/** Only shell consumers pass a pathname. Page mounts and explicit reloads always read. */
 export function useBDomainDashboard(enabled = true, mode: RiskFeedMode = "default", refreshKey?: string) {
   const session = useAdminAuth((state) => state.session);
   const authEpoch = useAdminAuth((state) => state.authEpoch);
@@ -810,7 +812,12 @@ export function useBDomainDashboard(enabled = true, mode: RiskFeedMode = "defaul
     const subscriber = (read: DashboardRead) => setSnapshot({ key, read, error: null, loading: false });
     subscribers.add(subscriber);
     dashboardSubscribers.set(key, subscribers);
-    void readDashboard();
+    const cached = cachedDashboards.get(key);
+    if (refreshKey !== undefined && cached?.revision === adminWriteRevision() && Date.now() - Date.parse(cached.at) < 60_000) {
+      subscriber(cached);
+    } else {
+      void readDashboard();
+    }
     return () => {
       subscribers.delete(subscriber);
       if (!subscribers.size) dashboardSubscribers.delete(key);
