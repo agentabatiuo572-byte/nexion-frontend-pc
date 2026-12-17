@@ -47,9 +47,10 @@ function readableContractError(error: unknown): Error {
   return error instanceof Error ? error : new Error(message);
 }
 
-async function a8Request<T>(path: string): Promise<T> {
+async function a8Request<T>(path: string, signal?: AbortSignal): Promise<T> {
+  const timeout = AbortSignal.timeout(12_000);
   const response = await guardedFetch(`/api/admin/platform${path}`, {
-    cache: "no-store", signal: AbortSignal.timeout(12_000),
+    cache: "no-store", signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
   });
   const result = (await response.json().catch(() => null)) as ApiResult<T> | null;
   if (!response.ok || !result || result.code !== 0) {
@@ -61,7 +62,7 @@ async function a8Request<T>(path: string): Promise<T> {
 }
 
 /** 服务端分页查询。空值 query 不拼入 URL。 */
-export async function fetchA8Permissions(query: A8PermissionQuery): Promise<A8PermissionPage> {
+export async function fetchA8Permissions(query: A8PermissionQuery, signal?: AbortSignal): Promise<A8PermissionPage> {
   const params = new URLSearchParams();
   params.set("pageNum", String(query.pageNum ?? 1));
   params.set("pageSize", String(query.pageSize ?? 20));
@@ -69,7 +70,7 @@ export async function fetchA8Permissions(query: A8PermissionQuery): Promise<A8Pe
   if (query.domain && query.domain !== "ALL") params.set("domain", query.domain);
   if (query.permType && query.permType !== "ALL") params.set("permType", query.permType);
   try {
-    return normalizeA8Page(await a8Request<unknown>(`/permissions?${params.toString()}`)) as A8PermissionPage;
+    return normalizeA8Page(await a8Request<unknown>(`/permissions?${params.toString()}`, signal)) as A8PermissionPage;
   } catch (error) {
     throw readableContractError(error);
   }
