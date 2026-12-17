@@ -475,6 +475,12 @@ export function SupportCustomerNetwork({
               <i className="sh-sw" data-round="" data-color="warn" aria-hidden />
               连接不明 <b>{devices.connectionUnknown === null ? "—" : fmtNum(devices.connectionUnknown)}</b>
             </span>
+            {Boolean(devices.notApplicable && devices.notApplicable > 0) && (
+              <span title="云份额等没有连接状态的设备，不计入在网分布">
+                <i className="sh-sw" data-round="" data-color="na" aria-hidden />
+                不适用 <b>{fmtNum(devices.notApplicable!)}</b>
+              </span>
+            )}
           </div>
           {hasUnsure && <span className="sh-dev-extra">另有 {fmtNum(devices.unknownHoldingCount!)} 台持有情况不明</span>}
           {devices.asOf && <span className="sh-dev-extra">{devices.asOf}</span>}
