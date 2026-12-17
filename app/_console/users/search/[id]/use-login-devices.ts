@@ -7,7 +7,7 @@ import { teamReadFailure } from "@/lib/admin/team-members-client";
 import type { UserLoginDevice } from "@/lib/admin/user-presence-contract";
 
 export type LoginDevicesLoadState =
-  | { status: "hidden"; forbidden?: boolean }
+  | { status: "hidden" }
   | { status: "loading" }
   | { status: "error"; detail: string }
   | { status: "ready"; page: UserPage<UserLoginDevice> };
@@ -69,7 +69,7 @@ export function useLoginDevices({ scope, userKey, pageNum, pageSize, reloadTick,
     void fetchUserLoginDevices(userKey, { pageNum, pageSize }, controller.signal).then((read) => {
       if (!active()) return;
       if (read.kind !== "ready") {
-        finish({ status: "hidden", forbidden: read.kind === "forbidden" });
+        finish({ status: "hidden" });
         return;
       }
       const lastPage = Math.max(1, Math.ceil(read.page.total / read.page.pageSize));

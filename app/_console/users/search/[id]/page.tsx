@@ -1242,12 +1242,9 @@ export default function UserDetailPage() {
     } catch (err) {
       if (active()) {
         if (handleProfileDenial(err)) return false;
-        if (loadedKey.current === readKey && source !== "verify" && !supportScope) {
-          if (visit.changing) setDetail(current => current && withDetailTeam(current, { mode: "ERROR" }));
-          setError(displayAdminReadError(err));
-        } else if (supportScope && visit.changing && loadedKey.current === readKey) {
+        if (visit.changing && loadedKey.current === readKey) {
           setDetail(current => current && withDetailTeam(current, { mode: "ERROR" }));
-          setReferralError(displayAdminReadError(err));
+          (supportScope ? setReferralError : setError)(displayAdminReadError(err));
         } else {
           loadedKey.current = "";
           setDetail(null);
@@ -1345,8 +1342,10 @@ export default function UserDetailPage() {
       referralRequest.current?.abort();
       loginSecurityRequest.current?.abort();
       paymentReadSeq.current++;
+      // 统计每分钟换一版。再打开按新一次查看读最新版，带旧版本号会先被拒、再读第二遍。
+      visit.version = undefined;
     };
-  }, [load]);
+  }, [load, visit]);
 
   useEffect(() => {
     if (!supportScope) return;
@@ -2128,12 +2127,13 @@ export default function UserDetailPage() {
   const entryBlock = isRobot ? ROBOT_WRITE_BLOCKED : profileWriteBlockedReason;
   const accountBlock = entryBlock ?? (sectionFailed(detail.account) || status === "UNKNOWN" ? STALE_PROFILE_WRITE_BLOCK : undefined);
   const balanceBlock = entryBlock ?? (canReadFunds && (fundLoading || !fundRead) ? PROFILE_REREAD_BLOCK
-    : fundReadFailed || fundRead?.denied || fundRead?.summary?.currencies.some(row => row.fieldStatuses.available === "ERROR" || row.fieldStatuses.available === "FORBIDDEN")
+    : fundReadFailed || fundRead?.summary?.currencies.some(row => row.fieldStatuses.available === "ERROR")
       || (!newFunds && sectionFailed(detail.financial)) ? STALE_PROFILE_WRITE_BLOCK : undefined);
   const loginLoading = loginSecurityRetrying || loginDevices.refreshing || loginDevices.loadingPage || loginDevices.state.status === "loading";
   const loginBlock = entryBlock ?? (loginLoading ? PROFILE_REREAD_BLOCK
-    : securityUnread || sessionsFailed || onlineCountFailed || loginDevices.state.status === "error"
-      || loginDevices.state.status === "hidden" && loginDevices.state.forbidden ? STALE_PROFILE_WRITE_BLOCK : undefined);
+    : securityUnread || sessionsFailed || onlineCountFailed || loginDevices.state.status === "error" ? STALE_PROFILE_WRITE_BLOCK : undefined);
+  // 原因写在标题旁常显，不另起一行，切回重读时版面不动（OP-126、PG-64）。
+  const entryNote = [canReadC3 && balanceBlock, canReadC5 && loginBlock, canWriteC1 && nicknameBlock, canReadC2 && accountBlock].find(Boolean);
   const refreshing = loading || referralRetrying || loginLoading || canReadFunds && fundLoading || paymentMethodsApplicable && paymentLoading
     || !!paymentSecurityPort && paymentSecurity.reading || earningsRead.loading || exchangeRead.loading || activeTab === "team" && team.canList && team.members.isLoading;
   const c2Link = !canReadC2 || supportScope || isRobot ? undefined
@@ -2546,7 +2546,7 @@ export default function UserDetailPage() {
         status={<><StatusTag tone={statusTone(status)} icon={STATUS_ICON[status]} filled>{statusLabel(status)}</StatusTag>{isRobot && <RobotBadge />}</>}
         level={<span className="ud-lvl">用户分层 <b>{asText(profile.userLevel)}</b><i aria-hidden />团队等级 <b>{asText(profile.vRank)}</b></span>}
         meta={<span className="rd-toolbar">
-          {readAt !== null && <span title="打开和点「刷新」时加载，不自动刷新。">{`${businessClock(readAt)} 加载（${businessZone().label}）`}</span>}
+          {readAt !== null && <span title="打开、切回这页和点「刷新」时加载，不自动刷新。">{`${businessClock(readAt)} 加载（${businessZone().label}）`}</span>}
           <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={refreshing} loadingText="正在加载…" onClick={() => void load()}>刷新</Button>
         </span>}
         readOnly={!supportScope && !canWriteC1 && !canWriteC2 && !canReleasePayment ? `你只能查看；修改需要「${permName("user_c1hub_write")}」等权限` : undefined}
@@ -2803,7 +2803,7 @@ export default function UserDetailPage() {
                 <header className="ud-c-hd">
                   <IconTile tone="system" icon={UserCog} size={22} />
                   <h2>处理入口</h2>
-                  <span className="ud-c-sub">{isRobot ? "机器人在这页只能查看，修改请到机器人管理" : "到对应页面办，办完回来点「刷新」"}</span>
+                  <span className="ud-c-sub">{isRobot ? "机器人在这页只能查看，修改请到机器人管理" : entryNote || "到对应页面办，回到这页会自动重读"}</span>
                 </header>
                 <div className="ud-act-row">
                   {canReadC3 && /^[1-9]\d*$/.test(c3UserId) && (balanceBlock ? <Button size="sm" disabledReason={balanceBlock}>调整余额</Button> : <Link className="rd-btn" data-variant="secondary" data-size="sm" href={{ pathname: "/users/assets", query: { userCode: userNo, userId: c3UserId, returnTo: selfHref } }} prefetch={false}><span className="rd-btn-face">调整余额</span></Link>)}
@@ -2817,7 +2817,6 @@ export default function UserDetailPage() {
                         <span className="rd-btn-face">{c2EntryLabel === "冻结账户" && <Snowflake size={13} aria-hidden />}{c2EntryLabel} →</span>
                       </Link>)}
                 </div>
-                {canWriteC1 && nicknameBlock && <p className="rd-toolbar-note">{nicknameBlock}</p>}
                 {!isRobot && (
                   <dl className="ud-inpage">
                     <div><dt>这页能直接改</dt><dd>{inPageWrites || "这个账号在这页不能改任何内容"}</dd></div>
