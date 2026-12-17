@@ -294,12 +294,10 @@
 .tm-win-switch.is-compact .rd-segs { padding: 2px; border-radius: var(--rd-radius-control); }
 .tm-win-switch.is-compact .rd-seg { height: var(--rd-control-h-sm); padding: 0 9px; font-size: var(--rd-text-axis); line-height: 1; }
 
-/* 团队格第三行：比前两行弱一级（12px、弱字色，不撑乱格子；DP-13 / ST-04 / CP-35 规范例外仅限此格） */
+/* 团队格第三行：比前两行弱一级（12px、弱字色，不加分隔线以免与虚线解释记号混淆；DP-13 / ST-04 / CP-35 规范例外仅限此格） */
 .tm-growth-line {
   gap: 3px;
-  margin-top: 1px;
-  padding-top: 2px;
-  border-top: 1px dashed var(--rd-border);
+  margin-top: 2px;
   font-size: var(--rd-text-axis);
   line-height: var(--rd-lh-axis);
   color: var(--rd-ink-3);

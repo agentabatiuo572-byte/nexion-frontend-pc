@@ -5,13 +5,13 @@ import { DEFAULT_TEAM_WINDOW, TEAM_GROWTH_SUPPORTED, type TeamWindow } from "@/l
 
 export const TEAM_GROWTH_COLUMNS = ["recentTeamAmount", "recentDirectAmount", "recentDirectPaidCount"] as const;
 
-// 列键不随窗口变化。未开放的列保留在选择器里，不参与选择和记忆。
+// 列键不随窗口变化。未开放的列保留在选择器里，不参与选择和记忆；未开放时不带具体窗口名（F2 / ST-20）。
 export function teamGrowthColumns(window: TeamWindow = DEFAULT_TEAM_WINDOW, supported = TEAM_GROWTH_SUPPORTED): TableColumn[] {
   const prefix = window === "7d" ? "近 7 天" : "近 30 天";
   const labels = ["新增订单额", "直接新增订单额", "直接新付费人数"];
   return TEAM_GROWTH_COLUMNS.map((key, index) => ({
     key,
-    label: `${prefix} ${labels[index]}`,
+    label: supported ? `${prefix} ${labels[index]}` : `近期${labels[index]}`,
     extra: true,
     group: "团队",
     ...(supported ? {} : { unavailable: "暂未开放" }),

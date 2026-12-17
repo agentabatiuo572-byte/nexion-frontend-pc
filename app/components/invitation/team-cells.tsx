@@ -5,7 +5,7 @@
  * 只管展示：所有数值和原因均来自 lib/admin/team-display.ts 与 lib/admin/team-statistics.ts，不编造比率。
  * 整格点击与键盘事件做冒泡隔离，保证只读数字、0、「—」、待统计、金额均不会触发列表整行打开详情（ST-06 / PRD 4.1）。
  */
-import type { ReactNode, SyntheticEvent } from "react";
+import { useId, type ReactNode, type SyntheticEvent } from "react";
 import Link from "next/link";
 import { ArrowDown, ArrowUp, CheckCircle2, Clock3, HelpCircle, TriangleAlert } from "lucide-react";
 import { Button, Explain, Segments, Select } from "@/app/components/rd";
@@ -42,7 +42,6 @@ export const TEAM_SORT_LABELS: Record<TeamSort, string> = {
 
 export const TEAM_SORT_OPTIONS = TEAM_SORTS.map(value => ({ value, label: TEAM_SORT_LABELS[value] }));
 const cumulativeOptions = TEAM_SORT_OPTIONS.filter(option => !TEAM_GROWTH_SORTS.some(sort => sort === option.value));
-const allSortOptions = (Object.keys(TEAM_SORT_LABELS) as TeamSort[]).map(value => ({ value, label: TEAM_SORT_LABELS[value] }));
 
 export const TEAM_SORT_BADGES: Record<Exclude<TeamSort, "DEFAULT">, string> = {
   TEAM_COUNT: "人数",
@@ -56,10 +55,12 @@ export const TEAM_SORT_BADGES: Record<Exclude<TeamSort, "DEFAULT">, string> = {
 
 export const TEAM_INVITER_HEADER_TITLE = "当前直接邀请人（被改过邀请人时显示的是新的上级）；能否点开取决于邀请人是否在你的查看范围内。";
 export const TEAM_FIRST_SEVEN_HEADER_TITLE = "第 1–7 层统计（USDT），只显示，不能点。第 7 层以下超出 1–7 层统计范围；团队等级、七层奖励和对碰各按原规则计算，这里的人数和金额只用于观察。";
+export const TEAM_WINDOW_ZONE_NOTE = "按业务时区自然日，含今天";
+export const TEAM_GROWTH_UNSUPPORTED_TABLE_NOTE = "近期新增（近 7 / 30 天）暂未开放";
 
 const stopRow = (event: SyntheticEvent) => event.stopPropagation();
 
-/** 近期新增统计窗口切换「近 7 天 | 近 30 天」（CP-62 / PG-32，沿用 Segments 键盘与无障碍规范）。 */
+/** 近期新增统计窗口切换「近 7 天 | 近 30 天」（CP-62 / PG-32 / ST-20，沿用 Segments 键盘与无障碍规范）。 */
 export function TeamWindowSwitch({
   value,
   onChange,
@@ -73,10 +74,17 @@ export function TeamWindowSwitch({
   compact?: boolean;
   label?: string;
 }) {
+  const noteId = useId();
   return (
-    <span className={compact ? "tm-win-switch is-compact" : "tm-win-switch"} onClick={stopRow}>
+    <span
+      className={compact ? "tm-win-switch is-compact" : "tm-win-switch"}
+      title={TEAM_WINDOW_ZONE_NOTE}
+      onClick={stopRow}
+    >
+      <span id={noteId} className="rd-sr-only">{TEAM_WINDOW_ZONE_NOTE}</span>
       <Segments<TeamWindow>
         label={label}
+        describedBy={noteId}
         value={value}
         onChange={onChange}
         items={[
@@ -94,7 +102,7 @@ export function TeamSortControls({
   direction,
   disabled,
   growthEnabled = true,
-  previewGrowthOptions = false,
+  sorts,
   label = "排序项",
   directionLabels = ["从多到少", "从少到多"],
   onSortChange,
@@ -104,18 +112,17 @@ export function TeamSortControls({
   direction: TeamDirection;
   disabled?: boolean;
   growthEnabled?: boolean;
-  /** 仅开发预览用：在不改动生产 B316 能力门的情况下展示全部 8 个排序选项。 */
-  previewGrowthOptions?: boolean;
+  sorts?: readonly TeamSort[];
   label?: string;
   directionLabels?: readonly [string, string];
   onSortChange: (next: TeamSort) => void;
   onDirectionToggle: () => void;
 }) {
   const [descLabel, ascLabel] = directionLabels;
-  const options = !growthEnabled
-    ? cumulativeOptions
-    : previewGrowthOptions
-      ? allSortOptions
+  const options = sorts
+    ? sorts.map((value) => ({ value, label: TEAM_SORT_LABELS[value] }))
+    : !growthEnabled
+      ? cumulativeOptions
       : TEAM_SORT_OPTIONS;
   return (
     <span className="tm-sort-ctl">
@@ -286,11 +293,12 @@ function CountEntry({
   );
 }
 
-const GROWTH_FAILED_REASON = "近期新增统计这次没读出来，请重试。";
+export const GROWTH_FAILED_REASON = "近期新增这次没读出来，稍后刷新再看。";
 
 /**
  * 团队格第三行（PRD 3.1 / 3.2 / 第 6 节规范例外，只限团队格 / 成员行「团队合计」格）。
  * 比前两行弱一级；只有 noGrowth 为真才写「近 7 / 30 天无新增」；受限成员只写人数。
+ * B316 unsupported 时不逐行画第三行，由表头/标题区说一次「暂未开放」（DT-15 / TX-40）。
  * 近期新增成员确切大于 0 且传入 onOpenRecent 时渲染为按钮语义，新付费与金额不可点。
  */
 export function TeamGrowthLine({
@@ -312,19 +320,11 @@ export function TeamGrowthLine({
   leadPaid?: boolean;
   onOpenRecent?: (target: "total" | "direct", count: number, trigger: HTMLButtonElement) => void;
 }) {
-  if (view.state === "absent" || view.state === "unavailable") return null;
+  if (view.state === "absent" || view.state === "unavailable" || view.state === "unsupported") return null;
   const winLabel = teamWindowLabel(window);
   const lineClass = align === "right" ? "tm-line tm-line-r tm-growth-line" : "tm-line tm-growth-line";
 
   if (view.state === "pending") {
-    return (
-      <span className={lineClass}>
-        <span className="tm-growth-win">{winLabel}</span>
-        <span className="tm-growth-muted">{view.text}</span>
-      </span>
-    );
-  }
-  if (view.state === "unsupported") {
     return (
       <span className={lineClass}>
         <span className="tm-growth-win">{winLabel}</span>
@@ -443,7 +443,6 @@ export function TeamListCell({
   activeSort,
   teamWindow = DEFAULT_TEAM_WINDOW,
   showGrowth = false,
-  growth,
   onOpen,
   onOpenRecent,
 }: {
@@ -454,8 +453,6 @@ export function TeamListCell({
   activeSort?: TeamSort;
   teamWindow?: TeamWindow;
   showGrowth?: boolean;
-  /** 可选覆盖（用于开发预览直接传入状态）。 */
-  growth?: TeamGrowthViewResult;
   onOpen?: (relation: TeamRelation, trigger: HTMLButtonElement) => void;
   onOpenRecent?: (target: "total" | "direct", count: number, trigger: HTMLButtonElement) => void;
 }) {
@@ -475,7 +472,7 @@ export function TeamListCell({
     );
   }
   const label = subjectName.trim() || "该用户";
-  const resolvedGrowth = growth ?? (showGrowth ? teamGrowthView(row, teamWindow) : undefined);
+  const resolvedGrowth = showGrowth ? teamGrowthView(row, teamWindow) : undefined;
   return (
     <div className="tm-cell-wrap tm-team" onClick={stopRow}>
       <span className="tm-line">
@@ -708,15 +705,13 @@ export function TeamRecentAmountListCell({
   group,
   teamWindow = DEFAULT_TEAM_WINDOW,
   lead = false,
-  growth,
 }: {
   row: { robot?: boolean; teamStatus?: string; teamStats?: TeamStats | TeamCounts | null };
   group: "total" | "direct";
   teamWindow?: TeamWindow;
   lead?: boolean;
-  growth?: TeamGrowthViewResult;
 }) {
-  const view = growth ?? teamGrowthView(row, teamWindow);
+  const view = teamGrowthView(row, teamWindow);
   if (view.state === "absent") return <span className="tm-cell-wrap" onClick={stopRow}><span className="rd-weak">—</span></span>;
   if (view.state === "pending") return <span className="tm-cell-wrap" onClick={stopRow}><TeamPending hideIcon align="right" /></span>;
   if (view.state === "unavailable") return <span className="tm-cell-wrap" onClick={stopRow}><TeamDash reason={view.reason} /></span>;
@@ -738,13 +733,11 @@ export function TeamRecentAmountListCell({
 export function TeamRecentDirectPaidListCell({
   row,
   teamWindow = DEFAULT_TEAM_WINDOW,
-  growth,
 }: {
   row: { robot?: boolean; teamStatus?: string; teamStats?: TeamStats | TeamCounts | null };
   teamWindow?: TeamWindow;
-  growth?: TeamGrowthViewResult;
 }) {
-  const view = growth ?? teamGrowthView(row, teamWindow);
+  const view = teamGrowthView(row, teamWindow);
   if (view.state === "absent") return <span className="tm-cell-wrap" onClick={stopRow}><span className="rd-weak">—</span></span>;
   if (view.state === "pending") return <span className="tm-cell-wrap" onClick={stopRow}><TeamPending hideIcon align="right" /></span>;
   if (view.state === "unavailable") return <span className="tm-cell-wrap" onClick={stopRow}><TeamDash reason={view.reason} /></span>;
@@ -830,7 +823,6 @@ export function TeamGrowthSummaryStrip({
           </div>
         ) : growth?.state === "unsupported" ? (
           <div className="tm-growth-strip-main">
-            <span className="tm-growth-tag">{winLabel}</span>
             <span className="tm-growth-muted">近期新增 · {growth.text}</span>
           </div>
         ) : growth?.state === "pending" ? (
@@ -848,15 +840,15 @@ export function TeamGrowthSummaryStrip({
             <div className="tm-growth-strip-main">
               <span className="tm-growth-tag">{winLabel}</span>
               {growth.total.noGrowth ? (
-                <span className="tm-growth-zero">{winLabel}无新增</span>
+                <span className="tm-growth-zero">无新增</span>
               ) : (
                 <span className="tm-growth-metrics">
                   <span className="tm-growth-item">
                     {renderCount(growth.total.count, "total", onOpenTotal, true)}
                     {growth.total.count.value !== null && <span className="tm-k">人</span>}
                   </span>
-                  <span className="tm-sep" aria-hidden>·</span>
                   <span className="tm-growth-item">
+                    <span className="tm-sep" aria-hidden>·</span>
                     <span className="tm-k">新付费</span>
                     {growth.total.paidCount.value === null ? (
                       <TeamDash reason={growth.total.paidCount.reason} />
@@ -867,8 +859,8 @@ export function TeamGrowthSummaryStrip({
                     )}
                     {growth.total.paidCount.value !== null && <span className="tm-k">人</span>}
                   </span>
-                  <span className="tm-sep" aria-hidden>·</span>
                   <span className="tm-growth-item">
+                    <span className="tm-sep" aria-hidden>·</span>
                     <span className="tm-k">新增订单额</span>
                     {growth.total.amountUsdt.value === null ? (
                       <TeamDash reason={growth.total.amountUsdt.reason} />
@@ -884,13 +876,13 @@ export function TeamGrowthSummaryStrip({
             </div>
             {!growth.total.noGrowth && (
               <div className="tm-growth-strip-sub">
-                <span className="tm-k">直接</span>
                 <span className="tm-growth-item">
+                  <span className="tm-k">直接</span>
                   {renderCount(growth.direct.count, "direct", onOpenDirect, false)}
                   {growth.direct.count.value !== null && <span className="tm-k">人</span>}
                 </span>
-                <span className="tm-sep" aria-hidden>·</span>
                 <span className="tm-growth-item">
+                  <span className="tm-sep" aria-hidden>·</span>
                   <span className="tm-k">新付费</span>
                   {growth.direct.paidCount.value === null ? (
                     <TeamDash reason={growth.direct.paidCount.reason} />
@@ -901,8 +893,8 @@ export function TeamGrowthSummaryStrip({
                   )}
                   {growth.direct.paidCount.value !== null && <span className="tm-k">人</span>}
                 </span>
-                <span className="tm-sep" aria-hidden>·</span>
                 <span className="tm-growth-item">
+                  <span className="tm-sep" aria-hidden>·</span>
                   <span className="tm-k">新增订单额</span>
                   {growth.direct.amountUsdt.value === null ? (
                     <TeamDash reason={growth.direct.amountUsdt.reason} />
@@ -960,8 +952,11 @@ export function TeamMemberGroupCell({
     return navigable ? <TeamDash reason={group.count.reason} /> : <span className="tm-plain-dash">—</span>;
   }
   const right = align === "right";
+  const showGrowthLine = Boolean(
+    growth && growth.state !== "absent" && growth.state !== "unavailable" && growth.state !== "unsupported",
+  );
   if (group.count.value === 0) {
-    if (!growth) return <span className="tm-zero">共 0 人</span>;
+    if (!showGrowthLine || !growth) return <span className="tm-zero">共 0 人</span>;
     return (
       <div className={right ? "tm-team tm-team-r" : "tm-team"}>
         <span className="tm-zero">共 0 人</span>

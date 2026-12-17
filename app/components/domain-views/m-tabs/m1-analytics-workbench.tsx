@@ -61,6 +61,7 @@ import { InvitationCountsCell, countsCellFromSupportView, invitationCountsHeader
 import { InviteesDrawer } from "@/app/components/invitation/invitees-drawer";
 import { recentMembersView } from "@/app/components/invitation/use-team-members";
 import {
+  TEAM_GROWTH_UNSUPPORTED_TABLE_NOTE,
   TeamAmountListCell, TeamDash, TeamFirstSevenListCell, TeamListCell, TeamNoStatsCell, TeamPaidGroupListCell,
   TeamRecentAmountListCell, TeamRecentDirectPaidListCell, TeamSelfPaymentListCell,
   TeamSortMark, TeamTh, TeamWindowSwitch, TEAM_SORT_LABELS, teamWindowLabel,
@@ -2282,7 +2283,12 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     {showStatistics && <Panel className="sa-stats" title={isPersonal ? "本人客户画像" : currentTab === "customers" ? mode === "ALL" ? "全部客户" : "负责组客户" : mode === "ALL" ? "平台运营总览" : "我的分组数据"}
       sub={<>
         <span>{waitingForGroup ? "—" : selectedGroup?.name || (queryState.groupId ? "组名未同步" : isPersonal ? "本人当前客户" : mode === "ALL" ? "全部获准客服范围" : `全部负责组 · ${groups.length} 个`)}{isCustomerStatistics || queryState.basis === "CURRENT_ASSET" ? "" : ` · ${nexGridBrandText(currency)}`}{data ? <> · <AnalyticsFreshness asOf={data.asOf} label="" explain={false} onRefresh={() => refreshScope()} />{data.versionState === "READY" || queryState.view === "FINANCE" ? "" : " · 数据仍在同步"}</> : <> · {businessZone().label}</>}</span>
-        {isCustomerStatistics && (isCustomerTeamShell || isCustomerTeamNoStats) && <span className="m1-panel-hint">团队列里带<span className="tm-hint-u">下划线</span>的人数可点开名单，其余团队数和金额只显示</span>}
+        {isCustomerStatistics && (isCustomerTeamShell || isCustomerTeamNoStats) && (
+          <span className="m1-panel-hint">
+            团队列里带<span className="tm-hint-u">下划线</span>的人数可点开名单，其余团队数和金额只显示
+            {isCustomerTeamPublished && !TEAM_GROWTH_SUPPORTED && ` · ${TEAM_GROWTH_UNSUPPORTED_TABLE_NOTE}`}
+          </span>
+        )}
       </>}
       actions={isCustomerStatistics ? <>
         {isCustomerTeamShell && TEAM_GROWTH_SUPPORTED && (

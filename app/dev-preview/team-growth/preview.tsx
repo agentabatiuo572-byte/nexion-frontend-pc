@@ -20,35 +20,81 @@ import { Sidebar } from "@/app/components/shell/sidebar";
 import { TopBar } from "@/app/components/shell/topbar";
 import { CONSOLE_NAV } from "@/lib/nav/console-nav";
 import {
-  TeamAmountText, TeamDash, TeamGrowthSummaryStrip, TeamListCell, TeamMemberGroupCell,
+  TEAM_GROWTH_UNSUPPORTED_TABLE_NOTE, TEAM_SORT_LABELS, TEAM_WINDOW_ZONE_NOTE,
+  TeamAmountText, TeamGrowthSummaryStrip, TeamListCell, TeamMemberGroupCell,
   TeamRecentAmountListCell, TeamRecentDirectPaidListCell, TeamSortControls, TeamSortMark,
   TeamTh, TeamWindowSwitch, teamWindowLabel,
-  type TeamGrowthSummaryResult, type TeamGrowthViewResult,
+  type TeamGrowthSummaryResult,
 } from "@/app/components/invitation/team-cells";
 import { teamGrowthColumns } from "@/app/components/invitation/team-columns";
 import { TeamAnalysisOverview } from "@/app/_console/users/search/[id]/team/team-analysis-overview";
+import type { AnalysisBreakdown, AnalysisLayer, TeamAnalysis } from "@/lib/admin/team-analysis-client";
 import { teamGrowthSummaryView, teamGrowthView, teamStatsView } from "@/lib/admin/team-display";
 import type { TeamDirection, TeamRow, TeamSort, TeamWindow } from "@/lib/admin/team-statistics";
 import { fmtNum } from "@/lib/format";
 import {
   previewGrowthAnalysis, previewGrowthFailure, previewGrowthRows, previewRestrictedMember,
+  previewTeamPublication,
 } from "./fixtures";
 import "@/app/components/invitation/invitation-view.css";
 import "@/app/components/invitation/team-view.css";
 import "@/app/_console/users/search/[id]/team/team-analysis.css";
 import "./preview.css";
 
-const PREVIEW_STATES = ["peak", "reasons", "unsupported", "partial-failed"] as const;
+const PREVIEW_STATES = ["peak", "compact", "reasons", "unsupported", "partial-failed"] as const;
 type PreviewState = (typeof PREVIEW_STATES)[number];
+
+const ALL_PREVIEW_SORTS = Object.keys(TEAM_SORT_LABELS) as TeamSort[];
 
 function resolveState(raw: string | null): PreviewState {
   return PREVIEW_STATES.includes(raw as PreviewState) ? (raw as PreviewState) : "peak";
 }
 
-function resolveGrowthForPreview(row: TeamRow, window: TeamWindow, forceUnsupported = false): TeamGrowthViewResult {
-  if (forceUnsupported) return { state: "unsupported", text: "暂未开放" };
-  return teamGrowthView(row, window);
+function compactBreakdown(count: number, week: number, month: number): AnalysisBreakdown {
+  return {
+    count,
+    paidCount: count / 2,
+    amountUsdt: String(count * 50),
+    newMembers: { "7d": { value: week }, "30d": { value: month } },
+  };
 }
+
+const COMPACT_LAYERS: AnalysisLayer[] = [
+  compactBreakdown(600, 45, 180),
+  compactBreakdown(1800, 140, 520),
+  compactBreakdown(1200, 90, 340),
+  compactBreakdown(600, 40, 160),
+  compactBreakdown(300, 15, 60),
+].map((row, index) => ({ ...row, layer: index + 1 }));
+
+const COMPACT_GROWTH_ANALYSIS: Extract<TeamAnalysis, { rootStatus: "READY" }> = {
+  root: { userNo: "U00002188", sandbox: false },
+  team: previewTeamPublication,
+  rootStatus: "READY",
+  chain: { state: "NONE" },
+  layers: COMPACT_LAYERS,
+  summary: {
+    maxDepth: 5,
+    total: { count: 4500, paidCount: 2250, amountUsdt: "225000" },
+    firstSeven: compactBreakdown(4500, 330, 1260),
+    beyondSeven: {
+      count: 0,
+      paidCount: 0,
+      amountUsdt: "0",
+      newMembers: { "7d": { value: 0 }, "30d": { value: 0 } },
+    },
+    growth: {
+      "7d": {
+        total: { count: { value: 330 }, paidCount: { value: 210 }, amountUsdt: { value: "21000" } },
+        direct: { count: { value: 45 }, paidCount: { value: 28 }, amountUsdt: { value: "2800" } },
+      },
+      "30d": {
+        total: { count: { value: 1260 }, paidCount: { value: 780 }, amountUsdt: { value: "78000" } },
+        direct: { count: { value: 180 }, paidCount: { value: 110 }, amountUsdt: { value: "11000" } },
+      },
+    },
+  },
+};
 
 /** 构造预览用的受控列选择状态，不依赖 localStorage 或生产 B316 开关。 */
 function usePreviewColumns(window: TeamWindow, supported: boolean): TableColumns {
@@ -134,6 +180,7 @@ export function TeamGrowthPreview() {
   const [drawerTab, setDrawerTab] = useState<"DIRECT" | "INDIRECT" | "ALL">("ALL");
   const [registeredWithin, setRegisteredWithin] = useState<TeamWindow | undefined>("7d");
   const [draftRegisteredWithin, setDraftRegisteredWithin] = useState<TeamWindow | undefined>("7d");
+  const [regFromRecent, setRegFromRecent] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [selectedLayer, setSelectedLayer] = useState<number | null>(null);
   const [actionLog, setActionLog] = useState<string>("");
@@ -213,7 +260,7 @@ export function TeamGrowthPreview() {
           <RdPage>
             <div className="tgp-stack">
               <PageHeader
-                title="团队裂变第四期 · 近 7 / 30 天新增"
+                title={state === "unsupported" ? "团队裂变第四期 · 近期新增" : "团队裂变第四期 · 近 7 / 30 天新增"}
                 summary="开发预览样张 · 复用真代码组件与 fixtures.ts，未修改生产 B316 能力门"
                 actions={
                   <div className="tgp-bar-actions" data-hd-ignore="">
@@ -223,6 +270,7 @@ export function TeamGrowthPreview() {
                       onChange={switchState}
                       items={[
                         { value: "peak", label: "高峰主态" },
+                        { value: "compact", label: "紧凑分析" },
                         { value: "reasons", label: "边界与原因" },
                         { value: "unsupported", label: "暂未开放" },
                         { value: "partial-failed", label: "部分读与失败" },
@@ -268,8 +316,7 @@ export function TeamGrowthPreview() {
                         <TeamSortControls
                           sort={sortBy}
                           direction={sortDir}
-                          growthEnabled
-                          previewGrowthOptions
+                          sorts={ALL_PREVIEW_SORTS}
                           directionLabels={sortDirectionLabels}
                           label="预览列表排序"
                           onSortChange={(next) => {
@@ -419,12 +466,14 @@ export function TeamGrowthPreview() {
                           setDrawerTab("ALL");
                           setRegisteredWithin(teamWindow);
                           setDraftRegisteredWithin(teamWindow);
+                          setRegFromRecent(true);
                           setActionLog(`名单切到「全部」+ 注册日期在${winLabel}（${fmtNum(count)} 人）`);
                         }}
                         onOpenDirect={(count) => {
                           setDrawerTab("DIRECT");
                           setRegisteredWithin(teamWindow);
                           setDraftRegisteredWithin(teamWindow);
+                          setRegFromRecent(true);
                           setActionLog(`名单切到「直接邀请」+ 注册日期在${winLabel}（${fmtNum(count)} 人）`);
                         }}
                       />
@@ -474,16 +523,16 @@ export function TeamGrowthPreview() {
                                   <h3>更多筛选</h3>
                                   <p className="tm-filter-pop-sub">和上面的付费情况、关键字一起生效。</p>
                                   <div className="tm-filter-pop-field">
-                                    <label htmlFor="tgp-reg-within">注册日期</label>
+                                    <label htmlFor="tgp-reg-within" title={TEAM_WINDOW_ZONE_NOTE}>注册日期</label>
                                     <Select
                                       id="tgp-reg-within"
                                       aria-label="注册日期"
                                       value={draftRegisteredWithin ?? ""}
                                       onChange={(v) => setDraftRegisteredWithin(v === "7d" || v === "30d" ? v : undefined)}
                                       options={[
-                                        { value: "", label: "不限" },
-                                        { value: "7d", label: "注册日期在近 7 天" },
-                                        { value: "30d", label: "注册日期在近 30 天" },
+                                        { value: "", label: "全部注册日期" },
+                                        { value: "7d", label: "近 7 天" },
+                                        { value: "30d", label: "近 30 天" },
                                       ]}
                                     />
                                   </div>
@@ -493,7 +542,7 @@ export function TeamGrowthPreview() {
                                     </Button>
                                     <div className="tm-filter-pop-actions">
                                       <Button size="sm" onClick={() => { setDraftRegisteredWithin(registeredWithin); setMoreOpen(false); }}>取消</Button>
-                                      <Button variant="primary" size="sm" onClick={() => { setRegisteredWithin(draftRegisteredWithin); setMoreOpen(false); }}>应用</Button>
+                                      <Button variant="primary" size="sm" onClick={() => { setRegisteredWithin(draftRegisteredWithin); setRegFromRecent(false); setMoreOpen(false); }}>应用</Button>
                                     </div>
                                   </div>
                                 </Popover.Content>
@@ -502,7 +551,7 @@ export function TeamGrowthPreview() {
                             <Button
                               variant="ghost"
                               disabled={!registeredWithin}
-                              onClick={() => { setRegisteredWithin(undefined); setDraftRegisteredWithin(undefined); }}
+                              onClick={() => { setRegisteredWithin(undefined); setDraftRegisteredWithin(undefined); setRegFromRecent(false); }}
                             >
                               清除筛选
                             </Button>
@@ -510,8 +559,7 @@ export function TeamGrowthPreview() {
                               <TeamSortControls
                                 sort={sortBy}
                                 direction={sortDir}
-                                growthEnabled
-                                previewGrowthOptions
+                                sorts={ALL_PREVIEW_SORTS}
                                 label="成员表排序"
                                 onSortChange={setSortBy}
                                 onDirectionToggle={() => setSortDir((d) => (d === "DESC" ? "ASC" : "DESC"))}
@@ -524,13 +572,13 @@ export function TeamGrowthPreview() {
                       {registeredWithin && (
                         <div className="tm-chips">
                           <span>已应用</span>
-                          <span className="rd-chip tm-chip-vio">
+                          <span className={regFromRecent ? "rd-chip tm-chip-vio" : "rd-chip"}>
                             注册日期在近 {registeredWithin === "7d" ? 7 : 30} 天
                             <button
                               type="button"
                               className="rd-chip-x"
                               aria-label={`移除条件 注册日期在近 ${registeredWithin === "7d" ? 7 : 30} 天`}
-                              onClick={() => { setRegisteredWithin(undefined); setDraftRegisteredWithin(undefined); }}
+                              onClick={() => { setRegisteredWithin(undefined); setDraftRegisteredWithin(undefined); setRegFromRecent(false); }}
                             >
                               <X size={12} aria-hidden />
                             </button>
@@ -622,6 +670,39 @@ export function TeamGrowthPreview() {
                     onPickLayerRecent={(layer, count) => {
                       setSelectedLayer(layer);
                       setActionLog(`分析页点击第 ${layer} 层${winLabel}新增（+${fmtNum(count)}）→ 成员表第 ${layer} 层 + registeredWithin=${teamWindow}`);
+                    }}
+                  />
+                </>
+              )}
+
+              {state === "compact" && (
+                <>
+                  <div className="tgp-sec-hd">
+                    <h2>团队分析页 · 紧凑版面（≤7 层）</h2>
+                    <span>5 层样本 · 汇总四格横排，「近期新增」格占满一行，逐层表含每层新增列且无小计行</span>
+                  </div>
+                  <TeamAnalysisOverview
+                    data={COMPACT_GROWTH_ANALYSIS}
+                    selectedLayer={selectedLayer}
+                    showGrowth
+                    teamWindow={teamWindow}
+                    growth={teamGrowthSummaryView(COMPACT_GROWTH_ANALYSIS.summary.growth, teamWindow)}
+                    onTeamWindowChange={setTeamWindow}
+                    onShowAll={() => {
+                      setSelectedLayer(null);
+                      setActionLog("紧凑分析页点击团队总人数 → 成员表全部");
+                    }}
+                    onShowRecentMembers={(target, count) => {
+                      setSelectedLayer(null);
+                      setActionLog(`紧凑分析页点击近期新增（${target === "direct" ? "直接" : "合计"}，${fmtNum(count)} 人）→ 成员表带 registeredWithin=${teamWindow}`);
+                    }}
+                    onPickLayer={(layer) => {
+                      setSelectedLayer(layer);
+                      setActionLog(`紧凑分析页点击第 ${layer} 层累计人数`);
+                    }}
+                    onPickLayerRecent={(layer, count) => {
+                      setSelectedLayer(layer);
+                      setActionLog(`紧凑分析页点击第 ${layer} 层${winLabel}新增（+${fmtNum(count)}）→ 成员表第 ${layer} 层 + registeredWithin=${teamWindow}`);
                     }}
                   />
                 </>
@@ -735,8 +816,8 @@ export function TeamGrowthPreview() {
               {state === "unsupported" && (
                 <>
                   <Panel
-                    title="B316 unsupported · 选列面板三项「暂未开放」，窗口切换与三个新排序不出现"
-                    sub="真实页面在 B316 unsupported 下保持二期外观不变，仅在「显示更多列」的团队组里列出三项不可勾选的「暂未开放」"
+                    title="1. 列表与选列 · 未开放态"
+                    sub={<>带<span className="tm-hint-u">下划线</span>的人数可点开名单，其余团队数和金额只显示 · {TEAM_GROWTH_UNSUPPORTED_TABLE_NOTE}</>}
                     actions={
                       <>
                         <TeamSortControls
@@ -759,7 +840,7 @@ export function TeamGrowthPreview() {
                   >
                     <div className="tgp-strip-stack">
                       <div className="tgp-picker-grid">
-                        <div className="tgp-picker-card" aria-label="选列面板暂未开放示例">
+                        <div className="tgp-picker-card" aria-label="选列面板未开放示例">
                           <h3 className="rd-col-title">显示更多列（展开示意）</h3>
                           <p className="rd-col-sub">按账号记住你的选择；未开放列不可勾选。</p>
                           <div className="rd-col-group">
@@ -775,7 +856,7 @@ export function TeamGrowthPreview() {
                               >
                                 <input type="checkbox" checked={false} disabled={Boolean(col.unavailable)} readOnly />
                                 <span className="rd-col-option-label">{col.label}</span>
-                                {col.unavailable && <span className="rd-col-soon">暂未开放</span>}
+                                {col.unavailable && <span className="rd-col-soon">{typeof col.unavailable === "string" ? col.unavailable : "暂未开放"}</span>}
                               </label>
                             ))}
                           </div>
@@ -783,25 +864,47 @@ export function TeamGrowthPreview() {
 
                         <div className="tgp-strip-stack">
                           <div>
-                            <div className="tgp-subcap">抽屉 / 详情近期汇总条 · unsupported（无窗口切换）</div>
+                            <div className="tgp-subcap">名单抽屉 / 用户详情 · 汇总行说一次，成员行不画第三行</div>
                             <TeamGrowthSummaryStrip growth={unsupportedGrowth} teamWindow="7d" />
                           </div>
-                          <p className="tgp-note">
-                            后端 B316 明确返回 unsupported 时：窗口切换、三个新排序与「注册日期在近 7 / 30 天」筛选均不出现；「显示更多列」的团队组里列出三项「暂未开放」且不可勾选；没有首份统计（NO_STATS）时沿用二期「没有团队统计」，不出现任何第四期内容。
-                          </p>
+                          <Table label="未开放态成员行样张" density="compact" className="inv-list-table">
+                            <thead>
+                              <Tr>
+                                <Th sticky="start">成员</Th>
+                                <Th align="right" className="tm-col-num"><TeamTh main="团队合计" align="right" sub="付费 / 共 · 订单额 USDT" /></Th>
+                              </Tr>
+                            </thead>
+                            <tbody>
+                              <Tr>
+                                <Td sticky="start">
+                                  <span className="tgp-scenario">
+                                    <strong>陈海峰 · <span className="tm-mono">U00002120</span></strong>
+                                    <span>成员行团队合计不画第三行</span>
+                                  </span>
+                                </Td>
+                                <Td align="right" className="tm-col-num">
+                                  <TeamMemberGroupCell
+                                    group={peakRootStats.total}
+                                    teamStatus="READY"
+                                    navigable
+                                    align="right"
+                                    teamWindow="7d"
+                                    growth={teamGrowthView(previewGrowthRows.unsupported, "7d")}
+                                  />
+                                </Td>
+                              </Tr>
+                            </tbody>
+                          </Table>
                         </div>
                       </div>
 
                       <div>
-                        <div className="tgp-subcap">组件级 unsupported 渲染：列表团队格 + 三个更多列</div>
-                        <Table label="unsupported 单元格样张" density="compact">
+                        <div className="tgp-subcap">列表团队格不画第三行（上方说明只写一次，不逐行重复）</div>
+                        <Table label="未开放态列表样张" density="compact">
                           <thead>
                             <Tr>
                               <Th sticky="start">用户</Th>
                               <Th className="tgp-col-team"><TeamTh main="团队" sub="统计截至 14:35" /></Th>
-                              <Th align="right" className="tgp-col-num"><TeamTh align="right" main="近 7 天 新增订单额" sub="USDT" /></Th>
-                              <Th align="right" className="tgp-col-num"><TeamTh align="right" main="近 7 天 直接新增订单额" sub="USDT" /></Th>
-                              <Th align="right" className="tgp-col-num"><TeamTh align="right" main="近 7 天 直接新付费人数" /></Th>
                             </Tr>
                           </thead>
                           <tbody>
@@ -809,7 +912,7 @@ export function TeamGrowthPreview() {
                               <Td sticky="start">
                                 <span className="tgp-scenario">
                                   <strong>陈海峰 · <span className="tm-mono">U00002120</span></strong>
-                                  <span>previewGrowthRows.unsupported</span>
+                                  <span>累计团队照常显示</span>
                                 </span>
                               </Td>
                               <Td className="tgp-col-team">
@@ -817,17 +920,24 @@ export function TeamGrowthPreview() {
                                   row={previewGrowthRows.unsupported}
                                   canReadList
                                   subjectName="陈海峰"
-                                  growth={resolveGrowthForPreview(previewGrowthRows.unsupported, "7d", true)}
+                                  showGrowth
                                 />
                               </Td>
-                              <Td align="right" className="tgp-col-num">
-                                <TeamRecentAmountListCell row={previewGrowthRows.unsupported} group="total" growth={unsupportedGrowth} />
+                            </Tr>
+                            <Tr>
+                              <Td sticky="start">
+                                <span className="tgp-scenario">
+                                  <strong>林嘉怡 · <span className="tm-mono">U00002122</span></strong>
+                                  <span>多行均不重复提示</span>
+                                </span>
                               </Td>
-                              <Td align="right" className="tgp-col-num">
-                                <TeamRecentAmountListCell row={previewGrowthRows.unsupported} group="direct" growth={unsupportedGrowth} />
-                              </Td>
-                              <Td align="right" className="tgp-col-num">
-                                <TeamRecentDirectPaidListCell row={previewGrowthRows.unsupported} growth={unsupportedGrowth} />
+                              <Td className="tgp-col-team">
+                                <TeamListCell
+                                  row={previewGrowthRows.unsupported}
+                                  canReadList
+                                  subjectName="林嘉怡"
+                                  showGrowth
+                                />
                               </Td>
                             </Tr>
                           </tbody>
@@ -837,7 +947,8 @@ export function TeamGrowthPreview() {
                   </Panel>
 
                   <div className="tgp-sec-hd">
-                    <h2>团队分析页 · unsupported 态（无窗口切换，近期新增格与逐层列写「暂未开放」）</h2>
+                    <h2>2. 团队分析页 · 未开放态</h2>
+                    <span>仅「近期新增」汇总格说一次，分层表不出近期新增列</span>
                   </div>
                   <TeamAnalysisOverview
                     data={unsupportedAnalysis}
@@ -851,8 +962,8 @@ export function TeamGrowthPreview() {
               {state === "partial-failed" && (
                 <>
                   <Panel
-                    title="部分读（PARTIAL）· 从近期新增点进名单时保留原汇总数，并显示「已读到 n 位」"
-                    sub="成员在发布后被删除等原因只读到一部分时，不补齐、不改汇总原数；含 0 位时复用 pagerRangeLabel"
+                    title="部分读（PARTIAL）· 从近期新增点进名单时保留原汇总数，并显示「已读到 n 人」"
+                    sub="成员在发布后被删除等原因只读到一部分时，不补齐、不改汇总原数；含 0 人时复用 pagerRangeLabel"
                   >
                     <div className="tgp-drawer-sim">
                       <TeamGrowthSummaryStrip
@@ -871,7 +982,7 @@ export function TeamGrowthPreview() {
                         </span>
                       </div>
                       <Notice tone="warn" action={<Button size="sm" icon={<RefreshCw size={13} aria-hidden />} onClick={() => setActionLog("重试读取部分名单")}>重试</Button>}>
-                        <b>名单只读到一部分（已读到 4 位）。</b>其余成员这次没读出来，只能翻已读到的部分；上方团队汇总来自完整统计，照常。
+                        <b>名单只读到一部分（已读到 4 人）。</b>其余成员这次没读出来，只能翻已读到的部分；上方团队汇总来自完整统计，照常。
                       </Notice>
                       <div className="tm-embed-pager">
                         <Pager
@@ -882,22 +993,22 @@ export function TeamGrowthPreview() {
                           pageSize={20}
                           sizes={[20, 50, 100]}
                           hideTotal
-                          rangeLabel="已读到 4 位"
+                          rangeLabel="已读到 4 人"
                           canNext={false}
                           onPage={() => {}}
                           onPageSize={() => {}}
                         />
                       </div>
 
-                      <div className="tgp-subcap">部分读 0 位（不与「没有符合筛选的成员」混用）</div>
+                      <div className="tgp-subcap">部分读 0 人（不与「没有符合筛选的成员」混用）</div>
                       <div className="tm-state-box" role="status" style={{ padding: "28px 20px", background: "var(--rd-surface-subtle)", borderRadius: "var(--rd-r-tile)" }}>
                         <div className="tm-state-title">
                           <Info size={16} strokeWidth={1.9} aria-hidden />
-                          已读到 0 位
+                          已读到 0 人
                         </div>
-                        <p className="tm-state-detail">名单只读到一部分（已读到 0 位），不能确认没有成员；可稍后重试。</p>
+                        <p className="tm-state-detail">名单只读到一部分（已读到 0 人），不能确认没有成员；可稍后重试。</p>
                         <div className="tm-state-actions">
-                          <Button size="sm" icon={<RefreshCw size={13} aria-hidden />} onClick={() => setActionLog("重试读取 0 位部分名单")}>重试</Button>
+                          <Button size="sm" icon={<RefreshCw size={13} aria-hidden />} onClick={() => setActionLog("重试读取 0 人部分名单")}>重试</Button>
                         </div>
                       </div>
                     </div>
