@@ -53,7 +53,8 @@ export function CommandPalette({ domains, showHome, open, onOpenChange, query, o
       title="查找功能页面"
       description="搜索并跳转到任意运营模块"
     >
-      <CommandInput placeholder="输入页面名称" value={query} onValueChange={onQueryChange} />
+      {/* Text typed before this panel loaded must stay editable; Radix would select it all on open. */}
+      <CommandInput placeholder="输入页面名称" autoFocus={query !== ""} value={query} onValueChange={onQueryChange} />
       <CommandList>
         <CommandEmpty>没有匹配的页面</CommandEmpty>
         {showHome && (
