@@ -6,7 +6,7 @@
  */
 import { useState, type ReactNode } from "react";
 import { ArrowLeft, CalendarRange, Pencil, Plus, Trash2 } from "lucide-react";
-import { Button, Decision, Drawer, Fact, Facts, Field, Input, IrreversibleTag, Modal, Notice, StatusTag, Textarea } from "@/app/components/rd";
+import { AdminIdentityInline, Button, Decision, Drawer, Fact, Facts, Field, Input, IrreversibleTag, Modal, Notice, StatusTag, Textarea } from "@/app/components/rd";
 import { visibleReasonLength } from "@/lib/admin/a2-client";
 import { daysBetween, type Operator, type Remark } from "./model";
 
@@ -79,7 +79,9 @@ export function remarkSaveBlock(state: FormView, writeBlocked?: string, dateProb
   return { reason, draft: reason !== undefined && reason !== writeBlocked && reason !== unchanged };
 }
 
-const Who = ({ op }: { op: Operator }) => <>{op.name} <span className="dr-acct">{op.account}</span></>;
+const Who = ({ op }: { op: Operator }) => (
+  <AdminIdentityInline identity={op.nameIdentity} fallback={<>{op.name} <span className="dr-acct">{op.account}</span></>} />
+);
 
 /** 同一段还有结果未知的操作时，常显在列表这一条里，也是编辑、删除不可点的原因（copy ③）。 */
 const LOCKED_TEXT = "这段备注上次操作的结果尚未确认，请先在待确认条里处理。";
@@ -182,7 +184,7 @@ export function RemarksDrawer({ state, zoneLabel, today, statisticsStart, latest
         {state.error && <Notice tone="danger">{state.error}</Notice>}
         {conflict && (
           <Notice tone="warn" title={<>这段备注刚被<Who op={conflict.by} /> 改过</>}>
-            {conflict.by.name}在 {conflict.atText}（{zone}）改了{conflict.what}。表单已换成最新内容，你的草稿在下面对照；要保留的改动请重新填进表单再保存。
+            <AdminIdentityInline identity={conflict.by.nameIdentity} fallback={conflict.by.name} />在 {conflict.atText}（{zone}）改了{conflict.what}。表单已换成最新内容，你的草稿在下面对照；要保留的改动请重新填进表单再保存。
           </Notice>
         )}
         <Field label="名称" required hint={`${nameLength}/20`} help="显示在表格的带子上" error={state.fieldErrors?.name ?? (nameLength > 20 ? `名称最多 20 字，现在 ${nameLength} 字` : left.name && nameLength === 0 ? "请填写名称" : undefined)}>
