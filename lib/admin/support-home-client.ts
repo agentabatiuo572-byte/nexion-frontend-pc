@@ -53,7 +53,8 @@ export function parseHomePayableOrders(value: unknown, scope: HomeCustomerScope)
       || typeof agentAdminId !== "number" || !Number.isSafeInteger(agentAdminId) || agentAdminId <= 0
       || agentName != null && typeof agentName !== "string" || typeof orderNo !== "string" || !orderNo.trim()
       || typeof productName !== "string" || !productName.trim() || typeof amountUsdt !== "string" || !/^\d+(?:\.\d+)?$/.test(amountUsdt)
-      || Date.parse(createdAt) > Date.parse(evaluatedAt) || Date.parse(deadlineAt) <= Date.parse(evaluatedAt)) supportContractMalformed("payable.row");
+      // 下单时间入库按秒取整，可能比读取时刻晚不到 1 秒。
+      || Date.parse(createdAt) > Date.parse(evaluatedAt) + 1000 || Date.parse(deadlineAt) <= Date.parse(evaluatedAt)) supportContractMalformed("payable.row");
     if (scope.mode === "PERSONAL" && agentAdminId !== scope.adminId) throw new Error("SUPPORT_READ_SCOPE_INVALID");
     return { customerId: String(customerId), customerNo, nickname, agentAdminId, agentName, orderNo, productName, amountUsdt,
       createdAt, deadlineAt, otherCount: parseSupportCount(row.otherCount, "payable.otherCount") };
@@ -64,7 +65,7 @@ export function parseHomePayableOrders(value: unknown, scope: HomeCustomerScope)
 }
 
 export function homePayableFields(row: ReturnType<typeof parseHomePayableOrders>["records"][number], evaluatedAt: string) {
-  const minutes = Math.floor((Date.parse(evaluatedAt) - Date.parse(row.createdAt)) / 60_000);
+  const minutes = Math.max(0, Math.floor((Date.parse(evaluatedAt) - Date.parse(row.createdAt)) / 60_000));
   const short = minutes >= 1440 ? `${Math.floor(minutes / 1440)} 天前` : minutes >= 60 ? `${Math.floor(minutes / 60)} 小时前`
     : minutes ? `${minutes} 分钟前` : "刚刚";
   return { productName: row.productName, amountUsdt: row.amountUsdt, orderedAgo: { ...businessListTime(row.createdAt), short },
