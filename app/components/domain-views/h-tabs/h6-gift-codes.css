@@ -748,6 +748,18 @@
     width: 10.6%;
   }
 
+  /* 提交、批准分两行时（有身份数据），1181–1420 宽批次列让宽：其余 9 列合计 86.5%，每张内容列自适应余量约 13.5%，金额、有效期、状态与操作完整可读、零溢出 */
+  .h6-batch-table:has(.h6-actors-wrap) .h6-col-batch { width: 26.0%; }
+  .h6-batch-table:has(.h6-actors-wrap) .h6-col-reward { width: auto; }
+  .h6-batch-table:has(.h6-actors-wrap) .h6-col-qty { width: 8.0%; }
+  .h6-batch-table:has(.h6-actors-wrap) .h6-col-claimed { width: 4.3%; }
+  .h6-batch-table:has(.h6-actors-wrap) .h6-col-unclaimed { width: 4.3%; }
+  .h6-batch-table:has(.h6-actors-wrap) .h6-col-voided { width: 4.8%; }
+  .h6-batch-table:has(.h6-actors-wrap) .h6-col-expired { width: 4.8%; }
+  .h6-batch-table:has(.h6-actors-wrap) .h6-col-expiry { width: 14.9%; }
+  .h6-batch-table:has(.h6-actors-wrap) .h6-col-status { width: 8.8%; }
+  .h6-batch-table:has(.h6-actors-wrap) .h6-col-actions { width: 10.6%; }
+
   /* ≤1420 领取记录表提前执行 F13 折列：折叠批次（并入码次行）与直发 USDT（并入整组内容次行），保证 1280 下金额单行与跨年试用时间完整可读 */
   .h6-claims-table .h6-claim-col-batch,
   .h6-claims-table .h6-claim-col-usdt,

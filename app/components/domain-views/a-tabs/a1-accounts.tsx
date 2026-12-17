@@ -1944,14 +1944,14 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
           <div className="a1-inset"><Notice tone="warn" title="角色权限没有读到，暂时不能改角色" action={<Button size="sm" onClick={() => void refreshOverview(true)}>重试</Button>}>{permissionDiffError.replace(/。$/, "")}。其他账号操作不受影响。</Notice></div>
         )}
         <Table label="运营账号" className="a1-accounts">
-          <thead><tr><Th>账号</Th><Th>角色</Th><Th>两步验证</Th><Th>状态</Th><Th align="right">最近登录</Th><Th align="right">在线设备</Th><Th sticky="end">操作</Th></tr></thead>
+          <thead><tr><Th sticky="start">账号</Th><Th>角色</Th><Th>两步验证</Th><Th>状态</Th><Th align="right">最近登录</Th><Th align="right">在线设备</Th><Th sticky="end">操作</Th></tr></thead>
           <tbody>
             {pageRows.map((op) => {
               const self = currentAdminId !== null && operatorAccountId(op.id) === currentAdminId;
               const identity = operatorIdentity(op);
               return (
                 <Tr key={op.id} selected={activeDetailAccount?.id === op.id} onOpen={() => setDetailAccount(op)} aria-label={`查看账号详情 ${adminIdentityFullText(identity, operatorDisplayName(op))}`}>
-                  <Td>
+                  <Td sticky="start">
                     <span className="a1-who">
                       <SupportAvatar name={operatorDisplayName(op)} path={op.avatarAssetId?`/api/admin/platform/accounts/${op.id}/avatar`:undefined} version={op.avatarVersion??undefined}/>
                       <AdminIdentityCell
