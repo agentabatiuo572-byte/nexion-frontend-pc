@@ -591,7 +591,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
           });
         }
         const present = (id: string) => next.customers.available && next.customers.records.some(row => row.customerId === id);
-        if (sameQuery && currentCustomer.current && !present(currentCustomer.current)) closeDetail();
+        // 筛选和分页不证明归属；切回和维护后的单客读回会核对本人归属。
         setInviteesView(current => current && present(current.subject.targetId) ? current : null);
         if (view === "customers" && next.customers.available) {
           const lastPage = Math.max(1, Math.ceil(next.customers.total / pageSize));
@@ -664,9 +664,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
   refreshAssignments.current = ctx.refreshConversations;
   const dismissScopeNotice = useRef(ctx.scopeNotice?.dismiss);
   dismissScopeNotice.current = ctx.scopeNotice?.dismiss;
-  const currentCustomer = useRef<string | null>(null);
   const openDetail = useCallback(async (customerId: string, refresh = false) => {
-    currentCustomer.current = customerId;
     detailRead.current?.abort();
     const controller = new AbortController(); detailRead.current = controller;
     const { signal } = controller;
@@ -683,10 +681,15 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
     }
     setDetailLoading(true); setDetailError(null); setMaintenanceAction(null); setSaveError(null); setMaintenancePending(pending); setTransferError("");
     setTransferInScope(null); setMaintenanceNeedsRefresh(false);
+    const revokeDetail = () => {
+      // 重新核对范围可能重挂个人版，提示由工作台保留，和礼品码失权走同一出口。
+      invalidateScope(undefined, customerId, { text: "客户归属已变化，详情已关闭。", page: "M1" });
+      setNotice(null);
+    };
     try {
       const next = await supportEnhancements.customerDetail(customerId, signal);
       if (signal.aborted || actorStamp() !== actorKey) return;
-      if (next.agentAdminId !== adminId) { invalidateScope(undefined, customerId); return; }
+      if (next.agentAdminId !== adminId) { revokeDetail(); return; }
       latestDetailSuccess.current.set(customerId, Math.max(generation, latestDetailSuccess.current.get(customerId) ?? 0));
       if (detailsGeneration.current !== generation) return;
       setDetail(next); setDetailActorKey(actorKey); setDetailGeneration(generation);
@@ -700,15 +703,19 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
         if (isSupportScopeDenial(error)) void refreshAssignments.current().catch(cause => setNotice(errorText(cause)));
         return;
       }
-      if (!invalidateCustomerOnDenied(customerId, error) && detailsGeneration.current === generation) {
+      if (isSupportScopeDenial(error)) {
+        if (actorKey === sessionKey) revokeDetail();
+        return;
+      }
+      if (detailsGeneration.current === generation) {
         if (!m1MayKeep(error)) setDetail(null);
         setDetailError(errorText(error));
       }
     }
     finally { if (!signal.aborted && detailsGeneration.current === generation) setDetailLoading(false); }
-  }, [adminId, permission, invalidateCustomerOnDenied, invalidateScope]);
+  }, [adminId, permission, sessionKey, invalidateScope]);
   const closeDetail = useCallback(() => {
-    currentCustomer.current = null; suspendedReason.current = null;
+    suspendedReason.current = null;
     detailRead.current?.abort(); historyRead.current?.abort();
     setInvitationRetrying(false); setInvitationError(null);
     detailsGeneration.current += 1;

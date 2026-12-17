@@ -1494,7 +1494,12 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
   const readModes = authSession?.supportReadModes;
   const canMine = permission === "supervisor" && Boolean(readModes?.includes("PERSONAL"));
   const [todoGroups, setTodoGroups] = useState<TodoOptions>({ unavailable: "" });
-  const needsGroupDirectory = canManageTodo && (todoActive || permission === "supervisor" && section !== "pool" && section !== "team");
+  const noManagedGroups = permission === "supervisor" && Array.isArray(todoGroups) && todoGroups.length === 0;
+  const noScopedContent = noManagedGroups && !canMine;
+  // 池和组自己读目录；无组页没有子区，进入和切回都要由外层核实目录。
+  const needsGroupDirectory = canManageTodo && (todoActive || permission === "supervisor" && (
+    section !== "pool" && section !== "team" || noScopedContent || !canMine && !scope?.scopeSummary.groups.length
+  ));
   useEffect(() => {
     setGroupsReading(needsGroupDirectory);
     if (!needsGroupDirectory) return;
@@ -1506,8 +1511,6 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
       .finally(() => { if (!signal.aborted) setGroupsReading(false); });
     return () => controller.abort();
   }, [needsGroupDirectory, scopeRetry, todoRevision]);
-  const noManagedGroups = permission === "supervisor" && Array.isArray(todoGroups) && todoGroups.length === 0;
-  const noScopedContent = noManagedGroups && !canMine;
   const todoCount = useContext(ServicePendingCount);
   // 没有统计或负责组时，导出记录只在列表读成功后出现。
   const hasMyExports = exportsPorts?.persona.canReadMine;
@@ -2046,7 +2049,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
       loadedStatistics.current = { query: queryState, sort: customerQuery.teamSort };
       if (next.view !== "AGENTS" && next.view !== "OVERVIEW") {
         const present = (id: string) => next.records.some(row => row.customerId === id);
-        setProfileId(id => id && present(id) ? id : null);
+        // 资料独立按客户重读；掉出本页不等于失去查看权限。
         setInviteesView(view => view && present(view.subject.targetId) ? view : null);
       }
       setPendingPager(null);
@@ -2286,11 +2289,11 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
   const customerBlock = scopeBlock || (statisticsReading ? "正在加载…" : error || calendarError || undefined);
   const sessionStart: CustomerSessionStart = { checkingId: sessionCheck, blocked: customerBlock,
     start: row => { if (!customerBlock) checkReception(row, () => openSessions(row), () => setSessionError(row)); } };
-  const statisticsBlock = showStatistics ? error || calendarError || personalPeriodError
-    || (cancelled || !data || data.view !== "OVERVIEW" && data.total === 0 ? "当前筛选下没有记录。" : undefined) : undefined;
-  const exportReadBlock = exportRead === "reading" || statisticsReading ? "正在加载导出内容…"
+  // 导出按范围和月份取数，不使用统计名单及其筛选结果。
+  const monthBlock = showStatistics ? calendarError || personalPeriodError || undefined : undefined;
+  const exportReadBlock = exportRead === "reading" || showStatistics && (calendarReading || periodReading) ? "正在加载导出内容…"
     : exportRead === "failed" ? "导出内容没加载出来，点页头「刷新」重试"
-    : scope?.generation === "UPGRADING" ? UPGRADING_EXPORT_REASON : statisticsBlock;
+    : scope?.generation === "UPGRADING" ? UPGRADING_EXPORT_REASON : monthBlock;
   const exportDisabledReason = noScopedContent && canRequestExports ? NO_EXPORT_GROUP_REASON
     : exportsPorts?.persona.exportBlocked ?? (exportsPorts?.persona.canExport ? scopeBlock || exportReadBlock : undefined);
   const canOpenExport = !statisticsUnavailable && !exportDisabledReason && exportsPorts?.persona.canExport;

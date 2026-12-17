@@ -3,7 +3,7 @@ import { avatarFileHash } from "@/lib/admin/account-avatar-pending";
 import { userNicknameText } from "@/lib/admin/brand-copy";
 
 import { nexGridBrandText } from "@/lib/admin/brand-copy";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useInsertionEffect, useLayoutEffect, useRef, useState } from "react";
 import { useM1Resume } from "./m1-refresh";
 import { BellRing } from "lucide-react";
 import { useAdminAuth } from "@/lib/store/admin-auth";
@@ -226,8 +226,13 @@ export function SupportBulkComposer({ctx,onClose,createBlocked,workbench}:{ctx:M
   },[scopeKey]);
   useEffect(()=>{if(!actorId)return;try{const saved=JSON.parse(sessionStorage.getItem(`nexion-bulk-draft:${actorId}`)??"{}");setText(typeof saved.text==="string"?saved.text:"");setIntent(saved.intent==="MAINTENANCE"?"MAINTENANCE":"SERVICE");}catch{setError("群发草稿暂不能恢复，请在本页核对。");}setDraftOwner(actorId);},[actorId,epoch]);
   useEffect(()=>{if(!actorId||draftOwner!==actorId)return;try{sessionStorage.setItem(`nexion-bulk-draft:${actorId}`,JSON.stringify({text,intent}));}catch{setError("群发草稿无法保存在浏览器里，请在本页一次完成。");}},[actorId,draftOwner,text,intent]);
-  // 开发模式的重挂载也走这里：重新挂上时先把 stamp 对回来，不然后面的读取都被判成过期，名单一直停在加载中。
-  useEffect(()=>{stamp.current=`${scopeKey}:${generation.current}`;return()=>{generation.current++;stamp.current=`unmounted:${generation.current}`;imageSelection.current++;const current=imageRef.current;if(current)URL.revokeObjectURL(current.url);imageRef.current=null;};},[]);
+  // Activity 隐藏会断开普通 effect，但不会卸下 insertion effect。只在真正卸载时释放图片、作废在途工作。
+  useInsertionEffect(() => () => {
+    stamp.current = `unmounted:${++generation.current}`;
+    imageSelection.current++;
+    if (imageRef.current) URL.revokeObjectURL(imageRef.current.url);
+    imageRef.current = null;
+  }, []);
   const closeForAccessFailure = (error: unknown) => {
     onClose();
     refreshSupportAccess(error);

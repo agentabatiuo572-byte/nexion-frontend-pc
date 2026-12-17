@@ -267,6 +267,7 @@ export function M3CustomerProfile({ ctx, customerId, source, m1WriteBlock, onM1R
     settleAnnotationReadback();
     setStatisticsRetryError(""); setGroupReadErrors({});
     setProfileRead(null); setPaymentIdentity(null); setDeviceGroup(null); setFlowGroup(null); setMaintenance(null); setView360(false);
+    if (source === "M1") setFundRead(null);
     setTag(""); setNote(""); annotationWrite.current = null; setWriting(false); setWriteError("");
     setError(message);
   };
