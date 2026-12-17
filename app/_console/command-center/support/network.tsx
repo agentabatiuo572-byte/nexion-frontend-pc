@@ -336,9 +336,9 @@ export function SupportCustomerNetwork({
   } else if (sourcesStatus === "error") {
     sourceBody = (
       <div className="sh-src">
-        <div className="sh-src-list">
+        <div className="sh-src-list" role="alert">
           <span className="sh-nil">
-            {sourcesErrorDetail ? `来源加载失败 · ${sourcesErrorDetail}` : "来源加载失败"}
+            {sourcesErrorDetail ? `来源加载失败 · ${sourcesErrorDetail.replace(/[。.]+$/, "")}` : "来源加载失败"}
           </span>
           {onRetrySources && (
             <button type="button" className="sh-btn" data-size="sm" disabled={retryingSources} aria-busy={retryingSources || undefined} onClick={onRetrySources}>
