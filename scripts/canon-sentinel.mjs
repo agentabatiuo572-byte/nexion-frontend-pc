@@ -280,6 +280,7 @@ if (!uniGenesis) {
 const uniLifecycle = readIfExists(path.join(UNI_ROOT, "src", "store", "device-lifecycle.ts"));
 const adminE3Path = "app/components/domain-views/e-tabs/e3-lifecycle.tsx";
 const adminE3 = readIfExists(path.join(ROOT, adminE3Path)) ?? "";
+const adminE3NamesPath = "lib/admin/e3-config-names.ts";
 // 置换阶梯仍有调参弹窗 placeholder。E3 产能数字以服务端配置为准。
 const adminPlaceholder = (key) => {
   const match = adminE3.match(new RegExp(`paramKey:\\s*"${key.replaceAll(".", "\\.")}"[^}]*placeholder:\\s*"(-?[0-9.]+)"`));
@@ -358,14 +359,14 @@ if (!uniLifecycle) {
     failures.push(`lifecycle.uni.exemptKinds [${uniExempt.join(",")}] ≠ canon [${canonExempt.join(",")}] (../Nexion-uniapp/src/store/device-lifecycle.ts)`);
   }
   // applyTo 免/参与的默认布尔已随 server-canonical 化离仓(渲染值来自后端)。本仓可静态证明的收窄为:
-  // canon 豁免的每个 SKU 必须仍是 e3-lifecycle APPLY_TO_SKUS 控制面里的可控行,防 canon 与控制面脱钩。
+  // canon 豁免的每个 SKU 必须仍是 e3-config-names APPLY_TO_SKUS 控制面里的可控行,防 canon 与控制面脱钩。
   // 圈定 APPLY_TO_SKUS 数组体再抽 kind,防同文件无关 kind:(如 AdjMulti 的 "multi-field")混入假过。
-  const applyToBody = adminE3.match(/APPLY_TO_SKUS[^=]*=\s*\[([\s\S]*?)\]\s*;/)?.[1] ?? "";
+  const applyToBody = (readIfExists(path.join(ROOT, adminE3NamesPath)) ?? "").match(/APPLY_TO_SKUS[^=]*=\s*\[([\s\S]*?)\]\s*;/)?.[1] ?? "";
   const adminApplyToKinds = [...applyToBody.matchAll(/kind:\s*"([a-z0-9-]+)"/g)].map((m) => m[1]);
   for (const kind of canonExempt) {
     const wired = adminApplyToKinds.includes(kind);
-    pushCheck(checks, `lifecycle.admin.applyToWired.${kind}`, wired, wired ? "in APPLY_TO_SKUS" : "missing in APPLY_TO_SKUS", ["app/components/domain-views/e-tabs/e3-lifecycle.tsx"]);
-    if (!wired) failures.push(`lifecycle.admin.applyToWired.${kind}: canon 豁免 SKU 不在 e3-lifecycle APPLY_TO_SKUS 控制面`);
+    pushCheck(checks, `lifecycle.admin.applyToWired.${kind}`, wired, wired ? "in APPLY_TO_SKUS" : "missing in APPLY_TO_SKUS", [adminE3NamesPath]);
+    if (!wired) failures.push(`lifecycle.admin.applyToWired.${kind}: canon 豁免 SKU 不在 e3-config-names APPLY_TO_SKUS 控制面`);
   }
 
   // FEAT-DEV02 (2026-07-06): 置换阶梯三端对账 —— uniapp TRADEIN_CREDIT_LADDER 字面量

@@ -17,6 +17,10 @@ import {
   kindNames, objectText, parseReview, REWARD_RANGE_OP, reviewOperation, reviewPair, ROW_UNIT, rowsRawCells, same, shortensH8RewardDelay, userCode, valueText,
   type FBatchItem, type FundTicket, type K1TicketView,
 } from "@/lib/admin/a2-approval-text";
+import { e3ApprovalChanges, e3LogRows, e3LogSetting, e3LogText, e3SettingName, type E3Read } from "@/lib/admin/a2-e3-config";
+import { fetchE1CatalogProducts } from "@/lib/admin/e1-client";
+import { fetchE3Params } from "@/lib/admin/e3-client";
+import type { OpsSku } from "@/lib/admin/platform-types";
 import { nexGridBrandText } from "@/lib/admin/brand-copy";
 import { approvedE1CreateSkuId, e1CreateNumberLabel, E1_CREATE_NUMBER_UNREAD, isB138SkuId, legacyE1CreateSkuId } from "@/lib/admin/e1-create-receipt";
 import { auditActionFieldLabel, AUDIT_ACTION_NAMES as A2_ACTION_NAMES, AUDIT_RESOURCE_NAMES } from "@/lib/admin/audit-action-names";
@@ -890,9 +894,11 @@ function logActionText(code: string) {
 }
 
 /** 日志前后值只在显示时转换，技术信息仍使用记录原文。 */
-function logDeltaText({ delta, approvalAction, action, resourceType }: A2AuditLogRow) {
+function logDeltaText({ delta, approvalAction, action, resourceType, obj }: A2AuditLogRow, skus: OpsSku[]) {
   const sides = delta.split(/ -> | → /);
   if (sides.length === 2) {
+    const e3 = e3LogText(obj, sides[1], skus);
+    if (e3) return e3;
     const [before, after] = sides;
     const account = resourceType === "A2_OPERATION" && a2AccountStatusText(before) && a2AccountStatusText(after);
     const operationCode = account ? "a1_account_status_update" : action === "FX_QUOTE_UPDATED" ? "d6_fx_quote" : undefined;
@@ -953,7 +959,9 @@ function contentAuditRows(changes: A2AuditLogRow["contentChanges"]): DiffRow[] {
 }
 
 /** 列表只概括详情里有双侧证据的业务字段；单有版本递增看不出改了什么。 */
-function contentAuditSummary(log: A2AuditLogRow) {
+function contentAuditSummary(log: A2AuditLogRow, skus: OpsSku[]) {
+  const e3 = e3LogRows(log, skus)?.filter(row => row.before !== row.after).map(row => `${row.label} ${row.before} → ${row.after}`);
+  if (e3) return e3.join("，") || "没有改动";
   if (log.action !== "I9_IMPORTANT_NOTICE_TEMPLATE_SAVED" && log.action !== "M5_SUPPORT_AGENT_PROFILE_CHANGED") return undefined;
   const fields = contentAuditRows(log.contentChanges)
     .filter(row => row.key !== "version" && row.before !== "—" && row.after !== "—" && row.before !== row.after)
@@ -980,6 +988,8 @@ function logObject(l: A2AuditLogRow): { kind?: string; id?: string; raw?: string
     const name = objectText({ action: l.approvalAction, obj: l.obj });
     if (name !== l.obj) return { id: name, raw: l.obj };
   }
+  const e3 = e3LogSetting(l);
+  if (e3) return { kind: "设备使用与升级置换", id: e3, raw: l.obj };
   const type = l.resourceType?.trim() ?? "", rid = l.resourceId?.trim() ?? "";
   if (l.action === "I9_IMPORTANT_NOTICE_TEMPLATE_SAVED") {
     const key = NOTICE_EVENT_KEYS.find(event => event === rid);
@@ -1355,7 +1365,7 @@ export function A2ChangeReview({ before, after, omit = [], operationCode, amount
   } else if (withdrawalChanges) {
     body = <Facts>{withdrawalChanges.facts.map(({ key, label, before, after }) => (
       <Fact key={key} k={label}><Change from={before} to={after} /></Fact>
-    ))}{withdrawalChanges.forced && <Fact k="倒挂价">强制保存</Fact>}</Facts>;
+    ))}{withdrawalChanges.forced && <Fact k="倒挂价">强制保存</Fact>}{!!withdrawalChanges.unchanged?.length && <Fact k="没有改动">{withdrawalChanges.unchanged.join("、")}</Fact>}</Facts>;
   } else if (!a) {
     body = <Facts><Fact k="变更后">—</Fact></Facts>;
   } else if (a.kind === "text" && b?.kind === "text" && fieldPairs(b.text, a.text)) {
@@ -1781,6 +1791,10 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
   const [main, setMain] = useState<A2Overview | null>(null);
   const [mainLoading, setMainLoading] = useState(true);
   const [mainError, setMainError] = useState("");
+  // 带上是跟哪次审批单一起读的：刷新后规则没重读完前，旧值照常显示，但不能批准。
+  const [e3Rules, setE3Rules] = useState<{ main: A2Overview | null; params: E3Read["params"] }>();
+  const e3Params = e3Rules?.params;
+  const [e3Skus, setE3Skus] = useState<OpsSku[]>([]);
   const [filtered, setFiltered] = useState<A2Overview | null>(null);
   const [filteredLoading, setFilteredLoading] = useState(false);
   const [filteredError, setFilteredError] = useState("");
@@ -2022,6 +2036,11 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
   const confirmCategories = main?.confirmCategories ?? [];
   const reasonMin = parseA2ReasonMin(mechanismParams.find((p) => p.key === "ttl")?.value);
   const pendingTicketIds = useMemo(() => new Set(pendingCommands.filter((record) => ["approve", "reject", "withdraw"].includes(record.kind)).map((record) => record.target)), [pendingCommands]);
+  /** 审批结果里没有对象，E3 成组的单按单号从队列取，和待审批时写同一个名字。 */
+  const historyName = (h: { id: string; operationCode?: string | null; action: string }) => {
+    const e3 = e3SettingName(records?.operationQueue.find(w => w.id === h.id)?.obj ?? "");
+    return e3 ? `调整${e3}` : historyActionName(h);
+  };
   const pendingParams = useMemo(() => new Set(pendingCommands.filter((record) => record.kind === "param").map((record) => record.target)), [pendingCommands]);
   const retentionPending = pendingCommands.some((record) => record.kind === "retention");
 
@@ -2031,8 +2050,8 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
     return (main?.operationQueue ?? []).filter(isActivePendingApproval)
       .map((w, i) => ({ w, i }))
       .sort((a, b) => rank(a.w) - rank(b.w) || a.i - b.i)
-      .map((x) => x.w);
-  }, [main]);
+      .map(({ w }) => { const e3Changes = e3ApprovalChanges(w, { params: e3Params, skus: e3Skus }); return e3Changes ? { ...w, e3Changes } : w; });
+  }, [main, e3Params, e3Skus]);
   /**
    * 待确认记录对应的审批单还在队列里时，用后端这份补齐记录没存的字段（T04）：同一张单内容不变，
    * 第二轮的记录没有订单号和权限规则，第三轮认不出的存成 null。不在队列里时用记录自己存的，前后值缺就不加额外门槛；
@@ -2077,6 +2096,16 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
   const logSafePage = Math.min(logPage, logPages);
   const logPageRows = useMemo(() => (records?.recentLogs ?? []).slice((logSafePage - 1) * logPageSize, logSafePage * logPageSize),
     [records, logSafePage, logPageSize]);
+  // E3 规则单和记录只存了改后的值：当前规则读 E3，商品名读商城目录。没权限或没读到时写系列名和「未读取」。
+  const hasE3Rows = pendingQueue.some((w) => w.e3Changes) || logPageRows.some((l) => e3LogSetting(l));
+  useEffect(() => {
+    if (!hasE3Rows || !session) return;
+    const controller = new AbortController();
+    const settle = <T,>(set: (value: T) => void) => (value: T) => { if (!controller.signal.aborted) set(value); };
+    void (session.authorities.includes("device_e3_read") ? fetchE3Params(controller.signal).catch(() => null) : Promise.resolve(null)).then(settle((params) => setE3Rules({ main, params })));
+    if (session.authorities.includes("device_e1_read")) void fetchE1CatalogProducts(controller.signal).then(({ skus }) => skus, () => []).then(settle(setE3Skus));
+    return () => controller.abort();
+  }, [hasE3Rows, main, session]);
   useEffect(() => {
     if (tab !== "records" || view !== "logs" || recordsLoading || !session) return;
     const tickets = [...new Set(logPageRows.map(e1ApprovalTicket).filter(ticket => ticket !== undefined))];
@@ -2874,6 +2903,8 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
     if (isMine(w)) return OWN_TICKET_REASON;
     if (kind === "approve" && oldPayoutTickets.current.has(w.id)) return F4_PAYOUT_REVIEW_REQUIRED;
     if (kind === "approve" && w.retiredOperation) return RETIRED_OPERATION_COPY;
+    // 批准框打开后不再更新：等当前规则读完（读不到也算读完）再批。
+    if (kind === "approve" && w.e3Changes && e3Rules?.main !== main) return "当前规则还在读取，读完再批准";
     if (kind === "approve" && (w.phoneCalibrationError || w.ambassadorMaterialError)) return w.phoneCalibrationError ?? w.ambassadorMaterialError;
     if (kind === "approve" && isSponsorTicket(w) && !w.sponsorChangeSnapshot?.preview.advisor) return "这张审批单的变更内容加载失败，请刷新后再看。";
     if (!canDecide(w, kind)) return (kind === "approve" ? w.approveDeniedMessage : w.rejectDeniedMessage) ?? NO_DECIDE;
@@ -4010,7 +4041,7 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
                   const { object: obj, approved: e1Approved, sides: e1Sides, classification } = e1LogEvidence(l);
                   const e1Change = e1Sides?.number ? { main: classification || e1Sides.number, sub: classification ? e1Sides.number : undefined }
                     : e1Sides && changeSummary(e1Sides.before, e1Sides.after, [], e1Sides.operationCode);
-                  const deltaText = contentAuditSummary(l) ?? logDeltaText(l);
+                  const deltaText = contentAuditSummary(l, e3Skus) ?? logDeltaText(l, e3Skus);
                   return (
                     <Tr key={l.id} selected={l.id === logId} onOpen={() => setLogId(l.id)}>
                       <Td sticky="start"><Cell num main={businessListTime(l.createdAt).iso ? <ListTime value={l.createdAt} primary /> : logTime(l)} /></Td>
@@ -4019,7 +4050,7 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
                       <Td>{fBatchLogItems(l) || F_BATCH_DIGEST.test(l.obj) ? <Cell main="整批调整的团队参数" title={l.obj} />
                         : obj.id ? <Cell main={obj.id.length > 16 ? `${obj.id.slice(0, 8)}…${obj.id.slice(-6)}` : obj.id} sub={obj.kind} title={[obj.kind, obj.id].filter(Boolean).join(" · ")} />
                           : <Cell main={obj.kind} title={obj.kind} />}</Td>
-                      <Td grow>{fBatchLogItems(l) ? <Cell main={fBatchSummary(fBatchLogItems(l)!)} title={l.delta} /> : e1Change ? <Cell main={e1Change.main} sub={e1Change.sub} title={e1Change.main} /> : e1Approved?.price ? <Cell main={e1Approved.price} sub={E1_PRICE_ONLY} title={e1Approved.price} /> : <Cell mono main={deltaText} title={deltaText} />}</Td>
+                      <Td grow>{fBatchLogItems(l) ? <Cell main={fBatchSummary(fBatchLogItems(l)!)} title={l.delta} /> : e1Change ? <Cell main={e1Change.main} sub={e1Change.sub} title={e1Change.main} /> : e1Approved?.price ? <Cell main={e1Approved.price} sub={E1_PRICE_ONLY} title={e1Approved.price} /> : <Cell mono={!e3LogSetting(l)} main={deltaText} title={deltaText} />}</Td>
                     </Tr>
                   );
                 })}
@@ -4056,7 +4087,7 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
                     : <StatusTag tone={HIST_TONE[h.st] ?? "done"}>{HIST_LABEL[h.st] ?? "状态未知"}</StatusTag>;
                   return <Tr key={h.id} selected={h.id === historyId} onOpen={() => setHistoryId(h.id)}>
                     <Td sticky="start"><Cell mono full main={h.id} /></Td>
-                    <Td grow><Cell main={historyActionName(h)} sub={h6Sub} title={h6Sub ? `${historyActionName(h)}\n${h6Sub}` : historyActionName(h)} /></Td>
+                    <Td grow><Cell main={historyName(h)} sub={h6Sub} title={h6Sub ? `${historyName(h)}\n${h6Sub}` : historyName(h)} /></Td>
                     <Td>{resultText ? <Cell main={status} sub={h6Out ? resultText : historyResultCell(h.id)} title={h6Out?.detail ?? resultText} /> : status}</Td>
                     <Td><AdminIdentityCell identity={h.handlerIdentity} fallback={<Cell main={historyActorText(h.chain)} />} sub={historyActors(h.chain)?.role} /></Td>
                     <Td><Cell num main={businessListTime(h.t).iso ? <ListTime value={h.t} /> : h.t} /></Td>
@@ -4285,8 +4316,9 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
   const shownLogE1Evidence = shownLog ? e1LogEvidence(shownLog) : undefined;
   const shownLogApproved = shownLogE1Evidence?.approved;
   const shownLogE1 = shownLogE1Evidence?.sides;
-  const contentRows = contentAuditRows(shownLog?.contentChanges);
-  const shownLogDelta = shownLog ? logDeltaText(shownLog) : undefined;
+  const shownLogE3Rows = shownLog && e3LogRows(shownLog, e3Skus);
+  const contentRows = shownLogE3Rows ?? contentAuditRows(shownLog?.contentChanges);
+  const shownLogDelta = shownLog ? logDeltaText(shownLog, e3Skus) : undefined;
   const logIndex = shownLog ? logPageRows.findIndex((l) => l.id === shownLog.id) : -1;
   const needIdem = shownLog ? shownLog.action.includes("withdraw") || shownLog.action.includes("balance") || shownLog.action.includes("operation_confirmed") : false;
   const requestNo = shownLog?.action === H2_BUY_LIST_ACTION
@@ -4462,7 +4494,7 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
             // 对象是「类型 · 编号」，编号可能是整串 UUID：不用不换行的 a2-code，在「·」后面折行，不把抽屉撑出横向滚动。
             { label: "对象", value: F_BATCH_DIGEST.test(shownLog.obj) || fBatchLogItems(shownLog) ? "整批调整的团队参数" : [shownLogObject?.kind, shownLogObject?.id].filter(Boolean).join(" · ") },
             ...(shownLogApproved?.ticket ? [{ label: "审批单", value: shownLogApproved.ticket }] : []),
-            ...(fBatchLogItems(shownLog) || shownLogE1 || contentRows.length ? [] : [{ label: "前值 → 后值", value: shownLogApproved?.price ? `${shownLogApproved.price}；${E1_PRICE_ONLY}` : <span data-mono>{shownLogDelta}</span> }]),
+            ...(fBatchLogItems(shownLog) || shownLogE1 || contentRows.length ? [] : [{ label: "前值 → 后值", value: shownLogApproved?.price ? `${shownLogApproved.price}；${E1_PRICE_ONLY}` : e3LogSetting(shownLog) ? shownLogDelta : <span data-mono>{shownLogDelta}</span> }]),
             { label: "操作理由", value: shownLog.reason || "—" },
             // 专属会话发送记录带强提醒标记时加一行；row.strongReminder 由后续代码项从记录详情解析。
             ...(shownLog.strongReminder ? [{ label: "强提醒", value: "是" }] : []),
@@ -4470,7 +4502,7 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
             ...(shownLog.a2OperationId ? [{ label: "关联审批单", value: <span data-mono>{shownLog.a2OperationId}</span> }] : []),
           ]} />
           {fBatchLogItems(shownLog) && <A2BatchReview items={fBatchLogItems(shownLog)!} />}
-          {contentRows.length > 0 && <DiffList rows={contentRows} restTitle="其余内容" emptyNote="这些项没有改动" />}
+          {contentRows.length > 0 && <DiffList rows={contentRows} named={!!shownLogE3Rows} restTitle="其余内容" emptyNote="这些项没有改动" />}
           {shownLogE1 && <A2ChangeReview before={shownLogE1.before} after={shownLogE1.after} operationCode={shownLogE1.operationCode} />}
           {/* 折叠关着时摘要只写里面有哪几项，不露编号（OP-154、DP-30、DP-04）。 */}
           <Fold inset title="技术信息" summary={shownLogTech.map(({ k }) => k).join("、")}>
@@ -4497,7 +4529,7 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
             },
             { label: historyNote.label, value: historyNote.text },
           ] : [
-            { label: "操作", value: historyActionName(shownHistory) },
+            { label: "操作", value: historyName(shownHistory) },
             { label: "发起人", icon: Users, tone: "users", value: <AdminIdentityInline identity={shownHistory.initiatorIdentity} fallback={shownActors?.proposer ?? "—"} /> },
             { label: "处理人", value: historyHandlerNode(shownHistory, shownActors) },
             { label: "处理时间", value: bizTime(shownHistory.t, shownHistory.t) },

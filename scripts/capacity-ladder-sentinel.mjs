@@ -13,6 +13,7 @@ const errors = [];
 const lifecycle = read("app/components/domain-views/e-tabs/e3-lifecycle.tsx");
 const manual = read("app/components/domain-views/e-tabs/e3-manual.tsx");
 const client = read("lib/admin/e3-client.ts");
+const names = read("lib/admin/e3-config-names.ts");
 
 const requiredKeys = [
   "E.device.capacity.band1DeltaPct",
@@ -56,7 +57,7 @@ if (!lifecycle.includes("E.device.capacity.applyTo.${s.kind}")) {
 }
 for (const key of dynamicApplyToKeys) {
   const skuKind = key.slice("E.device.capacity.applyTo.".length);
-  if (!lifecycle.includes(`kind: "${skuKind}"`)) errors.push("E3 apply-to SKU missing: " + skuKind);
+  if (!names.includes(`kind: "${skuKind}"`)) errors.push("E3 apply-to SKU missing: " + skuKind);
 }
 
 const retiredKeys = [
@@ -68,7 +69,7 @@ const retiredKeys = [
   "E.tradein.minHoldingMonths",
 ];
 for (const key of retiredKeys) {
-  if (lifecycle.includes(key) || manual.includes(key)) errors.push("retired E3 page key remains: " + key);
+  if (lifecycle.includes(key) || manual.includes(key) || names.includes(key)) errors.push("retired E3 page key remains: " + key);
 }
 
 for (const proof of ["任务产能节奏", "升级置换阶梯", "参与任务递减"]) {

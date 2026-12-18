@@ -31,7 +31,7 @@ const NETWORKS = ["trc20", "bep20", "erc20"] as const;
 const DISPLAY_UNITS = { count: "次", USDT: "USDT", hours: "小时", days: "天", "USDT/UVT": "USDT / UVT", minutes: "分钟" };
 
 export type WithdrawalProposalFact = { key: string; label: string; before: string; after: string };
-export type WithdrawalProposalChanges = { facts: WithdrawalProposalFact[]; forced: boolean };
+export type WithdrawalProposalChanges = { facts: WithdrawalProposalFact[]; forced: boolean; /** 一起提交但和现在一样的项。 */ unchanged?: string[] };
 type Ticket = { before?: string; after?: string; withdrawalChanges?: WithdrawalProposalChanges | null };
 
 function asRecord(value: unknown): Record<string, unknown> | null {

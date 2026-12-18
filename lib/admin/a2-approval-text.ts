@@ -19,6 +19,7 @@ import { F5_KIND_LABELS } from "./f-overview-contract";
 import { F1_VOUCHER_REISSUE, F1_VOUCHER_REISSUE_UNAVAILABLE, F1_VOUCHER_REVERSE_CLAWBACK, F1_VOUCHER_REVERSE_KEEP } from "./config-help/f1-voucher";
 import { f4Decimal, f4MonthlyCap } from "./f4-money";
 import { fConfigSpec, fConfigValue, type FConfigSpec } from "./a2-f-config";
+import { e3LogText, e3SettingName } from "./a2-e3-config";
 import { D5_APPROVAL_OP } from "./trc20-closed";
 import { withdrawalProposalChanges, type WithdrawalProposalChanges } from "./withdrawal-proposal-changes";
 import { f2BootstrapUsesRank, f2PctSum, parseF2BootstrapAfter } from "./f2-bootstrap-summary";
@@ -393,6 +394,9 @@ export function actionName(ticket: string | { action: string; obj?: string; afte
   if (fund?.kind === "f5Suspension") return `${fund.suspended ? "暂停" : "恢复"}用户奖励${fund.userId ? ` · ${userCode(fund.userId)}` : ""}`;
   if (fund?.kind === "f5Reissue") return fund.count ? `批量补发 ${fund.count} 笔奖励` : "批量补发奖励";
   if (fund?.kind === "f5Reverse") return `冲正奖励记录${fund.eventId ? ` ${fund.eventId}` : ""}`;
+  // E3：和 E3 页调整弹窗的标题同名。成组单的审批结果里没有对象，照原动作名。
+  const e3 = e3SettingName(typeof ticket !== "string" && ticket.obj || (typeof ticket === "string" ? ticket : ticket.action).replace(/^更新 E3 生命周期配置 · /, ""));
+  if (e3) return `调整${e3}`;
   const batchCount = F_BATCH_ACTION.exec(typeof ticket === "string" ? ticket : ticket.action)?.[1];
   if (batchCount) return `整批调整团队参数 · ${batchCount} 项`;
   const action = typeof ticket === "string" ? ticket : ticket.operationCode === "h5_streak_milestone" ? "放宽连签里程碑奖励" : ticket.action;
@@ -557,6 +561,8 @@ export function objectText(w: { action: string; obj: string; after?: string; obj
   // 对象是系统键 current 时只写名称，不露 current（TX-05、DP-30）。
   if (w.objDisplayName && w.obj === "current") return w.objDisplayName;
   if (w.objDisplayName) return a2ObjectText(w);
+  // 改的是哪一项已写在动作里，对象只写是哪一页。
+  if (e3SettingName(w.obj)) return "设备使用与升级置换";
   if (w.operationCode === H6_BATCH_OPERATION) return w.obj ? `批次 ${w.obj}` : "礼品码批次";
   if (w.operationCode === "k1_release_param") return K1_APPROVAL_PARAM_NAMES[w.obj] ?? w.obj;
   if (w.operationCode === "k1_earnings_release") return `收益记录 ${w.obj}`;
@@ -861,7 +867,7 @@ export function reviewPair(before: string, after: string, operationCode?: string
 /** 队列「变更」列：和详情同一套格式。第一项做第一行，原值做第二行，多项时写「等 N 项」（必须改 5）。 */
 export const CHANGE_UNAVAILABLE = "未能读取变更明细";
 
-type ApprovalChangeValues = Pick<A2OperationRow, "operationCode" | "action" | "before" | "after" | "withdrawalChanges">;
+type ApprovalChangeValues = Pick<A2OperationRow, "operationCode" | "action" | "before" | "after" | "withdrawalChanges" | "e3Changes">;
 
 function withdrawalApprovalDomain({ operationCode, action }: { operationCode?: string | null; action: string }) {
   if (operationCode === D5_APPROVAL_OP || !operationCode && action === "放宽提现参数") return "D5";
@@ -890,6 +896,7 @@ function fxApprovalNumber(value: unknown) {
 
 export function approvalDisplayChanges(ticket: ApprovalChangeValues, accountStatusText = a1ApprovalStatusText): WithdrawalProposalChanges | null | undefined {
   const { before, after, operationCode } = ticket;
+  if (ticket.e3Changes) return ticket.e3Changes;
   if (operationCode === "d7_payout_vnd_channel_enable") {
     const was = /^v(\d+) · 关闭$/.exec(before), next = /^v(\d+) · 开放$/.exec(after);
     return was && next && Number(next[1]) === Number(was[1]) + 1
@@ -1223,6 +1230,9 @@ function queueChange(ticket: A2OperationRow): (QueueChange & { preserveText?: bo
 
   const fund = fundTicket(ticket);
   if (isV8PromotionTicket(ticket) || fund?.kind === "f5Status" || fund?.kind === "f5Reissue" || fund?.kind === "f5Reverse") return;
+
+  // 首页和消息中心不读 E3 当前规则：单上没有原值，成组的单也分不出哪项没改。
+  if (!ticket.e3Changes && e3SettingName(ticket.obj)) return { main: ticket.obj.includes(",") ? SEE_APPROVAL_DETAIL : e3LogText(ticket.obj, ticket.after, []) ?? SEE_APPROVAL_DETAIL, preserveText: true };
 
   let { before, after, withdrawalChanges } = approvalReviewValues(ticket);
   let labels: Record<string, string> = {};
