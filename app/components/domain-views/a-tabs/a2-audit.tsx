@@ -2694,9 +2694,16 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
     if (amount && amount.state !== "ok") return REFUND_AMOUNT_REQUIRED;
     return next.block;
   };
+  // 刷新只锁重试按钮，导出行沿用这次命令上一次的说明。
+  const lastExportHint = useRef<{ key: string; text: string } | null>(null);
   const exportRecoveryNext = (record: A2PendingCommand) => {
     const blocked = retryBlock(record);
-    return blocked === RETRY_REJECTED_TEXT ? RETRY_REJECTED_NEXT : blocked ?? RECOVERY_HINT.export;
+    if (blocked === RETRY_REJECTED_TEXT) return RETRY_REJECTED_NEXT;
+    if (blocked === RETRY_EXPIRED) return RETRY_EXPIRED;
+    if (exportReading) return lastExportHint.current?.key === record.commandKey ? lastExportHint.current.text : RECOVERY_HINT.export;
+    const text = blocked ?? RECOVERY_HINT.export;
+    lastExportHint.current = { key: record.commandKey, text };
+    return text;
   };
 
   /**
@@ -3477,7 +3484,8 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
 
   /* 导出：按已查询的条件（appliedFilter），和其他写操作一样先存原命令（M2）。能不能导按后端查到的结果判断（M4）。 */
   const exportPending = pendingCommands.some((record) => record.kind === "export");
-  const exportReadBlock = mainLoading || recordsLoading || exportMaskingRefreshing ? "操作记录还在读取，读完再导出"
+  const exportReading = mainLoading || recordsLoading || exportMaskingRefreshing;
+  const exportReadBlock = exportReading ? "操作记录还在读取，读完再导出"
     : !main || recordsError || !records ? "操作记录读取失败，暂不能导出" : undefined;
   const exportBlock = !canExport ? undefined
     : exportPending ? "导出有一次结果未知，先到页面上方核对"
