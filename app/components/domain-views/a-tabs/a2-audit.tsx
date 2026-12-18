@@ -2226,6 +2226,7 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
   const historyShown = useRef<A2OperationHistory | null>(null);
   if (history) historyShown.current = history;
 
+  const closeDecidedTicket = (id: string) => setTicketId(current => current === id ? null : current);
   const closeDrawers = () => { setTicketId(null); setLogId(null); setHistoryId(null); setConfirmListOpen(false); };
   const clearLinkedTicket = () => { setLinkedPendingObject(""); setLinkedH6Object(null); setLinkedTicketId(""); setLinkedTicketMiss(null); };
   const chooseTab = (next: A2Tab) => { closeDrawers(); setRefusals([]); clearLinkedTicket(); setTab(next); };
@@ -3308,7 +3309,7 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
             if (sponsorStale) setRefusals(current => [...current, sponsorStale]);
             else if (businessResult) toast(`${w.id} 已批准，${f4ApprovalResultText(businessResult)}`, businessResult.status === "NOT_EXECUTED" ? "info" : "success");
             else if (!isH6BatchTicket(w)) decisionToast("approve", w.id);
-            setTicketId(null);
+            closeDecidedTicket(w.id);
           }
         } catch (cause) {
           if (e1CoverageRefused) return false;
@@ -3429,7 +3430,7 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
     run: async (reason) => {
       try {
         const { outcome } = await runDecision("reject", w, reason);
-        if (outcome === "ok") { decisionToast("reject", w.id); setTicketId(null); }
+        if (outcome === "ok") { decisionToast("reject", w.id); closeDecidedTicket(w.id); }
       } catch (cause) {
         const stale = staleReason(w, "reject", cause);
         if (stale) openActionConfirm(current => current && { ...current, blockedReason: stale });
@@ -3462,7 +3463,7 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
     run: async (reason) => {
       try {
         const { outcome } = await runDecision("withdraw", w, reason);
-        if (outcome === "ok") { decisionToast("withdraw", w.id); setTicketId(null); }
+        if (outcome === "ok") { decisionToast("withdraw", w.id); closeDecidedTicket(w.id); }
       } catch (cause) {
         const stale = staleReason(w, "withdraw", cause);
         if (stale) openActionConfirm(current => current && { ...current, blockedReason: stale });
