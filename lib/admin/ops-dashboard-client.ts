@@ -354,6 +354,7 @@ type Source = keyof typeof parsers;
 const active = new Set<Source>();
 let timer: number | undefined;
 let wakeFrame: number | undefined;
+let wakeRead: Promise<void> | undefined;
 
 async function refresh(keys: Source[]) {
   if (document.hidden || !keys.length) return;
@@ -361,6 +362,10 @@ async function refresh(keys: Source[]) {
   const pending = new Map(keys.map(key => [key, stores[key].beginRead(epoch)]));
   try {
     const response = await guardedFetch(`/api/admin/ops-dashboard/alerts?sources=${keys.join(",")}`, { cache: "no-store" });
+    if (response.status === 403) {
+      const payload = await response.json().catch(() => null);
+      if (payload?.message === "ADMIN_PASSWORD_CHANGE_REQUIRED") throw new Error(payload.message);
+    }
     if (!response.ok || !response.body) throw new Error(`OPS_ALERTS_${response.status}`);
     const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
     let buffer = "";
@@ -390,16 +395,17 @@ async function refresh(keys: Source[]) {
   }
 }
 
-function poll() {
+export function refreshActiveAlerts() {
   return refresh([...active]);
 }
 
 // Focus and visibilitychange can arrive together, in either order.
 function wake() {
-  if (document.hidden || wakeFrame !== undefined) return;
+  if (document.hidden || wakeFrame !== undefined || wakeRead) return;
   wakeFrame = window.requestAnimationFrame(() => {
     wakeFrame = undefined;
-    void poll();
+    const read = wakeRead = refreshActiveAlerts();
+    void read.finally(() => { if (wakeRead === read) wakeRead = undefined; });
   });
 }
 
@@ -407,7 +413,7 @@ function schedule() {
   window.clearInterval(timer);
   if (document.hidden) return;
   wake();
-  timer = window.setInterval(poll, 30_000);
+  timer = window.setInterval(refreshActiveAlerts, 30_000);
 }
 
 function createAlertStore(key: Source) {
@@ -456,6 +462,7 @@ function createAlertStore(key: Source) {
       if (active.size) return;
       if (wakeFrame !== undefined) window.cancelAnimationFrame(wakeFrame);
       wakeFrame = undefined;
+      wakeRead = undefined;
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", schedule);
       window.removeEventListener("focus", wake);

@@ -61,9 +61,10 @@ export function PageTransition({ children, domains, denied, restoreScroll }: {
   }, [jump]);
   const active = jump?.url.pathname ?? pathname;
   const query = (jump?.url.searchParams ?? search).toString();
-  const retained = !denied && (RETAINED_ROUTES.has(active) || USER_DETAIL.test(active));
+  // denied belongs to Next's pathname, not a retained tab revealed ahead of it.
+  const retained = (!denied || active !== pathname) && (RETAINED_ROUTES.has(active) || USER_DETAIL.test(active));
   const [recent, setRecent] = useState<string[]>([]);
-  const open = recent.filter(path => path === active || rememberedHrefs?.has(path));
+  const open = recent.filter(path => !(denied && path === pathname) && (path === active || rememberedHrefs?.has(path)));
   if (retained && open.at(-1) !== active) {
     setRecent([...open.filter(path => path !== active), active].slice(-PAGE_LIMIT));
   } else if (!retained && open.length >= PAGE_LIMIT) {

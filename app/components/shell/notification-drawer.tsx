@@ -111,13 +111,15 @@ export default function NotificationDrawer({
     || (accountAlertsOpen && accountAlerts.some((alert) => alert.occurredAt));
   const renderAlert = (a: ShellAlert) => {
     const lv = LEVEL[a.level];
-    const reachable = reach(a.href, ALERT_READ[a.href.split(/[?#]/, 1)[0]]);
+    // 带重试的失败行不做成链接（链接里不能再放按钮），和下面「待审批操作加载失败」一行同一写法（ST-51）。
+    const reachable = !a.onRetry && reach(a.href, ALERT_READ[a.href.split(/[?#]/, 1)[0]]);
     return (
       <AlertRow key={a.id} href={reachable ? a.href : undefined} tone={lv.tone} onClose={onClose}>
         <AlertTriangle className="rd-alert-icon" size={14} aria-hidden />
         <span className="min-w-0 flex-1">
           <span className="rd-alert-text">{a.text}{a.occurredAt && <> · <ListTime value={a.occurredAt} /></>}</span>
           <span className="rd-alert-level">{lv.label}</span>
+          {a.onRetry && <span className="rd-alert-note"><InlineRetry onRetry={a.onRetry} retrying={!!a.retrying} /></span>}
         </span>
         {reachable && <ChevronRight className="rd-alert-go" size={14} aria-hidden />}
       </AlertRow>
