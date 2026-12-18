@@ -13,7 +13,7 @@ function configuredMonth(value: string) {
   return Number.isInteger(month) && month > 0 ? month : null;
 }
 
-export function E3Manual({ ctx, onClose }: { ctx: EViewCtx; onClose: () => void }) {
+export function E3Manual({ ctx, applyToSummary, onClose }: { ctx: EViewCtx; applyToSummary: string; onClose: () => void }) {
   const { pE } = ctx;
   const early = pE("E.device.capacity.band1DeltaPct");
   const mid = pE("E.device.capacity.band2DeltaPct");
@@ -28,8 +28,6 @@ export function E3Manual({ ctx, onClose }: { ctx: EViewCtx; onClose: () => void 
   const subsidy = pE("E.device.capacity.subsidyDays");
   const ladderCuts = [1, 2, 3, 4].map((i) => pE(`E.tradein.ladder.cut${i}`));
   const ladderCredits = [1, 2, 3, 4, 5].map((i) => pE(`E.tradein.ladder.credit${i}`));
-  const exemptCount = ["phone", "cloud-share", "pc-gpu", "stellarbox-s1", "stellarbox-pro", "stellarbox-pro-v2", "stellarrack-p1", "stellarrack-p2"]
-    .filter((kind) => pE(`E.device.capacity.applyTo.${kind}`) === "免递减").length;
 
   // 每项调高、调低会怎样：只写后端能保证的结果，不写用户情绪和销量这类推断。
   const PARAMS: { zh: string; cur: string; up: string; down: string }[] = [
@@ -39,7 +37,7 @@ export function E3Manual({ ctx, onClose }: { ctx: EViewCtx; onClose: () => void 
     { zh: "产能下限", cur: `${floor}%`, up: "老设备产能更高（平台多付任务收益）；不保证一直有任务或收益", down: "老设备产能可以更低" },
     { zh: "三段的分界月份", cur: `前期到第 ${s1 ?? "—"} 月 · 中期到第 ${s2 ?? "—"} 月`, up: "多出来的月份改按前一段的比例算", down: "让出去的月份改按后一段的比例算" },
     { zh: "新机任务补贴天数", cur: `${subsidy} 天`, up: "App 显示「补贴中」更久（只改显示）", down: "更早显示产能百分比" },
-    { zh: "哪些商品逐月下降", cur: `${8 - exemptCount} 类下降 / ${exemptCount} 类始终 100%`, up: "更多商品按曲线算：曲线低于 100% 的月份产能更低", down: "更多商品始终 100%：曲线低于 100% 的月份平台多付任务收益" },
+    { zh: "哪些商品逐月下降", cur: applyToSummary, up: "更多商品按曲线算：曲线低于 100% 的月份产能更低", down: "更多商品始终 100%：曲线低于 100% 的月份平台多付任务收益" },
     { zh: "分档界线", cur: `${ladderCuts.join(" / ")}%`, up: "界线往后：高抵扣档持续更久（平台多让利）", down: "界线往前：抵扣更快变少" },
     { zh: "各档抵扣比例", cur: `${ladderCredits.join(" / ")}%`, up: "任一档调高：平台多让利", down: "每单折抵更少" },
   ];
