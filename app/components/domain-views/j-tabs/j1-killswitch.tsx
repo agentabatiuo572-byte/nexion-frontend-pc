@@ -204,6 +204,8 @@ export function J1KillSwitch({ ctx }: { ctx: JCtx }) {
   }, [data]);
   useEffect(() => {
     if (!canReadApprovals) { setRestoreApprovals([]); setApprovalsLoading(false); return; }
+    // 开关还未读到时没有可关联的业务卡。等本次开关返回后再核对恢复审批。
+    if (!data) { setApprovalsLoading(true); return; }
     let current = true;
     setApprovalsLoading(true);
     fetchA2Operations({ domain: "J", status: "pending", operationCode: "j1_gate_resume" }).then((overview) => {

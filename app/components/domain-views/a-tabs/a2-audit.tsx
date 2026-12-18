@@ -1815,7 +1815,7 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
   const [retentionLoading, setRetentionLoading] = useState(true);
   const [{ readPending, readRecords, clearNames }] = useState(createA2PageReader);
   const canRead = principal.authorities.includes("platform_a2_read");
-  const { reload: reloadBell } = useShellApprovals(canRead, { pathname: "/platform/audit" });
+  const { data: bell, loading: bellLoading, reload: reloadBell } = useShellApprovals(canRead, { pathname: "/platform/audit" });
   const displaySignal = useRef<AbortSignal | undefined>(undefined);
   const previewSeq = useRef(0);
   const runSeq = useRef(0);
@@ -1855,7 +1855,7 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
 
   // 写入可能晚于翻页返回。按当前筛选刷新，但始终按原单号核对写入结果。
   const query = { tab, view, qType, qOperator, qPage, qPageSize, linkedPendingObject, linkedTicketId,
-    linkedH6Object, ticketId, historyId, histPage, histPageSize, enteredFilter, notices };
+    linkedH6Object, ticketId, historyId, histPage, histPageSize, enteredFilter, notices, bell, bellLoading };
   const syncedPage = useRef({ pending: 0, history: 0 });
   const sharedSummary = useRef<ReturnType<typeof fetchA2Overview> | undefined>(undefined);
   const queryRef = useRef(query);
@@ -1898,6 +1898,9 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
           setQPage(next.pageNum);
         }
         setMain(next);
+        // 首次进入与顶部共用摘要。已有计数过期时，再由本次列表读取触发校准。
+        const latest = queryRef.current;
+        if (signal && canRead && !latest.bellLoading && latest.bell && latest.bell.total !== next.pendingCount) reloadBell();
         // 缺快照、单批不符或复检结果矛盾时保留待审提示。
         setRefusals(current => current.filter(item => typeof item === "string" || !next.operationQueue.some(row => {
           const batch = row.giftCodeBatch;
@@ -1997,8 +2000,8 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
 
   /** 页头刷新保留已应用条件。首次进入由下面的分页读取发起请求。 */
   const refreshAll = (entering = false) => {
-    if (canRead) reloadBell();
     if (!entering) {
+      if (canRead) reloadBell();
       clearNames();
       void refreshCoverage();
       if (exportMaskingCapability?.failed) setExportMaskingRead(value => value + 1);

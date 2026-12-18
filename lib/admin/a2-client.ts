@@ -1508,8 +1508,18 @@ async function matchingTickets(filter: QueueFilter, signal?: AbortSignal) {
   }
 }
 
+// D8 的两块提现设置和 H3 的多个入口可能同时读取同一批工单。
+// 只共用未完成的原始读取。不同账号或写后刷新不复用，各调用仍独立校验、筛选。
+const queueReads = new Map<string, Promise<BackendTicket[]>>();
+
 export async function fetchA2Operations(filter: QueueFilter, requireQueue = false): Promise<Pick<A2Overview, "operationQueue" | "operationQueueInvalidCount">> {
-  const rows = await matchingTickets(filter);
+  const key = JSON.stringify([adminAuthLifecycleEpoch(), adminWriteRevision(), filter]);
+  let task = queueReads.get(key);
+  if (!task) {
+    task = matchingTickets(filter).finally(() => queueReads.delete(key));
+    queueReads.set(key, task);
+  }
+  const rows = await task;
   if (!requireQueue) return { operationQueue: rows.map(row => fromTicket(row, true)) };
   const operationQueue: A2OperationRow[] = [];
   let operationQueueInvalidCount = 0;
