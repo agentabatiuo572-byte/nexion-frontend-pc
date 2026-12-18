@@ -15,6 +15,7 @@ import { useShellApprovals, SHELL_REFRESH_EVENT, useShellDashboard } from "@/lib
 import { opsAlertHref, type OpsDashboardAlert, useC2HighRiskAlerts, useJ1DutyAlerts, useJ2GeoAlerts, useJ3TamperConfigAlerts } from "@/lib/admin/ops-dashboard-client";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { fmtConfigPct, fmtNum, fmtPct } from "@/lib/format";
+import { formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { isRiskConclusion, riskBellHref, riskFeedTitle } from "@/lib/admin/risk-feed";
 import { B_DASHBOARD_READ_AUTHORITIES, canReadC2HighRiskAlerts } from "@/lib/admin/shell-authorities";
 
@@ -26,6 +27,8 @@ export interface ShellAlert {
   href: string;
   occurredAt?: string;
   staleAt?: string;
+  /** 读取失败行，不算进告警合计。 */
+  failed?: boolean;
 }
 
 function severityLevel(sev: string): AlertLevel {
@@ -76,7 +79,7 @@ export function NotificationBell() {
   useEffect(() => setOpen(false), [pathname]);
   const bAlerts: ShellAlert[] = (() => {
     if (bDomain.error) {
-      return [{ id: "b-sync", level: "high", text: `风险提醒加载失败：${bDomain.error}`, href: "/overview/risk-radar" }];
+      return [{ id: "b-sync", level: "high", failed: true, text: `风险提醒加载失败：${bDomain.error}`, href: "/overview/risk-radar" }];
     }
     if (!bDomain.hasData) return [];
     const { coverageRatio, redlinePct, healthyPct } = bDomain.ledger;
@@ -96,53 +99,35 @@ export function NotificationBell() {
       })),
     ];
   })();
-  const opsStatusAlerts: ShellAlert[] = [j1, j2, j3].flatMap(source => source?.alerts ?? []).map(toShellAlert);
   // 读取失败一行：来源加原因，中间用「 · 」，原因去掉句尾句号（TX-15），和上面告警的「标题 · 说明」同一个写法。
-  const failedText = (source: string, reason: string) => `${source}加载失败 · ${reason.replace(/。$/, "")}`;
-  if (opsAlertError) {
-    opsStatusAlerts.push({
-      id: "ops-dashboard-sync",
-      staleAt: j1?.at,
-      level: "high",
-      text: failedText("紧急开关告警", opsAlertError),
-      href: "/emergency/kill-switch",
-    });
-  }
-  if (j2AlertError) {
-    opsStatusAlerts.push({
-      id: "j2-alert-sync",
-      staleAt: j2?.at,
-      level: "high",
-      text: failedText("地区访问限制告警", j2AlertError),
-      href: "/emergency/geo-block",
-    });
-  }
-  if (j3AlertError) {
-    opsStatusAlerts.push({
-      id: "j3-alert-sync",
-      staleAt: j3?.at,
-      level: "high",
-      text: failedText("篡改监控告警", j3AlertError),
-      href: "/emergency/tamper",
-    });
-  }
-  if (c2AlertError) {
-    opsStatusAlerts.push({
-      id: "c2-alert-sync",
-      staleAt: c2?.at,
-      level: "high",
-      text: failedText("高风险账户告警", c2AlertError),
-      href: "/users/actions",
-    });
-  }
+  // 读成功过的来源再失败时保留上次的告警，失败行写在它上面并注明数据时间（ST-36、ST-51）。
+  const failedRow = (id: string, source: string, reason: string, href: string, staleAt?: string): ShellAlert => ({
+    id, level: "high", href, failed: true, staleAt,
+    text: `${source}${staleAt ? `自动刷新失败，下面是 ${formatBusinessTimeCompact(staleAt, "—")} 的数据` : "加载失败"} · ${reason.replace(/。$/, "")}`,
+  });
+  const opsSource = (snapshot: typeof j1, error: string | null, row: [id: string, source: string, href: string]) => [
+    ...(error ? [failedRow(row[0], row[1], error, row[2], snapshot?.at)] : []),
+    ...(snapshot?.alerts ?? []).map(toShellAlert),
+  ];
+  const opsStatusAlerts: ShellAlert[] = [
+    ...opsSource(j1, opsAlertError, ["ops-dashboard-sync", "紧急开关告警", "/emergency/kill-switch"]),
+    ...opsSource(j2, j2AlertError, ["j2-alert-sync", "地区访问限制告警", "/emergency/geo-block"]),
+    ...opsSource(j3, j3AlertError, ["j3-alert-sync", "篡改监控告警", "/emergency/tamper"]),
+    ...(c2AlertError ? [failedRow("c2-alert-sync", "高风险账户告警", c2AlertError, "/users/actions", c2?.at)] : []),
+  ];
   const directAlerts = [...opsStatusAlerts, ...bAlerts].filter((a) => a.level !== "low");
   // C2/C5 账户操作与安全记录按事件逐条送达（最多 30 条），默认收进折叠组避免刷屏，计数仍计入铃铛和抽屉副标题（PG-09）。
   const accountAlerts = (c2?.alerts ?? []).map(toShellAlert).filter((a) => a.level !== "low");
+  // 合计只数真实告警，不数失败行；某一路读不到又没有旧数据时，依赖它的合计写「—」，不用其余来源加总（ST-40）。
+  const alertsMissing = [[opsAlertError, j1], [j2AlertError, j2], [j3AlertError, j3], [c2AlertError, c2]].some(([error, snapshot]) => error && !snapshot) || !!bDomain.error;
+  const pendingMissing = canReadA2 && !!a2Error && !pendingOperations;
+  const alertCount = directAlerts.filter((a) => !a.failed).length + accountAlerts.length;
   const summary = {
     totalAlertCount: directAlerts.length + accountAlerts.length,
+    alertCountText: alertsMissing ? "—" : String(alertCount),
     incomplete: Boolean(opsAlertError || j2AlertError || j3AlertError || c2AlertError || bDomain.error || a2Error),
   };
-  const badge = summary.totalAlertCount + (canReadA2 ? pendingOperations?.length ?? 0 : 0);
+  const badge = alertsMissing || pendingMissing ? "—" : fmtNum(alertCount + (canReadA2 ? pendingOperations?.length ?? 0 : 0));
   return (
     <>
       <button
@@ -150,12 +135,12 @@ export function NotificationBell() {
         onClick={() => { if (!open) window.dispatchEvent(new Event(SHELL_REFRESH_EVENT)); setOpen(true); }}
         aria-haspopup="dialog"
         aria-expanded={open && !!NotificationDrawer}
-        aria-label={`告警和待审批的申请${badge > 0 ? ` · ${fmtNum(badge)} 条` : ""}`}
+        aria-label={`告警和待审批的申请${badge === "—" ? " · 部分来源读取失败，合计未知" : badge !== "0" ? ` · ${badge} 条${summary.incomplete ? "，部分来源读取失败" : ""}` : summary.incomplete ? " · 部分来源读取失败" : ""}`}
         className="rd-top-item rd-bell"
       >
         <Bell size={16} aria-hidden />
         {/* 写真实合计，和抽屉副标题对得上（PG-09）；位数多时按钮跟着变宽，不截成「9+」。 */}
-        {badge > 0 && <span className="rd-top-count font-mono-tabular">{fmtNum(badge)}</span>}
+        {badge !== "0" && <span className="rd-top-count font-mono-tabular">{badge}</span>}
       </button>
       {NotificationDrawer && <NotificationDrawer open={open} summary={summary} directAlerts={directAlerts} accountAlerts={accountAlerts} alertsLoading={bDomain.loading && !bDomain.hasData} canReadA2={canReadA2} pendingOperations={pendingOperations}
         a2WaitingForFirstRead={canReadA2 && pendingOperations === null && !a2Error}
