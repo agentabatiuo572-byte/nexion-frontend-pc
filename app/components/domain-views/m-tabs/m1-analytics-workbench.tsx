@@ -1758,7 +1758,8 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
         Object.assign(restored, changeAnalyticsQuery(restored, changes));
         if (!lostGroupId) restored.agentId = agentId;
         if (params.get("view") === "customers" && !personal) restored.view = "CUSTOMERS";
-        if (!freshEntry) {
+        // 从别页带条件进入时只按入口条件查，不套用之前记住的关键词。
+        if (!freshEntry && agentId === undefined && !requestedGroup && !Object.keys(changes).length) {
           try {
             const savedKeyword = sessionStorage.getItem(keywordKey);
             if (savedKeyword && savedKeyword.length <= 200) { restored.keyword = savedKeyword; setKeyword(savedKeyword); }
