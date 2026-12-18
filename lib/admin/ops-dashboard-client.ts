@@ -361,6 +361,10 @@ async function refresh(keys: Source[]) {
   const pending = new Map(keys.map(key => [key, stores[key].beginRead(epoch)]));
   try {
     const response = await guardedFetch(`/api/admin/ops-dashboard/alerts?sources=${keys.join(",")}`, { cache: "no-store" });
+    if (response.status === 403) {
+      const payload = await response.json().catch(() => null);
+      if (payload?.message === "ADMIN_PASSWORD_CHANGE_REQUIRED") throw new Error(payload.message);
+    }
     if (!response.ok || !response.body) throw new Error(`OPS_ALERTS_${response.status}`);
     const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
     let buffer = "";
