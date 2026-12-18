@@ -173,6 +173,7 @@ export function M1SupervisorPool({ permission, initialGroupId, toast, scopeBlock
   const [unchecked, setUnchecked] = useState<string[]>([]);
   const checkedScope = useRef<typeof scope>(null);
   const [confirm, setConfirm] = useState(false);
+  const [assignmentError, setAssignmentError] = useState("");
   const [randomCustomers,setRandomCustomers]=useState<SupportBindingPoolItem[]|null>(null);
   const [target, setTarget] = useState<SupportAgentCandidate | null>(null);
   const [assignmentReason, setAssignmentReason] = useState("");
@@ -186,9 +187,10 @@ export function M1SupervisorPool({ permission, initialGroupId, toast, scopeBlock
   const lastPool = useRef<{ query: string; at: string } | null>(null);
   const restored = useRef<string>("");
   useM1Resume(() => {
-    setScopeReading(true); setConfirm(false); setRandomCustomers(null); setRouteItem(null);
+    setScopeReading(true); setRandomCustomers(null); setRouteItem(null);
+    if (!saving) setConfirm(false);
     if (!pending) {
-      setAssignmentCustomers([]); setTarget(null);
+      if (!saving) { setAssignmentCustomers([]); setTarget(null); }
     }
   });
   useEffect(() => {
@@ -342,12 +344,13 @@ export function M1SupervisorPool({ permission, initialGroupId, toast, scopeBlock
     if (!item && selected.size === 0) return;
     setAssignmentCustomers(item ? [item] : [...selected.values()]); setTarget(null); setAssignmentReason(failedReason ?? "新客户首次咨询分配"); setReasonLeft(false);
     setFailedReason(null);
-    setConfirm(true); setError("");
+    setConfirm(true); setAssignmentError(""); setError("");
   }
 
   async function assign() {
     if (!canSubmit || pending || saving || assignmentInFlight.current || !target || !adminId || !readableScope) return;
     const actor = actorStamp();
+    setAssignmentError("");
     const command = pending ?? {
       key: crypto.randomUUID(),
       payload: { targetAgentAdminId: target.adminId, customers: assignmentCustomers.map((item) => ({ id: item.customerId, expectedAssignmentId: null, expectedVersion: item.version })), reason: assignmentReason.trim() },
@@ -369,7 +372,7 @@ export function M1SupervisorPool({ permission, initialGroupId, toast, scopeBlock
       setSelected(new Map()); setStaleIds(new Set()); setPending(null); setTarget(null); setAssignmentReason(""); setConfirm(false); setReload((n) => n + 1);
     } catch (cause) {
       if (actor !== actorStamp()) return;
-      if (!acknowledged && isExplicitRejection(cause)) { poolCommands.forget(fingerprint, command.key); setError(errorText(cause)); setReload(n => n + 1); return; }
+      if (!acknowledged && isExplicitRejection(cause)) { poolCommands.forget(fingerprint, command.key); setAssignmentError(errorText(cause)); setReload(n => n + 1); return; }
       setPending(command); setSelected(new Map()); setTarget(null); setConfirm(false); setPool(null); setAgents(null);
       setError("分配结果未知，原操作已保留，请查询原操作。");
     } finally { assignmentInFlight.current = false; setSaving(false); }
@@ -471,7 +474,7 @@ export function M1SupervisorPool({ permission, initialGroupId, toast, scopeBlock
       {target && <p className="rd-note">专属客服当前{target.busy ? "忙碌" : "可接待"}；忙碌或离线不会自动改派。绑定人数没有额外上限。</p>}
       <Field label="分配原因" required help={reasonLeft && !reasonOk ? undefined : "请填写 8–200 字，将记入操作记录。"} error={reasonLeft && !reasonOk ? "请填写 8–200 字的分配原因。" : undefined}>{control => <Textarea {...control} value={assignmentReason} maxLength={200} disabled={saving || Boolean(pending)} count={`${assignmentReason.trim().length}/200`} onBlur={() => setReasonLeft(true)} onChange={event => setAssignmentReason(event.target.value)} placeholder="说明本次分配的原因" />}</Field>
       {pending && <Notice tone="warn" action={<Button type="button" size="sm" disabled={saving} onClick={() => void checkPending()}>查询原操作</Button>}>上次提交结果未知；客户范围和目标专属客服已锁定。</Notice>}
-      {error && <Notice tone="danger">{error}</Notice>}
+      {(assignmentError || error) && <Notice tone="danger">{assignmentError || error}</Notice>}
       </div>
     </Modal>}
   </section>;

@@ -59,19 +59,21 @@ export function SelfAvatarEditor({ name, ctx, onChanged, onSnapshot, onImRead, l
   const active = (token: number) => generation.current === token && useAdminAuth.getState().session?.adminId === actorId && useAdminAuth.getState().authEpoch === epoch;
   useEffect(() => {
     const key = `${epoch}|${actorId}`;
-    if (owner.current === key && writing.current) return;
+    const cleanup = () => {
+      if (!writing.current) generation.current++;
+      controller.current?.abort();
+    };
+    setAllowed(false);
+    if (owner.current === key && writing.current) return cleanup;
     if (owner.current !== key) {
       owner.current = key;
       setOpen(false); setSnapshot(null); setAssetId(undefined); setBlocking(false);
     }
-    generation.current++; controller.current?.abort(); setAllowed(false); setBusy(false); setError(""); setReadError(""); setVersionNotice("");
+    generation.current++; controller.current?.abort(); setBusy(false); setError(""); setReadError(""); setVersionNotice("");
     verifiedRelease.inline?.cancel();
     setPending(selfAvatarCommands.list().find(row => row.actorId === actorId) ?? null);
     if (onSnapshot || open && !launch) void read(true);
-    return () => {
-      if (!writing.current) generation.current++;
-      controller.current?.abort();
-    };
+    return cleanup;
   }, [actorId, epoch]);
   useEffect(() => { window.dispatchEvent(new Event("m1-pending-changed")); }, [pending]);
   const instance = useRef({}).current;
