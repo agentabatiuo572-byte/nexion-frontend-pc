@@ -62,6 +62,7 @@ function AlertRow({ href, tone, onClose, children }: { href?: string; tone?: str
 
 export default function NotificationDrawer({
   open,
+  summary,
   directAlerts,
   accountAlerts,
   alertsLoading,
@@ -74,6 +75,7 @@ export default function NotificationDrawer({
   onClose,
 }: {
   open: boolean;
+  summary: { totalAlertCount: number; incomplete: boolean };
   directAlerts: ShellAlert[];
   accountAlerts: ShellAlert[];
   alertsLoading: boolean;
@@ -103,7 +105,7 @@ export default function NotificationDrawer({
   useEffect(() => {
     if (!open) setAccountAlertsOpen(false);
   }, [open]);
-  const totalAlertCount = directAlerts.length + accountAlerts.length;
+  const { totalAlertCount } = summary;
   const accountHighCount = accountAlerts.filter((alert) => alert.level === "high").length;
   const hasOccurrenceTime = directAlerts.some((alert) => alert.occurredAt)
     || (accountAlertsOpen && accountAlerts.some((alert) => alert.occurredAt));

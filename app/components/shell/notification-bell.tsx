@@ -25,6 +25,7 @@ export interface ShellAlert {
   text: string;
   href: string;
   occurredAt?: string;
+  staleAt?: string;
 }
 
 function severityLevel(sev: string): AlertLevel {
@@ -56,10 +57,10 @@ export function NotificationBell() {
   const canReadC2Alerts = canReadC2HighRiskAlerts(session);
   const canReadJ2Alerts = isSuperAdmin && authorities.includes("emergency_j2_read");
   const canReadJ3Alerts = authorities.includes("emergency_j3_alert_config");
-  const { alerts: opsAlerts, error: opsAlertError } = useJ1DutyAlerts(hasAdminSession);
-  const { alerts: j2Alerts, error: j2AlertError } = useJ2GeoAlerts(canReadJ2Alerts);
-  const { alerts: j3Alerts, error: j3AlertError } = useJ3TamperConfigAlerts(canReadJ3Alerts);
-  const { alerts: c2Alerts, error: c2AlertError } = useC2HighRiskAlerts(canReadC2Alerts);
+  const { lastSuccess: j1, error: opsAlertError } = useJ1DutyAlerts(hasAdminSession);
+  const { lastSuccess: j2, error: j2AlertError } = useJ2GeoAlerts(canReadJ2Alerts);
+  const { lastSuccess: j3, error: j3AlertError } = useJ3TamperConfigAlerts(canReadJ3Alerts);
+  const { lastSuccess: c2, error: c2AlertError } = useC2HighRiskAlerts(canReadC2Alerts);
   const { data: pendingOperations, error: a2Error, loading: a2Loading, reload: refreshA2 } = useShellApprovals(canReadA2, { pathname });
   useEffect(() => {
     if (!canReadA2) return;
@@ -95,12 +96,13 @@ export function NotificationBell() {
       })),
     ];
   })();
-  const opsStatusAlerts: ShellAlert[] = [...opsAlerts, ...j2Alerts, ...j3Alerts].map(toShellAlert);
+  const opsStatusAlerts: ShellAlert[] = [j1, j2, j3].flatMap(source => source?.alerts ?? []).map(toShellAlert);
   // 读取失败一行：来源加原因，中间用「 · 」，原因去掉句尾句号（TX-15），和上面告警的「标题 · 说明」同一个写法。
   const failedText = (source: string, reason: string) => `${source}加载失败 · ${reason.replace(/。$/, "")}`;
   if (opsAlertError) {
     opsStatusAlerts.push({
       id: "ops-dashboard-sync",
+      staleAt: j1?.at,
       level: "high",
       text: failedText("紧急开关告警", opsAlertError),
       href: "/emergency/kill-switch",
@@ -109,6 +111,7 @@ export function NotificationBell() {
   if (j2AlertError) {
     opsStatusAlerts.push({
       id: "j2-alert-sync",
+      staleAt: j2?.at,
       level: "high",
       text: failedText("地区访问限制告警", j2AlertError),
       href: "/emergency/geo-block",
@@ -117,6 +120,7 @@ export function NotificationBell() {
   if (j3AlertError) {
     opsStatusAlerts.push({
       id: "j3-alert-sync",
+      staleAt: j3?.at,
       level: "high",
       text: failedText("篡改监控告警", j3AlertError),
       href: "/emergency/tamper",
@@ -125,6 +129,7 @@ export function NotificationBell() {
   if (c2AlertError) {
     opsStatusAlerts.push({
       id: "c2-alert-sync",
+      staleAt: c2?.at,
       level: "high",
       text: failedText("高风险账户告警", c2AlertError),
       href: "/users/actions",
@@ -132,9 +137,12 @@ export function NotificationBell() {
   }
   const directAlerts = [...opsStatusAlerts, ...bAlerts].filter((a) => a.level !== "low");
   // C2/C5 账户操作与安全记录按事件逐条送达（最多 30 条），默认收进折叠组避免刷屏，计数仍计入铃铛和抽屉副标题（PG-09）。
-  const accountAlerts = c2Alerts.map(toShellAlert).filter((a) => a.level !== "low");
-  const totalAlertCount = directAlerts.length + accountAlerts.length;
-  const badge = totalAlertCount + (canReadA2 ? pendingOperations?.length ?? 0 : 0);
+  const accountAlerts = (c2?.alerts ?? []).map(toShellAlert).filter((a) => a.level !== "low");
+  const summary = {
+    totalAlertCount: directAlerts.length + accountAlerts.length,
+    incomplete: Boolean(opsAlertError || j2AlertError || j3AlertError || c2AlertError || bDomain.error || a2Error),
+  };
+  const badge = summary.totalAlertCount + (canReadA2 ? pendingOperations?.length ?? 0 : 0);
   return (
     <>
       <button
@@ -149,7 +157,7 @@ export function NotificationBell() {
         {/* 写真实合计，和抽屉副标题对得上（PG-09）；位数多时按钮跟着变宽，不截成「9+」。 */}
         {badge > 0 && <span className="rd-top-count font-mono-tabular">{fmtNum(badge)}</span>}
       </button>
-      {NotificationDrawer && <NotificationDrawer open={open} directAlerts={directAlerts} accountAlerts={accountAlerts} alertsLoading={bDomain.loading && !bDomain.hasData} canReadA2={canReadA2} pendingOperations={pendingOperations}
+      {NotificationDrawer && <NotificationDrawer open={open} summary={summary} directAlerts={directAlerts} accountAlerts={accountAlerts} alertsLoading={bDomain.loading && !bDomain.hasData} canReadA2={canReadA2} pendingOperations={pendingOperations}
         a2WaitingForFirstRead={canReadA2 && pendingOperations === null && !a2Error}
         a2Error={a2Error} a2Loading={a2Loading} onRetryA2={refreshA2} onClose={() => setOpen(false)} />}
     </>
