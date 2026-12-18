@@ -627,7 +627,6 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     void refreshKnownSponsorTickets(adminId).then(() => {
       if (useAdminAuth.getState().session?.adminId === adminId) setKnownSponsor({ adminId, tickets: listKnownSponsorTickets(adminId) });
     });
-    setInviterFor(null);
   }, [adminId]);
 
   useEffect(() => {
@@ -665,6 +664,12 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const releaseButton = useRef<HTMLButtonElement>(null);
   const exportingRef = useRef(false);
   const exportCooldownUntil = useRef(0);
+
+  // Activity 重显时在绘制前关闭上一次的框；未完成的命令仍由各自的恢复条接管。
+  useLayoutEffect(() => {
+    setDialog(null);
+    setInviterFor(null);
+  }, [adminId]);
 
   const queryKey = JSON.stringify([applied, page, pageSize]);
   // 换版和越界也会调用 setPage；仅操作员翻页时解除来源绑定。

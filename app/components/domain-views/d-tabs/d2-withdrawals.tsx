@@ -1742,6 +1742,8 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   // Activity reconnects layout effects before paint. Keep the old queue read-only
   // until this visit's queue and authorized limits have both been verified.
   useLayoutEffect(() => {
+    setClosing(null);
+    setBatchResult(null);
     writesRef.current = false;
     setWritesEnabled(false);
     setLoading(true);
