@@ -12,7 +12,7 @@ import { notifications } from "./shell-overlays";
 import { usePathname } from "next/navigation";
 import { ADMIN_AUDIT_WRITE_EVENT } from "@/lib/admin/auth-lifecycle";
 import { useShellApprovals, SHELL_REFRESH_EVENT, useShellDashboard } from "@/lib/admin/shell-reads";
-import { opsAlertHref, type OpsDashboardAlert, useC2HighRiskAlerts, useJ1DutyAlerts, useJ2GeoAlerts, useJ3TamperConfigAlerts } from "@/lib/admin/ops-dashboard-client";
+import { opsAlertHref, refreshActiveAlerts, type OpsDashboardAlert, useC2HighRiskAlerts, useJ1DutyAlerts, useJ2GeoAlerts, useJ3TamperConfigAlerts } from "@/lib/admin/ops-dashboard-client";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { fmtConfigPct, fmtNum, fmtPct } from "@/lib/format";
 import { formatBusinessTimeCompact } from "@/lib/admin/business-time";
@@ -29,6 +29,8 @@ export interface ShellAlert {
   staleAt?: string;
   /** 读取失败行，不算进告警合计。 */
   failed?: boolean;
+  onRetry?: () => void;
+  retrying?: boolean;
 }
 
 function severityLevel(sev: string): AlertLevel {
@@ -75,11 +77,26 @@ export function NotificationBell() {
     };
   }, [canReadA2, refreshA2]);
   const bDomain = useShellDashboard(canReadBDomain);
+  const [retryingOps, setRetryingOps] = useState(false);
+  const retryOps = async () => {
+    if (retryingOps) return;
+    setRetryingOps(true);
+    try { await refreshActiveAlerts(); } finally { setRetryingOps(false); }
+  };
+  // Dashboard reads clear the error at start. Keep the failed row during its own retry.
+  const [retryingRisk, setRetryingRisk] = useState<string | null>(null);
+  const riskError = bDomain.error ?? retryingRisk;
+  const retryRisk = async () => {
+    if (retryingRisk || !bDomain.error) return;
+    setRetryingRisk(bDomain.error);
+    try { await bDomain.reload(false); } finally { setRetryingRisk(null); }
+  };
   // 外壳不随切页重挂：页面换了就收起抽屉（经离开确认放行的跳转不会走链接自己的关闭回调）。
   useEffect(() => setOpen(false), [pathname]);
   const bAlerts: ShellAlert[] = (() => {
-    if (bDomain.error) {
-      return [{ id: "b-sync", level: "high", failed: true, text: `风险提醒加载失败：${bDomain.error}`, href: "/overview/risk-radar" }];
+    if (riskError) {
+      return [{ id: "b-sync", level: "high", failed: true, text: `风险提醒加载失败：${riskError}`, href: "/overview/risk-radar",
+        onRetry: retryRisk, retrying: !!retryingRisk }];
     }
     if (!bDomain.hasData) return [];
     const { coverageRatio, redlinePct, healthyPct } = bDomain.ledger;
@@ -110,7 +127,7 @@ export function NotificationBell() {
         ? `自动刷新失败，${location}是 ${time} 的数据`
         : `自动刷新失败，${time} 读到时没有告警`;
     }
-    return { id, level: "high", href, failed: true, staleAt: snapshot?.at,
+    return { id, level: "high", href, failed: true, staleAt: snapshot?.at, onRetry: retryOps, retrying: retryingOps,
       text: `${source}${status} · ${reason.replace(/。$/, "")}` };
   };
   const opsSource = (snapshot: typeof j1, error: string | null, row: [id: string, source: string, href: string]) => [
@@ -127,13 +144,13 @@ export function NotificationBell() {
   // C2/C5 账户操作与安全记录按事件逐条送达（最多 30 条），默认收进折叠组避免刷屏，计数仍计入铃铛和抽屉副标题（PG-09）。
   const accountAlerts = (c2?.alerts ?? []).map(toShellAlert).filter((a) => a.level !== "low");
   // 合计只数真实告警，不数失败行；某一路读不到又没有旧数据时，依赖它的合计写「—」，不用其余来源加总（ST-40）。
-  const alertsMissing = [[opsAlertError, j1], [j2AlertError, j2], [j3AlertError, j3], [c2AlertError, c2]].some(([error, snapshot]) => error && !snapshot) || !!bDomain.error;
+  const alertsMissing = [[opsAlertError, j1], [j2AlertError, j2], [j3AlertError, j3], [c2AlertError, c2]].some(([error, snapshot]) => error && !snapshot) || !!riskError;
   const pendingMissing = canReadA2 && !!a2Error && !pendingOperations;
   const alertCount = directAlerts.filter((a) => !a.failed).length + accountAlerts.length;
   const summary = {
     totalAlertCount: directAlerts.length + accountAlerts.length,
     alertCountText: alertsMissing ? "—" : String(alertCount),
-    incomplete: Boolean(opsAlertError || j2AlertError || j3AlertError || c2AlertError || bDomain.error || a2Error),
+    incomplete: Boolean(opsAlertError || j2AlertError || j3AlertError || c2AlertError || riskError || a2Error),
   };
   const badge = alertsMissing || pendingMissing ? "—" : fmtNum(alertCount + (canReadA2 ? pendingOperations?.length ?? 0 : 0));
   return (

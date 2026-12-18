@@ -395,7 +395,7 @@ async function refresh(keys: Source[]) {
   }
 }
 
-function poll() {
+export function refreshActiveAlerts() {
   return refresh([...active]);
 }
 
@@ -404,7 +404,7 @@ function wake() {
   if (document.hidden || wakeFrame !== undefined || wakeRead) return;
   wakeFrame = window.requestAnimationFrame(() => {
     wakeFrame = undefined;
-    const read = wakeRead = poll();
+    const read = wakeRead = refreshActiveAlerts();
     void read.finally(() => { if (wakeRead === read) wakeRead = undefined; });
   });
 }
@@ -413,7 +413,7 @@ function schedule() {
   window.clearInterval(timer);
   if (document.hidden) return;
   wake();
-  timer = window.setInterval(poll, 30_000);
+  timer = window.setInterval(refreshActiveAlerts, 30_000);
 }
 
 function createAlertStore(key: Source) {
