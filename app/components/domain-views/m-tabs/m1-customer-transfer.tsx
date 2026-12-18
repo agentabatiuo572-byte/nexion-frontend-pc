@@ -1,7 +1,8 @@
 "use client";
 import { m1CustomerCode } from "./m1-customer-code";
 
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useInsertionEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useM1Resume } from "./m1-refresh";
 import { explicitRejectionCode } from "@/lib/admin/explicit-rejection";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { M_RECOVERY, M_RECOVERY_INTRO, M_RELEASED_TEXT, M_SUBMITTING_VIEW, mNoticeTone, mQueryFailedText, mRecoveryView, mReplayReason, mUnknownText } from "@/lib/admin/m-recovery-copy";
@@ -163,7 +164,7 @@ export function CustomerTransferDialog({ customerId, mode, onClose, onDone, onOp
   const [target, setTarget] = useState<number | null>(null), [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false), [error, setError] = useState(""), [releasing, setReleasing] = useState(false);
   const mounted = useRef(false);
-  useLayoutEffect(() => {
+  useInsertionEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
@@ -174,6 +175,7 @@ export function CustomerTransferDialog({ customerId, mode, onClose, onDone, onOp
   useSyncExternalStore(subscribeToNotes, noteSnapshot, () => 0);
   const submittingKey = pending?.commandKey ?? firstKey.current;
   const saving = busy || Boolean(submittingKey && submittingTransfers.has(submittingKey));
+  useM1Resume(() => { if (!saving) onClose(); });
   const recoveryState = pending ? currentRecovery(pending, checked) : undefined;
   usePendingReplayDeadline(pending?.expiresAt);
   useEffect(() => {
@@ -181,7 +183,7 @@ export function CustomerTransferDialog({ customerId, mode, onClose, onDone, onOp
   }, [recoveryState?.replayBlock]);
 
   useEffect(() => {
-    if (pending) return;
+    if (pending || saving) return;
     const controller = new AbortController();
     setDetail(null); setTargets(null); setDenied(""); setLoadError(""); setTarget(null);
     if (!canWrite) { setDenied("当前账号没有办理转绑的权限。"); return () => controller.abort(); }

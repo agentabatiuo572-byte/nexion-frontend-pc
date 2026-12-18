@@ -1325,7 +1325,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
   const [exportScopeRevision, setExportScopeRevision] = useState(0);
   const [exportRecordsRefresh, setExportRecordsRefresh] = useState(0);
   const [exportRecordsRefreshing, setExportRecordsRefreshing] = useState(false);
-  const [exportOpen, setExportOpen] = useState(false);
+  const [openedExportPorts, setOpenedExportPorts] = useState<ReturnType<typeof usePerformanceExportPorts>["ports"]>(null);
   const [eventsOpen, setEventsOpen] = useState(false);
   const [events, setEvents] = useState<Awaited<ReturnType<typeof analytics.events>> | null>(null);
   const [eventPage, setEventPage] = useState<{ number: number; size: number; version?: string }>({ number: 1, size: ANALYTICS_SIZES[0] });
@@ -1343,7 +1343,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
   const statisticsUnavailable = noStatisticsMode || scopeDenied;
   // 页头「刷新」的序号一直传下去：没读成的那个导出视图跟着重探（没有负责组的主管也一样）。
   const [exportRead, setExportRead] = useState<ExportOptionsRead>("reading");
-  const exportsPorts = usePerformanceExportPorts(exportScopeRevision, exportRecordsRefresh, setExportRead);
+  const { ports: exportsPorts, retryReason } = usePerformanceExportPorts(exportScopeRevision, exportRecordsRefresh, setExportRead);
   const [sectionReading, setSectionReading] = useState(false);
   const [profileReading, setProfileReading] = useState(false);
   const [scopeReading, setScopeReading] = useState(false);
@@ -1497,8 +1497,9 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
   const noManagedGroups = permission === "supervisor" && Array.isArray(todoGroups) && todoGroups.length === 0;
   const noScopedContent = noManagedGroups && !canMine;
   // 池和组自己读目录；无组页没有子区，进入和切回都要由外层核实目录。
+  const directoryView = scope ? section : searchParams.get("view");
   const needsGroupDirectory = canManageTodo && (todoActive || permission === "supervisor" && (
-    section !== "pool" && section !== "team" || noScopedContent || !canMine && !scope?.scopeSummary.groups.length
+    directoryView !== "pool" && directoryView !== "team" || noScopedContent || !canMine && scope?.scopeSummary.groups.length === 0
   ));
   useEffect(() => {
     setGroupsReading(needsGroupDirectory);
@@ -1545,7 +1546,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
     setLoading(false); setCalendarReading(needsCalendar);
     pendingCalendar.current = needsCalendar;
     setScopeReading(pendingScope.current);
-    setExportOpen(false); setBulkRecovery(false); setTransferCustomer(null); setCheckedTransfer(undefined);
+    setBulkRecovery(false); setCheckedTransfer(undefined);
     setTodoRefreshSnapshot(undefined);
     clearSessionFeedback();
     setRecoveryRevision(n => n + 1);
@@ -1553,8 +1554,14 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
   useEffect(() => {
     if (!scopeMode || transferEntryConsumed.current) return;
     transferEntryConsumed.current = true;
-    const params = new URLSearchParams(window.location.search), customerId = params.get("customerId");
-    if (scopeMode !== "PERSONAL" && params.get("action") === "transfer" && customerId && /^[1-9]\d*$/.test(customerId)) setTransferCustomer(customerId);
+    const url = new URL(window.location.href), customerId = url.searchParams.get("customerId");
+    if (url.searchParams.get("action") !== "transfer") return;
+    url.searchParams.delete("action");
+    if (scopeMode !== "PERSONAL" && customerId && /^[1-9]\d*$/.test(customerId)) {
+      setTransferCustomer(customerId);
+      url.searchParams.delete("customerId");
+    }
+    window.history.replaceState(null, "", url);
   }, [scopeMode]);
   useEffect(() => {
     const controller = new AbortController();
@@ -2187,7 +2194,10 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
     change({}); setRetry(n => n + 1);
   }
   function closeTransfer(keepCustomer = false) {
-    const url = new URL(window.location.href); url.searchParams.delete("action"); if (!keepCustomer) url.searchParams.delete("customerId"); window.history.replaceState(null, "", url);
+    const url = new URL(window.location.href);
+    if (keepCustomer && transferCustomer) url.searchParams.set("customerId", transferCustomer);
+    else url.searchParams.delete("customerId");
+    window.history.replaceState(null, "", url);
     setTransferCustomer(null);
   }
   const invalidateFund = useCallback((status: number) => {
@@ -2296,7 +2306,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
     : exportRead === "failed" ? "导出内容没加载出来，点页头「刷新」重试"
     : scope?.generation === "UPGRADING" ? UPGRADING_EXPORT_REASON : monthBlock;
   const exportDisabledReason = noScopedContent && canRequestExports ? NO_EXPORT_GROUP_REASON
-    : exportsPorts?.persona.exportBlocked ?? (exportsPorts?.persona.canExport ? scopeBlock || exportReadBlock : undefined);
+    : retryReason ?? exportsPorts?.persona.exportBlocked ?? (exportsPorts?.persona.canExport ? scopeBlock || exportReadBlock : undefined);
   const canOpenExport = !statisticsUnavailable && !exportDisabledReason && exportsPorts?.persona.canExport;
   const exportAccessPending = (noScopedContent || statisticsUnavailable) && exportsPorts === undefined;
   const guideId = exportsOnly ? "M1-export-mine"
@@ -2327,12 +2337,13 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
     } else if (exportsOnly) setExportRecordsRefresh(revision => revision + 1);
     else if (exportReadFailed) exportsPorts?.invalidateAccess();
     else if (noStatisticsMode) setExportScopeRevision(revision => revision + 1);
+    else if (section === "pool") setScopeRefresh(value => value + 1);
     else refreshScope();
   };
   const header = <><PageHeader pageId="M1" back={home ? <Link href={home} prefetch={false}><ArrowLeft size={14} aria-hidden /> 返回今日概览</Link> : undefined} align="summary" guideId={todoActive && !noScopedContent ? undefined : guideId} readOnly={pageReadOnly} title="客服工作台" summary={exportsOnly && !todoActive ? "查看和下载你提交的业绩导出。" : noScopedContent ? "设置负责组后，这里显示组里的客服和客户。" : "先处理客户待办，再核对分配和维护进展。"} actions={<>
     {(todoActive || exportsOnly || (!noScopedContent && !exportAccessPending)) && <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={exportRead !== "failed" && (ctx.contentLoading || scopeReading || groupsReading || statisticsReading || sectionReading || profileReading || exportRead === "reading" || ctx.liveSourceRefreshing.conversations || ctx.liveSourceRefreshing.roster || exportRecordsRefreshing)} onClick={refreshWorkbench}>刷新</Button>}
     {!statisticsUnavailable && exportDisabledReason && <span className="rd-toolbar-note">{exportDisabledReason}</span>}
-    {!statisticsUnavailable && (canOpenExport || exportDisabledReason) && <Button disabledReason={exportDisabledReason} onClick={() => { if (canOpenExport) setExportOpen(true); }}>导出业绩</Button>}
+    {!statisticsUnavailable && (canOpenExport || exportDisabledReason) && <Button disabledReason={exportDisabledReason} onClick={() => { if (canOpenExport) setOpenedExportPorts(exportsPorts); }}>导出业绩</Button>}
     {!noScopedContent && (todoActive || scope && !personalHeader) && sessionsReachable && <Button onClick={() => router.push("/service/sessions?tab=pending")}>会话审阅</Button>}
     {personalHeader && leaderboardReachable && <Button onClick={() => router.push("/service/leaderboard")}>业绩榜</Button>}
   </>} />
@@ -2340,9 +2351,11 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
     {!todoActive && ctx.scopeNotice && <TodoHoldNotice message={ctx.scopeNotice.text} onDismiss={ctx.scopeNotice.dismiss} />}
   </>;
   const related = !personalHeader && leaderboardReachable && <nav className="rd-links" aria-label="相关页面"><span>相关页面</span><a className="rd-link" href="/service/leaderboard" onClick={event => { event.preventDefault(); router.push("/service/leaderboard"); }}>业绩榜</a></nav>;
-  const exportDialog = exportOpen && canOpenExport && exportsPorts && <PerfExportDialog ports={exportsPorts}
+  const dialogPorts = exportsPorts === undefined ? openedExportPorts : exportsPorts;
+  const exportDialog = openedExportPorts && dialogPorts && !statisticsUnavailable && <PerfExportDialog key="performance-export" ports={dialogPorts}
+    exportBlocked={exportDisabledReason || (!exportsPorts || statisticsReading ? "正在加载导出内容…" : !canOpenExport ? "无权限访问" : undefined)}
     initialMonth={queryState.month} initialScope={scope ? queryState.groupId ? `GROUP:${queryState.groupId}` : scope.scopeSummary.mode === "PERSONAL" ? "SELF" : scope.scopeSummary.mode === "MANAGED" ? "MANAGED_GROUPS" : "ALL" : undefined}
-    onClose={() => setExportOpen(false)} onRecords={() => { setExportOpen(false); openTab("exports"); }} />;
+    onClose={() => setOpenedExportPorts(null)} onRecords={() => { setOpenedExportPorts(null); openTab("exports"); }} />;
   const currency = queryState.currency ?? "USDT";
   const tabs = roleTabs(isPersonal, canMine, Boolean(exportsPorts?.persona.canReadMine)).filter(tab => tab !== "todo" || canManageTodo);
   function openTab(tab: M1Tab) {
@@ -2468,6 +2481,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
     {navigation}
     {transferNotes}
     {ownWorkbench}
+    {exportDialog}
     {commonDialogs}
   </section>;
   if (!scope || noScopedContent || statisticsUnavailable) return <section ref={workbenchRef} className="sa-workbench" aria-busy={exportAccessPending || !scope && !statisticsUnavailable && !scopeError} {...(exportsOnly ? tabIds.panel("exports") : {})}>
@@ -2565,7 +2579,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
     {transferNotes}
     {isPersonal && <div hidden={section !== "personal"}><M1PersonalWorkbench {...sectionRead} teamList={personalTeam} onInvitationProjection={setInvitationProjection}
       permission="agent" ctx={ctx} view="customers" active={section === "personal"} onViewChange={() => setSection("personal")} /></div>}
-    {!isPersonal && section === "pool" && <M1SupervisorPool {...sectionRead} permission={leadPermission} toast={ctx.toast} initialGroupId={homeGroupId} />}
+    {!isPersonal && section === "pool" && <M1SupervisorPool {...sectionRead} revision={scopeRefresh} permission={leadPermission} toast={ctx.toast} initialGroupId={homeGroupId} />}
     {!isPersonal && section === "team" && <M1GroupManagement {...sectionRead} mode={mode} initialGroupId={initialGroupId ?? homeGroupId?.toString()} actions={<SupportSeatRolesButton permission={leadPermission} ctx={ctx} />} onChanged={() => { teamChanged.current = true; controllerRef.current?.abort(); generation.current++; setData(null); setProfileId(null); }} onViewCustomers={(groupId, category) => {
       managementCustomerGroup.current = groupId;
       managementReturnQuery.current = changeAnalyticsQuery(queryState, { groupId, view: "CUSTOMERS", basis: "CURRENT_CUSTOMER_HISTORY", category, agentId: undefined, keyword: undefined, firstState: "ALL", filter: "ALL" });

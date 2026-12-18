@@ -342,6 +342,7 @@ export interface PersonalProfileCardProps {
   agent: SupportAgentIdentity;
   avatarTone?: number;
   avatarUrl?: string | null;
+  avatarVersion?: number;
   roleLabel?: string;
   avatarAction?: SupportActionSpec;
   avatarRecovery?: PersonalAvatarRecoveryNotice | null;

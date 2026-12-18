@@ -15,7 +15,7 @@ export type SupportBoardAmount = SupportBoardCount & { currency: string; periodL
 export type SupportBoardQualification = "ACTIVE" | "DISABLED" | "REMOVED" | "HANDOVER_REQUIRED" | "UNKNOWN";
 export type SupportBoardRow = {
   nameIdentity?: AdminIdentity | null;
-  id: string; name: string; account?: string; groupName: string; avatarUrl?: string;
+  id: string; name: string; account?: string; groupName: string; avatarUrl?: string; avatarVersion?: number;
   /** Published with every row by the backend; only the preview fixture leaves it out. */
   qualification?: SupportBoardQualification;
   /** Server-authoritative rank and tie state; never inferred from a page or reference amount. */

@@ -33,7 +33,7 @@ export function usePageTabScroll(
     const entry = account.entries.find(item => item.href === href);
     if (!entry) return;
     restored.current = href;
-    if (entry.scroll || active.current?.top) pane.scrollTop = entry.scroll ?? 0;
+    pane.scrollTop = entry.scroll ?? 0;
     return () => { if (restored.current === href) restored.current = null; };
   }, [main, adminId]);
   const remember = (capture = true) => {

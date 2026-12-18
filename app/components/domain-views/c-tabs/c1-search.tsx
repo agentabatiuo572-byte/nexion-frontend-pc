@@ -556,8 +556,11 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const [teamUpdatedNotice, setTeamUpdatedNotice] = useState<{ asOfText: string } | null>(null);
   const [freshNow, setFreshNow] = useState(() => Date.now());
   const teamView = useRef<{ scope: string; epoch: typeof phoneEpoch; team: TeamContext } | null>(null);
-  // 切回按新一次查看取最新统计，同次查看内翻页和筛选仍使用同一版。
-  useEffect(() => () => { teamView.current = null; }, []);
+  // 切回首页直接取最新统计；深页必须带版本，用原版本核对，换版仍走原来的冲突处理。
+  const resumeTeamPage = useEffectEvent(() => {
+    if (page === 1) teamView.current = null;
+  });
+  useEffect(() => { resumeTeamPage(); }, []);
   const [lastExportOptions, setLastExportOptions] = useState<{ scope: string; options: UserProfileExportOptions | undefined } | null>(null);
   const exportOptions = canRead && canExport && lastExportOptions?.scope === scope ? lastExportOptions.options : undefined;
   const [listFailure, setListFailure] = useState<unknown>(null);
@@ -569,8 +572,10 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const [growthBefore] = useState(growthSupportedBefore);
   const growthCapability = growthRead ?? (readsGrowth && growthBefore ? "supported" : undefined);
   useEffect(() => {
-    if (growthRead) try { window.localStorage.setItem(GROWTH_STORAGE_KEY, growthRead); } catch { /* 存不了就下次照旧读两遍。 */ }
+    if (growthRead) try { window.localStorage.setItem(GROWTH_STORAGE_KEY, growthRead); } catch { /* 下次等能力结果再读列表。 */ }
   }, [growthRead]);
+  // 能力接口只在会话带 C1 读权码时才读（readCapabilities），读不了就不等，按原降级直接读列表。
+  const growthWaiting = readsGrowth && !growthCapability && (authorities.includes("user_c1_read") || authorities.includes("user_c1hub_read"));
   const growthEnabled = growthCapability === "supported";
   // 未决或读取失败只影响本次请求和排序标记，不改已应用条件和返回地址。
   const recentSort = !teamSorts(false).includes(applied.teamSort);
@@ -627,7 +632,6 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     void refreshKnownSponsorTickets(adminId).then(() => {
       if (useAdminAuth.getState().session?.adminId === adminId) setKnownSponsor({ adminId, tickets: listKnownSponsorTickets(adminId) });
     });
-    setInviterFor(null);
   }, [adminId]);
 
   useEffect(() => {
@@ -665,6 +669,12 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const releaseButton = useRef<HTMLButtonElement>(null);
   const exportingRef = useRef(false);
   const exportCooldownUntil = useRef(0);
+
+  // Activity 重显时在绘制前关闭上一次的框；未完成的命令仍由各自的恢复条接管。
+  useLayoutEffect(() => {
+    setDialog(null);
+    setInviterFor(null);
+  }, [adminId]);
 
   const queryKey = JSON.stringify([applied, page, pageSize]);
   // 换版和越界也会调用 setPage；仅操作员翻页时解除来源绑定。
@@ -804,7 +814,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       setList(null); setListLoading(false); setListFailure(null); setReadAt(null);
       return;
     }
-    if (presenceWaiting) {
+    if (presenceWaiting || growthWaiting) {
       setListLoading(true);
       setListFailure(null);
       return;
@@ -918,7 +928,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     return () => { listRequest.current += 1; };
     // listKey 已含 applied、page、pageSize 和实际发给接口的 presence。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canRead, canReadTeam, growthEnabled, dropGrowth, listKey, listReload, scope, phoneEpoch, lostAppliedPhone, requiresQuery, presenceWaiting]);
+  }, [canRead, canReadTeam, growthWaiting, growthEnabled, dropGrowth, listKey, listReload, scope, phoneEpoch, lostAppliedPhone, requiresQuery, presenceWaiting]);
 
   // 含机器人时，导出范围仍永远不含机器人（PRD §6.5、OP-116、OP-119）：用同一已应用条件另取不含机器人的权威总数。
   useEffect(() => {

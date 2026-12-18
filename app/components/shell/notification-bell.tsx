@@ -12,7 +12,7 @@ import { notifications } from "./shell-overlays";
 import { usePathname } from "next/navigation";
 import { ADMIN_AUDIT_WRITE_EVENT } from "@/lib/admin/auth-lifecycle";
 import { useShellApprovals, SHELL_REFRESH_EVENT, useShellDashboard } from "@/lib/admin/shell-reads";
-import { opsAlertHref, type OpsDashboardAlert, useC2HighRiskAlerts, useJ1DutyAlerts, useJ2GeoAlerts, useJ3TamperConfigAlerts } from "@/lib/admin/ops-dashboard-client";
+import { opsAlertHref, refreshActiveAlerts, type OpsDashboardAlert, useC2HighRiskAlerts, useJ1DutyAlerts, useJ2GeoAlerts, useJ3TamperConfigAlerts } from "@/lib/admin/ops-dashboard-client";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { fmtConfigPct, fmtNum, fmtPct } from "@/lib/format";
 import { formatBusinessTimeCompact } from "@/lib/admin/business-time";
@@ -29,6 +29,8 @@ export interface ShellAlert {
   staleAt?: string;
   /** 读取失败行，不算进告警合计。 */
   failed?: boolean;
+  onRetry?: () => void;
+  retrying?: boolean;
 }
 
 function severityLevel(sev: string): AlertLevel {
@@ -75,11 +77,26 @@ export function NotificationBell() {
     };
   }, [canReadA2, refreshA2]);
   const bDomain = useShellDashboard(canReadBDomain);
+  const [retryingOps, setRetryingOps] = useState(false);
+  const retryOps = async () => {
+    if (retryingOps) return;
+    setRetryingOps(true);
+    try { await refreshActiveAlerts(); } finally { setRetryingOps(false); }
+  };
+  // Dashboard reads clear the error at start. Keep the failed row during its own retry.
+  const [retryingRisk, setRetryingRisk] = useState<string | null>(null);
+  const riskError = bDomain.error ?? retryingRisk;
+  const retryRisk = async () => {
+    if (retryingRisk || !bDomain.error) return;
+    setRetryingRisk(bDomain.error);
+    try { await bDomain.reload(false); } finally { setRetryingRisk(null); }
+  };
   // 外壳不随切页重挂：页面换了就收起抽屉（经离开确认放行的跳转不会走链接自己的关闭回调）。
   useEffect(() => setOpen(false), [pathname]);
   const bAlerts: ShellAlert[] = (() => {
-    if (bDomain.error) {
-      return [{ id: "b-sync", level: "high", failed: true, text: `风险提醒加载失败：${bDomain.error}`, href: "/overview/risk-radar" }];
+    if (riskError) {
+      return [{ id: "b-sync", level: "high", failed: true, text: `风险提醒加载失败：${riskError}`, href: "/overview/risk-radar",
+        onRetry: retryRisk, retrying: !!retryingRisk }];
     }
     if (!bDomain.hasData) return [];
     const { coverageRatio, redlinePct, healthyPct } = bDomain.ledger;
@@ -101,31 +118,39 @@ export function NotificationBell() {
   })();
   // 读取失败一行：来源加原因，中间用「 · 」，原因去掉句尾句号（TX-15），和上面告警的「标题 · 说明」同一个写法。
   // 读成功过的来源再失败时保留上次的告警，失败行写在它上面并注明数据时间（ST-36、ST-51）。
-  const failedRow = (id: string, source: string, reason: string, href: string, staleAt?: string): ShellAlert => ({
-    id, level: "high", href, failed: true, staleAt,
-    text: `${source}${staleAt ? `自动刷新失败，下面是 ${formatBusinessTimeCompact(staleAt, "—")} 的数据` : "加载失败"} · ${reason.replace(/。$/, "")}`,
-  });
+  const failedRow = (id: string, source: string, reason: string, href: string, snapshot: typeof j1): ShellAlert => {
+    let status = "加载失败";
+    if (snapshot) {
+      const time = formatBusinessTimeCompact(snapshot.at, "—");
+      const location = id === "c2-alert-sync" ? "「账户操作与安全」里" : "下面";
+      status = snapshot.alerts.some(alert => alert.level !== "low")
+        ? `自动刷新失败，${location}是 ${time} 的数据`
+        : `自动刷新失败，${time} 读到时没有告警`;
+    }
+    return { id, level: "high", href, failed: true, staleAt: snapshot?.at, onRetry: retryOps, retrying: retryingOps,
+      text: `${source}${status} · ${reason.replace(/。$/, "")}` };
+  };
   const opsSource = (snapshot: typeof j1, error: string | null, row: [id: string, source: string, href: string]) => [
-    ...(error ? [failedRow(row[0], row[1], error, row[2], snapshot?.at)] : []),
+    ...(error ? [failedRow(row[0], row[1], error, row[2], snapshot)] : []),
     ...(snapshot?.alerts ?? []).map(toShellAlert),
   ];
   const opsStatusAlerts: ShellAlert[] = [
     ...opsSource(j1, opsAlertError, ["ops-dashboard-sync", "紧急开关告警", "/emergency/kill-switch"]),
     ...opsSource(j2, j2AlertError, ["j2-alert-sync", "地区访问限制告警", "/emergency/geo-block"]),
     ...opsSource(j3, j3AlertError, ["j3-alert-sync", "篡改监控告警", "/emergency/tamper"]),
-    ...(c2AlertError ? [failedRow("c2-alert-sync", "高风险账户告警", c2AlertError, "/users/actions", c2?.at)] : []),
+    ...(c2AlertError ? [failedRow("c2-alert-sync", "高风险账户告警", c2AlertError, "/users/actions", c2)] : []),
   ];
   const directAlerts = [...opsStatusAlerts, ...bAlerts].filter((a) => a.level !== "low");
   // C2/C5 账户操作与安全记录按事件逐条送达（最多 30 条），默认收进折叠组避免刷屏，计数仍计入铃铛和抽屉副标题（PG-09）。
   const accountAlerts = (c2?.alerts ?? []).map(toShellAlert).filter((a) => a.level !== "low");
   // 合计只数真实告警，不数失败行；某一路读不到又没有旧数据时，依赖它的合计写「—」，不用其余来源加总（ST-40）。
-  const alertsMissing = [[opsAlertError, j1], [j2AlertError, j2], [j3AlertError, j3], [c2AlertError, c2]].some(([error, snapshot]) => error && !snapshot) || !!bDomain.error;
+  const alertsMissing = [[opsAlertError, j1], [j2AlertError, j2], [j3AlertError, j3], [c2AlertError, c2]].some(([error, snapshot]) => error && !snapshot) || !!riskError;
   const pendingMissing = canReadA2 && !!a2Error && !pendingOperations;
   const alertCount = directAlerts.filter((a) => !a.failed).length + accountAlerts.length;
   const summary = {
     totalAlertCount: directAlerts.length + accountAlerts.length,
     alertCountText: alertsMissing ? "—" : String(alertCount),
-    incomplete: Boolean(opsAlertError || j2AlertError || j3AlertError || c2AlertError || bDomain.error || a2Error),
+    incomplete: Boolean(opsAlertError || j2AlertError || j3AlertError || c2AlertError || riskError || a2Error),
   };
   const badge = alertsMissing || pendingMissing ? "—" : fmtNum(alertCount + (canReadA2 ? pendingOperations?.length ?? 0 : 0));
   return (

@@ -1741,13 +1741,21 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
 
   // Activity reconnects layout effects before paint. Keep the old queue read-only
   // until this visit's queue and authorized limits have both been verified.
+  // 切走前已经显示的结案框、批量结果，回来时关掉；提交中的结案框和隐藏期间才回来的批量结果留着（OP-34）。
+  const dialogsNow = useRef({ closing, batchResult, submitting });
+  dialogsNow.current = { closing, batchResult, submitting };
+  const dialogsAtHide = useRef<{ closing: typeof closing; batchResult: typeof batchResult; submitting: string }>({ closing: null, batchResult: null, submitting: "" });
   useLayoutEffect(() => {
+    const atHide = dialogsAtHide.current;
+    if (!atHide.submitting && !dialogsNow.current.submitting) setClosing(current => current === atHide.closing ? null : current);
+    setBatchResult(current => current === atHide.batchResult ? null : current);
     writesRef.current = false;
     setWritesEnabled(false);
     setLoading(true);
     if (gateSeq.current) void loadGate(); // First mount uses the shared J1 read below.
     if (detailRef.current) void openDetail(detailRef.current, false, false, true);
     return () => {
+      dialogsAtHide.current = { ...dialogsNow.current };
       writesRef.current = false;
       loadedSubmission.current = null;
       countsDue.current = true;

@@ -14,7 +14,7 @@ import { useAdminAuth } from "@/lib/store/admin-auth";
 import { adminShellSessionKey } from "@/lib/admin/shell-authorities";
 import { canAccessResolvedPath, defaultConsolePath, resolveVisibleDomains } from "@/lib/nav/console-nav";
 import Link from "next/link";
-import { acquireAvatar } from "./support-avatar";
+import { acquireAvatar, avatarCacheKey } from "./support-avatar";
 import { LEADERBOARD_RANGE_CONTRACT, LEADERBOARD_RANGE_MAX_DAYS, LeaderboardRangeDataStartUnavailable, LeaderboardUpgrading, bindLeaderboardQuery, boundLeaderboardSelectorError, fetchLeaderboardAvatar, locateLeaderboardSelf, supportLeaderboardClient, type LeaderboardDetail, type LeaderboardPage, type LeaderboardQuery } from "@/lib/admin/support-leaderboard-client";
 import { supportPerformanceAnalyticsClient, type SupportAnalyticsMonth } from "@/lib/admin/support-analytics-client";
 import { AdminIdentityInline, BlockState, Button, Conclusion, Decision, Drawer, Explain, FilterBar, FilterField, Input, ListTime, Notice, PageHeader, PageTabs, RdPage, Segments, Select, useTabIds, WithReason } from "@/app/components/rd";
@@ -72,7 +72,7 @@ export function M6Leaderboard() {
   // 页头「导出业绩」：有导出读写口才出现（接线前只有开发夹具给），框和我的数据、主管工作台是同一个（OP-41）。
   const [exportRead, setExportRead] = useState<ExportOptionsRead>("settled");
   const [exportRetry, setExportRetry] = useState(0);
-  const exportsPorts = usePerformanceExportPorts(exportRetry, 0, setExportRead);
+  const { ports: exportsPorts, retryReason } = usePerformanceExportPorts(exportRetry, 0, setExportRead);
   const [exportOpen, setExportOpen] = useState(false);
   const session = useAdminAuth(state => state.session), epoch = useAdminAuth(state => state.authEpoch);
   const authenticated = useAdminAuth(state => state.isAuthenticated), logoutPending = useAdminAuth(state => state.logoutPending), logoutUnknown = useAdminAuth(state => state.logoutUnknown);
@@ -160,7 +160,7 @@ export function M6Leaderboard() {
     setNotice("能看的范围变了，范围已回到全员榜，按新权限重读。");
     setQuery(fallback);
   };
-  const deny = () => { setDeniedIdentity(identity); setResult(undefined); setLastGood(undefined); setPhotos(undefined); closeDetail(); setFailure({ key: requestKey, text: "这个账号没有业绩榜的读取权限，需要时联系超级管理员。" }); };
+  const deny = () => { setDeniedIdentity(identity); setResult(undefined); setLastGood(undefined); setPhotos(undefined); closeDetail(); setExportOpen(false); setFailure({ key: requestKey, text: "这个账号没有业绩榜的读取权限，需要时联系超级管理员。" }); };
 
   useLayoutEffect(() => {
     const pending = pendingLocate.current;
@@ -397,7 +397,7 @@ export function M6Leaderboard() {
       const source = row.avatarUrl;
       if (!source) continue;
       // parseLeaderboardPage already checked every URL against the row, scope and snapshot.
-      const lease = acquireAvatar(`${epoch}:${data.viewVersion}:${source}&size=96`, signal => fetchLeaderboardAvatar(source, row.id, q, data.viewVersion, signal));
+      const lease = acquireAvatar(avatarCacheKey(epoch, `${source}&size=96`, row.avatarVersion), signal => fetchLeaderboardAvatar(source, row.id, q, data.viewVersion, signal));
       releases.push(lease.release);
       lease.result.then(url => {
         if (!active || !url) return;
@@ -540,7 +540,7 @@ export function M6Leaderboard() {
   if (!reading) settledBlock.current = { identity, reason: boardBlock };
   const lastBlock = settledBlock.current?.identity === identity ? settledBlock.current.reason : undefined;
   const verifyingMonth = pendingMonth || rangeNeedsCalendar && range.preset === "lastMonth" && !dataStart;
-  const exportBlocked = exportsPorts?.persona.exportBlocked ?? (reading
+  const exportBlocked = retryReason ?? exportsPorts?.persona.exportBlocked ?? (reading
     ? lastBlock ?? (verifyingMonth ? "正在核对所选时间段…" : REREADING_REASON)
     : boardBlock ?? (exportRead === "reading" ? "正在加载导出内容…" : exportRead === "failed" ? "导出内容没加载出来，点页头「刷新」重试" : undefined));
   const gapText = gap === null ? "" : board === "netContribution" ? amountText(gap, places) : countText(gap) === "—" ? amountText(gap, 0) : countText(gap);
@@ -657,7 +657,7 @@ export function M6Leaderboard() {
     <div ref={containerRef} className="m6-body">
       <PageHeader pageId="M6" back={home ? <Link href={home} prefetch={false}><ArrowLeft size={14} aria-hidden /> 返回今日概览</Link> : undefined} align="summary" guideId={rangeAvailable ? "M6-range" : "M6"} title="业绩榜" summary={rangeAvailable ? "看客服团队这段时间谁做得好、我排第几。" : "看客服团队这个月谁做得好、我排第几。"}
         actions={<>
-          {exportsPorts && (exportsPorts.persona.canExport || exportsPorts.persona.exportBlocked) && <>
+          {(retryReason || exportsPorts?.persona.canExport || exportsPorts?.persona.exportBlocked) && <>
             {exportBlocked && <span className="rd-toolbar-note">{exportBlocked}</span>}
             <Button disabledReason={exportBlocked} onClick={() => setExportOpen(true)}>导出业绩</Button>
           </>}

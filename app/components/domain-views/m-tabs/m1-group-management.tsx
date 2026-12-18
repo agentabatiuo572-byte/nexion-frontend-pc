@@ -82,13 +82,16 @@ export function M1GroupManagement({ mode, initialGroupId, actions, onChanged, on
   const [membersFailed, setMembersFailed] = useState(false);
   const staleAt = directoryRead?.failed ? directoryRead.at : membersFailed && names?.key === `${readKey}|${page}` ? names.at : undefined;
   const [unassignedReading, setUnassignedReading] = useState(false);
+  const unassignedKey = `${identity}|${refresh}|${unassignedPage}|${unassignedSize.pageSize}`;
+  const showingUnassigned = allowed && !selectedId && mode === "ALL" && directoryView === "unassigned";
+  const unassignedLoading = unassignedReading || (!unassignedError && unassigned?.key !== unassignedKey);
   const waitingDirectory = useRef(false);
   const writeAllowed = hasWritePermission && !scopeBlock && !loading && !directoryRead?.failed && directoryReady
     && (!selectedId || !!currentDetail && !membersReading && !membersFailed)
-    && (directoryView !== "unassigned" || !!selectedId || !unassignedReading && !unassignedError);
+    && (!showingUnassigned || !unassignedLoading && !unassignedError);
   const readFailed = directoryRead?.failed || membersFailed;
   const retryRead = readFailed ? <Button size="sm" onClick={() => directoryRead?.failed ? setDirectoryRetry(n => n + 1) : setMembersRetry(n => n + 1)}>重试</Button> : undefined;
-  const previewBlock = writeAllowed ? undefined : scopeBlock || (loading || membersReading
+  const previewBlock = writeAllowed ? undefined : scopeBlock || (loading || membersReading || showingUnassigned && unassignedLoading
     ? "正在加载最新的成员和分组资料…" : error || "组资料还没读到，先刷新");
   const writeBlock = hasWritePermission ? previewBlock : undefined;
   const closeDraft = () => { previewGeneration.current++; previewAbort.current?.abort(); setDraft(undefined); setCandidates(undefined); setCandidateId(""); };
@@ -97,6 +100,7 @@ export function M1GroupManagement({ mode, initialGroupId, actions, onChanged, on
   const owner = useRef(ownerKey);
   useM1Resume(() => {
     setLoading(true); setInviteUnresolved([]); setInviteRelease(undefined); setPreviewBusy(false);
+    if (!inviteBusy) { setInviteRevoke(undefined); setInviteError(""); }
     if (selectedId) setMembersReading(true);
     if (!saving) setDraft(previous => previous?.kind === "STATUS" ? undefined : previous && previous.kind !== "CREATE" ? { ...previous, stale: true } : previous);
   });
@@ -182,12 +186,16 @@ export function M1GroupManagement({ mode, initialGroupId, actions, onChanged, on
     } catch (cause) { if (authStamp() !== identity || controller.signal.aborted) return; if (!written && commandRejected(cause)) { groupPendingCommands.forget(saved.fingerprint, saved.commandKey); setPending(undefined); } if (!written && errorStatus(cause) === 409) setDraft(old => old ? { ...old, stale: true } : old); if ([401,403,404].includes(errorStatus(cause))) revoke(); setError(errorText(cause)); } finally { if (authStamp() === identity) setSaving(false); }
   };
   // Leaving the group, page or account invalidates any in-flight invite result for this view (late answers must not touch the new one).
-  useEffect(() => { inviteGen.current++; setInviteRevoke(undefined); setInviteError(""); setInviteBusy(false); }, [identity, selectedId, page, directorySize.pageSize, unassignedPage, unassignedSize.pageSize]);
+  const inviteScope = JSON.stringify([identity, selectedId, page, directorySize.pageSize, unassignedPage, unassignedSize.pageSize]);
+  const previousInviteScope = useRef(inviteScope);
+  useEffect(() => {
+    if (previousInviteScope.current === inviteScope) return;
+    previousInviteScope.current = inviteScope;
+    inviteGen.current++; setInviteRevoke(undefined); setInviteError(""); setInviteBusy(false);
+  }, [inviteScope]);
   // 待分组 agents sit in no group, so the super admin pages the global agent list and reads each code by agent.
-  const unassignedKey = `${identity}|${refresh}|${unassignedPage}|${unassignedSize.pageSize}`, unassignedRows = unassigned?.key === unassignedKey ? unassigned.rows : [];
-  const showingUnassigned = allowed && !selectedId && mode === "ALL" && directoryView === "unassigned";
+  const unassignedRows = unassigned?.key === unassignedKey ? unassigned.rows : [];
   useM1SectionRead(loading || membersReading || unassignedReading || candidatesLoading, onRefreshingChange);
-  const unassignedLoading = unassignedReading || (!unassignedError && unassigned?.key !== unassignedKey);
   const unassignedPager = usePagerSnapshot(unassigned && !unassignedError ? { total: unassigned.total, page: unassignedPage, pageSize: unassignedSize.pageSize } : null, unassignedLoading, identity);
   useEffect(() => {
     const shouldRead = directoryReady && showingUnassigned;

@@ -1991,7 +1991,8 @@ export async function readMContentConversations({ bounded = false, query, signal
   "conversations" | "inbox" | "conversationsAvailable" | "conversationsError" | "conversationsDenied" | "conversationsFailure"
 >> {
   // M1 retries include scope checks outside the individual content request timeout.
-  const deadline = bounded ? AbortSignal.timeout(CONTENT_API_TIMEOUT_MS) : signal;
+  const timeout = bounded ? AbortSignal.timeout(CONTENT_API_TIMEOUT_MS) : undefined;
+  const deadline = timeout && signal ? AbortSignal.any([signal, timeout]) : timeout ?? signal;
   try {
     const inbox = query ? await fetchInbox(query, deadline) : undefined;
     const conversations = inbox?.records ?? await fetchMConversationSnapshot(deadline, false);

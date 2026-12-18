@@ -644,6 +644,7 @@ export function ManagedGroupPerformance({
                         toneIndex={member.avatarTone ?? idx}
                         size={26}
                         avatarUrl={member.avatarUrl}
+                        avatarVersion={member.avatarVersion}
                       />
                       <SupportAgentName agent={member.agent} />
                     </>

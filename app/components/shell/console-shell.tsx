@@ -16,7 +16,8 @@ import { ADMIN_SESSION_REFRESH_EVENT, currentAdminSession, recordAdminActivity, 
 import { createAdminActivityTracker } from "@/lib/admin/admin-activity";
 import { AdminAuthEpochChangedError, adminAuthLifecycleEpoch, installAdminAuthFetchLifecycle } from "@/lib/admin/auth-lifecycle";
 import { adminShellSessionKey } from "@/lib/admin/shell-authorities";
-import { PERMISSION_DENIED_EVENT, PERMISSION_DENIED_TEXT } from "@/lib/admin/operation-confirm-error";
+import { permName } from "@/lib/admin/rbac-labels";
+import { missingPermissionText, PERMISSION_DENIED_EVENT, PERMISSION_DENIED_TEXT } from "@/lib/admin/operation-confirm-error";
 import { displayAdminError } from "@/lib/admin/error-messages";
 import { requestAdminLogout } from "@/lib/admin/logout-request";
 import { ADMIN_SESSION_EXPIRED_EVENT, resetAdminSession } from "@/lib/admin/auth-session";
@@ -108,7 +109,9 @@ function AdminNoAccessPage({ pathname, landingPath, pageName }: { pathname: stri
       <div className="rd-no-access">
         <span className="rd-no-access-icon"><ShieldOff size={20} aria-hidden /></span>
         <h1 ref={titleRef} tabIndex={-1}>没有这个页面的查看权限</h1>
-        <p>你的账号没有开通{pageName ? `「${pageName}」` : "这个页面"}，要用这页请联系超级管理员。</p>
+        <p>{pathname === "/content/trust" ? missingPermissionText(permName("content_i4_read"))
+          : pathname === "/content/disclosures" ? `缺「${permName("content_i5_read")}」或「${permName("content_legal_terms_read")}」权限，开通其中一项即可查看，请联系超级管理员。`
+          : <>你的账号没有开通{pageName ? `「${pageName}」` : "这个页面"}，要用这页请联系超级管理员。</>}</p>
         <Link className="rd-btn" data-variant="primary" data-size="md" href={landingPath} prefetch={false}><span className="rd-btn-face">返回有权限的页面</span></Link>
       </div>
     </RdPage>
@@ -584,7 +587,7 @@ function SessionShell({ sessionKey, hidden, narrow, zoneKey, tabs, children, sup
           )}
           <ServicePendingCount.Provider value={servicePending}>
             <PageTabDetailRead.Provider value={pageTabs.detailRead}>
-              <PageTransition key={`${sessionKey}|${zoneKey}|${pageTabs.reloadRevision}|${denied}`}
+              <PageTransition key={`${sessionKey}|${zoneKey}|${pageTabs.reloadRevision}`}
                 domains={domains} denied={denied} restoreScroll={pageTabs.restoreRetained}>
                 {denied ? <AdminNoAccessPage pathname={pathname} landingPath={landingPath} pageName={teamPageName(pathname) ?? menu?.name ?? effectiveMenuPageName(pathname, session?.menuNodes) ?? staticMenuPageName(pathname)} /> : children}
               </PageTransition>
