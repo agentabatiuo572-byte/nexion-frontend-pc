@@ -292,12 +292,12 @@ export function E3Lifecycle({ ctx }: { ctx: EViewCtx }) {
   const keyMonths = [...new Set([s1, s2, cyc])];
   const capPreview = (key: string) => (value: string) => {
     const next = { ...policy, [key]: value };
-    return <span>改后第 {keyMonths.join("、")} 月：{keyMonths.map((m) => capText(capacityAt(next, m))).join("、")}（现在 {keyMonths.map((m) => capText(capacityAt(policy, m))).join("、")}）。只对参与逐月下降的商品生效。</span>;
+    return <span>改后满 {keyMonths.join("、")} 个月：{keyMonths.map((m) => capText(capacityAt(next, m))).join("、")}（现在 {keyMonths.map((m) => capText(capacityAt(policy, m))).join("、")}）。只对参与逐月下降的商品生效。</span>;
   };
   const capFacts = (key: string, stage: string) => <Facts><Fact k="改的是">{stage}</Fact><Fact k="影响谁">参与逐月下降的商品的设备；免递减的始终 100%</Fact></Facts>;
   const bandSingle = (band: 1 | 2 | 3) => {
     const key = `E.device.capacity.band${band}DeltaPct`;
-    const stage = band === 1 ? `前期（第 1–${s1} 月）` : band === 2 ? `中期（第 ${s1 + 1}–${s2} 月）` : `后期（第 ${lateFrom} 月起）`;
+    const stage = band === 1 ? `前期（满 1–${s1} 个月）` : band === 2 ? `中期（满 ${s1 + 1}–${s2} 个月）` : `后期（满 ${lateFrom} 个月起）`;
     single({ label: NAMES[key], key, unit: "%", amplify: band === 3, title: `调整${stage.replace(/（.*/, "")}每月变化`,
       detail: "之后的产能按新值算，已发的任务和已结算的收益不变。",
       impact: `改${stage}每个月产能变化多少。调高（往正数方向）会让产能更高，平台按产能多付任务收益。`,
@@ -317,9 +317,9 @@ export function E3Lifecycle({ ctx }: { ctx: EViewCtx }) {
   const hi = Math.max(...plotted), lo = Math.min(...plotted);
   const scale = 100 / (Math.ceil((hi + ((hi - lo) * 0.25 || hi * 0.1)) / 5) * 5);
   const stages = stats && [
-    { key: "early", slot: 1 as const, name: `前期（到第 ${s1} 月）`, value: stats.earlyDeviceCount },
-    { key: "mid", slot: 2 as const, name: `中期（第 ${s1 + 1}–${s2} 月）`, value: stats.midDeviceCount },
-    { key: "late", slot: 3 as const, name: `后期（第 ${lateFrom} 月起）`, value: stats.cliffDeviceCount },
+    { key: "early", slot: 1 as const, name: `前期（不满 ${s1 + 1} 个月）`, value: stats.earlyDeviceCount },
+    { key: "mid", slot: 2 as const, name: `中期（满 ${s1 + 1}–${s2} 个月）`, value: stats.midDeviceCount },
+    { key: "late", slot: 3 as const, name: `后期（满 ${lateFrom} 个月起）`, value: stats.cliffDeviceCount },
   ];
   const inUse = stages ? stages.reduce((sum, stage) => sum + stage.value, 0) : null;
   const ledgerHref = "/finance/ledger?keyword=tradein&status=FAILED";
@@ -327,7 +327,7 @@ export function E3Lifecycle({ ctx }: { ctx: EViewCtx }) {
   return <div className="e3p">
     {header}
     <Conclusion state={tradeinOn ? "neutral" : "warn"} icon={tradeinOn ? Gauge : undefined}
-      explain={<><p>平均月龄和三段台数只算在用设备，已回收、已停用、未激活、已退役的不算。月龄按购买时间算整月，没有时依次用激活时间、创建时间。</p><p>后期从第 {lateFrom} 月起，由「中期到第几月」决定。</p></>}>
+      explain={<><p>平均月龄和三段台数只算在用设备，已回收、已停用、未激活、已退役的不算。月龄按购买时间算整月，没有时依次用激活时间、创建时间。</p><p>后期从满 {lateFrom} 个月起，由「中期到满几个月」决定。</p></>}>
       {tradeinOn ? "升级置换开启中" : "升级置换已关闭"}：平均月龄 {averageAgeMonths !== null ? `${Number(averageAgeMonths.toFixed(2))} 个月` : "—"}，{stats ? countText(stats.cliffDeviceCount) : "—"} 台已进入后期
     </Conclusion>
 
@@ -335,7 +335,7 @@ export function E3Lifecycle({ ctx }: { ctx: EViewCtx }) {
 
     <ListBand label="设备和升级置换" mode="summary" items={[
       { key: "avg-age", label: "在用设备平均月龄", dot: "neutral", value: averageAgeMonths !== null ? String(Number(averageAgeMonths.toFixed(2))) : "—", unit: averageAgeMonths !== null ? "个月" : undefined,
-        sub: `第 ${lateFrom} 月起进入后期`, explain: { label: "在用设备平均月龄说明", content: "在用设备从购买时间（没有时依次用激活、创建时间）到现在的整月数取平均，已回收、已停用、未激活、已退役的不算。没有在用设备时显示「—」。" } },
+        sub: `满 ${lateFrom} 个月进入后期`, explain: { label: "在用设备平均月龄说明", content: "在用设备从购买时间（没有时依次用激活、创建时间）到现在的整月数取平均，已回收、已停用、未激活、已退役的不算。没有在用设备时显示「—」。" } },
       { key: "cliff", label: "已进入后期的设备", dot: "neutral", value: stats ? countText(stats.cliffDeviceCount) : "—", unit: "台",
         sub: `月龄满 ${lateFrom} 个月`, explain: { label: "已进入后期的设备说明", content: "只按月龄数，不看设备的实际产能，也不看它的商品是否参与逐月下降，所以不一定都低于 100%。" } },
       { key: "tradein-count", label: "本月升级置换申请", dot: "neutral", value: stats ? countText(stats.tradeinMonthCount) : "—", unit: "笔",
@@ -345,22 +345,22 @@ export function E3Lifecycle({ ctx }: { ctx: EViewCtx }) {
     ]} />
 
     <div className="rd-split" data-detail="">
-      <Panel title="产能随月龄变化" icon={Gauge} tone="role-4" sub={`画到第 ${cyc} 个月`} data-proof="e3-capacity-curve"
-        explain={<><p>参与逐月下降的商品，产能从 100% 起每月乘以（1 + 这一段的每月变化 ÷ 100），不低于下限 {floor}%。图上显示两位小数，实际按六位算。</p><p>「曲线画几个月」只决定图画多长，不截断用户的产能。</p></>}
+      <Panel title="产能随月龄变化" icon={Gauge} tone="role-4" sub={`画到满 ${cyc} 个月`} data-proof="e3-capacity-curve"
+        explain={<><p>参与逐月下降的商品，第一个月产能 100%；从购买算起每满一个月，乘以（1 + 这一段的每月变化 ÷ 100），不低于下限 {floor}%。图上的月份是买满的整月数，显示两位小数，实际按六位算。</p><p>「曲线画几个月」只决定图画多长，不截断用户的产能。</p></>}
         actions={pendingCurve && <StatusTag tone="warn" icon={Clock3}>有待批准的修改</StatusTag>}>
         <div className="e3p-curve">
-          <TrendLines label={`产能随月龄变化：第 0 月 100%，第 ${s1} 月 ${capText(curve[s1] ?? 0)}，第 ${s2} 月 ${capText(curve[s2] ?? 0)}，第 ${cyc} 月 ${capText(curve[cyc] ?? 0)}，下限 ${floor}%`}
+          <TrendLines label={`产能随月龄变化：第一个月 100%，满 ${s1} 个月 ${capText(curve[s1] ?? 0)}，满 ${s2} 个月 ${capText(curve[s2] ?? 0)}，满 ${cyc} 个月 ${capText(curve[cyc] ?? 0)}，下限 ${floor}%`}
             ticks={curve.map((_, m) => `${m} 月`)} format={(v) => capText(v / scale)} axisFormat={(v) => `${Number((v / scale).toFixed(1))}%`} height={300}
             series={[{ key: "now", label: "现在", slot: 4, values: curve.map((v) => v * scale) },
               ...(afterCurve ? [{ key: "pending", label: "批准后", slot: "other" as const, values: afterCurve.map((v) => v * scale) }] : [])]}
             marks={[{ key: "floor", text: `下限 ${floor}%`, value: num(floor) * scale, tone: "neutral" }]}
-            event={{ index: Math.min(s2, cyc), text: `第 ${lateFrom} 月起后期` }} />
+            event={{ index: Math.min(lateFrom, cyc), text: `满 ${lateFrom} 个月起后期` }} />
         </div>
       </Panel>
 
       <div className="e3p-side">
         <Panel title="在用设备在哪一段" icon={Hourglass} tone="role-3" sub={inUse ? `共 ${countText(inUse)} 台` : undefined} data-proof="e3-age-stages"
-          explain={`按月龄分段：前期到第 ${s1} 月（含刚买的第 0 月），中期到第 ${s2} 月，后期从第 ${lateFrom} 月起。只算在用设备，口径同平均月龄。`}>
+          explain={`按买满的整月数分段：前期不满 ${s1 + 1} 个月（含刚买的），中期满 ${s1 + 1}–${s2} 个月，后期满 ${lateFrom} 个月起。只算在用设备，口径同平均月龄。`}>
           {stages && inUse ? (() => {
             const positiveStages = stages.filter((stage) => stage.value > 0);
             if (positiveStages.length === 1) {
@@ -394,28 +394,28 @@ export function E3Lifecycle({ ctx }: { ctx: EViewCtx }) {
 
     {/* 任务产能节奏：产能随月龄下降（参与任务递减的商品） */}
     <Panel title="产能规则" icon={Gauge} tone="role-4" sub="7 项" data-proof="e3-capacity-rules"
-      explain="产能按月龄分三段，每段每月按设定的比例变化。修改都先提交审批，另一位超级管理员批准后才生效。">
+      explain="第一个月产能不变，从购买算起每满一个月变化一次，比例看买满的月数在哪一段。修改都先提交审批，另一位超级管理员批准后才生效。">
       <ConfigList label="产能规则">
         {([1, 2, 3] as const).map((band) => {
           const key = `E.device.capacity.band${band}DeltaPct`;
-          const name = band === 1 ? `前期 · 第 1–${s1} 月` : band === 2 ? `中期 · 第 ${s1 + 1}–${s2} 月` : `后期 · 第 ${lateFrom} 月起`;
+          const name = band === 1 ? `前期 · 满 1–${s1} 个月` : band === 2 ? `中期 · 满 ${s1 + 1}–${s2} 个月` : `后期 · 满 ${lateFrom} 个月起`;
           return <ConfigRow key={key} name={name} value={`每月 ${signed(pE(key))}`} sub={pendingTag([key])}
             what="这一段每个月产能变化多少" when="批准后，之后的产能按新值算" effect="调高（往正数方向）产能更高，平台多付任务收益；调低产能更低。"
             note={band === 3 ? "后期变化最直接影响老设备的收益。" : undefined}
             action={adjust([key], () => bandSingle(band))} />;
         })}
-        <ConfigRow name="三段的分界月份" value={`前期到第 ${s1} 月 · 中期到第 ${s2} 月`} sub={<>{pendingTag(["E.device.stageEarlyEnd", "E.device.stageMidEnd", "E.device.cycleMonths"])}<span className="e3p-sub">图上画 {cyc} 个月</span></>}
-          what="三段各从第几个月到第几个月，和曲线画几个月" when="三个数一起提交，批准后一起生效" effect="跨过分界的月份改按另一段的比例算，有月份产能因此变高就算多付钱。「曲线画几个月」只影响图。"
+        <ConfigRow name="三段的分界月份" value={`前期到满 ${s1} 个月 · 中期到满 ${s2} 个月`} sub={<>{pendingTag(["E.device.stageEarlyEnd", "E.device.stageMidEnd", "E.device.cycleMonths"])}<span className="e3p-sub">图上画 {cyc} 个月</span></>}
+          what="三段各从买满几个月到满几个月，和曲线画几个月" when="三个数一起提交，批准后一起生效" effect="跨过分界的月份改按另一段的比例算，有月份产能因此变高就算多付钱。「曲线画几个月」只影响图。"
           action={adjust(["E.device.stageEarlyEnd", "E.device.stageMidEnd", "E.device.cycleMonths"], () => multi({
             name: "产能分段周期", title: "调整三段的分界月份", ascending: true,
             hint: "要满足：前期截止月 < 中期截止月 < 曲线显示月数。",
             detail: "三个数一起提交、一起批准。前两项决定产能分段；曲线画几个月只影响这页图的长度，不截断用户的产能。",
             impact: "改产能三段的分界月份。分界改动让某个月的产能变高时，平台多付任务收益。",
             coverageLead: "这次改动会让某些月份的产能变高，平台多付任务收益",
-            facts: <Facts><Fact k="现在">前期到第 {s1} 月，中期到第 {s2} 月，图上画 {cyc} 个月</Fact><Fact k="影响谁">参与逐月下降的商品的设备</Fact></Facts>,
+            facts: <Facts><Fact k="现在">前期到满 {s1} 个月，中期到满 {s2} 个月，图上画 {cyc} 个月</Fact><Fact k="影响谁">参与逐月下降的商品的设备</Fact></Facts>,
             fields: [
-              { key: "early", paramKey: "E.device.stageEarlyEnd", label: "前期截止月", inputKind: "number", placeholder: "3", explain: "前期从第 1 月到这个月。" },
-              { key: "mid", paramKey: "E.device.stageMidEnd", label: "中期截止月", inputKind: "number", placeholder: "8", explain: "中期从前期之后到这个月；后期从下一个月开始。" },
+              { key: "early", paramKey: "E.device.stageEarlyEnd", label: "前期截止月", inputKind: "number", placeholder: "3", explain: "前期从买满 1 个月到满这么多个月。" },
+              { key: "mid", paramKey: "E.device.stageMidEnd", label: "中期截止月", inputKind: "number", placeholder: "8", explain: "中期从前期之后到买满这么多个月；后期从再多满 1 个月开始。" },
               { key: "total", paramKey: "E.device.cycleMonths", label: "曲线显示月数", inputKind: "number", placeholder: "12", explain: "这页的产能图画多少个月，不影响用户的产能。" },
             ],
           }), true)} />
