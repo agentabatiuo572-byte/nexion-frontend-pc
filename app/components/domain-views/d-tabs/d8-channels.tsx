@@ -25,7 +25,7 @@ import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-mess
 import { businessClock, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { adminAuthLifecycleEpoch, AdminAuthEpochChangedError } from "@/lib/admin/auth-lifecycle";
 import { useAdminAuth } from "@/lib/store/admin-auth";
-import { fetchA2Overview, isA2OutcomeUncertainError } from "@/lib/admin/a2-client";
+import { fetchA2Logs, isA2OutcomeUncertainError } from "@/lib/admin/a2-client";
 import { AUDIT_ACTION_NAMES } from "@/lib/admin/audit-action-names";
 import { useReach } from "@/lib/nav/use-reach";
 import { requestPageDeparture, requestPageRefresh } from "@/lib/nav/leave-navigation";
@@ -293,10 +293,7 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
   const bankWithdraw = bankSwitch(overview?.rows.BANK?.withdrawal);
   const bankOrder = bankSwitch(overview?.rows.BANK?.orderPayment);
   const recovery = d7Controls?.recoveryRows ?? [];
-  const [logsSrc, retryLogs] = useSource(reach("/platform/audit", "platform_a2_read"), async () => {
-    const data = await fetchA2Overview({ domain: "D" });
-    return data.recentLogs;
-  }, tick);
+  const [logsSrc, retryLogs] = useSource(reach("/platform/audit", "platform_a2_read"), () => fetchA2Logs({ domain: "D" }), tick);
   const logs: Record<"bank" | "usdt", LogRow[]> | null = logsSrc.state === "ready" ? { bank: [], usdt: [] } : null;
   if (logs && logsSrc.state === "ready") {
     for (const row of logsSrc.data) {

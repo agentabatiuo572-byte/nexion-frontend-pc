@@ -58,7 +58,7 @@ import {
   type F1VRankOverview,
 } from "@/lib/admin/f1-client";
 import { usePropose } from "@/lib/admin/use-propose";
-import { createA2CommandKey, fetchA2Overview, isA2OutcomeUncertainError, type A2OperationRow } from "@/lib/admin/a2-client";
+import { createA2CommandKey, fetchA2Operation, fetchA2Operations, isA2OutcomeUncertainError, type A2OperationRow } from "@/lib/admin/a2-client";
 import { type FDomainAttempt, commandAttempts, F2_ACTIVATION_SLOT, F2_POLICY_SLOT, F2_BOOTSTRAP_SLOT, f2PendingFor, f2ProposalRecord, listF2Proposals, queryF2Proposal, releaseF2Proposal, sendF2Proposal, type F2Recovery } from "@/lib/admin/f2-approval";
 import { F3_SETTLEMENT_SLOT, f3ConfigSlot, f3ProposalRecovery, f3PayoutControlSpec, f3PendingFor, listF3Proposals, queryF3Proposal, releaseF3Proposal, sendF3Proposal, settlementSpec, type F3ConfirmationSnapshot } from "@/lib/admin/f3-approval";
 import { f3DirectRecovery, listF3ConfigWrites, pendingF3ConfigWrite, queryF3ConfigWrite, sendF3ConfigWrite } from "@/lib/admin/f3-config-write";
@@ -553,7 +553,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
     }
     setF2ActivationPendingLoading(true);
     try {
-      const { operationQueue, operationQueueInvalidCount } = await fetchA2Overview({ domain: "F" }, true);
+      const { operationQueue, operationQueueInvalidCount } = await fetchA2Operations({ domain: "F", status: "pending" }, true);
       if (request !== f2ApprovalGeneration.current) return;
       if (operationQueueInvalidCount) throw new Error("F2_APPROVAL_RESPONSE_INVALID");
       setF2ApprovalRead({ rows: operationQueue, readAt: Date.now(), stale: false });
@@ -600,7 +600,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
     if (tab === "F2") void refreshF2();
   }, [refreshF2, tab]);
 
-  const applyF3Queue = useCallback((owner: number | undefined, queue: PromiseSettledResult<Awaited<ReturnType<typeof fetchA2Overview>> | null>, originals: A2OperationRow[], queueOnly = false) => {
+  const applyF3Queue = useCallback((owner: number | undefined, queue: PromiseSettledResult<Awaited<ReturnType<typeof fetchA2Operations>> | null>, originals: A2OperationRow[], queueOnly = false) => {
     const audit = queue.status === "fulfilled" ? queue.value : null;
     const queueError = queue.status === "rejected" ? displayAdminReadError(queue.reason)
       : !audit ? "当前账号读不到审批队列。" : audit.operationQueueInvalidCount ? "审批队列返回不完整。" : undefined;
@@ -615,9 +615,19 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
   const refreshF3Approvals = async () => {
     const request = ++f3QueueGeneration.current;
     const owner = useAdminAuth.getState().session?.adminId;
-    const [queue] = await Promise.allSettled([canReadA2 ? fetchA2Overview({}, true) : Promise.resolve(null)]);
+    const [queue] = await Promise.allSettled([canReadA2 ? fetchA2Operations({ status: "pending" }, true) : Promise.resolve(null)]);
     if (request !== f3QueueGeneration.current || owner !== useAdminAuth.getState().session?.adminId) return;
     const originals = owner === undefined ? [] : listF3Proposals(owner).flatMap(row => row.ticket ? [row.ticket] : []);
+    if (queue.status === "fulfilled" && queue.value) {
+      // 单独刷新队列不查原命令。只用读到的工单覆盖本地待批状态，缺单时保留原锁。
+      const pending = new Set(queue.value.operationQueue.map(row => row.id));
+      const missing = originals.filter(row => row.status === "pending" && !pending.has(row.id));
+      if (missing.length) {
+        const details = await Promise.allSettled(missing.map(row => fetchA2Operation(row.id)));
+        if (request !== f3QueueGeneration.current || owner !== useAdminAuth.getState().session?.adminId) return;
+        for (const result of details) if (result.status === "fulfilled") originals.push(result.value.ticket);
+      }
+    }
     applyF3Queue(owner, queue, originals, true);
   };
 
@@ -637,7 +647,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
     }
     const [overview, queue, , ...lookups] = await Promise.allSettled([
       fetchF3BinaryOverview(),
-      !overviewOnly && canReadA2 ? fetchA2Overview({}, true) : Promise.resolve(null),
+      !overviewOnly && canReadA2 ? fetchA2Operations({ status: "pending" }, true) : Promise.resolve(null),
       Promise.allSettled(writes.filter(row => row.commandKey !== skipKey && row.f3Request)
         .map(row => queryF3ConfigWrite(owner!, row.f3Request!.key))),
       ...originals.filter(row => row.commandKey !== skipKey).map(row => queryF3Proposal(owner!, row)),
@@ -813,7 +823,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
       fetchF4LeadershipPoolOverview(),
       readF4AmbassadorPolicy(),
       fetchBusinessCalendar(),
-      canReadA2 ? fetchA2Overview() : Promise.resolve(null),
+      canReadA2 ? fetchA2Operations({ status: "pending" }) : Promise.resolve(null),
       Promise.allSettled(directOriginals.filter(row => row.commandKey !== skipKey).map(row => queryF4Policy(owner!, row))),
       ...originals.filter(row => row.commandKey !== skipKey).map(row => queryF4Proposal(owner!, row)),
     ]);
@@ -831,7 +841,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
       setF4Overview(latest);
     }
     else { setF4Overview(null); setF4Error(displayAdminReadError(overview.reason)); }
-    const audit = queue.status === "fulfilled" ? queue.value as Awaited<ReturnType<typeof fetchA2Overview>> | null : null;
+    const audit = queue.status === "fulfilled" ? queue.value : null;
     setF4ApprovalRows([...(audit?.operationQueue ?? []), ...lookups.flatMap(row => row.status === "fulfilled" && row.value ? [row.value as A2OperationRow] : [])]);
     if (owner !== undefined) {
       const proposals = listF4Proposals(owner), direct = listF4PolicyWrites(owner);
@@ -965,7 +975,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
     setF5AppendError(null);
     const [overview, queue, anomalyReceipts, ...lookups] = await Promise.allSettled([
       fetchF5CommissionAuditOverview(query),
-      canReadA2 ? fetchA2Overview({ domain: "F" }, true) : Promise.resolve(null),
+      canReadA2 ? fetchA2Operations({ domain: "F", status: "pending" }, true) : Promise.resolve(null),
       Promise.allSettled(directOriginals.filter(row => row.commandKey !== skipKey).map(row => queryF5Anomaly(owner!, row))),
       ...originals.filter(row => row.commandKey !== skipKey).map(row => queryF5Proposal(owner!, row)),
     ]);
@@ -1006,7 +1016,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
         setF5AnomalyUnreadOwner(owner);
       }
     }
-    const audit = queue.status === "fulfilled" ? queue.value as Awaited<ReturnType<typeof fetchA2Overview>> | null : null;
+    const audit = queue.status === "fulfilled" ? queue.value : null;
     setF5ApprovalRows([...(audit?.operationQueue ?? []), ...lookups.flatMap(row => row.status === "fulfilled" && row.value ? [row.value as A2OperationRow] : [])]);
     setF5ApprovalReadError(queue.status === "rejected" ? errorMessage(queue.reason)
       : audit?.operationQueueInvalidCount ? errorMessage(new Error("F2_APPROVAL_RESPONSE_INVALID")) : null);
@@ -1165,7 +1175,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
     if (!current) return;
     const policy = listF1PolicyOperations(current.adminId).filter(row => row.commandKey !== skipKey);
     const results = await Promise.allSettled([
-      ...(current.authorities.includes("platform_a2_read") ? [fetchA2Overview({}, true)] : []),
+      ...(current.authorities.includes("platform_a2_read") ? [fetchA2Operations({ status: "pending", operationCode: "f1_rank_policy_change" }, true)] : []),
       ...policy.map(row => queryF1PolicyOperation(current.adminId, row.commandKey)),
       ...listF1Proposals(current.adminId).filter(row => row.spec && row.commandKey !== skipKey).map(row => queryF1Proposal(current.adminId, row)),
     ]);

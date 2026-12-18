@@ -9,7 +9,7 @@ import { Activity, ArrowRight, Cpu, Gauge, Send, Smartphone } from "lucide-react
 import { BlockState, Button, Conclusion, DiffList, Explain, Decision, Field, Fold, Input, Notice, NumberInput, Panel, ScaleBar, Segments, Select, Stat, StatBand, Table, Td, Th, Tr, Textarea, Facts, Fact } from "@/app/components/rd";
 import { LeaveDialog, useLeaveGuard, type EditorSwitch, type LeaveSaveContinuation } from "../i-tabs/i5-writes";
 import { E6PendingNotice, useE6DraftEditor, useE6Mutations } from "./e6-mutations";
-import { createA2CommandKey, fetchA2Overview, type A2OperationRow } from "@/lib/admin/a2-client";
+import { createA2CommandKey, fetchA2Operations, type A2OperationRow } from "@/lib/admin/a2-client";
 import { businessStamp, businessZone, businessZoneText, formatBusinessDateTimeInput, parseBusinessDateTimeInput } from "@/lib/admin/business-time";
 import { findHighOp } from "@/lib/admin/high-ops-registry";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
@@ -181,7 +181,7 @@ export function PhoneCalibrationPanel({ ctx, thresholdsOnly = false, onPendingCo
     try {
       const [rules, approvals] = await Promise.allSettled([
         fetchPhoneCalibration(),
-        mutations.canAudit ? fetchA2Overview({ domain: "E", object: "phone-calibration" }, true) : null,
+        mutations.canAudit ? fetchA2Operations({ domain: "E", status: "pending", objectId: "phone-calibration", operationCode: "e6_phone_calibration" }, true) : null,
       ]);
       if (!live.current || request !== generation.current) return;
       if (approvals.status === "rejected") {

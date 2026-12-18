@@ -1,11 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type RefObject } from "react";
 import { usePathname } from "next/navigation";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { adminAuthLifecycleEpoch, adminReadCurrent, adminWriteRevision, AdminAuthEpochChangedError } from "./auth-lifecycle";
-import { readPendingApprovals, type A2OperationRow } from "./a2-client";
-import { isActivePendingApproval } from "./a2-policy";
+import { readPendingApprovalSummary, readPendingApprovals, type A2OperationRow } from "./a2-client";
 import { displayAdminReadError } from "./error-messages";
 import { announcePermissionDenied, isPermissionDenied } from "./operation-confirm-error";
 import { fetchA3RuntimeFlags } from "./a3-runtime";
@@ -51,23 +50,31 @@ function shellRead<T>(load: (signal: AbortSignal) => Promise<T>) {
   };
 }
 
-const readApprovals = shellRead(async signal => (await readPendingApprovals(signal)).filter(isActivePendingApproval));
-type ApprovalRead = Promise<A2OperationRow[]>;
-const approvalReaders = new Set<(read: ApprovalRead) => void>();
+type ApprovalData = Awaited<ReturnType<typeof readPendingApprovalSummary>> & { rows?: A2OperationRow[] };
+type ApprovalRead = Promise<ApprovalData>;
+const approvalReaders = new Map<(read: ApprovalRead) => void, RefObject<boolean> | undefined>();
+const readApprovals = shellRead<ApprovalData>(async signal => {
+  if (![...approvalReaders.values()].some(drawer => drawer?.current)) return readPendingApprovalSummary(signal);
+  // The open drawer, badge and home must describe the same queue. Preserve the drawer's server order.
+  const rows = await readPendingApprovals(signal);
+  const oldest = [...rows].sort((a, b) => Date.parse(a.rawTs ?? "") - Date.parse(b.rawTs ?? "") || a.ts.localeCompare(b.ts))[0] ?? null;
+  return { total: rows.length, oldest, rows };
+});
 
-// Share the promise, not a refresh event: each action starts exactly one overview request.
+// Every subscriber joins the same summary or complete pending read, including on retries.
 function loadApprovals(force: boolean) {
   const read = readApprovals(force);
-  approvalReaders.forEach(join => join(read));
+  approvalReaders.forEach((_, join) => join(read));
 }
 const reloadApprovals = () => loadApprovals(true);
 
 const emptyApprovals = { data: null, error: null, loading: false };
-export function useShellApprovals(enabled: boolean, trigger: { pathname: string } | { refreshKey: number }) {
+export function useShellApprovals(enabled: boolean, trigger: { pathname: string; drawer?: RefObject<boolean> } | { refreshKey: number }) {
   const pathname = "pathname" in trigger ? trigger.pathname : undefined;
+  const drawer = "drawer" in trigger ? trigger.drawer : undefined;
   const refreshKey = "refreshKey" in trigger ? trigger.refreshKey : undefined;
   const home = refreshKey !== undefined;
-  const [state, setState] = useState<{ data: A2OperationRow[] | null; error: string | null; loading: boolean }>({ ...emptyApprovals, loading: enabled });
+  const [state, setState] = useState<{ data: ApprovalData | null; error: string | null; loading: boolean }>({ ...emptyApprovals, loading: enabled });
   useEffect(() => {
     if (!enabled) {
       setState(emptyApprovals);
@@ -87,12 +94,12 @@ export function useShellApprovals(enabled: boolean, trigger: { pathname: string 
         setState({ ...emptyApprovals, error: displayAdminReadError(cause) });
       });
     };
-    approvalReaders.add(join);
+    approvalReaders.set(join, drawer);
     return () => {
       current = undefined;
       approvalReaders.delete(join);
     };
-  }, [enabled, home]);
+  }, [enabled, home, drawer]);
   useEffect(() => {
     if (enabled) loadApprovals(Boolean(refreshKey));
   }, [enabled, pathname, refreshKey]);

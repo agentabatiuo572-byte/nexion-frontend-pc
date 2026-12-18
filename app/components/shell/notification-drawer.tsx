@@ -68,6 +68,7 @@ export default function NotificationDrawer({
   alertsLoading,
   canReadA2,
   pendingOperations,
+  pendingTotal,
   a2WaitingForFirstRead,
   a2Error,
   a2Loading,
@@ -81,6 +82,7 @@ export default function NotificationDrawer({
   alertsLoading: boolean;
   canReadA2: boolean;
   pendingOperations: A2OperationRow[] | null;
+  pendingTotal: number | undefined;
   a2WaitingForFirstRead: boolean;
   a2Error: string | null;
   a2Loading: boolean;
@@ -130,7 +132,7 @@ export default function NotificationDrawer({
       open={open}
       onClose={onClose}
       title="告警和待审批的申请"
-      sub={`${alertCountText} 条告警${canReadA2 ? ` · ${pendingOperations?.length ?? "—"} 项待审批` : ""}${incomplete ? " · 部分来源读取失败" : ""}`}
+      sub={`${alertCountText} 条告警${canReadA2 ? ` · ${pendingTotal ?? "—"} 项待审批` : ""}${incomplete ? " · 部分来源读取失败" : ""}`}
       aria-label="告警和待审批的申请"
       footer={canOpenAudit ? (
         <Link href="/platform/audit" prefetch={false} onClick={onClose} className="rd-btn rd-alert-cta" data-variant="primary">

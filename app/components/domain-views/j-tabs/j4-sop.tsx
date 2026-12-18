@@ -23,7 +23,7 @@ import {
   queryJ4Command, queryJ4Proposal, j4CanWrite, J4_TARGET_AUTHORITY as TARGET_AUTHORITY, jEmergencyRecovery, jEmergencyRetryBlocked, retryJ4Command, retryJ4Proposal, submitJ4Proposal,
   type J4CommandContext, type J4PendingCommand, type J4PendingProposal, type J4PlaybookCreateInput, type Playbook, type SopExecution,
 } from "@/lib/admin/j-client";
-import { fetchA2Overview, isA2OutcomeUncertainError, type A2OperationRow } from "@/lib/admin/a2-client";
+import { fetchA2Operations, isA2OutcomeUncertainError, type A2OperationRow } from "@/lib/admin/a2-client";
 import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
 import { fundCommandSettled, fundInvestigationAccess, type FundCommandEvidence, type FundCommandRecord, type FundInvestigationOutcome } from "@/lib/admin/fund-command-investigation";
 import { isRetryExpired, RETRY_EXPIRED_TEXT, type SlotAttemptRecord } from "@/lib/admin/pending-mutation-store";
@@ -222,7 +222,7 @@ export function J4Sop({ ctx }: { ctx: JCtx }) {
     let active = true;
     for (const record of listJ4PendingProposals()) void queryProposal(record);
     if (authorities.includes("platform_a2_read")) {
-      void fetchA2Overview({ domain: "J" }).then((overview) => {
+      void fetchA2Operations({ domain: "J", status: "pending", operationCode: "j4_playbook_execute" }).then((overview) => {
         if (active) setQueue(overview.operationQueue.filter((row) => row.rawStatus === "pending" && row.operationCode === "j4_playbook_execute"));
       }).catch(() => { if (active) { setQueue([]); setQueueFailed(true); } });
     }

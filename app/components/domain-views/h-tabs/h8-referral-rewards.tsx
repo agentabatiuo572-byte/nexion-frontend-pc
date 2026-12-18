@@ -11,7 +11,7 @@
 import { useListSize } from "@/app/components/rd/use-list-size";
 import { permName } from "@/lib/admin/rbac-labels";
 import { useFReconfirmations } from "@/lib/admin/f-reconfirmation";
-import { fetchA2Overview } from "@/lib/admin/a2-client";
+import { fetchA2Operations } from "@/lib/admin/a2-client";
 import { aApprovalPermissionText } from "@/lib/admin/a-approval-names";
 import { useBDomainDashboard } from "@/lib/admin/b-client";
 import { B_DASHBOARD_READ_AUTHORITIES } from "@/lib/admin/shell-authorities";
@@ -332,7 +332,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
       const [next, queue] = await Promise.all([
         fetchH8ReferralRewards(cursor, rewardSize.pageSize),
         !append && actor?.authorities.includes("platform_a2_read")
-          ? fetchA2Overview({}, true).then(value => ({ value }), error => ({ error: displayAdminReadError(error) })) : null,
+          ? fetchA2Operations({ status: "pending" }, true).then(value => ({ value }), error => ({ error: displayAdminReadError(error) })) : null,
       ]);
       if (request !== loadGeneration.current || actor?.adminId !== useAdminAuth.getState().session?.adminId) return false;
       if (!append) {

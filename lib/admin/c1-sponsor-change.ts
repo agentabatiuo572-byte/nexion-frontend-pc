@@ -1,5 +1,5 @@
 import {
-  createA2CommandKey, createA2OperationProposal, fetchA2Overview, fetchA2ProposalByKey, type A2OperationRow,
+  createA2CommandKey, createA2OperationProposal, fetchA2Operations, fetchA2ProposalByKey, type A2OperationRow,
 } from "./a2-client";
 import { parseSponsorCandidate, parseSponsorPreview, SPONSOR_OP, type SponsorFindBy, type SponsorPreview } from "./c1-sponsor-contract";
 import { explicitRejectionCode } from "./explicit-rejection";
@@ -94,8 +94,9 @@ export async function refreshKnownSponsorTickets(adminId: number | undefined) {
   if (!tickets?.size) return;
   try {
     actor(adminId);
-    const overview = await fetchA2Overview({}, true);
+    const overview = await fetchA2Operations({ status: "pending", operationCode: SPONSOR_OP }, true);
     actor(adminId);
+    if (overview.operationQueueInvalidCount) return;
     const pending = new Map(overview.operationQueue.filter(item => item.operationCode === SPONSOR_OP && item.status === "pending")
       .map(item => [item.id, item]));
     for (const id of tickets.keys()) {
@@ -107,8 +108,9 @@ export async function refreshKnownSponsorTickets(adminId: number | undefined) {
         rememberSponsorTicket(adminId, id, subject.userNo, newSponsor.userNo);
       }
     }
-  } catch {
-    tickets.clear();
+  } catch (error) {
+    // 一次读取不完整不能证明工单已结束。失去权限时仍立即清空。
+    if (isSponsorPermissionDenied(error)) tickets.clear();
   }
 }
 

@@ -30,7 +30,7 @@ import { operatorCopyText } from "@/lib/admin/operator-copy";
 import { createPendingMutationStore, isPendingCommandOwnedBy, type PendingMutationExtra, type PendingMutationRecord } from "@/lib/admin/pending-mutation-store";
 import { useReach } from "@/lib/nav/use-reach";
 import { useAdminAuth } from "@/lib/store/admin-auth";
-import { A2OutcomeUncertainError, createA2OperationProposal, fetchA2Overview, fetchA2ProposalByKey, isA2OutcomeUncertainError, type A2OperationRow } from "@/lib/admin/a2-client";
+import { A2OutcomeUncertainError, createA2OperationProposal, fetchA2Operations, fetchA2ProposalByKey, isA2OutcomeUncertainError, type A2OperationRow } from "@/lib/admin/a2-client";
 import type { ActionConfirmReq, JCtx } from "./types";
 
 type RestoreProposal = Parameters<typeof createA2OperationProposal>[0];
@@ -206,7 +206,7 @@ export function J1KillSwitch({ ctx }: { ctx: JCtx }) {
     if (!canReadApprovals) { setRestoreApprovals([]); setApprovalsLoading(false); return; }
     let current = true;
     setApprovalsLoading(true);
-    fetchA2Overview({ domain: "J" }).then((overview) => {
+    fetchA2Operations({ domain: "J", status: "pending", operationCode: "j1_gate_resume" }).then((overview) => {
       if (!current) return;
       setRestoreApprovals(overview.operationQueue.filter((row) => row.operationCode === "j1_gate_resume" && row.status === "pending"));
       setApprovalsError("");

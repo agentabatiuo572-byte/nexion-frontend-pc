@@ -1,7 +1,7 @@
 import { adminAlias, parseAdminIdentity, type AdminIdentity } from "./admin-identity";
 import { ADMIN_ERROR_MESSAGES, formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
 import { assertAdminExportSession, captureAdminExportSession, parseExportMaskingHeader } from "@/lib/admin/export-masking";
-import { adminWriteRevision, AdminAuthEpochChangedError } from "@/lib/admin/auth-lifecycle";
+import { adminWriteRevision, AdminAuthEpochChangedError, adminAuthLifecycleEpoch, adminReadCurrent } from "@/lib/admin/auth-lifecycle";
 import { resetAdminSession } from "@/lib/admin/auth-session";
 import { auditActionFieldLabel } from "./audit-action-names";
 import { isFirstA2DisclosurePublish } from "./disclosure-publication-diagnostic";
@@ -30,6 +30,7 @@ import type { DirectCommandReceipt } from "./direct-command-receipt";
 import { parseSponsorTicketSnapshot, SPONSOR_OP, type SponsorTicketSnapshot } from "./c1-sponsor-contract";
 import {
   buildA2FilterQuery,
+  isActivePendingApproval,
   isH6ProposalId,
   resolveA2AuditObject,
   resolveA2AuditDomain,
@@ -1279,12 +1280,26 @@ function fromLog(log: BackendAuditLog): A2AuditLogRow {
   };
 }
 
-async function normalizeOverview(data: BackendOverview | null | undefined, validatedQueue?: A2OperationRow[], signal?: AbortSignal, names?: GrantCatalogues): Promise<A2Overview> {
-  if (!data || !Array.isArray(data.operationQueue)) throw new Error("F2_APPROVAL_RESPONSE_INVALID");
-  const stats = data?.stats ?? {};
-  const operationQueue = await withRoleGrantsNames(validatedQueue ?? data.operationQueue.map(ticket => fromTicket(ticket, true)), signal, names);
+function normalizeHistory(rows: BackendHistory[], operationQueue: A2OperationRow[]): A2OperationHistory[] {
   // History has no giftCodeBatch. The overview queue also includes processed tickets.
   const h6Batches = new Map(operationQueue.filter(ticket => ticket.giftCodeBatch).map(ticket => [ticket.id, ticket.giftCodeBatch]));
+  return rows.map(row => {
+    const { sponsorChangeSnapshot, sponsorChangeResult, staleReasons, ...history } = row;
+    const giftCodeBatch = row.operationCode === H6_BATCH_OPERATION ? h6Batches.get(row.id) : undefined;
+    return {
+      ...history,
+      initiatorIdentity: parseAdminIdentity(row.initiatorIdentity),
+      handlerIdentity: parseAdminIdentity(row.handlerIdentity),
+      ...(giftCodeBatch && a2H6Status(giftCodeBatch) === row.st ? { giftCodeBatch } : {}),
+      ...(row.operationCode === SPONSOR_OP ? { sponsorChangeSnapshot: readSponsorSnapshot(row, row.st) } : {}),
+      resultSkuId: row.st === "approved" ? optionalIdentifier(row.resultSkuId) : undefined,
+    };
+  });
+}
+
+async function normalizeOverview(data: BackendOverview, signal?: AbortSignal, names?: GrantCatalogues): Promise<A2Overview> {
+  const stats = data.stats ?? {};
+  const operationQueue = await withRoleGrantsNames((data.operationQueue ?? []).map(ticket => fromTicket(ticket, true)), signal, names);
   return {
     stats: {
       pendingTickets: toNumber(stats.pendingTickets),
@@ -1297,18 +1312,7 @@ async function normalizeOverview(data: BackendOverview | null | undefined, valid
       weeklyWithdrawn: toNumber(stats.weeklyWithdrawn),
     },
     operationQueue,
-    operationHistory: (data?.operationHistory ?? []).map(row => {
-      const { sponsorChangeSnapshot, sponsorChangeResult, staleReasons, ...history } = row;
-      const giftCodeBatch = row.operationCode === H6_BATCH_OPERATION ? h6Batches.get(row.id) : undefined;
-      return {
-        ...history,
-        initiatorIdentity: parseAdminIdentity(row.initiatorIdentity),
-        handlerIdentity: parseAdminIdentity(row.handlerIdentity),
-        ...(giftCodeBatch && a2H6Status(giftCodeBatch) === row.st ? { giftCodeBatch } : {}),
-        ...(row.operationCode === SPONSOR_OP ? { sponsorChangeSnapshot: readSponsorSnapshot(row, row.st) } : {}),
-        resultSkuId: row.st === "approved" ? optionalIdentifier(row.resultSkuId) : undefined,
-      };
-    }),
+    operationHistory: normalizeHistory(data.operationHistory ?? [], operationQueue),
     mechanismParams: (data?.mechanismParams ?? []).map((row) => ({ ...row, locked: !!row.locked })),
     confirmCategories: (data?.confirmCategories ?? []).map((row) => ({ ...row })),
     recentLogs: (data?.recentLogs ?? []).map(fromLog),
@@ -1455,58 +1459,61 @@ function downloadBlob(blob: Blob, fileName: string) {
   URL.revokeObjectURL(url);
 }
 
-// Only the synchronous call to the shell's forced reload can join this request.
-// Never reuse a previous bell read (including one still in flight) for an A2 decision.
-let overviewForBell: Promise<BackendOverview> | undefined;
+type QueueFilter = A2AuditFilter & { status?: string; operationCode?: string; objectId?: string };
+type TicketPage = { total: number; pageNum: number; pageSize: number; records: BackendTicket[] };
+type PendingPage = TicketPage & { pendingCount: number; mineCount: number; sosCount: number; fundCount: number };
+type HistoryPage = TicketPage & { operationHistory: BackendHistory[] };
+type PageOptions = { pageNum: number; pageSize: number; locateId?: string };
+type PendingOptions = PageOptions & { queueType: string; queueRole: string; linkedObject: string };
+export type A2PendingView = A2Overview & Omit<PendingPage, "records"> & { pageRows: A2OperationRow[] };
+export type A2RecordsView = A2Overview & { historyTotal: number; historyPage: number; matchingPending: A2OperationRow[] };
 
-/** One retained A2 page owns the optional dictionaries, never the tickets or their diffs. */
-export function createA2PageReader() {
-  let revision = adminWriteRevision();
-  let names: GrantCatalogues = {};
-  const readOverview = async (filter: A2AuditFilter, signal?: AbortSignal, reloadBell?: () => void) => {
-    const query = buildA2FilterQuery(filter).toString();
-    const shared = !query && reloadBell;
-    const request = a2Request<BackendOverview>(`/overview${query ? `?${query}` : ""}`, { signal: shared ? undefined : signal });
-    if (shared) {
-      overviewForBell = request;
-      try { shared(); } finally { overviewForBell = undefined; }
-    }
-    const data = await request;
-    signal?.throwIfAborted();
-    if (!Array.isArray(data?.operationQueue) || !data.operationQueue.every(hasProposalTicketFacts)
-      || !Array.isArray(data.operationHistory) || !Array.isArray(data.mechanismParams) || !Array.isArray(data.recentLogs)
-      || !Array.isArray(data.confirmCategories) || !data.stats) {
-      throw new Error("A2_TICKET_DECISION_CAPABILITY_INVALID");
-    }
-    if (revision !== adminWriteRevision()) {
-      names = {};
-      revision = adminWriteRevision();
-    }
-    return normalizeOverview(data, undefined, signal, names);
-  };
-  return { readOverview, clearNames: () => { names = {}; } };
+function countField(value: number) {
+  return Number.isSafeInteger(value) && value >= 0;
 }
 
-/** The bell and home need ticket facts, not A2's permission and menu catalogues. */
-export async function readPendingApprovals(signal: AbortSignal): Promise<A2OperationRow[]> {
-  const data = await (overviewForBell ?? a2Request<BackendOverview>("/overview", { signal, priority: "low" }));
-  signal.throwIfAborted();
-  if (!Array.isArray(data?.operationQueue)) throw new Error("F2_APPROVAL_RESPONSE_INVALID");
-  return data.operationQueue.filter(ticket => {
-    const status = ticket?.status?.trim().toLowerCase();
-    if (!status || !["pending", "approved", "rejected", "withdrawn", "expired"].includes(status)) throw new Error("F2_APPROVAL_RESPONSE_INVALID");
-    return status === "pending";
-  }).map(ticket => fromTicket(ticket, true));
+function checkPage(page: TicketPage, size: number) {
+  if (!page || !countField(page.total) || !Number.isSafeInteger(page.pageNum) || page.pageNum < 1
+    || page.pageSize !== size || !Array.isArray(page.records)
+    || page.records.length !== Math.min(size, Math.max(0, page.total - (page.pageNum - 1) * size))) {
+    throw new Error("F2_APPROVAL_RESPONSE_INVALID");
+  }
 }
 
-export async function fetchA2Overview(filter: A2AuditFilter = {}, requireQueue = false): Promise<A2Overview> {
-  const query = buildA2FilterQuery(filter).toString();
-  const data = await a2Request<BackendOverview>(`/overview${query ? `?${query}` : ""}`);
-  if (!requireQueue) return normalizeOverview(data);
-  if (!data || !Array.isArray(data.operationQueue)) throw new Error("F2_APPROVAL_RESPONSE_INVALID");
+// Business views may require all matches for a particular object, status or operation.
+// Never treat a partial page sequence as proof that a pending approval has disappeared.
+async function matchingTickets(filter: QueueFilter, signal?: AbortSignal) {
+  const epoch = adminAuthLifecycleEpoch();
+  const query = buildA2FilterQuery(filter);
+  for (const key of ["status", "operationCode", "objectId"] as const) {
+    if (filter[key]) query.set(key, filter[key]);
+  }
+  const tickets: BackendTicket[] = [];
+  const ids = new Set<string>();
+  let total: number | undefined;
+  query.set("pageSize", "100");
+  for (let number = 1; ; number++) {
+    query.set("pageNum", String(number));
+    const page = await a2Request<TicketPage>(`/operations?${query}`, { signal });
+    if (!adminReadCurrent(epoch)) throw new AdminAuthEpochChangedError();
+    checkPage(page, 100);
+    if (page.pageNum !== number || total !== undefined && page.total !== total) throw new Error("F2_APPROVAL_RESPONSE_INVALID");
+    total = page.total;
+    for (const row of page.records) {
+      if (row?.id && ids.has(row.id)) throw new Error("F2_APPROVAL_RESPONSE_INVALID");
+      if (row?.id) ids.add(row.id);
+      tickets.push(row);
+    }
+    if (tickets.length === total) return tickets;
+  }
+}
+
+export async function fetchA2Operations(filter: QueueFilter, requireQueue = false): Promise<Pick<A2Overview, "operationQueue" | "operationQueueInvalidCount">> {
+  const rows = await matchingTickets(filter);
+  if (!requireQueue) return { operationQueue: rows.map(row => fromTicket(row, true)) };
   const operationQueue: A2OperationRow[] = [];
   let operationQueueInvalidCount = 0;
-  for (const row of data.operationQueue) {
+  for (const row of rows) {
     if (!row || typeof row.id !== "string" || !row.id || typeof row.obj !== "string" || typeof row.action !== "string"
       || !["pending", "approved", "rejected", "withdrawn", "expired"].includes(row.status ?? "")) {
       operationQueueInvalidCount += 1;
@@ -1515,7 +1522,114 @@ export async function fetchA2Overview(filter: A2AuditFilter = {}, requireQueue =
     try { operationQueue.push(fromTicket(row, true)); }
     catch { operationQueueInvalidCount += 1; }
   }
-  return { ...await normalizeOverview(data, operationQueue), operationQueueInvalidCount };
+  return { operationQueue, operationQueueInvalidCount };
+}
+
+export async function fetchA2Operation(id: string, signal?: AbortSignal) {
+  const data = await a2Request<{ ticket: BackendTicket; history: BackendHistory[] }>(
+    `/operations/${encodeURIComponent(id)}`, { signal });
+  if (!hasProposalTicketFacts(data?.ticket) || data.ticket.id !== id || !Array.isArray(data.history)
+    || data.history.some(row => row.id !== id)) throw new Error("A2_TICKET_DECISION_CAPABILITY_INVALID");
+  const [ticket] = await withRoleGrantsNames([fromTicket(data.ticket, true)], signal);
+  return { ticket, history: normalizeHistory(data.history, [ticket]) };
+}
+
+export async function fetchA2Logs(filter: A2AuditFilter = {}, signal?: AbortSignal, limit = 500) {
+  const query = buildA2FilterQuery(filter);
+  query.set("limit", String(limit));
+  const rows = await a2Request<BackendAuditLog[]>(`/logs?${query}`, { signal });
+  if (!Array.isArray(rows)) throw new Error("F2_APPROVAL_RESPONSE_INVALID");
+  return rows.map(fromLog);
+}
+
+export async function readPendingApprovalSummary(signal: AbortSignal) {
+  const data = await a2Request<{ total: number; oldest?: BackendTicket | null }>("/operations/pending-summary?view=BELL", { signal, priority: "low" });
+  signal.throwIfAborted();
+  if (!data || !countField(data.total) || (data.total > 0) !== !!data.oldest
+    || data.oldest && (!hasProposalTicketFacts(data.oldest) || data.oldest.status !== "pending")) {
+    throw new Error("F2_APPROVAL_RESPONSE_INVALID");
+  }
+  return { total: data.total, oldest: data.oldest ? fromTicket(data.oldest, true) : null };
+}
+
+export async function readPendingApprovals(signal: AbortSignal): Promise<A2OperationRow[]> {
+  const rows = await matchingTickets({ status: "pending" }, signal);
+  signal.throwIfAborted();
+  if (!rows.every(row => hasProposalTicketFacts(row) && row.status === "pending")) throw new Error("F2_APPROVAL_RESPONSE_INVALID");
+  return rows.map(ticket => fromTicket(ticket, true)).filter(isActivePendingApproval);
+}
+
+/** Read only the metrics and settings. Never use the bell's cached result for a decision. */
+export async function fetchA2Overview(filter: A2AuditFilter = {}, signal?: AbortSignal) {
+  const query = buildA2FilterQuery(filter);
+  query.set("view", "SUMMARY");
+  const data = await a2Request<BackendOverview>(`/overview?${query}`, { signal });
+  if (!data?.stats || !Array.isArray(data.mechanismParams) || !Array.isArray(data.confirmCategories)) {
+    throw new Error("A2_TICKET_DECISION_CAPABILITY_INVALID");
+  }
+  return data;
+}
+
+function pageQuery(view: "PENDING" | "HISTORY", options: PageOptions, filter: A2AuditFilter = {}) {
+  const query = buildA2FilterQuery(filter);
+  query.set("view", view);
+  query.set("pageNum", String(options.pageNum));
+  query.set("pageSize", String(options.pageSize));
+  if (options.locateId) query.set("locateId", options.locateId);
+  return query;
+}
+
+/** One retained A2 page owns optional dictionaries, never the tickets or their diffs. */
+export function createA2PageReader() {
+  let revision = adminWriteRevision();
+  let names: GrantCatalogues = {};
+  const clearNames = () => { names = {}; revision = adminWriteRevision(); };
+  const normalize = (data: BackendOverview, signal?: AbortSignal) => {
+    signal?.throwIfAborted();
+    if (revision !== adminWriteRevision()) clearNames();
+    return normalizeOverview(data, signal, names);
+  };
+
+  async function readPending(options: PendingOptions, summary: Promise<BackendOverview>, signal?: AbortSignal): Promise<A2PendingView> {
+    const query = pageQuery("PENDING", options);
+    if (options.queueType !== "all") query.set("queueType", options.queueType);
+    if (options.queueRole !== "all") query.set("queueRole", options.queueRole);
+    if (options.linkedObject) query.set("linkedObject", options.linkedObject);
+    const [info, page] = await Promise.all([summary, a2Request<PendingPage>(`/operations?${query}`, { signal })]);
+    checkPage(page, options.pageSize);
+    const { records, total, pageNum, pageSize, pendingCount, mineCount, sosCount, fundCount } = page;
+    if (![pendingCount, mineCount, sosCount, fundCount].every(countField) || total > pendingCount
+        || !records.every(row => hasProposalTicketFacts(row) && row.status === "pending")) {
+      throw new Error("A2_TICKET_DECISION_CAPABILITY_INVALID");
+    }
+    const data = await normalize({ ...info, operationQueue: records }, signal);
+    return { ...data, pageRows: data.operationQueue.slice(),
+      total, pageNum, pageSize, pendingCount, mineCount, sosCount, fundCount };
+  }
+
+  async function readRecords(filter: A2AuditFilter, options: PageOptions & { history: boolean; logs: boolean; locatePending: boolean },
+    signal?: AbortSignal, summary?: Promise<BackendOverview>): Promise<A2RecordsView> {
+    const query = pageQuery("HISTORY", options, filter);
+    const [info, page, logs, pending] = await Promise.all([
+      summary ?? fetchA2Overview(filter, signal),
+      options.history ? a2Request<HistoryPage>(`/operations?${query}`, { signal }) : undefined,
+      fetchA2Logs(filter, signal, options.logs ? 200 : 1),
+      options.locatePending ? matchingTickets({ ...filter, status: "pending" }, signal) : [],
+    ]);
+    if (options.history) {
+      if (!page) throw new Error("F2_APPROVAL_RESPONSE_INVALID");
+      checkPage(page, options.pageSize);
+      if (!page.records.every(hasProposalTicketFacts) || !Array.isArray(page.operationHistory)
+          || page.records.length !== page.operationHistory.length
+          || page.operationHistory.some(row => !page.records.some(ticket => ticket.id === row.id))) {
+        throw new Error("A2_TICKET_DECISION_CAPABILITY_INVALID");
+      }
+    }
+    const data = await normalize({ ...info, operationQueue: page?.records, operationHistory: page?.operationHistory }, signal);
+    return { ...data, recentLogs: logs, historyTotal: page?.total ?? 0, historyPage: page?.pageNum ?? 1,
+      matchingPending: pending.map(row => fromTicket(row, true)).filter(isActivePendingApproval) };
+  }
+  return { readPending, readRecords, clearNames };
 }
 
 /** The proposal audit record contains the server-frozen before/after snapshots. */

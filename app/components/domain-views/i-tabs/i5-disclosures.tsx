@@ -14,7 +14,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type
 import Link from "next/link";
 import { Copy, FilePen, FileText, Globe2, History, ListChecks, MapPinned, Plus, RefreshCw, ShieldAlert, ShieldCheck, Users } from "lucide-react";
 import { AdminIdentityCell, AdminIdentityInline, adminIdentityFullText, BlockState, Button, Cell, Change, Conclusion, ConfigList, ConfigRow, Decision, Drawer, Explain, Fact, Facts, Field, Fold, IconButton, Input, InlineMeter, InlineRetry, IrreversibleTag, JudgmentPoints, ListBand, ListTime, LocaleTabs, Modal, MoreMenu, Notice, PageHeader, PageTabs, Panel, RecordList, Select, StatusTag, Steps, Table, TableMessage, Td, Textarea, Th, Tr, type JudgmentRow, type StateTone, useTabIds } from "@/app/components/rd";
-import { fetchA2Overview, type A2OperationRow } from "@/lib/admin/a2-client";
+import { fetchA2Operations, type A2OperationRow } from "@/lib/admin/a2-client";
 import { announcePermissionDenied, isPermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { businessClock, businessDay, businessStamp, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { disclosurePublicationIssue, hasStoredDisclosureEnglish } from "@/lib/admin/disclosure-publication-diagnostic";
@@ -280,7 +280,7 @@ function DisclosureTab({ ctx, errorText, writes, has, queueNonce, queueFailed, s
     const request = ++queueRequest.current;
     setQueueLoading(true);
     try {
-      const overview = await fetchA2Overview({ domain: "I" });
+      const overview = await fetchA2Operations({ domain: "I", status: "pending" });
       if (request !== queueRequest.current) return;
       setQueue(overview.operationQueue.filter((row) => row.status === "pending" && /披露|受限动作/.test(row.action)));
       setQueueReadAt(businessStamp(Date.now()));

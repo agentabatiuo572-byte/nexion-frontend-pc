@@ -24,7 +24,7 @@ import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-mess
 import { i6CopyQualityIssues, i6HasCopyText } from "@/lib/admin/i6-copy-quality";
 import { useRecoveryQueryErrors } from "@/lib/admin/use-recovery-query-errors";
 import { hiCourseScope, hiCourseRewardScope, hiRewardProposal, i6CourseProposalPermission, pendingHIRewardCommand, pendingHIRewardCommands, queryI6CourseProposal, releaseRejectedI6Course, i6CourseRecovery, retryI6CourseProposal, submitHIRewardCommand, type HIRewardCommand } from "@/lib/admin/hi-reward-commands";
-import { fetchA2Overview, isA2OutcomeUncertainError, type A2OperationHistory, type A2OperationRow } from "@/lib/admin/a2-client";
+import { fetchA2Operation, fetchA2Operations, isA2OutcomeUncertainError, type A2OperationHistory, type A2OperationRow } from "@/lib/admin/a2-client";
 import { isOutcomeUnknownError } from "@/lib/admin/outcome-classification";
 import { useIConflictReview } from "@/lib/admin/i-conflict-review";
 import { conflictRow, IConflictModal, IConflictPending, inGroup, useIConflictView, type IConflictRow } from "./i-conflict";
@@ -340,6 +340,15 @@ function I18nLearningPage({ ctx, view, initialLanguages }: { ctx: ICtx; view: "i
   const [recoveryAll, setRecoveryAll] = useState(false);
   const courseConfirm = useRef<{ scope: string; request: ActionConfirmReq; versions?: LearningCourseVersionView[]; commandKey: () => string | undefined; finish: () => void } | null>(null);
   const recoveryConfirm = useRef<{ commandKey: () => string | undefined; finish: () => void } | null>(null);
+  // 本人回执和已知锁可能指向同一张单。各自按号核对，查不到的单不能据此解锁。
+  const readRangeApprovals = async (...ticketIds: (string | undefined)[]) => {
+    if (!canReadA2) return;
+    const ids = new Set(ticketIds.filter((id): id is string => !!id));
+    if (!ids.size) return;
+    const results = await Promise.allSettled([...ids].map(id => fetchA2Operation(id)));
+    const details = results.flatMap(result => result.status === "fulfilled" ? [result.value] : []);
+    return { operationQueue: details.map(row => row.ticket), operationHistory: details.flatMap(row => row.history) };
+  };
   const reloadCourseApprovals = async () => {
     if (view !== "learn") return;
     const records = pendingHIRewardCommands().filter(record => record.scope.startsWith("I/"));
@@ -353,23 +362,27 @@ function I18nLearningPage({ ctx, view, initialLanguages }: { ctx: ICtx; view: "i
     const rangeRecord = pendingRangeCommand();
     const rangeTicket = rangeRecord?.kind === "proposal" ? await queryRangeProposal(rangeRecord).catch(() => undefined) : undefined;
     try {
-      const overview = canReadA2 ? await fetchA2Overview({}, true) : undefined;
+      const ownId = rangeRecord?.receiptKnown ? rangeRecord.ticketId : undefined;
+      const [overview, range] = await Promise.all([
+        canReadA2 ? fetchA2Operations({ status: "pending" }, true) : undefined,
+        readRangeApprovals(ownId, rangeTicket?.id, knownRangeLock()?.ticketId),
+      ]);
       const rows = (overview?.operationQueue ?? []).filter(row => {
         return row.status === "pending" && !!row.operationCode && COURSE_APPROVAL_OPS.has(row.operationCode) && !!row.obj;
       });
       setCourseApprovals([...rows, ...mine.filter(ticket => !rows.some(row => row.id === ticket.id))]);
       const rangeQueue = (overview?.operationQueue ?? []).filter(row => row.rawStatus === "pending" && row.operationCode === RANGE_OP && row.obj === "active");
-      const ownTerminal = rangeTerminalInOverview(overview, rangeRecord?.receiptKnown ? rangeRecord.ticketId : undefined);
+      const ownTerminal = rangeTerminalInOverview(range, ownId);
       const terminal = rangeTicket && rangeTicket.status !== "pending" ? rangeTicket : ownTerminal?.ticket;
       const pending = rangeQueue.filter(row => row.id !== terminal?.id);
       setRangeApprovals(pending);
       const lock = knownRangeLock();
       if (lock && (lock.ticketId
-        ? rangeTerminalInOverview(overview, lock.ticketId)
+        ? rangeTerminalInOverview(range, lock.ticketId)
         : overview && !overview.operationQueueInvalidCount && !rangeQueue.length)) clearRangeLock(lock.ticketId);
       if (pending.length === 1) rememberRangeLock(pending[0].id);
       if (rangeRecord && terminal) {
-        await finishRangeTicket(rangeRecord, terminal, ownTerminal?.history ?? overview?.operationHistory.find(row => row.id === terminal.id));
+        await finishRangeTicket(rangeRecord, terminal, ownTerminal?.history ?? range?.operationHistory.find(row => row.id === terminal.id));
       } else {
         const ownTicket = rangeTicket ?? pending.find(row => row.id === rangeRecord?.ticketId);
         if (rangeRecord && ownTicket?.status === "pending") {
@@ -771,11 +784,11 @@ function I18nLearningPage({ ctx, view, initialLanguages }: { ctx: ICtx; view: "i
       if (!quiet) toast(ticket ? ticketText(ticket) : "还没查到原审批单，记录继续保留。", "warn");
       if (ticket?.status === "pending") finishRangeConfirmation(record);
       if (ticket && ticket.status !== "pending") {
-        const overview = canReadA2 ? await fetchA2Overview().catch(() => undefined) : undefined;
+        const overview = await readRangeApprovals(ticket.id);
         await finishRangeTicket(record, ticket, overview?.operationHistory.find(row => row.id === ticket.id));
       }
     } catch (error) {
-      const overview = record.receiptKnown && record.ticketId && canReadA2 ? await fetchA2Overview({}, true).catch(() => undefined) : undefined;
+      const overview = record.receiptKnown ? await readRangeApprovals(record.ticketId) : undefined;
       const result = rangeTerminalInOverview(overview, record.ticketId);
       if (result) await finishRangeTicket(record, result.ticket, result.history);
       else if (!quiet) toast(displayAdminError(error), "warn");
@@ -863,7 +876,7 @@ function I18nLearningPage({ ctx, view, initialLanguages }: { ctx: ICtx; view: "i
         await reloadCourseApprovals();
         return;
       }
-      const overview = canReadA2 ? await fetchA2Overview().catch(() => undefined) : undefined;
+      const overview = await readRangeApprovals(ticket.id);
       await finishRangeTicket(record, ticket, overview?.operationHistory.find(row => row.id === ticket.id));
     };
     /** 同一个确认框里换成不能再提交的样子：原因常显，理由和输入保留（OP-126）。 */
@@ -965,7 +978,7 @@ function I18nLearningPage({ ctx, view, initialLanguages }: { ctx: ICtx; view: "i
         await reloadCourseApprovals();
         return;
       }
-      const overview = canReadA2 ? await fetchA2Overview().catch(() => undefined) : undefined;
+      const overview = await readRangeApprovals(ticket.id);
       await finishRangeTicket(record, ticket, overview?.operationHistory.find(row => row.id === ticket.id));
     } catch (error) {
       const message = error instanceof RangeRejectedError && error.code === "LEARNING_COURSE_REVISION_CONFLICT" ? RANGE_RETRY_CONFLICT_TEXT : displayAdminError(error);
