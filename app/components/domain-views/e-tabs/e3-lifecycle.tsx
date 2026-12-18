@@ -17,6 +17,10 @@ import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
 import { isRetryExpired, RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
 import { businessClock, businessZone } from "@/lib/admin/business-time";
 import { e3ConfigAmplifies } from "@/lib/admin/e3-outflow";
+import { fetchE1CatalogProducts } from "@/lib/admin/e1-client";
+import { SKU_SERIES_NAMES, type SkuSeriesCode } from "@/lib/admin/device-monthly-target";
+import type { OpsSku } from "@/lib/admin/platform-types";
+import { useAdminAuth } from "@/lib/store/admin-auth";
 import { BlockState, Button, Conclusion, ConfigList, ConfigRow, Explain, Fact, Facts, Fold, ListBand, PageHeader, Panel,
   Modal, ReleaseModal, ScaleBar, SegmentBar, StatusTag, StepBar, Table, TableMessage, Td, Th, Tr, TrendLines, ListTime } from "@/app/components/rd";
 import type { EViewCtx, McSpec } from "./types";
@@ -61,17 +65,30 @@ export const REQUIRED_E3_KEYS = [
 /** 提示升级的月损失金额：已停用（89c76193）。新后端不再返回；旧后端还返回时只读显示。 */
 const TASK_LOCK_KEYS = ["E.device.taskLock.s1", "E.device.taskLock.pro", "E.device.taskLock.rack"];
 
-/** FEAT-DEV01 参与任务递减（每个商品一个开关）：值是「参与递减」或「免递减」。与 App 的 CAPACITY_EXEMPT_KINDS 对账（canon 哨兵）。 */
-export const APPLY_TO_SKUS: { kind: string; label: string }[] = [
-  { kind: "phone", label: "手机" },
-  { kind: "cloud-share", label: "云端共享份额" },
-  { kind: "pc-gpu", label: "电脑共享" },
-  { kind: "stellarbox-s1", label: "UVELBox S1" },
-  { kind: "stellarbox-pro", label: "UVELBox Pro" },
-  { kind: "stellarbox-pro-v2", label: "UVELBox Pro v2" },
-  { kind: "stellarrack-p1", label: "UVELRack P1" },
-  { kind: "stellarrack-p2", label: "UVELRack P2" },
+/**
+ * FEAT-DEV01 参与任务递减（每个系列一个开关）：值是「参与递减」或「免递减」。与 App 的 CAPACITY_EXEMPT_KINDS 对账（canon 哨兵）。
+ * 页面上的名字是这个系列在商城在售的商品，读商品目录，不写死；手机和电脑共享不在商城卖，没有系列。
+ */
+export const APPLY_TO_SKUS: { kind: string; series?: SkuSeriesCode }[] = [
+  { kind: "phone" },
+  { kind: "cloud-share", series: "CLOUD_SHARE" },
+  { kind: "pc-gpu" },
+  { kind: "stellarbox-s1", series: "S1" },
+  { kind: "stellarbox-pro", series: "PRO" },
+  { kind: "stellarbox-pro-v2", series: "PRO_V2" },
+  { kind: "stellarrack-p1", series: "RACK_P1" },
+  { kind: "stellarrack-p2", series: "RACK_P2" },
 ];
+const APPLY_TO_KEYS = APPLY_TO_SKUS.map((s) => `E.device.capacity.applyTo.${s.kind}`);
+type ApplyTo = typeof APPLY_TO_SKUS[number];
+const onSaleNames = (s: ApplyTo, skus: OpsSku[]) => s.series ? skus.filter((sku) => sku.status === "on" && sku.publishBlocked !== true && sku.seriesCode === s.series).map((sku) => sku.name) : [];
+/** 没有在售商品时写类别名。 */
+const applyToName = (s: ApplyTo, skus: OpsSku[]) => onSaleNames(s, skus).join("、") || (s.series ? `${SKU_SERIES_NAMES[s.series]} 系列` : s.kind === "phone" ? "手机" : "电脑共享");
+
+const applyToKeyName = (key: string, skus: OpsSku[]) => {
+  const s = APPLY_TO_SKUS.find((item) => key.endsWith(`.${item.kind}`));
+  return s ? applyToName(s, skus) : key;
+};
 
 /** 本页名字：配置键 → 运营看到的名字。确认框、待批准条、说明手册都用这一份。 */
 const NAMES: Record<string, string> = {
@@ -89,10 +106,10 @@ const NAMES: Record<string, string> = {
   "E.tradein.eligibility": "谁能升级置换",
 };
 /** 缺项提示用：每个必需键都有中文名。 */
-const keyName = (key: string) => NAMES[key]
+const keyName = (key: string, skus: OpsSku[]) => NAMES[key]
   ?? (key.match(/ladder\.cut(\d)$/) ? `分档界线 ${key.slice(-1)}`
   : key.match(/ladder\.credit(\d)$/) ? `第 ${key.slice(-1)} 档抵扣比例`
-  : key.startsWith("E.device.capacity.applyTo.") ? `${APPLY_TO_SKUS.find((s) => key.endsWith(`.${s.kind}`))?.label ?? key}是否逐月下降`
+  : key.startsWith("E.device.capacity.applyTo.") ? `${applyToKeyName(key, skus)} 是否逐月下降`
   : key.startsWith("E.device.taskLock.") ? "提示升级的月损失金额"
   : key);
 /** 一项的值带单位，开关写开启、关闭。待批准、结果未知的说明共用。 */
@@ -100,9 +117,9 @@ const unitOf = (key: string) => /Pct$|ladder\./.test(key) ? "%" : key.startsWith
   : /stageEarlyEnd|stageMidEnd|cycleMonths/.test(key) ? " 月" : key.endsWith("maxDevicesPerOrder") ? " 台" : "";
 const shown = (key: string, value: string | undefined) => value === undefined ? "—" : value === "开" ? "开启" : value === "关" ? "关闭" : `${value}${unitOf(key)}`;
 /** 一次提交改了什么：只列改动的项，「名字 现在 → 改后」。 */
-const changeText = (p: { keys: string[]; before: Record<string, string>; after: Record<string, string> }) => {
+const changeText = (p: { keys: string[]; before: Record<string, string>; after: Record<string, string> }, skus: OpsSku[]) => {
   const changed = p.keys.filter((key) => p.before[key] !== p.after[key]);
-  return (changed.length ? changed : p.keys).map((key) => `${keyName(key)} ${shown(key, p.before[key])} → ${shown(key, p.after[key])}`).join("；");
+  return (changed.length ? changed : p.keys).map((key) => `${keyName(key, skus)} ${shown(key, p.before[key])} → ${shown(key, p.after[key])}`).join("；");
 };
 const ELIGIBILITY = ["全部用户", "L2+ 持有者", "L3+ 持有者", "L4+ 持有者", "L5+ 持有者", "L6+ 持有者"];
 
@@ -128,6 +145,20 @@ export function E3Lifecycle({ ctx }: { ctx: EViewCtx }) {
   const [manualOpen, setManualOpen] = useState(false);
   const [readAt, setReadAt] = useState<number | null>(null);
   useEffect(() => { if (ctx.e3Stats) setReadAt(Date.now()); }, [ctx.e3Stats]);
+  // 在售商品的名字跟规则一起读：打开和点「刷新」时各读一次，读不到不影响其他规则。
+  const canReadE1 = useAdminAuth((s) => s.session?.authorities.includes("device_e1_read") ?? false);
+  const [catalog, setCatalog] = useState<{ skus: OpsSku[]; invalid?: number; problem?: string }>({ skus: [], problem: "正在读取在售商品" });
+  useEffect(() => {
+    if (!ctx.e3Stats) return;
+    if (!canReadE1) { setCatalog({ skus: [], problem: `看在售商品需要「${permName("device_e1_read")}」权限` }); return; }
+    const controller = new AbortController();
+    fetchE1CatalogProducts(controller.signal).then(
+      ({ skus, invalidSkus }) => { if (!controller.signal.aborted) setCatalog({ skus, invalid: invalidSkus.length }); },
+      () => { if (!controller.signal.aborted) setCatalog({ skus: [], problem: "在售商品没有读到，请点「刷新」" }); },
+    );
+    return () => controller.abort();
+  }, [ctx.e3Stats, canReadE1]);
+  const { skus } = catalog;
   const { pE, e3Loading, e3Error, e3Ready, e3Stats, e3Operations, e3Proposals } = ctx;
   usePendingReplayDeadline(nextRecoveryDeadline(e3Proposals.records));
   const E3_PROPOSALS = e3Proposals.records.map(p => ({ ...p, original: p, id: p.commandKey, reason: p.input.reason,
@@ -172,7 +203,7 @@ export function E3Lifecycle({ ctx }: { ctx: EViewCtx }) {
   const what = (p: Shown) => `修改「${p.label.replace(/ 调整$/, "")}」`;
   const busy = !!e3Proposals.busy;
   const query = (p: Shown, label = "查询原操作") => E3_RECOVERY.lookup && <Button size="sm" icon={<SearchCheck size={14} aria-hidden />} disabled={busy} onClick={() => void E3_RECOVERY.lookup!(p)}>{label}</Button>;
-  const changed = (p: Shown) => <p>{changeText(p)}<br /><span className="e3p-sub">理由：{p.reason}</span></p>;
+  const changed = (p: Shown) => <p>{changeText(p, skus)}<br /><span className="e3p-sub">理由：{p.reason}</span></p>;
   const pendingList = E3_PROPOSALS.filter(p => p.state === "pending");
   const items: RecoveryItem[] = [
     ...E3_PROPOSALS.map(p => {
@@ -192,7 +223,7 @@ export function E3Lifecycle({ ctx }: { ctx: EViewCtx }) {
         detail: changed(p) };
     }),
     ...e3Proposals.legacy.map(r => {
-      const names = [...new Set(r.fingerprint.split("|")[1].split(",").map(keyName))];
+      const names = [...new Set(r.fingerprint.split("|")[1].split(",").map((key) => keyName(key, skus)))];
       return { key: r.commandKey, createdAt: r.createdAt, object: `${names.slice(0, 3).join("、")}${names.length > 3 ? ` 等 ${names.length} 项` : ""}`, tag: <StatusTag tone="warn">缺完整原请求</StatusTag>,
         line: "早期提交缺原请求，只能查询，不能重试。",
         actions: E3_RECOVERY.legacy && <Button size="sm" icon={<SearchCheck size={14} aria-hidden />} disabled={e3Loading} onClick={() => void E3_RECOVERY.legacy!(r)}>查询原操作</Button>,
@@ -203,7 +234,7 @@ export function E3Lifecycle({ ctx }: { ctx: EViewCtx }) {
   const recovery = <>
     <RecoveryPanel title={recoveryTitle(items.length - E3_PROPOSALS.filter(p => p.state === "pending" || p.state === "rejected").length, E3_PROPOSALS.filter(p => p.state === "pending").length, E3_PROPOSALS.filter(p => p.state === "rejected").length)} tone="warn"
       explain="有结论前，这几项不能再改。点行首的箭头看改了什么和理由。" items={items} />
-    {releasing && <ReleaseModal label={changeText(releasing)} onCancel={() => setReleasing(null)} onConfirm={() => E3_RECOVERY.release(releasing)} />}
+    {releasing && <ReleaseModal label={changeText(releasing, skus)} onCancel={() => setReleasing(null)} onConfirm={() => E3_RECOVERY.release(releasing)} />}
   </>;
   const missing = REQUIRED_E3_KEYS.filter((key) => pE(key) === "—");
   const ready = e3Ready && missing.length === 0;
@@ -218,7 +249,15 @@ export function E3Lifecycle({ ctx }: { ctx: EViewCtx }) {
       </span>}
       readOnly={!ctx.canWriteE3 ? `你只能查看；修改需要「${permName("device_e3_write")}」权限` : undefined} />
   );
-  const manual = manualOpen && <E3Manual ctx={ctx} onClose={() => setManualOpen(false)} />;
+  const declines = (s: ApplyTo) => pE(`E.device.capacity.applyTo.${s.kind}`) === "参与递减";
+  const onSale = APPLY_TO_SKUS.filter((s) => onSaleNames(s, skus).length > 0);
+  const declining = onSale.filter(declines).flatMap((s) => onSaleNames(s, skus));
+  const exempt = onSale.filter((s) => !declines(s)).flatMap((s) => onSaleNames(s, skus));
+  const offSale = APPLY_TO_SKUS.filter((s) => !onSale.includes(s));
+  const invalidNote = catalog.invalid ? `${catalog.invalid} 件商品资料有误，没有列出，请到「商品管理与上架条件」核对` : undefined;
+  const applyToProblem = catalog.problem ?? (onSale.length === 0 ? invalidNote ?? "商城没有在售商品" : undefined);
+  const applyToSummary = applyToProblem ?? `${declining.length} 款下降 · ${exempt.length} 款始终 100%`;
+  const manual = manualOpen && <E3Manual ctx={ctx} applyToSummary={ready ? applyToSummary : "—"} onClose={() => setManualOpen(false)} />;
 
   if (!ready) {
     return <div className="e3p">
@@ -226,7 +265,7 @@ export function E3Lifecycle({ ctx }: { ctx: EViewCtx }) {
       {recovery}
       {e3Loading && !e3Ready ? <BlockState state="loading" title="正在加载规则和统计…" />
         : e3Error ? <BlockState state="error" title="规则和统计没有读到" detail={e3Error} retrying={e3Loading} onRetry={() => void ctx.refreshE3()} />
-        : e3Ready ? <BlockState state="error" title={`规则没有读全：缺 ${missing.length} 项`} detail={`缺 ${[...new Set(missing.map(keyName))].slice(0, 6).join("、")}${missing.length > 6 ? " 等" : ""}。读全之前不显示规则，也不能修改，请稍后重试或联系值班人员核对配置。`} retrying={e3Loading} onRetry={() => void ctx.refreshE3()} />
+        : e3Ready ? <BlockState state="error" title={`规则没有读全：缺 ${missing.length} 项`} detail={`缺 ${[...new Set(missing.map((key) => keyName(key, skus)))].slice(0, 6).join("、")}${missing.length > 6 ? " 等" : ""}。读全之前不显示规则，也不能修改，请稍后重试或联系值班人员核对配置。`} retrying={e3Loading} onRetry={() => void ctx.refreshE3()} />
         : <BlockState state="loading" title="正在加载规则和统计…" />}
       {manual}
     </div>;
@@ -235,8 +274,6 @@ export function E3Lifecycle({ ctx }: { ctx: EViewCtx }) {
   const policy = Object.fromEntries(REQUIRED_E3_KEYS.map((key) => [key, pE(key)]));
   const s1 = num(pE("E.device.stageEarlyEnd")), s2 = num(pE("E.device.stageMidEnd")), cyc = num(pE("E.device.cycleMonths"));
   const floor = pE("E.device.capacity.floorPct");
-  const declining = APPLY_TO_SKUS.filter((s) => pE(`E.device.capacity.applyTo.${s.kind}`) === "参与递减");
-  const exempt = APPLY_TO_SKUS.filter((s) => pE(`E.device.capacity.applyTo.${s.kind}`) !== "参与递减");
   const cuts = [1, 2, 3, 4].map((i) => pE(`E.tradein.ladder.cut${i}`));
   const credits = [1, 2, 3, 4, 5].map((i) => pE(`E.tradein.ladder.credit${i}`));
   const tradeinOn = pE("E.tradein.enabled") === "开";
@@ -291,23 +328,23 @@ export function E3Lifecycle({ ctx }: { ctx: EViewCtx }) {
   const pendingTag = (keys: readonly string[]) => {
     const p = pendingFor(keys), u = unsettledFor(keys);
     const pendingDetail = E3_PROPOSALS.filter(p => p.state === "pending" && p.keys.some(k => keys.includes(k))).map(p =>
-      `${changeText(p)}。等另一位超级管理员批准，批准前按现在的值执行。`).join("\n");
+      `${changeText(p, skus)}。等另一位超级管理员批准，批准前按现在的值执行。`).join("\n");
     if (u) return <StatusTag tone="warn" explain={u.state === "submitted" ? "审批单已建成，现在批没批还没查到，先在页面上方查询原操作。" : "这一项有一次提交结果未知，先在页面上方查询原操作。"}>结果未知</StatusTag>;
     if (p) return <StatusTag tone="warn" icon={Clock3} explain={pendingDetail}>待批准</StatusTag>;
     return e3Proposals.locked(keys) && <StatusTag tone="warn" explain={`${LEGACY_LOCKED}。`}>结果未知</StatusTag>;
   };
-  const adjust = (keys: readonly string[], onClick: () => void, batch = false, label = "调整") => ctx.canWriteE3
+  const adjust = (keys: readonly string[], onClick: () => void, batch = false, label = "调整", blocked?: string) => ctx.canWriteE3
     ? (describedBy: string | undefined) => <Button size="sm" aria-describedby={describedBy} onClick={onClick}
-        disabledReason={e3Loading || e3Error ? "规则和统计没有读到" : e3Proposals.locked(keys) ? unsettledFor(keys) ? "这一项有一次提交结果未知，先在页面上方查询原操作" : pendingFor(keys) ? "这一项有一张待批准的申请，批准或驳回后才能再改" : LEGACY_LOCKED : !e3Proposals.allowed(batch) ? "没有发起审批的权限，修改要先提交审批" : undefined}>{label}</Button>
+        disabledReason={e3Loading || e3Error ? "规则和统计没有读到" : e3Proposals.locked(keys) ? unsettledFor(keys) ? "这一项有一次提交结果未知，先在页面上方查询原操作" : pendingFor(keys) ? "这一项有一张待批准的申请，批准或驳回后才能再改" : LEGACY_LOCKED : !e3Proposals.allowed(batch) ? "没有发起审批的权限，修改要先提交审批" : blocked}>{label}</Button>
     : undefined;
 
   // ── 产能的预览：改后第几个月是多少 ──
   const keyMonths = [...new Set([s1, s2, cyc])];
   const capPreview = (key: string) => (value: string) => {
     const next = { ...policy, [key]: value };
-    return <span>改后第 {keyMonths.join("、")} 月：{keyMonths.map((m) => capText(capacityAt(next, m))).join("、")}（现在 {keyMonths.map((m) => capText(capacityAt(policy, m))).join("、")}）。只对参与下降的 {declining.length} 类商品生效。</span>;
+    return <span>改后第 {keyMonths.join("、")} 月：{keyMonths.map((m) => capText(capacityAt(next, m))).join("、")}（现在 {keyMonths.map((m) => capText(capacityAt(policy, m))).join("、")}）。只对参与逐月下降的商品生效。</span>;
   };
-  const capFacts = (key: string, stage: string) => <Facts><Fact k="改的是">{stage}</Fact><Fact k="影响谁">参与逐月下降的 {declining.length} 类商品的设备；免递减的始终 100%</Fact></Facts>;
+  const capFacts = (key: string, stage: string) => <Facts><Fact k="改的是">{stage}</Fact><Fact k="影响谁">参与逐月下降的商品的设备；免递减的始终 100%</Fact></Facts>;
   const bandSingle = (band: 1 | 2 | 3) => {
     const key = `E.device.capacity.band${band}DeltaPct`;
     const stage = band === 1 ? `前期（第 1–${s1} 月）` : band === 2 ? `中期（第 ${s1 + 1}–${s2} 月）` : `后期（第 ${lateFrom} 月起）`;
@@ -425,7 +462,7 @@ export function E3Lifecycle({ ctx }: { ctx: EViewCtx }) {
             detail: "三个数一起提交、一起批准。前两项决定产能分段；曲线画几个月只影响这页图的长度，不截断用户的产能。",
             impact: "改产能三段的分界月份。分界改动让某个月的产能变高时，平台多付任务收益。",
             coverageLead: "这次改动会让某些月份的产能变高，平台多付任务收益",
-            facts: <Facts><Fact k="现在">前期到第 {s1} 月，中期到第 {s2} 月，图上画 {cyc} 个月</Fact><Fact k="影响谁">参与逐月下降的 {declining.length} 类商品的设备</Fact></Facts>,
+            facts: <Facts><Fact k="现在">前期到第 {s1} 月，中期到第 {s2} 月，图上画 {cyc} 个月</Fact><Fact k="影响谁">参与逐月下降的商品的设备</Fact></Facts>,
             fields: [
               { key: "early", paramKey: "E.device.stageEarlyEnd", label: "前期截止月", inputKind: "number", placeholder: "3", explain: "前期从第 1 月到这个月。" },
               { key: "mid", paramKey: "E.device.stageMidEnd", label: "中期截止月", inputKind: "number", placeholder: "8", explain: "中期从前期之后到这个月；后期从下一个月开始。" },
@@ -446,19 +483,24 @@ export function E3Lifecycle({ ctx }: { ctx: EViewCtx }) {
             detail: "参与逐月下降的新设备从购买时间（没有时从激活时间）算起这些天，App 显示「补贴中」。只改显示，不改产能和收益。已有设备下次显示也按新天数算。",
             impact: "改 App 显示「补贴中」的天数，不改产能和收益的计算。", hint: "0 到 1,000,000 的整数，0 表示不显示补贴",
             facts: <Facts><Fact k="改的是">新机任务补贴天数</Fact><Fact k="影响谁">参与逐月下降的设备在 App 上的显示</Fact></Facts> }))} />
-        <ConfigRow name="哪些商品逐月下降" value={`${declining.length} 类下降 · ${exempt.length} 类始终 100%`}
-          sub={<>{pendingTag(APPLY_TO_SKUS.map((s) => `E.device.capacity.applyTo.${s.kind}`))}<span className="e3p-sub">始终 100%：{exempt.map((s) => s.label).join("、") || "无"}<Explain label="逐月下降的商品" content={`按曲线下降：${declining.map((s) => s.label).join("、") || "无"}。`} /></span></>}
-          what="每类商品是按上面的曲线下降，还是始终 100%（参与任务递减）" when="八项一起提交，批准后对这类商品的所有设备生效"
+        <ConfigRow name="哪些商品逐月下降" value={applyToSummary}
+          sub={<>{pendingTag(APPLY_TO_KEYS)}{!applyToProblem && <span className="e3p-sub">始终 100%：{exempt.join("、") || "无"}<Explain label="逐月下降的商品" content={<><p>按曲线下降：{declining.join("、") || "无"}。</p>
+            {offSale.length > 0 && <p>没有在售商品的类别保持原设置，不在这里调整：{offSale.map((s) => `${applyToName(s, skus)}${declines(s) ? "下降" : "始终 100%"}`).join("、")}。</p>}</>} /></span>}{!applyToProblem && invalidNote && <span className="e3p-sub">{invalidNote}</span>}</>}
+          what="商城在售的商品是按上面的曲线下降，还是始终 100%（参与任务递减）" when="列出的商品一起提交，批准后对沿用同一产能规则的所有设备生效"
           effect="改成始终 100% 后，曲线低于 100% 的月份产能变高，平台多付任务收益；曲线高于 100% 时相反。"
-          action={adjust(APPLY_TO_SKUS.map((s) => `E.device.capacity.applyTo.${s.kind}`), () => multi({
+          action={adjust(APPLY_TO_KEYS, () => multi({
             name: "产能是否逐月下降（按商品）", title: "调整哪些商品逐月下降",
-            hint: "参与递减：按产能曲线逐月下降；免递减：始终 100%。",
-            detail: "八类一起提交、一起批准，批准后对这类商品的所有设备生效，不改已结算的收益。",
-            impact: "改每类商品的产能是否逐月下降。改成免递减时，曲线低于 100% 的月份产能变高，平台多付任务收益。",
+            hint: "只列商城在售的商品。参与递减：按产能曲线逐月下降；免递减：始终 100%。",
+            detail: "列出的商品一起提交、一起批准，批准后对沿用同一产能规则的所有设备生效，不改已结算的收益。",
+            impact: "改在售商品的产能是否逐月下降。改成免递减时，曲线低于 100% 的月份产能变高，平台多付任务收益。",
             coverageLead: "这次改动会让某类设备产能更高，平台多付任务收益",
-            facts: <Facts><Fact k="现在下降">{declining.map((s) => s.label).join("、") || "无"}</Fact><Fact k="现在始终 100%">{exempt.map((s) => s.label).join("、") || "无"}</Fact></Facts>,
-            fields: APPLY_TO_SKUS.map((s) => ({ key: s.kind, paramKey: `E.device.capacity.applyTo.${s.kind}`, label: s.label, inputKind: "select" as const, options: ["参与递减", "免递减"] })),
-          }), true)} />
+            facts: <Facts><Fact k="现在下降">{declining.join("、") || "无"}</Fact><Fact k="现在始终 100%">{exempt.join("、") || "无"}</Fact></Facts>,
+            fields: onSale.map((s) => {
+              const shared = onSaleNames(s, skus).length > 1;
+              return { key: s.kind, paramKey: `E.device.capacity.applyTo.${s.kind}`, label: applyToName(s, skus), inputKind: "select" as const, options: ["参与递减", "免递减"],
+                wide: shared, explain: shared ? `这些商品沿用 ${SKU_SERIES_NAMES[s.series!]} 的产能规则，共用一个设置。` : undefined };
+            }),
+          }), true, "调整", applyToProblem)} />
       </ConfigList>
     </Panel>
 
