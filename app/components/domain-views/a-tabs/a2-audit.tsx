@@ -2226,6 +2226,7 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
   const historyShown = useRef<A2OperationHistory | null>(null);
   if (history) historyShown.current = history;
 
+  const closeDecidedTicket = (id: string) => setTicketId(current => current === id ? null : current);
   const closeDrawers = () => { setTicketId(null); setLogId(null); setHistoryId(null); setConfirmListOpen(false); };
   const clearLinkedTicket = () => { setLinkedPendingObject(""); setLinkedH6Object(null); setLinkedTicketId(""); setLinkedTicketMiss(null); };
   const chooseTab = (next: A2Tab) => { closeDrawers(); setRefusals([]); clearLinkedTicket(); setTab(next); };
@@ -2694,9 +2695,16 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
     if (amount && amount.state !== "ok") return REFUND_AMOUNT_REQUIRED;
     return next.block;
   };
+  // 刷新只锁重试按钮，导出行沿用这次命令上一次的说明。
+  const lastExportHint = useRef<{ key: string; text: string } | null>(null);
   const exportRecoveryNext = (record: A2PendingCommand) => {
     const blocked = retryBlock(record);
-    return blocked === RETRY_REJECTED_TEXT ? RETRY_REJECTED_NEXT : blocked ?? RECOVERY_HINT.export;
+    if (blocked === RETRY_REJECTED_TEXT) return RETRY_REJECTED_NEXT;
+    if (blocked === RETRY_EXPIRED) return RETRY_EXPIRED;
+    if (exportReading) return lastExportHint.current?.key === record.commandKey ? lastExportHint.current.text : RECOVERY_HINT.export;
+    const text = blocked ?? RECOVERY_HINT.export;
+    lastExportHint.current = { key: record.commandKey, text };
+    return text;
   };
 
   /**
@@ -3301,7 +3309,7 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
             if (sponsorStale) setRefusals(current => [...current, sponsorStale]);
             else if (businessResult) toast(`${w.id} 已批准，${f4ApprovalResultText(businessResult)}`, businessResult.status === "NOT_EXECUTED" ? "info" : "success");
             else if (!isH6BatchTicket(w)) decisionToast("approve", w.id);
-            setTicketId(null);
+            closeDecidedTicket(w.id);
           }
         } catch (cause) {
           if (e1CoverageRefused) return false;
@@ -3422,7 +3430,7 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
     run: async (reason) => {
       try {
         const { outcome } = await runDecision("reject", w, reason);
-        if (outcome === "ok") { decisionToast("reject", w.id); setTicketId(null); }
+        if (outcome === "ok") { decisionToast("reject", w.id); closeDecidedTicket(w.id); }
       } catch (cause) {
         const stale = staleReason(w, "reject", cause);
         if (stale) openActionConfirm(current => current && { ...current, blockedReason: stale });
@@ -3455,7 +3463,7 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
     run: async (reason) => {
       try {
         const { outcome } = await runDecision("withdraw", w, reason);
-        if (outcome === "ok") { decisionToast("withdraw", w.id); setTicketId(null); }
+        if (outcome === "ok") { decisionToast("withdraw", w.id); closeDecidedTicket(w.id); }
       } catch (cause) {
         const stale = staleReason(w, "withdraw", cause);
         if (stale) openActionConfirm(current => current && { ...current, blockedReason: stale });
@@ -3477,7 +3485,8 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
 
   /* 导出：按已查询的条件（appliedFilter），和其他写操作一样先存原命令（M2）。能不能导按后端查到的结果判断（M4）。 */
   const exportPending = pendingCommands.some((record) => record.kind === "export");
-  const exportReadBlock = mainLoading || recordsLoading || exportMaskingRefreshing ? "操作记录还在读取，读完再导出"
+  const exportReading = mainLoading || recordsLoading || exportMaskingRefreshing;
+  const exportReadBlock = exportReading ? "操作记录还在读取，读完再导出"
     : !main || recordsError || !records ? "操作记录读取失败，暂不能导出" : undefined;
   const exportBlock = !canExport ? undefined
     : exportPending ? "导出有一次结果未知，先到页面上方核对"
@@ -4254,12 +4263,21 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
   const shownCanWithdraw = !!shown && shownOwn && canWithdraw(shown);
   // 自己发起的单：有批准权的照样看到批准、驳回，禁用，原因在按钮提示里（OP-66）；没有批准权的不显示（OP-124）。
   const shownOwnLocked = shownOwn && canApprove;
+  // 退场时只保留按钮显示状态；点击仍由 confirmDecision 按当前队列校验。
+  const drawerBlocks = useRef<Partial<Record<A2DecisionKind, string>>>({});
+  if (ticket) {
+    drawerBlocks.current = {
+      approve: decideBlock(ticket, "approve"),
+      reject: decideBlock(ticket, "reject"),
+      withdraw: decideBlock(ticket, "withdraw"),
+    };
+  }
   const ticketFooter = shown && !isRetiredExportApproval(shown.operationCode) && (shownCanWithdraw || shownCanApprove || shownCanReject || shownOwnLocked ? (
     <Decision note={shownBlockNote}
       explain={shownCanApprove && !shownOwn && !shown.retiredOperation ? approvalTiming(shown).drawer : undefined}
-      danger={shownCanReject || shownOwnLocked ? <Button disabledReason={decideBlock(shown, "reject")} onClick={() => confirmDecision(shown, "reject")}>驳回</Button> : undefined}
-      others={shownCanWithdraw ? <Button disabledReason={decideBlock(shown, "withdraw")} onClick={() => confirmDecision(shown, "withdraw")}>撤回我的申请</Button> : undefined}
-      primary={shownCanApprove || shownOwnLocked ? <Button variant="primary" disabledReason={decideBlock(shown, "approve")} onClick={() => confirmDecision(shown, "approve")}>批准</Button> : undefined} />
+      danger={shownCanReject || shownOwnLocked ? <Button disabledReason={drawerBlocks.current.reject} onClick={() => confirmDecision(shown, "reject")}>驳回</Button> : undefined}
+      others={shownCanWithdraw ? <Button disabledReason={drawerBlocks.current.withdraw} onClick={() => confirmDecision(shown, "withdraw")}>撤回我的申请</Button> : undefined}
+      primary={shownCanApprove || shownOwnLocked ? <Button variant="primary" disabledReason={drawerBlocks.current.approve} onClick={() => confirmDecision(shown, "approve")}>批准</Button> : undefined} />
   ) : <Decision note={shownBlock && shownBlock !== NO_DECIDE ? shownBlockNote : WAIT_OTHERS} />);
 
   /* 操作记录抽屉 */
