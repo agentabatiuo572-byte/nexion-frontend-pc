@@ -543,7 +543,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
       return () => controller.abort();
     }
     // A changed inbox can restart this read. Keep requesting the latest publication until it arrives.
-    const freshTeam = sameQuery && refreshFirstPage.current;
+    const freshTeam = sameQuery && refreshFirstPage.current && !inviteesView;
     const load = async () => {
       const signal = controller.signal;
       if (!withFunds) return supportClient.snapshot({ mode: "PERSONAL", pageNum: 1, pageSize: 6, filter: "TODO", signal });
