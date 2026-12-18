@@ -23,6 +23,12 @@ function isNonEmpty(value: string | undefined) {
   return !!value && value.trim().length > 0;
 }
 
+function isAuditOperationRead(parts: string[]) {
+  if (parts.length !== 3 || parts[0] !== "audit" || parts[1] !== "operations") return false;
+  const id = parts[2];
+  return id === "pending-summary" || (id.length <= 64 && /^WO-[A-Z0-9]+(?:-[A-Z0-9]+)*$/i.test(id));
+}
+
 function backendPath(parts: string[]) {
   if (parts[0] === "app-updates") {
     if (parts.length === 1) return "/api/admin/platform/app-updates";
@@ -141,6 +147,9 @@ function backendPath(parts: string[]) {
     return "/api/admin/platform/rbac/actions";
   }
   if (parts.length >= 1 && parts[0] === "audit") {
+    if (isAuditOperationRead(parts)) {
+      return `/api/admin/platform/audit/operations/${encodeURIComponent(parts[2])}`;
+    }
     if (parts.length === 4 && parts[1] === "operations" && parts[2] === "proposals" && parts[3] === "by-idempotency-key") {
       return "/api/admin/platform/audit/operations/proposals/by-idempotency-key";
     }
@@ -203,6 +212,7 @@ function backendPath(parts: string[]) {
 
 async function proxy(request: Request, context: RouteContext) {
   const { path = [] } = await context.params;
+  if (isAuditOperationRead(path) && request.method !== "GET") return jsonError(405, "METHOD_NOT_ALLOWED");
   if (path[0] === "app-updates" && request.method !== (path.length === 1 ? "GET" : "POST")) return jsonError(405, "METHOD_NOT_ALLOWED");
   if (path.join("/") === "audit/operations/proposals/by-idempotency-key" && request.method !== "GET") return jsonError(405, "METHOD_NOT_ALLOWED");
   if (path.join("/") === "config/operating-languages" && request.method !== "GET") return jsonError(405, "METHOD_NOT_ALLOWED");
