@@ -102,6 +102,7 @@ export function IDomainView({ meta }: { meta: DomainViewMeta }) {
   const tab = useMemo(() => FOLD[meta.l2Id] ?? "I1", [meta.l2Id]);
   const [mc, setActionConfirm] = useState<ActionConfirmReq | null>(null);
   const [cf, setCf] = useState<ConfirmReq | null>(null);
+  const [disclosureBlock, setDisclosureBlock] = useState<string>();
   const contentPermissionScope = useAdminAuth((state) => {
     const session = state.session;
     return [
@@ -254,7 +255,7 @@ export function IDomainView({ meta }: { meta: DomainViewMeta }) {
           coverageLead={mc.coverageLead}
           coverageCheck={mc.coverageCheck}
           blockedReason={courseRangeProblem ?? draftRangeProblem ?? mc.blockedReason}
-          buttonDisabledReason={mc.buttonDisabledReason}
+          buttonDisabledReason={tab === "I5" ? disclosureBlock ?? mc.buttonDisabledReason : mc.buttonDisabledReason}
           reasonPlaceholder={mc.reasonPlaceholder}
           validateReason={mc.validateReason}
           initialReason={mc.initialReason}
@@ -342,7 +343,7 @@ export function IDomainView({ meta }: { meta: DomainViewMeta }) {
   if (tab === "I5") {
     return (
       <RdPage className="idom">
-        <I5Disclosures ctx={ctx} errorText={contentError ? contentErrorText(contentError) : null} />
+        <I5Disclosures key={scopeKey} ctx={ctx} onConfirmBlock={setDisclosureBlock} errorText={contentError ? contentErrorText(contentError) : null} />
         {overlays}
       </RdPage>
     );
