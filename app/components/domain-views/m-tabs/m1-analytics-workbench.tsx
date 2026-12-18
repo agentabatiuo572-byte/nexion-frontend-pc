@@ -1343,7 +1343,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
   const statisticsUnavailable = noStatisticsMode || scopeDenied;
   // 页头「刷新」的序号一直传下去：没读成的那个导出视图跟着重探（没有负责组的主管也一样）。
   const [exportRead, setExportRead] = useState<ExportOptionsRead>("reading");
-  const exportsPorts = usePerformanceExportPorts(exportScopeRevision, exportRecordsRefresh, setExportRead);
+  const { ports: exportsPorts, retryReason } = usePerformanceExportPorts(exportScopeRevision, exportRecordsRefresh, setExportRead);
   const [sectionReading, setSectionReading] = useState(false);
   const [profileReading, setProfileReading] = useState(false);
   const [scopeReading, setScopeReading] = useState(false);
@@ -2306,7 +2306,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
     : exportRead === "failed" ? "导出内容没加载出来，点页头「刷新」重试"
     : scope?.generation === "UPGRADING" ? UPGRADING_EXPORT_REASON : monthBlock;
   const exportDisabledReason = noScopedContent && canRequestExports ? NO_EXPORT_GROUP_REASON
-    : exportsPorts?.persona.exportBlocked ?? (exportsPorts?.persona.canExport ? scopeBlock || exportReadBlock : undefined);
+    : retryReason ?? exportsPorts?.persona.exportBlocked ?? (exportsPorts?.persona.canExport ? scopeBlock || exportReadBlock : undefined);
   const canOpenExport = !statisticsUnavailable && !exportDisabledReason && exportsPorts?.persona.canExport;
   const exportAccessPending = (noScopedContent || statisticsUnavailable) && exportsPorts === undefined;
   const guideId = exportsOnly ? "M1-export-mine"

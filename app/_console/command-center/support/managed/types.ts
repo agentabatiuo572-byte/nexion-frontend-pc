@@ -332,6 +332,7 @@ export interface ManagedPerfMemberRow {
   agent: SupportAgentIdentity;
   avatarTone?: number;
   avatarUrl?: string | null;
+  avatarVersion?: number;
   rank: number | null;
   tied?: boolean;
   /** 榜上单行待核状态。 */
