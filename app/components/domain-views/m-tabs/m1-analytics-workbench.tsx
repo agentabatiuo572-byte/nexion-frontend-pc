@@ -1325,7 +1325,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
   const [exportScopeRevision, setExportScopeRevision] = useState(0);
   const [exportRecordsRefresh, setExportRecordsRefresh] = useState(0);
   const [exportRecordsRefreshing, setExportRecordsRefreshing] = useState(false);
-  const [exportOpen, setExportOpen] = useState(false);
+  const [openedExportPorts, setOpenedExportPorts] = useState<ReturnType<typeof usePerformanceExportPorts>>(null);
   const [eventsOpen, setEventsOpen] = useState(false);
   const [events, setEvents] = useState<Awaited<ReturnType<typeof analytics.events>> | null>(null);
   const [eventPage, setEventPage] = useState<{ number: number; size: number; version?: string }>({ number: 1, size: ANALYTICS_SIZES[0] });
@@ -1545,7 +1545,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
     setLoading(false); setCalendarReading(needsCalendar);
     pendingCalendar.current = needsCalendar;
     setScopeReading(pendingScope.current);
-    setExportOpen(false); setBulkRecovery(false); setCheckedTransfer(undefined);
+    setBulkRecovery(false); setCheckedTransfer(undefined);
     setTodoRefreshSnapshot(undefined);
     clearSessionFeedback();
     setRecoveryRevision(n => n + 1);
@@ -2332,7 +2332,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
   const header = <><PageHeader pageId="M1" back={home ? <Link href={home} prefetch={false}><ArrowLeft size={14} aria-hidden /> 返回今日概览</Link> : undefined} align="summary" guideId={todoActive && !noScopedContent ? undefined : guideId} readOnly={pageReadOnly} title="客服工作台" summary={exportsOnly && !todoActive ? "查看和下载你提交的业绩导出。" : noScopedContent ? "设置负责组后，这里显示组里的客服和客户。" : "先处理客户待办，再核对分配和维护进展。"} actions={<>
     {(todoActive || exportsOnly || (!noScopedContent && !exportAccessPending)) && <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={exportRead !== "failed" && (ctx.contentLoading || scopeReading || groupsReading || statisticsReading || sectionReading || profileReading || exportRead === "reading" || ctx.liveSourceRefreshing.conversations || ctx.liveSourceRefreshing.roster || exportRecordsRefreshing)} onClick={refreshWorkbench}>刷新</Button>}
     {!statisticsUnavailable && exportDisabledReason && <span className="rd-toolbar-note">{exportDisabledReason}</span>}
-    {!statisticsUnavailable && (canOpenExport || exportDisabledReason) && <Button disabledReason={exportDisabledReason} onClick={() => { if (canOpenExport) setExportOpen(true); }}>导出业绩</Button>}
+    {!statisticsUnavailable && (canOpenExport || exportDisabledReason) && <Button disabledReason={exportDisabledReason} onClick={() => { if (canOpenExport) setOpenedExportPorts(exportsPorts); }}>导出业绩</Button>}
     {!noScopedContent && (todoActive || scope && !personalHeader) && sessionsReachable && <Button onClick={() => router.push("/service/sessions?tab=pending")}>会话审阅</Button>}
     {personalHeader && leaderboardReachable && <Button onClick={() => router.push("/service/leaderboard")}>业绩榜</Button>}
   </>} />
@@ -2340,9 +2340,11 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
     {!todoActive && ctx.scopeNotice && <TodoHoldNotice message={ctx.scopeNotice.text} onDismiss={ctx.scopeNotice.dismiss} />}
   </>;
   const related = !personalHeader && leaderboardReachable && <nav className="rd-links" aria-label="相关页面"><span>相关页面</span><a className="rd-link" href="/service/leaderboard" onClick={event => { event.preventDefault(); router.push("/service/leaderboard"); }}>业绩榜</a></nav>;
-  const exportDialog = exportOpen && canOpenExport && exportsPorts && <PerfExportDialog ports={exportsPorts}
+  const dialogPorts = exportsPorts === undefined ? openedExportPorts : exportsPorts;
+  const exportDialog = openedExportPorts && dialogPorts && !statisticsUnavailable && <PerfExportDialog key="performance-export" ports={dialogPorts}
+    exportBlocked={exportDisabledReason || (!exportsPorts || statisticsReading ? "正在加载导出内容…" : !canOpenExport ? "无权限访问" : undefined)}
     initialMonth={queryState.month} initialScope={scope ? queryState.groupId ? `GROUP:${queryState.groupId}` : scope.scopeSummary.mode === "PERSONAL" ? "SELF" : scope.scopeSummary.mode === "MANAGED" ? "MANAGED_GROUPS" : "ALL" : undefined}
-    onClose={() => setExportOpen(false)} onRecords={() => { setExportOpen(false); openTab("exports"); }} />;
+    onClose={() => setOpenedExportPorts(null)} onRecords={() => { setOpenedExportPorts(null); openTab("exports"); }} />;
   const currency = queryState.currency ?? "USDT";
   const tabs = roleTabs(isPersonal, canMine, Boolean(exportsPorts?.persona.canReadMine)).filter(tab => tab !== "todo" || canManageTodo);
   function openTab(tab: M1Tab) {
@@ -2468,6 +2470,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
     {navigation}
     {transferNotes}
     {ownWorkbench}
+    {exportDialog}
     {commonDialogs}
   </section>;
   if (!scope || noScopedContent || statisticsUnavailable) return <section ref={workbenchRef} className="sa-workbench" aria-busy={exportAccessPending || !scope && !statisticsUnavailable && !scopeError} {...(exportsOnly ? tabIds.panel("exports") : {})}>
