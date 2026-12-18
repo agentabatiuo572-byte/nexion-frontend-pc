@@ -101,19 +101,27 @@ export function NotificationBell() {
   })();
   // 读取失败一行：来源加原因，中间用「 · 」，原因去掉句尾句号（TX-15），和上面告警的「标题 · 说明」同一个写法。
   // 读成功过的来源再失败时保留上次的告警，失败行写在它上面并注明数据时间（ST-36、ST-51）。
-  const failedRow = (id: string, source: string, reason: string, href: string, staleAt?: string): ShellAlert => ({
-    id, level: "high", href, failed: true, staleAt,
-    text: `${source}${staleAt ? `自动刷新失败，下面是 ${formatBusinessTimeCompact(staleAt, "—")} 的数据` : "加载失败"} · ${reason.replace(/。$/, "")}`,
-  });
+  const failedRow = (id: string, source: string, reason: string, href: string, snapshot: typeof j1): ShellAlert => {
+    let status = "加载失败";
+    if (snapshot) {
+      const time = formatBusinessTimeCompact(snapshot.at, "—");
+      const location = id === "c2-alert-sync" ? "「账户操作与安全」里" : "下面";
+      status = snapshot.alerts.some(alert => alert.level !== "low")
+        ? `自动刷新失败，${location}是 ${time} 的数据`
+        : `自动刷新失败，${time} 读到时没有告警`;
+    }
+    return { id, level: "high", href, failed: true, staleAt: snapshot?.at,
+      text: `${source}${status} · ${reason.replace(/。$/, "")}` };
+  };
   const opsSource = (snapshot: typeof j1, error: string | null, row: [id: string, source: string, href: string]) => [
-    ...(error ? [failedRow(row[0], row[1], error, row[2], snapshot?.at)] : []),
+    ...(error ? [failedRow(row[0], row[1], error, row[2], snapshot)] : []),
     ...(snapshot?.alerts ?? []).map(toShellAlert),
   ];
   const opsStatusAlerts: ShellAlert[] = [
     ...opsSource(j1, opsAlertError, ["ops-dashboard-sync", "紧急开关告警", "/emergency/kill-switch"]),
     ...opsSource(j2, j2AlertError, ["j2-alert-sync", "地区访问限制告警", "/emergency/geo-block"]),
     ...opsSource(j3, j3AlertError, ["j3-alert-sync", "篡改监控告警", "/emergency/tamper"]),
-    ...(c2AlertError ? [failedRow("c2-alert-sync", "高风险账户告警", c2AlertError, "/users/actions", c2?.at)] : []),
+    ...(c2AlertError ? [failedRow("c2-alert-sync", "高风险账户告警", c2AlertError, "/users/actions", c2)] : []),
   ];
   const directAlerts = [...opsStatusAlerts, ...bAlerts].filter((a) => a.level !== "low");
   // C2/C5 账户操作与安全记录按事件逐条送达（最多 30 条），默认收进折叠组避免刷屏，计数仍计入铃铛和抽屉副标题（PG-09）。
