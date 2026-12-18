@@ -348,7 +348,15 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
     void reloadMContent();
     // 只在本次进入后的第一次连接核对中复用，重连、撤权或主动重读不复用。
     entryStream.current = tab === "M3" || tab === "M1" ? mLoadCoordinator.current.conversationStreamSignal : null;
+    const invalidateEntry = () => {
+      if (document.visibilityState === "hidden") entryStream.current = null;
+    };
+    if (tab === "M3") {
+      invalidateEntry();
+      document.addEventListener("visibilitychange", invalidateEntry);
+    }
     return () => {
+      document.removeEventListener("visibilitychange", invalidateEntry);
       pageReads.current?.abort();
       if (tab === "M1") m1LiveReads.current = {};
     };
