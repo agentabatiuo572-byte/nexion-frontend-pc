@@ -574,7 +574,8 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   useEffect(() => {
     if (growthRead) try { window.localStorage.setItem(GROWTH_STORAGE_KEY, growthRead); } catch { /* 下次等能力结果再读列表。 */ }
   }, [growthRead]);
-  const growthWaiting = readsGrowth && !growthCapability;
+  // 能力接口只在会话带 C1 读权码时才读（readCapabilities），读不了就不等，按原降级直接读列表。
+  const growthWaiting = readsGrowth && !growthCapability && (authorities.includes("user_c1_read") || authorities.includes("user_c1hub_read"));
   const growthEnabled = growthCapability === "supported";
   // 未决或读取失败只影响本次请求和排序标记，不改已应用条件和返回地址。
   const recentSort = !teamSorts(false).includes(applied.teamSort);
