@@ -1325,7 +1325,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
   const [exportScopeRevision, setExportScopeRevision] = useState(0);
   const [exportRecordsRefresh, setExportRecordsRefresh] = useState(0);
   const [exportRecordsRefreshing, setExportRecordsRefreshing] = useState(false);
-  const [openedExportPorts, setOpenedExportPorts] = useState<ReturnType<typeof usePerformanceExportPorts>>(null);
+  const [openedExportPorts, setOpenedExportPorts] = useState<ReturnType<typeof usePerformanceExportPorts>["ports"]>(null);
   const [eventsOpen, setEventsOpen] = useState(false);
   const [events, setEvents] = useState<Awaited<ReturnType<typeof analytics.events>> | null>(null);
   const [eventPage, setEventPage] = useState<{ number: number; size: number; version?: string }>({ number: 1, size: ANALYTICS_SIZES[0] });
