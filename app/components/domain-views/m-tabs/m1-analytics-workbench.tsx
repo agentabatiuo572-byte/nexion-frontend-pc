@@ -2327,6 +2327,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
     } else if (exportsOnly) setExportRecordsRefresh(revision => revision + 1);
     else if (exportReadFailed) exportsPorts?.invalidateAccess();
     else if (noStatisticsMode) setExportScopeRevision(revision => revision + 1);
+    else if (section === "pool") setScopeRefresh(value => value + 1);
     else refreshScope();
   };
   const header = <><PageHeader pageId="M1" back={home ? <Link href={home} prefetch={false}><ArrowLeft size={14} aria-hidden /> 返回今日概览</Link> : undefined} align="summary" guideId={todoActive && !noScopedContent ? undefined : guideId} readOnly={pageReadOnly} title="客服工作台" summary={exportsOnly && !todoActive ? "查看和下载你提交的业绩导出。" : noScopedContent ? "设置负责组后，这里显示组里的客服和客户。" : "先处理客户待办，再核对分配和维护进展。"} actions={<>
@@ -2565,7 +2566,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
     {transferNotes}
     {isPersonal && <div hidden={section !== "personal"}><M1PersonalWorkbench {...sectionRead} teamList={personalTeam} onInvitationProjection={setInvitationProjection}
       permission="agent" ctx={ctx} view="customers" active={section === "personal"} onViewChange={() => setSection("personal")} /></div>}
-    {!isPersonal && section === "pool" && <M1SupervisorPool {...sectionRead} permission={leadPermission} toast={ctx.toast} initialGroupId={homeGroupId} />}
+    {!isPersonal && section === "pool" && <M1SupervisorPool {...sectionRead} revision={scopeRefresh} permission={leadPermission} toast={ctx.toast} initialGroupId={homeGroupId} />}
     {!isPersonal && section === "team" && <M1GroupManagement {...sectionRead} mode={mode} initialGroupId={initialGroupId ?? homeGroupId?.toString()} actions={<SupportSeatRolesButton permission={leadPermission} ctx={ctx} />} onChanged={() => { teamChanged.current = true; controllerRef.current?.abort(); generation.current++; setData(null); setProfileId(null); }} onViewCustomers={(groupId, category) => {
       managementCustomerGroup.current = groupId;
       managementReturnQuery.current = changeAnalyticsQuery(queryState, { groupId, view: "CUSTOMERS", basis: "CURRENT_CUSTOMER_HISTORY", category, agentId: undefined, keyword: undefined, firstState: "ALL", filter: "ALL" });

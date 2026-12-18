@@ -137,7 +137,7 @@ function errorText(error: unknown, reading = false): string {
   return "待分配服务暂时不可用，没有提交任何分配，请重试。";
 }
 
-export function M1SupervisorPool({ permission, initialGroupId, toast, scopeBlock, onRefreshingChange }: M1SectionRead & { permission: MSupportPermission; initialGroupId?: number; toast: MCtx["toast"] }) {
+export function M1SupervisorPool({ permission, initialGroupId, toast, scopeBlock, onRefreshingChange, revision }: M1SectionRead & { revision: number; permission: MSupportPermission; initialGroupId?: number; toast: MCtx["toast"] }) {
   const adminId = useAdminAuth((state) => state.session?.adminId);
   const authEpoch = useAdminAuth((state) => state.authEpoch);
   const hasWrite = useAdminAuth(state => Boolean(state.session?.authorities.includes("service_m1_write")));
@@ -223,7 +223,7 @@ export function M1SupervisorPool({ permission, initialGroupId, toast, scopeBlock
         setScopeError(errorText(cause, true));
       }).finally(() => { if (!controller.signal.aborted) setScopeReading(false); });
     return () => controller.abort();
-  }, [permission, adminId, authEpoch, scopeReload]);
+  }, [permission, adminId, authEpoch, scopeReload, revision]);
 
   const readableScope = Boolean(scope && (scope.mode === "ALL" || scope.groups.length > 0) && (groupId === undefined || scope.groups.some(group => Number(group.id) === groupId)));
 
@@ -235,6 +235,8 @@ export function M1SupervisorPool({ permission, initialGroupId, toast, scopeBlock
     supportClient.bindingPool({ pageNum: page, pageSize: poolSize.pageSize, groupId, keyword: keyword || undefined, reason: reasonFilter || undefined, signal: controller.signal })
       .then((result) => {
         if (controller.signal.aborted) return;
+        const lastPage = Math.max(1, Math.ceil(result.total / result.pageSize));
+        if (page > lastPage) { setPage(lastPage); return; }
         const removed = lastPool.current?.query === poolQuery ? pool?.records.filter(row => !result.records.some(item => item.customerId === row.customerId)) : undefined;
         lastPool.current = { query: poolQuery, at: new Date().toISOString() };
         setPool(result); setError("");
