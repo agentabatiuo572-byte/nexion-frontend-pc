@@ -375,7 +375,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
   const [noticeFocusTick, setNoticeFocusTick] = useState(0);
   const rememberMissingCustomer = useMissingCustomerNotice("personal", active && view === "customers",
     "客户不在你的范围，名单已关闭，正在重新核对列表。", setNotice, setNoticeFocusTick);
-  function onTeamFailure(failure: TeamFailure) {
+  function onTeamFailure(failure: TeamFailure, keepRows = false) {
     if (failure.kind === "changed") {
       setLastTeam(null);
       teamList.restart(true);
@@ -394,7 +394,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
       return; // onCustomerMissing 让外壳复核归属并重读。
     } else return;
     snapshotController.current?.abort();
-    setSnapshot(null); setCustomerTotal(0);
+    if (!keepRows) { setSnapshot(null); setCustomerTotal(0); }
     setRowsRefresh(n => n + 1);
   }
   const inviteesTrigger = useRef<HTMLButtonElement | null>(null);
@@ -530,6 +530,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
     snapshotController.current = controller;
     const sameQuery = snapshotKey.current === queryKey;
     if (!sameQuery) {
+      refreshFirstPage.current = false;
       setSnapshot(null);
       if (!withFunds) setCustomerTotal(0);
     }
@@ -541,8 +542,8 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
       setRowsLoading(false);
       return () => controller.abort();
     }
+    // A changed inbox can restart this read. Keep requesting the latest publication until it arrives.
     const freshTeam = sameQuery && refreshFirstPage.current;
-    refreshFirstPage.current = false;
     const load = async () => {
       const signal = controller.signal;
       if (!withFunds) return supportClient.snapshot({ mode: "PERSONAL", pageNum: 1, pageSize: 6, filter: "TODO", signal });
@@ -566,6 +567,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
     void load()
       .then((next) => {
         if (controller.signal.aborted) return;
+        refreshFirstPage.current = false;
         teamList.payableVersion.current = next.payableVersion;
         if (next.team) {
           setLastTeam({ key: sessionKey, team: next.team });
@@ -620,7 +622,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
           closeDetail(); setInviteesView(null); setRecent(null); setSnapshot(null); teamList.reset();
         }
         const failure = teamReadFailure(error);
-        if (withFunds && failure.kind === "changed" && !teamList.changing.current) return onTeamFailure(failure);
+        if (withFunds && failure.kind === "changed" && !teamList.changing.current) return onTeamFailure(failure, freshTeam);
         setSnapshot(null);
         if (withFunds && payable && (page > 1 || teamList.version.current) && failure.code === "SUPPORT_PAYABLE_VERSION_CHANGED"
           && (failure.status === 200 ? failure.apiCode : failure.status) === 409) {
