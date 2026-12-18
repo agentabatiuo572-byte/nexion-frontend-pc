@@ -364,7 +364,7 @@ function DisclosureTab({ ctx, errorText, writes, has, queueNonce, queueFailed, s
   };
 
   /** 写入口不能点的原因：读取中、数据旧、结果未确认、审批中，按这个顺序（ST-32、OP-93）。 */
-  const blocked = (target?: string, approvalBusy = false) => refreshing || queueLoading ? READING : errorText || queueFailed ? STALE : target && writes.isLocked(target) ? WRITE_LOCKED : approvalBusy ? IN_APPROVAL : undefined;
+  const blocked = (target?: string, approvalBusy = false) => refreshing ? READING : errorText || queueFailed ? STALE : target && writes.isLocked(target) ? WRITE_LOCKED : approvalBusy ? IN_APPROVAL : undefined;
   const regionBlocked = (code: string) => blocked(`jur:${code}`, inApproval(code));
 
   const submit = (target: string, spec: Omit<ProposeSpec, "gate" | "sourceDomain" | "type" | "gateLabel"> & { gateLabel: string }) =>

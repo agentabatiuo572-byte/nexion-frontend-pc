@@ -110,7 +110,7 @@ function AdminNoAccessPage({ pathname, landingPath, pageName }: { pathname: stri
         <span className="rd-no-access-icon"><ShieldOff size={20} aria-hidden /></span>
         <h1 ref={titleRef} tabIndex={-1}>没有这个页面的查看权限</h1>
         <p>{pathname === "/content/trust" ? missingPermissionText(permName("content_i4_read"))
-          : pathname === "/content/disclosures" ? missingPermissionText(permName("content_i5_read"), permName("content_legal_terms_read"))
+          : pathname === "/content/disclosures" ? `缺「${permName("content_i5_read")}」或「${permName("content_legal_terms_read")}」权限，开通其中一项即可查看，请联系超级管理员。`
           : <>你的账号没有开通{pageName ? `「${pageName}」` : "这个页面"}，要用这页请联系超级管理员。</>}</p>
         <Link className="rd-btn" data-variant="primary" data-size="md" href={landingPath} prefetch={false}><span className="rd-btn-face">返回有权限的页面</span></Link>
       </div>
