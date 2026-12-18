@@ -1119,7 +1119,7 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
         />
       )}
       {cf && <KConfirmModal req={cf} onClose={() => setCf(null)} />}
-      {safeMData && <SessionDock refreshing={tab === "M1" && (mLoading || !!mError || !!liveSourceRefreshing.conversations)} snapshotRevision={conversationSnapshotRevision} key={JSON.stringify([authEpoch, session?.adminId, mergedParams[DOCK_LAST_KEY], tab === "M3"])} ctx={ctx} hidden={tab === "M3"} onScopeInvalidated={invalidateScope} />}
+      {safeMData && <SessionDock m1Read={tab === "M1" ? { failed: !!mError, refreshing: mLoading || !!liveSourceRefreshing.conversations } : undefined} snapshotRevision={conversationSnapshotRevision} key={JSON.stringify([authEpoch, session?.adminId, mergedParams[DOCK_LAST_KEY], tab === "M3"])} ctx={ctx} hidden={tab === "M3"} onScopeInvalidated={invalidateScope} />}
       {toastNode}
     </>
   );
@@ -1631,7 +1631,7 @@ const DOCK_NOT_YOURS_SENT = "消息没有发出：这位客户已不归你接待
 /** 403/404 只说明现在不能接待，不一定是转走。 */
 const DOCK_NO_ACCESS_SENT = "消息没有发出：你已不能接待这位客户，原文已清除。";
 
-function SessionDock({ ctx, hidden, onScopeInvalidated, snapshotRevision, refreshing }: { refreshing: boolean; snapshotRevision: number; ctx: MCtx; hidden: boolean; onScopeInvalidated: MCtx["invalidateScope"] }) {
+function SessionDock({ ctx, hidden, onScopeInvalidated, snapshotRevision, m1Read }: { m1Read?: { failed: boolean; refreshing: boolean }; snapshotRevision: number; ctx: MCtx; hidden: boolean; onScopeInvalidated: MCtx["invalidateScope"] }) {
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState("");
@@ -1654,51 +1654,56 @@ function SessionDock({ ctx, hidden, onScopeInvalidated, snapshotRevision, refres
   const canWriteM3 = isSuperAdmin || Boolean(authorities?.includes("service_m3_write"));
   const conversationsAvailable = ctx.pget("I.session.conversationsAvailable") === "1";
   const owned = Boolean(conv?.customerId && currentAdminId && conv.ownerAdminId === currentAdminId && conv.type !== "ai" && conv.status === "open");
-  const [draftScope, setDraftScope] = useState<{ revision: number | null; assignmentId: string } | null>(null);
+  const [draftScope, setDraftScope] = useState<{ revision: number | null; customerId: string; assignmentId: string } | null>(null);
   const closedDockKeys = failedDraftCopies.list().filter(copy => copy.source === "dock" && copy.conversationId === lastId && copy.commandOwnerId === currentAdminId).map(copy => copy.commandKey).join("|");
   const assignmentId = draftScope?.revision === snapshotRevision ? draftScope.assignmentId : undefined;
+  // M1 可以继续编辑同一绑定的草稿；发送仍需本轮归属和占用核对成功。
+  // 会话摘要不带绑定号，使用这个浮窗上一次核对的客户详情。
+  const retainDraft = !!m1Read && !!draftScope && draftScope.customerId === conv?.customerId;
+  const draftAssignmentId = retainDraft ? draftScope.assignmentId : assignmentId;
   useEffect(() => {
     if (hidden || !open || !owned || !conv?.customerId) return;
     const controller = new AbortController();
-    // Hide the draft during revalidation without invalidating a send for the same assignment.
     setDraftScope(previous => previous && { ...previous, revision: null });
     supportClient.customerDetail(conv.customerId, controller.signal).then(detail => {
       if (controller.signal.aborted) return;
       if (detail.customerId !== conv.customerId || detail.agentAdminId !== currentAdminId || !detail.assignmentId) {
         onScopeInvalidated(conv.id, conv.customerId);
       } else {
-        setDraftScope({ revision: snapshotRevision, assignmentId: detail.assignmentId });
+        setDraftScope({ revision: snapshotRevision, customerId: detail.customerId, assignmentId: detail.assignmentId });
         for (const key of closedDockKeys.split("|").filter(Boolean)) restoreFailedDraft(currentAdminId!, key, detail);
       }
     }).catch(error => {
       if (controller.signal.aborted) return;
       if (isSupportScopeDenial(error)) onScopeInvalidated(conv.id, conv.customerId);
-      else setSendError(displayAdminError(error));
+      else { if (m1Read) setDraftScope(null); setSendError(displayAdminError(error)); }
     });
     return () => controller.abort();
   }, [hidden, open, owned, conv?.id, conv?.customerId, currentAdminId, snapshotRevision, closedDockKeys, detailRetry, onScopeInvalidated]);
-  const [checkedHold, setCheckedHold] = useState<{ revision: number; other: boolean } | null>(null);
+  const [checkedHold, setCheckedHold] = useState<{ revision: number | null; other: boolean } | null>(null);
   useEffect(() => {
     if (hidden || !open || !owned || !conv?.customerId || conv.holder !== undefined) return;
     const controller = new AbortController();
-    setCheckedHold(null);
+    setCheckedHold(previous => previous && { ...previous, revision: null });
     supportClient.sessionHold(conv.customerId, controller.signal).then(hold => {
       if (!controller.signal.aborted) setCheckedHold({ revision: snapshotRevision, other: hold.state === "OTHER" });
-    }).catch(cause => { if (!controller.signal.aborted) setSendError(displayAdminError(cause)); });
+    }).catch(cause => { if (!controller.signal.aborted) { setCheckedHold(null); setSendError(displayAdminError(cause)); } });
     return () => controller.abort();
   }, [hidden, open, owned, conv?.customerId, conv?.holder, snapshotRevision, detailRetry]);
   const heldByOther = conv?.holder === undefined ? checkedHold?.revision === snapshotRevision && checkedHold.other : Boolean(conv.holder && conv.holder.adminId !== currentAdminId);
   const holderKnown = conv?.holder !== undefined || checkedHold?.revision === snapshotRevision;
-  const canWrite = !refreshing && holderKnown && !heldByOther && Boolean(assignmentId) && canWriteM3 && Boolean(supportReadModes?.includes("PERSONAL")) && conversationsAvailable && owned && conv?.detailReady === true && conv.writeState?.canReply !== false;
+  const canDraft = !m1Read?.failed && (holderKnown ? !heldByOther : retainDraft && checkedHold?.other === false) && Boolean(draftAssignmentId) && canWriteM3 && Boolean(supportReadModes?.includes("PERSONAL")) && conversationsAvailable && owned && conv?.detailReady === true && conv.writeState?.canReply !== false;
+  const refreshingDraft = m1Read?.refreshing || (retainDraft && canDraft && (!holderKnown || !assignmentId));
+  const canWrite = canDraft && holderKnown && Boolean(assignmentId) && !refreshingDraft;
   const dockSlot = `dock|${currentAdminId}|${lastId}`;
-  const draftKey = currentAdminId && conv?.customerId && assignmentId ? dockDraftKey(currentAdminId, conv.customerId, conv.id, assignmentId) : "";
+  const draftKey = currentAdminId && conv?.customerId && draftAssignmentId ? dockDraftKey(currentAdminId, conv.customerId, conv.id, draftAssignmentId) : "";
   const newSendBlocked = !!currentAdminId && !!conv?.customerId && blocksNewSend(pendingSendCustomers(currentAdminId, convos), conv.customerId);
   const sharedDockBlock = conv && ctx.sharedWriteBlockReason(mConversationObject(conv.id));
   // 只决定显示哪句：被挡的是不是这位客户自己的消息。
   const blockedHere = newSendBlocked && pendingSendCustomers(currentAdminId!, convos).has(conv!.customerId);
   const dockBlocked = Boolean(newSendBlocked || sharedDockBlock) && !sending;
   const dockError = heldByOther ? ADMIN_ERROR_MESSAGES.SUPPORT_SESSION_BUSY : dockBlocked && sendError === DOCK_BLOCKED ? "" : sendError;
-  const lengthHint = canWrite && !newSendBlocked && !sharedDockBlock ? supportLengthHint(draft) : null;
+  const lengthHint = canDraft && !newSendBlocked && !sharedDockBlock ? supportLengthHint(draft) : null;
   const updateDraft = (value: string) => {
     setDraft(value);
     try {
@@ -1783,7 +1788,7 @@ function SessionDock({ ctx, hidden, onScopeInvalidated, snapshotRevision, refres
       const owner = await supportClient.customerDetail(conv.customerId);
       if (!currentDock()) return;
       if (owner.agentAdminId !== currentAdminId || !owner.assignmentId) throw new SupportClientError(403, undefined, "SUPPORT_CUSTOMER_SCOPE_CHANGED");
-      if (owner.assignmentId !== assignmentId) { setDraftScope({ revision: snapshotRevision, assignmentId: owner.assignmentId }); sessionStorage.removeItem(draftKey); return; }
+      if (owner.assignmentId !== assignmentId) { setDraftScope({ revision: snapshotRevision, customerId: owner.customerId, assignmentId: owner.assignmentId }); sessionStorage.removeItem(draftKey); return; }
       const [state, hold] = await Promise.all([supportClient.conversationState(conv.id), supportClient.sessionHold(conv.customerId)]);
       if (!currentDock()) return;
       if (hold.state === "OTHER") { setSendError(ADMIN_ERROR_MESSAGES.SUPPORT_SESSION_BUSY); await ctx.refreshConversations(); return; }
@@ -1934,7 +1939,7 @@ function SessionDock({ ctx, hidden, onScopeInvalidated, snapshotRevision, refres
           rows={1}
           value={newSendBlocked ? "" : draft}
           aria-label={`回复会话 ${conv.id}`}
-          disabled={!canWrite || newSendBlocked || Boolean(sharedDockBlock) || sending}
+          disabled={!canDraft || newSendBlocked || Boolean(sharedDockBlock) || sending}
           onChange={(e) => updateDraft(e.target.value)}
           onKeyDown={(e) => {
             if (!shouldSendOnEnter(e)) return;
@@ -1944,7 +1949,7 @@ function SessionDock({ ctx, hidden, onScopeInvalidated, snapshotRevision, refres
           placeholder={newSendBlocked ? "上一条消息确认前不能发" : "回车发送，Shift+回车换行"}
           style={{ maxHeight: 80 }}
         />
-        <button type="button" className="btn btn-pri btn-sm" aria-label="发送会话回复" disabled={!canWrite || newSendBlocked || Boolean(sharedDockBlock) || !draft.trim() || sending} onClick={() => void send()}><Icon name="arrow" size={16} /></button>
+        <button type="button" className="btn btn-pri btn-sm" aria-label="发送会话回复" title={refreshingDraft ? "正在刷新会话，读完再发送" : undefined} disabled={!canWrite || newSendBlocked || Boolean(sharedDockBlock) || !draft.trim() || sending} onClick={() => void send()}><Icon name="arrow" size={16} /></button>
       </div>
       {lengthHint && <div className="m-dock-count" data-over={lengthHint.over ? "" : undefined} role={lengthHint.over ? "alert" : "status"}>{lengthHint.text}</div>}
     </div>
