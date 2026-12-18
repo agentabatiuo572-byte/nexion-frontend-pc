@@ -1497,8 +1497,9 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
   const noManagedGroups = permission === "supervisor" && Array.isArray(todoGroups) && todoGroups.length === 0;
   const noScopedContent = noManagedGroups && !canMine;
   // 池和组自己读目录；无组页没有子区，进入和切回都要由外层核实目录。
+  const directoryView = scope ? section : searchParams.get("view");
   const needsGroupDirectory = canManageTodo && (todoActive || permission === "supervisor" && (
-    section !== "pool" && section !== "team" || noScopedContent || !canMine && !scope?.scopeSummary.groups.length
+    directoryView !== "pool" && directoryView !== "team" || noScopedContent || !canMine && scope?.scopeSummary.groups.length === 0
   ));
   useEffect(() => {
     setGroupsReading(needsGroupDirectory);
