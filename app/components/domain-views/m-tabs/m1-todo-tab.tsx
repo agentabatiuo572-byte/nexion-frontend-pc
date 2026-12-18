@@ -103,14 +103,15 @@ export function M1TodoTab({ onRefreshingChange, adminId, mode, groups, revision,
   const [staleError, setStaleError] = useState("");
   useM1SectionRead(querying || directoryReading, onRefreshingChange);
   const [retry, setRetry] = useState(0);
-  const [profileId, setProfileId] = useState<string | null>(null);
+  const [profileRow, setProfileRow] = useState<TodoRow | null>(null);
+  const profileId = profileRow?.customerId ?? null;
   const [agentDirectory, setAgentDirectory] = useState<{ groupId: string; options: TodoOptions }>();
 
   useEffect(() => {
     const refresh = () => setRetry(value => value + 1);
     const invalidate = (event: Event) => {
       const customerId = (event as CustomEvent<{ customerId?: string }>).detail?.customerId;
-      setProfileId(current => !customerId || current === customerId ? null : current);
+      setProfileRow(current => !customerId || current?.customerId === customerId ? null : current);
       setResult(current => {
         if (!customerId) return undefined;
         if (current?.read.state !== "ready") return current;
@@ -156,6 +157,7 @@ export function M1TodoTab({ onRefreshingChange, adminId, mode, groups, revision,
     const { signal } = controller;
     setStaleError("");
     if (gate && gate !== "supported") {
+      if (gate === "denied") setProfileRow(null);
       setQuerying(gate === "loading");
       setResult({ query, read: gate === "loading" ? { state: "loading" }
         : gate === "denied" ? { state: "denied", detail: ADMIN_ERROR_MESSAGES.SUPPORT_SCOPE_FORBIDDEN }
@@ -186,13 +188,13 @@ export function M1TodoTab({ onRefreshingChange, adminId, mode, groups, revision,
       const read: TodoListRead = page.available
         ? { state: "ready", rows: page.records.map(todoRowOf), total: page.total, evaluatedAt: page.evaluatedAt }
         : { state: "unconfigured" };
-      if (read.state === "ready") setProfileId(current => read.rows.some(row => row.customerId === current) ? current : null);
+      // 分页和筛选不证明归属变化；抽屉里的单客读取会独立核对权限。
+      if (read.state === "ready") setProfileRow(current => current && (read.rows.find(row => row.customerId === current.customerId) ?? current));
       setResult({ query, read });
     }).catch(cause => {
       if (signal.aborted || isSupportSessionExpired(cause)) return;
       const status = cause instanceof SupportClientError ? cause.status === 200 ? cause.apiCode : cause.status : undefined;
       if (severe && status === 403) {
-        setProfileId(null);
         announcePermissionDenied({ silent: true });
       }
       if (severe && query.page > 1 && supportReadVersionChanged(cause)) {
@@ -201,7 +203,7 @@ export function M1TodoTab({ onRefreshingChange, adminId, mode, groups, revision,
       }
       const detail = supportContractReadError(cause) ?? displayAdminReadError(cause);
       if (result?.query === query && result.read.state === "ready" && m1MayKeep(cause)) { setStaleError(detail); return; }
-      setProfileId(null);
+      if (status === 401 || status === 403) setProfileRow(null);
       setResult({ query, read: { state: status === 403 ? "denied" : status === 404 ? "missing" : "error", detail } });
     }).finally(() => {
       if (!signal.aborted) setQuerying(false);
@@ -211,7 +213,6 @@ export function M1TodoTab({ onRefreshingChange, adminId, mode, groups, revision,
 
   function apply(next: Query) {
     onQueryChanged();
-    setProfileId(null);
     if (next.keyword !== query.keyword) {
       try { sessionStorage.setItem(keywordKey, next.keyword); }
       catch { /* Search remains usable without session storage. */ }
@@ -239,15 +240,15 @@ export function M1TodoTab({ onRefreshingChange, adminId, mode, groups, revision,
   const read: TodoListRead = result?.query === query ? result.read : { state: "loading" };
   const keptTotal = result?.read.state === "ready" && result.read.rows.length > 0 ? result.read.total : undefined;
   const rows = read.state === "ready" ? read.rows : [];
+  const profileBlock = querying || read.state === "loading" ? "正在加载…" : staleError || ("detail" in read ? read.detail : undefined);
   const profileIndex = rows.findIndex(row => row.customerId === profileId);
-  const profileRow = profileIndex >= 0 ? rows[profileIndex] : null;
   const toTarget = (row: TodoRow): TodoSessionTarget => ({ customerId: row.customerId, nickname: row.name });
   const holdNotice = (inDrawer: boolean) => holdError?.inDrawer === inDrawer
     && (inDrawer ? holdError.row.customerId === profileRow?.customerId : rows.some(row => row.customerId === holdError.row.customerId))
     ? <TodoHoldNotice name={holdError.row.nickname || m1CustomerCode(holdError.row.customerId)} onRead={access !== "none" && holdError.canRead ? () => onOpenSessions(holdError.row) : undefined} onDismiss={onDismissHold} /> : undefined;
   const canClear = query.reason !== "TODO" || chips.length > 0;
   const noGroups = mode === "MANAGED" && Array.isArray(groups) && groups.length === 0 && !canClear;
-  const selectProfile = (customerId: string | null) => { onQueryChanged(); setProfileId(customerId); };
+  const selectProfile = (row: TodoRow | null) => { onQueryChanged(); setProfileRow(row); };
 
   return <>
     {staleError && read.state === "ready" && <Notice tone="warn" title={m1Stale(read.evaluatedAt)} action={<Button size="sm" onClick={() => setRetry(n => n + 1)}>重试</Button>}>{staleError}</Notice>}
@@ -261,12 +262,12 @@ export function M1TodoTab({ onRefreshingChange, adminId, mode, groups, revision,
       onRetry={gate === "failed" ? capabilities.onRetry : () => setRetry(n => n + 1)} configLink={configLink} noGroups={noGroups}
       page={query.page} pageSize={query.pageSize} onPage={page => apply({ ...query, page })} onPageSize={pageSize => change({ pageSize })}
       access={access} startBlocked={!!staleError} checkingId={checkingId} selectedId={profileId}
-      onStart={row => onStart(toTarget(row), false)} onRead={row => onOpenSessions(toTarget(row))} onProfile={row => selectProfile(row.customerId)}
+      onStart={row => onStart(toTarget(row), false)} onRead={row => onOpenSessions(toTarget(row))} onProfile={selectProfile}
       notice={scopeNotice ? <TodoHoldNotice message={scopeNotice.text} onDismiss={scopeNotice.dismiss} /> : holdNotice(false)} />
-    {profileRow && <TodoProfileDrawer row={profileRow} access={access} checking={checkingId === profileRow.customerId} refreshing={querying || !!staleError}
-      nav={{ hasPrev: profileIndex > 0, hasNext: profileIndex < rows.length - 1, onPrev: () => selectProfile(rows[profileIndex - 1]?.customerId ?? profileId), onNext: () => selectProfile(rows[profileIndex + 1]?.customerId ?? profileId) }}
+    {profileRow && <TodoProfileDrawer row={profileRow} access={access} checking={checkingId === profileRow.customerId} refreshing={!!profileBlock}
+      nav={{ hasPrev: profileIndex > 0, hasNext: profileIndex >= 0 && profileIndex < rows.length - 1, onPrev: () => selectProfile(rows[profileIndex - 1] ?? profileRow), onNext: () => selectProfile(rows[profileIndex + 1] ?? profileRow) }}
       holdNotice={holdNotice(true)} onStart={() => onStart(toTarget(profileRow), true)} onRead={() => onOpenSessions(toTarget(profileRow))} onClose={() => selectProfile(null)}>
-      {renderProfile(profileRow.customerId, querying ? "正在加载…" : staleError || undefined)}
+      {renderProfile(profileRow.customerId, profileBlock)}
     </TodoProfileDrawer>}
   </>;
 }
