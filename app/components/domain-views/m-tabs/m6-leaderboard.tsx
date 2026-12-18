@@ -160,7 +160,7 @@ export function M6Leaderboard() {
     setNotice("能看的范围变了，范围已回到全员榜，按新权限重读。");
     setQuery(fallback);
   };
-  const deny = () => { setDeniedIdentity(identity); setResult(undefined); setLastGood(undefined); setPhotos(undefined); closeDetail(); setFailure({ key: requestKey, text: "这个账号没有业绩榜的读取权限，需要时联系超级管理员。" }); };
+  const deny = () => { setDeniedIdentity(identity); setResult(undefined); setLastGood(undefined); setPhotos(undefined); closeDetail(); setExportOpen(false); setFailure({ key: requestKey, text: "这个账号没有业绩榜的读取权限，需要时联系超级管理员。" }); };
 
   useLayoutEffect(() => {
     const pending = pendingLocate.current;
