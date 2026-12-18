@@ -700,6 +700,7 @@ function DisclosureTab({ ctx, errorText, writes, has, queueNonce, onHead }: { ct
   };
 
   // ---------- 读取状态 ----------
+  if (content.readDenied) return <BlockState state="denied" title="没有查看权限" detail={errorText} />;
   if (contentLoading && !data) return <BlockState state="loading" title="正在加载风险披露数据…" />;
   if (!data) return <BlockState state="error" title="风险披露加载失败" detail={errorText ?? "暂时读不到，请稍后重试。"} onRetry={() => void refresh()} retrying={refreshing} />;
 

@@ -1,6 +1,8 @@
 import type { AdminIdentity } from "./admin-identity";
 import { trimStoredContent } from "@/lib/admin/content-language-rules";
 import { isDeterministicRejection, isIdempotencyOutcomeOpen, OutcomeUnknownError, outcomeStaysUnknown } from "@/lib/admin/outcome-classification";
+import { isPermissionDenied, missingPermissionText } from "@/lib/admin/operation-confirm-error";
+import { permName } from "@/lib/admin/rbac-labels";
 import { formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
 import { currentAdminOperator } from "@/lib/admin/current-operator";
 import { I2_RETIRED_TEMPLATE_CTAS, I_DATA_UNREADABLE, parseIOverview, parseNotificationCampaign, parseNovaSocialEventPage, parseNovaSocialSample } from "@/lib/admin/i-overview-contract";
@@ -1954,6 +1956,7 @@ export type IContentData = {
   disclosures?: TrustDisclosureOverview;
   i18nLearning?: I18nLearningOverview;
   errors?: Partial<Record<IContentErrorKey, string>>;
+  readDenied?: boolean;
 };
 
 export type IContentErrorKey = "copyAb" | "nova" | "campaigns" | "trustDisclosure" | "disclosures" | "i18nLearning";
@@ -2060,8 +2063,11 @@ export async function fetchIContentOverviews(tab: string, signal?: AbortSignal):
     tab === "I6" ? fetchI6LearningOverview(signal) : undefined,
   ]);
 
+  const access = tab === "I4" ? trustDisclosure : disclosures;
+  const readDenied = access.status === "rejected" && (access.reason?.status === 403 || isPermissionDenied(access.reason));
   const safeError = (moduleId: string, result: PromiseSettledResult<unknown>) => {
     if (result.status === "fulfilled") return undefined;
+    if (readDenied && result === access) return missingPermissionText(permName(tab === "I4" ? "content_i4_read" : "content_i5_read"));
     const message = result.reason instanceof Error ? result.reason.message : "";
     return message === I_DATA_UNREADABLE
       ? message
@@ -2069,6 +2075,7 @@ export async function fetchIContentOverviews(tab: string, signal?: AbortSignal):
   };
 
   return {
+    readDenied,
     copyAb: copyAb.status === "fulfilled" ? copyAb.value : undefined,
     nova: nova.status === "fulfilled" ? nova.value : undefined,
     campaigns: campaigns.status === "fulfilled" ? campaigns.value : undefined,
