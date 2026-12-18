@@ -390,10 +390,10 @@ function keepMineView(result: PromiseSettledResult<number>) {
 }
 
 export type ExportOptionsRead = "reading" | "failed" | "settled";
-export function usePerformanceExportPorts(scopeRevision = 0, recordsRefresh = 0, onOptionsRead?: (state: ExportOptionsRead) => void): PerfExportPorts | null | undefined {
+export function usePerformanceExportPorts(scopeRevision = 0, recordsRefresh = 0, onOptionsRead?: (state: ExportOptionsRead) => void) {
   const session = useAdminAuth(state => state.session), epoch = useAdminAuth(state => state.authEpoch);
   const active = useAdminAuth(state => state.isAuthenticated && !state.logoutPending && !state.logoutUnknown);
-  const [access, setAccess] = useState<{ key: string; options: Options | null | undefined; canReadMine: boolean; mineTotal?: number } | null>(null);
+  const [access, setAccess] = useState<{ key: string; epoch: number; options: Options | null | undefined; canReadMine: boolean; mineTotal?: number } | null>(null);
   const [revision, setRevision] = useState(0);
   const key = `${session?.adminId}:${epoch}:${session?.authorities.join(",")}:${scopeRevision}:${revision}`;
   const authorized = active && !!session && !session.passwordChangeRequired
@@ -435,11 +435,11 @@ export function usePerformanceExportPorts(scopeRevision = 0, recordsRefresh = 0,
       if (signal.aborted) return;
       const mineTotal = mine.status === "fulfilled" ? mine.value : undefined;
       const exportOptions = options.status === "fulfilled" ? options.value : isExportPermissionDenied(options.reason) ? null : undefined;
-      setAccess({ key, options: exportOptions, canReadMine: keepMineView(mine), mineTotal });
+      setAccess({ key, epoch, options: exportOptions, canReadMine: keepMineView(mine), mineTotal });
       onOptionsRead?.(exportOptions === undefined ? "failed" : "settled");
     });
     return () => controller.abort();
-  }, [authorized, canRequest, key, onOptionsRead]);
+  }, [authorized, canRequest, key, epoch, onOptionsRead]);
   const retryMineView = useEffectEvent(async (signal: AbortSignal) => {
     if (access?.key !== key || !access.canReadMine || access.mineTotal !== undefined) return;
     const [mine] = await Promise.allSettled([readMineTotal(signal)]);
@@ -465,12 +465,16 @@ export function usePerformanceExportPorts(scopeRevision = 0, recordsRefresh = 0,
       total => setAccess(current => current?.key === key && current.mineTotal !== total ? { ...current, mineTotal: total } : current),
       maskingOptions);
   }, [authorized, canRequest, epoch, key, name, session?.operatorIdentity, accessReady, maskingOptions]);
-  return useMemo(() => {
+  const ports = useMemo<PerfExportPorts | null | undefined>(() => {
     if (!authorized || !canRequest) return null;
     if (!operations || !access) return undefined;
     if (access.options === null && !access.canReadMine) return null;
     return { ...operations, persona: { canReadMine: access.canReadMine, mineTotal: access.mineTotal, ...exportAvailability(access.options) } };
   }, [authorized, canRequest, operations, access]);
+  // Keep only the disabled trigger while retrying; never reuse stale operations or record access.
+  const retryReason = ports === undefined && access?.epoch === epoch && access.options === undefined
+    ? "正在加载导出内容…" : undefined;
+  return { ports, retryReason };
 }
 
 function exportPorts(operator: Operator, invalidateAccess: () => void, updateOptions: (options: Options) => void,
