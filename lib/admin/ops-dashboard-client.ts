@@ -354,6 +354,7 @@ type Source = keyof typeof parsers;
 const active = new Set<Source>();
 let timer: number | undefined;
 let wakeFrame: number | undefined;
+let wakeRead: Promise<void> | undefined;
 
 async function refresh(keys: Source[]) {
   if (document.hidden || !keys.length) return;
@@ -400,10 +401,11 @@ function poll() {
 
 // Focus and visibilitychange can arrive together, in either order.
 function wake() {
-  if (document.hidden || wakeFrame !== undefined) return;
+  if (document.hidden || wakeFrame !== undefined || wakeRead) return;
   wakeFrame = window.requestAnimationFrame(() => {
     wakeFrame = undefined;
-    void poll();
+    const read = wakeRead = poll();
+    void read.finally(() => { if (wakeRead === read) wakeRead = undefined; });
   });
 }
 
@@ -460,6 +462,7 @@ function createAlertStore(key: Source) {
       if (active.size) return;
       if (wakeFrame !== undefined) window.cancelAnimationFrame(wakeFrame);
       wakeFrame = undefined;
+      wakeRead = undefined;
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", schedule);
       window.removeEventListener("focus", wake);
