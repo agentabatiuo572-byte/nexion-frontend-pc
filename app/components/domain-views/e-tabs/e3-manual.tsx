@@ -22,9 +22,9 @@ export function E3Manual({ ctx, applyToSummary, onClose }: { ctx: EViewCtx; appl
   const cyc = configuredMonth(pE("E.device.cycleMonths")) ?? "—";
   const s1 = configuredMonth(pE("E.device.stageEarlyEnd"));
   const s2 = configuredMonth(pE("E.device.stageMidEnd"));
-  const earlyMonths = s1 === null ? "—" : `第 1–${s1} 月`;
-  const midMonths = s1 === null || s2 === null ? "—" : `第 ${s1 + 1}–${s2} 月`;
-  const lateMonths = s2 === null ? "—" : `第 ${s2 + 1} 月起`;
+  const earlyMonths = s1 === null ? "—" : `满 1–${s1} 个月`;
+  const midMonths = s1 === null || s2 === null ? "—" : `满 ${s1 + 1}–${s2} 个月`;
+  const lateMonths = s2 === null ? "—" : `满 ${s2 + 1} 个月起`;
   const subsidy = pE("E.device.capacity.subsidyDays");
   const ladderCuts = [1, 2, 3, 4].map((i) => pE(`E.tradein.ladder.cut${i}`));
   const ladderCredits = [1, 2, 3, 4, 5].map((i) => pE(`E.tradein.ladder.credit${i}`));
@@ -35,7 +35,7 @@ export function E3Manual({ ctx, applyToSummary, onClose }: { ctx: EViewCtx; appl
     { zh: "中期每月变化", cur: `${mid}% / 月`, up: "中期产能更高（平台多付任务收益）", down: "中期产能更低" },
     { zh: "后期每月变化", cur: `${late}% / 月`, up: "后期产能更高（平台多付任务收益）", down: "后期产能更低" },
     { zh: "产能下限", cur: `${floor}%`, up: "老设备产能更高（平台多付任务收益）；不保证一直有任务或收益", down: "老设备产能可以更低" },
-    { zh: "三段的分界月份", cur: `前期到第 ${s1 ?? "—"} 月 · 中期到第 ${s2 ?? "—"} 月`, up: "多出来的月份改按前一段的比例算", down: "让出去的月份改按后一段的比例算" },
+    { zh: "三段的分界月份", cur: `前期到满 ${s1 ?? "—"} 个月 · 中期到满 ${s2 ?? "—"} 个月`, up: "多出来的月份改按前一段的比例算", down: "让出去的月份改按后一段的比例算" },
     { zh: "新机任务补贴天数", cur: `${subsidy} 天`, up: "App 显示「补贴中」更久（只改显示）", down: "更早显示产能百分比" },
     { zh: "哪些商品逐月下降", cur: applyToSummary, up: "更多商品按曲线算：曲线低于 100% 的月份产能更低", down: "更多商品始终 100%：曲线低于 100% 的月份平台多付任务收益" },
     { zh: "分档界线", cur: `${ladderCuts.join(" / ")}%`, up: "界线往后：高抵扣档持续更久（平台多让利）", down: "界线往前：抵扣更快变少" },
@@ -55,7 +55,7 @@ export function E3Manual({ ctx, applyToSummary, onClose }: { ctx: EViewCtx; appl
           <h3>1. 怎么看产能曲线</h3>
           <dl>
             {ROW("三段", `前期（${earlyMonths}）每月 ${early}%，中期（${midMonths}）每月 ${mid}%，后期（${lateMonths}）每月 ${late}%。`)}
-            {ROW("怎么算", `每个月乘以（1 + 每月变化 ÷ 100），不低于下限 ${floor}%。负数下降，正数上升。`)}
+            {ROW("怎么算", `第一个月 100%，之后每满一个月乘以（1 + 每月变化 ÷ 100），不低于下限 ${floor}%。负数下降，正数上升。`)}
             {ROW("对谁生效", "参与逐月下降的商品；免递减的始终 100%。")}
             {ROW("图画多长", `${cyc} 个月，只决定图的长度，不截断产能。`)}
             {ROW("补贴天数", `参与递减的新设备从购买（没有时从激活）起 ${subsidy} 天显示「补贴中」。`)}

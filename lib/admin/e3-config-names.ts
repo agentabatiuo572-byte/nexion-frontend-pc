@@ -33,8 +33,8 @@ export const E3_CONFIG_NAMES: Record<string, string> = {
   "E.device.capacity.band3DeltaPct": "后期每月变化",
   "E.device.capacity.floorPct": "产能下限",
   "E.device.capacity.subsidyDays": "新机任务补贴天数",
-  "E.device.stageEarlyEnd": "前期到第几月",
-  "E.device.stageMidEnd": "中期到第几月",
+  "E.device.stageEarlyEnd": "前期到满几个月",
+  "E.device.stageMidEnd": "中期到满几个月",
   "E.device.cycleMonths": "曲线画几个月",
   "E.tradein.enabled": "升级置换开关",
   "E.tradein.requireHigherPrice": "只能换更贵的新设备",
@@ -50,5 +50,5 @@ export const e3KeyName = (key: string, skus: OpsSku[]) => E3_CONFIG_NAMES[key]
   : key);
 /** 一项的值带单位，开关写开启、关闭。待批准、结果未知的说明共用。 */
 const unitOf = (key: string) => /Pct$|ladder\./.test(key) ? "%" : key.startsWith("E.device.taskLock.") ? " USDT" : key.endsWith("subsidyDays") ? " 天"
-  : /stageEarlyEnd|stageMidEnd|cycleMonths/.test(key) ? " 月" : key.endsWith("maxDevicesPerOrder") ? " 台" : "";
+  : /stageEarlyEnd|stageMidEnd|cycleMonths/.test(key) ? " 个月" : key.endsWith("maxDevicesPerOrder") ? " 台" : "";
 export const e3ValueText = (key: string, value: string | undefined) => value === undefined ? "—" : value === "开" ? "开启" : value === "关" ? "关闭" : `${value}${unitOf(key)}`;
