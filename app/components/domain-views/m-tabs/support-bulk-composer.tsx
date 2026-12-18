@@ -213,7 +213,10 @@ export function SupportBulkComposer({ctx,onClose,createBlocked,workbench}:{ctx:M
     };
   }, [actorId, scopeKey, selected, selection, pending, onClose]);
   useEffect(()=>{if(scopeOwner===scopeKey)return;setScopeOwner(scopeKey);setStrongReminder(false);setStrongNotice("");setPreviewIntent(null);setSelected(new Set());setIdentities({});setProfiles({});setSelection(null);setQuery(null);setJob(null);setRecoveryBatchId(null);setMutationFailure("");setBatchReadsRequired({});setRecipients(null);setJobs(null);setPending(null);setStep(1);setBusy(false);setUploading(false);setFilters({});setFilterDraft({});setPage(1);setChoice(null);setReason("");setAck(false);setUploadError("");imageSelection.current++;if(imageRef.current)URL.revokeObjectURL(imageRef.current.url);setImage(null);},[scopeKey]);
+  const restoredScope = useRef<string | null>(null);
   useEffect(()=>{
+    if (restoredScope.current === scopeKey) return;
+    restoredScope.current = scopeKey;
     setRestoredFailure("");setError("");setNotReceived(false);
     const old=commands.list().find(r=>r.actorId===actorId);
     if(!old)return;
