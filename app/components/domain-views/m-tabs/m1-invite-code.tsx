@@ -80,6 +80,7 @@ export function useSelfInviteCode(toast: (message: string) => void, refreshKey =
   useM1Resume(() => {
     visit.current++;
     verifiedRelease.inline?.cancel();
+    if (busy && confirming) return;
     const saved = findPending();
     setPending(saved); setConfirming(false); setUnresolved(false);
     setError(""); setReading(!saved);

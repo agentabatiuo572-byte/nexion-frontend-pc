@@ -1545,7 +1545,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
     setLoading(false); setCalendarReading(needsCalendar);
     pendingCalendar.current = needsCalendar;
     setScopeReading(pendingScope.current);
-    setExportOpen(false); setBulkRecovery(false); setTransferCustomer(null); setCheckedTransfer(undefined);
+    setExportOpen(false); setBulkRecovery(false); setCheckedTransfer(undefined);
     setTodoRefreshSnapshot(undefined);
     clearSessionFeedback();
     setRecoveryRevision(n => n + 1);

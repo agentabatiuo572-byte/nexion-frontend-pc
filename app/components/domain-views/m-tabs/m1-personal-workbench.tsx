@@ -679,7 +679,10 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
       suspendedReason.current = null;
       setDetailId(customerId); setDetail(null); setHistory(null); setHistoryLoading(false); setHistoryError(null); setReason("");
     }
-    setDetailLoading(true); setDetailError(null); setMaintenanceAction(null); setSaveError(null); setMaintenancePending(pending); setTransferError("");
+    setDetailLoading(true); setDetailError(null); setTransferError("");
+    if (!refresh || !saving) {
+      setMaintenanceAction(null); setSaveError(null); setMaintenancePending(pending);
+    }
     setTransferInScope(null); setMaintenanceNeedsRefresh(false);
     const revokeDetail = () => {
       // 重新核对范围可能重挂个人版，提示由工作台保留，和礼品码失权走同一出口。
@@ -713,7 +716,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
       }
     }
     finally { if (!signal.aborted && detailsGeneration.current === generation) setDetailLoading(false); }
-  }, [adminId, permission, sessionKey, invalidateScope]);
+  }, [adminId, permission, sessionKey, invalidateScope, saving]);
   const closeDetail = useCallback(() => {
     suspendedReason.current = null;
     detailRead.current?.abort(); historyRead.current?.abort();

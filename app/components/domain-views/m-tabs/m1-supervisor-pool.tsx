@@ -183,9 +183,10 @@ export function M1SupervisorPool({ permission, initialGroupId, toast, scopeBlock
   const lastPool = useRef<{ query: string; at: string } | null>(null);
   const restored = useRef<string>("");
   useM1Resume(() => {
-    setScopeReading(true); setConfirm(false); setRandomCustomers(null); setRouteItem(null);
+    setScopeReading(true); setRandomCustomers(null); setRouteItem(null);
+    if (!saving) setConfirm(false);
     if (!pending) {
-      setAssignmentCustomers([]); setTarget(null);
+      if (!saving) { setAssignmentCustomers([]); setTarget(null); }
       // Cross-page selections need a fresh pool row before another assignment.
       setStaleIds(new Set(selected.keys()));
     }
