@@ -24,7 +24,7 @@ import {
   Table, Td, Th, Tr, type MoreMenuItem,
 } from "@/app/components/rd";
 import { businessStamp, businessZone } from "@/lib/admin/business-time";
-import { fetchA2Overview, type A2OperationRow } from "@/lib/admin/a2-client";
+import { fetchA2Operations, type A2OperationRow } from "@/lib/admin/a2-client";
 import { isRetryExpired, RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
 import {
   fetchH3QuestEvents,
@@ -479,7 +479,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
       return;
     }
     try {
-      const overview = await fetchA2Overview({ domain: "H" });
+      const overview = await fetchA2Operations({ domain: "H", status: "pending" });
       if (!current()) return;
       const rows = overview.operationQueue.filter(row => row.status === "pending" && H4_APPROVAL_OPS.has(row.operationCode ?? ""));
       setH4ApprovalsDenied(false);

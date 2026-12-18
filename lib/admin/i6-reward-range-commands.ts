@@ -83,7 +83,7 @@ export function clearRangeLock(ticketId: string | undefined) {
 export type RangeTicketResult = Pick<A2OperationRow, "id" | "status" | "approvalFailureReason">;
 
 /** 队列带对象，处理历史只带操作码。历史只用已绑定这个范围对象的票号核对。 */
-export function rangeTerminalInOverview(overview: A2Overview | undefined, ticketId: string | undefined) {
+export function rangeTerminalInOverview(overview: Pick<A2Overview, "operationQueue" | "operationHistory"> | undefined, ticketId: string | undefined) {
   if (!overview || !ticketId) return;
   const terminal = (status?: string): status is Exclude<A2OperationRow["status"], "pending"> =>
     status === "approved" || status === "rejected" || status === "withdrawn" || status === "expired";

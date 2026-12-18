@@ -7,7 +7,7 @@ import { isHGrowthReadConflict } from "./h-write-conflict";
 import { useEffect, useReducer, useRef, useSyncExternalStore } from "react";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { roleLabel } from "@/lib/nav/console-nav";
-import { createA2CommandKey, createA2OperationProposal, fetchA2Overview, fetchA2ProposalByKey, isA2OutcomeUncertainError, type A2OperationRow } from "./a2-client";
+import { createA2CommandKey, createA2OperationProposal, fetchA2Operations, fetchA2ProposalByKey, isA2OutcomeUncertainError, type A2OperationRow } from "./a2-client";
 import { h3MissionReceiptText } from "./a2-approval-text";
 import { growthRequest, h3CommandStorage, type H3CommandStore, type H3WeeklyRegionMapping } from "./h-client";
 import { h3ConfigNeedsApproval } from "./h3-contract";
@@ -384,7 +384,7 @@ export function useH3Mutations(
       confirmedTickets.current.clear();
       update();
       const lookup = useAdminAuth.getState().session?.authorities.includes("platform_a2_read")
-        ? fetchA2Overview({ domain: "H" }).then(audit => {
+        ? fetchA2Operations({ domain: "H", status: "pending" }).then(audit => {
           auditRows.current = audit.operationQueue.filter(t => ["h3_quest_config", "h3_mission_create"].includes(t.operationCode ?? "") && t.status === "pending");
           update();
         }) : Promise.resolve();

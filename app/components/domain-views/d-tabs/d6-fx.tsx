@@ -15,7 +15,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Coins, History, RefreshCw, SlidersHorizontal } from "lucide-react";
 import { AdminIdentityCell, AdminIdentityInline, BlockState, Button, Cell, Change, Conclusion, ConfigList, ConflictBar, ConfigRow, Decision, Drawer, Explain, Fact, Facts, Field, KeepText, Fold, ListBand, Notice, NumberInput, PageHeader, Panel, ReleaseModal, StatusTag, Table, TableMessage, Td, Th, Tr, ListTime } from "@/app/components/rd";
-import { createA2OperationProposal, fetchA2Overview, fetchA2ProposalByKey, type A2OperationRow } from "@/lib/admin/a2-client";
+import { createA2OperationProposal, fetchA2Operation, fetchA2ProposalByKey, type A2OperationRow } from "@/lib/admin/a2-client";
 import { roleLabel } from "@/lib/nav/console-nav";
 import { maskAuditActor } from "@/lib/admin/audit-actor";
 import { businessClock, businessZone, formatBusinessTimeFull } from "@/lib/admin/business-time";
@@ -222,10 +222,13 @@ export function D6Fx({ ctx }: { ctx: DCtx }) {
       if (next.approval?.status === "pending") {
         if (canReadApproval) {
           try {
-            const overview = await fetchA2Overview({ domain: "D" });
+            const detail = await fetchA2Operation(next.approval.operationId).catch(error => {
+              if (error instanceof Error && "backendMessage" in error && error.backendMessage === "A2_OPERATION_NOT_FOUND") return null;
+              throw error;
+            });
             if (epoch !== loadEpoch.current) return null;
-            const ticket = overview.operationQueue.find((row) => row.id === next.approval?.operationId);
-            if (!ticket) throw new Error("原审批单暂未读到");
+            const ticket = detail?.ticket;
+            if (!ticket || ticket.id !== next.approval.operationId) throw new Error("原审批单暂未读到");
             setApprovalValues(parseD6ApprovalValues(ticket.after));
           } catch (cause) {
             if (epoch !== loadEpoch.current) return null;

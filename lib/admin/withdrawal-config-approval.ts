@@ -5,7 +5,7 @@ import {
   A2ProposalReceiptIncompleteError,
   createA2CommandKey,
   createA2OperationProposal,
-  fetchA2Overview,
+  fetchA2Operations,
   fetchA2ProposalByKey,
   isA2OutcomeUncertainError,
   type A2OperationRow,
@@ -213,7 +213,8 @@ export function useWithdrawalApprovals(source: WithdrawalApprovalSource, adminId
       error: current.adminId === adminId && (current.state === "failed" || current.retrying) ? current.error : undefined,
     }));
     try {
-      const overview = await fetchA2Overview({ domain: "D" }, true);
+      // 旧提现单可能没有操作码，保留按原动作识别的路径。
+      const overview = await fetchA2Operations({ domain: "D", status: "pending", objectId: "current" }, true);
       if (overview.operationQueueInvalidCount) throw new Error("A2_APPROVAL_QUEUE_INCOMPLETE");
       if (seq !== queueSeq.current) return;
       setQueue({ adminId, readId: seq, state: "ready", rows: overview.operationQueue.filter(row => row.status === "pending" && matchesWithdrawalTicket(source, row)) });

@@ -234,9 +234,9 @@ function OperationsOverview({ home, extension }: { home: SupportHomeContext; ext
   else if (orphaned.data) rows.push({ key: "orphaned", title: `打款异常 ${orphaned.data} 笔`, sub: "需要人工核对", owner: "财务", href: `/finance/withdrawals?status=${TX_ORPHANED}`, tone: "warn" });
   if (approvals.error) rows.push({ key: "a2", name: "待审批操作", reason: approvals.error, onRetry: approvals.reload });
   else if (approvals.data) {
-    const queue = [...approvals.data].sort((a, b) => Date.parse(a.rawTs ?? "") - Date.parse(b.rawTs ?? "") || a.ts.localeCompare(b.ts));
+    const { total, oldest } = approvals.data;
     // 第二行写最早一条的动作名，不带改动摘要；改了什么在审批详情里看（BUG-970）。
-    if (queue.length) rows.push({ key: "a2", title: `待审批操作 ${queue.length} 条`, sub: queue.length > 1 ? `最早一条：${approvalActionName(queue[0])}` : approvalActionName(queue[0]), owner: approvalOwner(queue[0]), href: "/platform/audit" });
+    if (oldest) rows.push({ key: "a2", title: `待审批操作 ${total} 条`, sub: total > 1 ? `最早一条：${approvalActionName(oldest)}` : approvalActionName(oldest), owner: approvalOwner(oldest), href: "/platform/audit" });
   }
   if (withdrawHref) {
     if (reviewPending.error) rows.push({ key: "review", name: "待审核提现", reason: reviewPending.error, onRetry: reviewPending.reload });

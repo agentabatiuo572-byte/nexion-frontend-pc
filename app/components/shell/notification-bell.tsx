@@ -6,7 +6,7 @@
  * 告警取 B 域与 J 域真实接口;A2 待办取审计待确认队列。
  * 只放要处理的事(DP-65):覆盖率正常、风险结论行这类正常状态不进列表。铃铛数字 = 列表里的告警 + 待确认,两边一致。
  */
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Bell } from "lucide-react";
 import { notifications } from "./shell-overlays";
 import { usePathname } from "next/navigation";
@@ -51,7 +51,12 @@ function toShellAlert(alert: OpsDashboardAlert): ShellAlert {
 
 export function NotificationBell() {
   const [open, setOpen] = useState(false);
-  const NotificationDrawer = notifications.usePanel(open, () => setOpen(false));
+  const drawer = useRef(false);
+  const closeDrawer = useCallback(() => {
+    drawer.current = false;
+    setOpen(false);
+  }, []);
+  const NotificationDrawer = notifications.usePanel(open, closeDrawer);
   const session = useAdminAuth((state) => state.session);
   const pathname = usePathname();
   const authorities = session?.authorities ?? [];
@@ -66,7 +71,10 @@ export function NotificationBell() {
   const { lastSuccess: j2, error: j2AlertError } = useJ2GeoAlerts(canReadJ2Alerts);
   const { lastSuccess: j3, error: j3AlertError } = useJ3TamperConfigAlerts(canReadJ3Alerts);
   const { lastSuccess: c2, error: c2AlertError } = useC2HighRiskAlerts(canReadC2Alerts);
-  const { data: pendingOperations, error: a2Error, loading: a2Loading, reload: refreshA2 } = useShellApprovals(canReadA2, { pathname });
+  // 外壳不随切页重挂，先收起抽屉，让新页面只读摘要。
+  useEffect(closeDrawer, [pathname, closeDrawer]);
+  const { data: approvals, error: a2Error, loading: a2Loading, reload: refreshA2 } = useShellApprovals(canReadA2, { pathname, drawer });
+  const pendingOperations = approvals?.rows ?? null;
   useEffect(() => {
     if (!canReadA2) return;
     window.addEventListener(ADMIN_AUDIT_WRITE_EVENT, refreshA2);
@@ -91,8 +99,6 @@ export function NotificationBell() {
     setRetryingRisk(bDomain.error);
     try { await bDomain.reload(false); } finally { setRetryingRisk(null); }
   };
-  // 外壳不随切页重挂：页面换了就收起抽屉（经离开确认放行的跳转不会走链接自己的关闭回调）。
-  useEffect(() => setOpen(false), [pathname]);
   const bAlerts: ShellAlert[] = (() => {
     if (riskError) {
       return [{ id: "b-sync", level: "high", failed: true, text: `风险提醒加载失败：${riskError}`, href: "/overview/risk-radar",
@@ -145,19 +151,25 @@ export function NotificationBell() {
   const accountAlerts = (c2?.alerts ?? []).map(toShellAlert).filter((a) => a.level !== "low");
   // 合计只数真实告警，不数失败行；某一路读不到又没有旧数据时，依赖它的合计写「—」，不用其余来源加总（ST-40）。
   const alertsMissing = [[opsAlertError, j1], [j2AlertError, j2], [j3AlertError, j3], [c2AlertError, c2]].some(([error, snapshot]) => error && !snapshot) || !!riskError;
-  const pendingMissing = canReadA2 && !!a2Error && !pendingOperations;
+  const pendingMissing = canReadA2 && !!a2Error && !approvals;
   const alertCount = directAlerts.filter((a) => !a.failed).length + accountAlerts.length;
   const summary = {
     totalAlertCount: directAlerts.length + accountAlerts.length,
     alertCountText: alertsMissing ? "—" : String(alertCount),
     incomplete: Boolean(opsAlertError || j2AlertError || j3AlertError || c2AlertError || riskError || a2Error),
   };
-  const badge = alertsMissing || pendingMissing ? "—" : fmtNum(alertCount + (canReadA2 ? pendingOperations?.length ?? 0 : 0));
+  const badge = alertsMissing || pendingMissing ? "—" : fmtNum(alertCount + (canReadA2 ? approvals?.total ?? 0 : 0));
   return (
     <>
       <button
         type="button"
-        onClick={() => { if (!open) window.dispatchEvent(new Event(SHELL_REFRESH_EVENT)); setOpen(true); }}
+        onClick={() => {
+          if (open) return;
+          // 同步刷新早于下一次渲染，先登记抽屉需要完整队列。
+          drawer.current = true;
+          window.dispatchEvent(new Event(SHELL_REFRESH_EVENT));
+          setOpen(true);
+        }}
         aria-haspopup="dialog"
         aria-expanded={open && !!NotificationDrawer}
         aria-label={`告警和待审批的申请${badge === "—" ? " · 部分来源读取失败，合计未知" : badge !== "0" ? ` · ${badge} 条${summary.incomplete ? "，部分来源读取失败" : ""}` : summary.incomplete ? " · 部分来源读取失败" : ""}`}
@@ -168,8 +180,8 @@ export function NotificationBell() {
         {badge !== "0" && <span className="rd-top-count font-mono-tabular">{badge}</span>}
       </button>
       {NotificationDrawer && <NotificationDrawer open={open} summary={summary} directAlerts={directAlerts} accountAlerts={accountAlerts} alertsLoading={bDomain.loading && !bDomain.hasData} canReadA2={canReadA2} pendingOperations={pendingOperations}
-        a2WaitingForFirstRead={canReadA2 && pendingOperations === null && !a2Error}
-        a2Error={a2Error} a2Loading={a2Loading} onRetryA2={refreshA2} onClose={() => setOpen(false)} />}
+        pendingTotal={approvals?.total} a2WaitingForFirstRead={canReadA2 && pendingOperations === null && !a2Error}
+        a2Error={a2Error} a2Loading={a2Loading} onRetryA2={refreshA2} onClose={closeDrawer} />}
     </>
   );
 }

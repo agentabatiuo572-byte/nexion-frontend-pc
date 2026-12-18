@@ -8,7 +8,7 @@ import { nexGridBrandText } from "@/lib/admin/brand-copy";
 import { useState, type ReactNode } from 'react';
 import type { Catalog, DraftLocalizedText, NativeRef, Policy, PolicyContent, PolicyPage, RefundPolicyExecution } from '@/lib/admin/promotion-types';
 import { promotionRead } from '@/lib/admin/promotion-client';
-import { fetchA2Overview } from '@/lib/admin/a2-client';
+import { fetchA2Logs, fetchA2Operations } from '@/lib/admin/a2-client';
 import { Button, ConfirmCommand, DeviceRightsSummary, Dialog, Field, Loading, Notice, ReadError, Summary, Table, Tag, labelState, text, useRead } from './h4-promotion-ui';
 import { FileText, Gift, Plus, ScrollText } from 'lucide-react';
 import { AdvisorName } from '@/app/components/support-advisor-view';
@@ -52,7 +52,10 @@ function PolicyCreate({ catalog, requiredLanguages, can, onClose, onDone }: {
     const textField = PROMOTION_POLICY_TEXT_FIELDS[kind as keyof typeof PROMOTION_POLICY_TEXT_FIELDS];
     const languageText = textField ? content[textField] as DraftLocalizedText | undefined : undefined;
     const missingText = !!textField && requiredLanguages.some(locale => !languageText?.[locale]?.trim());
-    const audit = useRead(fetchA2Overview, []), patch = (key: string, value: unknown) => setContent({ ...content, [key]: value });
+    const audit = useRead(async () => {
+        const [{ operationQueue }, recentLogs] = await Promise.all([fetchA2Operations({ status: 'approved' }), fetchA2Logs()]);
+        return { operationQueue, recentLogs };
+    }, []), patch = (key: string, value: unknown) => setContent({ ...content, [key]: value });
     const choice = (key: string, values: string[], boolean = false) => <Field key={key} label={`${FIELD_LABELS[key]} *`}><select value={content[key] === undefined ? '' : String(content[key])} onChange={e => patch(key, e.target.value ? boolean ? e.target.value === 'true' : e.target.value : undefined)}><option value="">请选择</option>{values.map(v => <option key={v} value={v}>{VALUE_LABELS[v] || (v === 'true' ? '是' : v === 'false' ? '否' : nexGridBrandText(v))}</option>)}</select></Field>;
     const native = (key: string, system: string) => <Field key={key} label={`${FIELD_LABELS[key]} *`}><select value={(content[key] as {
         resourceId?: string;

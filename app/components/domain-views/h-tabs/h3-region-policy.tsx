@@ -19,7 +19,7 @@ import {
   type H3WeeklyRegionMapping,
   type H3WeeklyRegionPolicy,
 } from "@/lib/admin/h-client";
-import { fetchA2Overview } from "@/lib/admin/a2-client";
+import { fetchA2Operations } from "@/lib/admin/a2-client";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { rebaseTerminalDraft, type TerminalDraft } from "@/lib/admin/use-terminal-drafts";
 import { findHighOp } from "@/lib/admin/high-ops-registry";
@@ -66,7 +66,7 @@ export function useH3RegionPolicy(ctx: HCtx, submitProposal: (params: ReturnType
     try {
       const [rules, audit] = await Promise.allSettled([
         fetchH3WeeklyRegionPolicy(),
-        canReadA2 ? fetchA2Overview({ object: "growth.h3.weekly-region-policy" }) : Promise.resolve(null),
+        canReadA2 ? fetchA2Operations({ status: "pending", objectId: "growth.h3.weekly-region-policy" }) : Promise.resolve(null),
       ]);
       if (request !== generation.current) return;
       if (rules.status === "rejected") throw rules.reason;

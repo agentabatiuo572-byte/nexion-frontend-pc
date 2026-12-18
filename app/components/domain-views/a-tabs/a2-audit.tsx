@@ -80,6 +80,8 @@ import {
   fetchA2RetentionLatest,
   fetchA2RetentionPreview,
   fetchA2Overview,
+  fetchA2Operation,
+  fetchA2Logs,
   F4ApprovalBlockedError,
   H6_BATCH_OPERATION,
   a2VoucherReversalResult,
@@ -99,6 +101,8 @@ import {
   type A2OperationRow,
   type A2OperationType,
   type A2Overview,
+  type A2PendingView,
+  type A2RecordsView,
   type F4ApprovalAttemptResult,
   type F4ApprovalBusinessResult,
   type RetentionExecution,
@@ -108,7 +112,6 @@ import {
   A2_AUDIT_DOMAINS,
   canAccessA2Export,
   canAccessA2Write,
-  matchesA2OperationRole,
   normalizeA2AuditFilter,
   parseA2FilterQuery,
   parseA2ReasonMin,
@@ -1787,21 +1790,22 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
   const [histPageSize, setHistPageSize] = useState(4);
   const [returnTo, setReturnTo] = useState("");
 
-  /* 读取：不带筛选的一份给待审批、机制设置和页签数量；操作记录有筛选时另读一份。 */
-  const [main, setMain] = useState<A2Overview | null>(null);
+  /* 待审与设置共用摘要，操作记录独立按当前筛选读取。 */
+  const [main, setMain] = useState<A2PendingView | null>(null);
   const [mainLoading, setMainLoading] = useState(true);
   const [mainError, setMainError] = useState("");
   // 带上是跟哪次审批单一起读的：刷新后规则没重读完前，旧值照常显示，但不能批准。
   const [e3Rules, setE3Rules] = useState<{ main: A2Overview | null; params: E3Read["params"] }>();
   const e3Params = e3Rules?.params;
   const [e3Skus, setE3Skus] = useState<OpsSku[]>([]);
-  const [filtered, setFiltered] = useState<A2Overview | null>(null);
+  const [filtered, setFiltered] = useState<A2RecordsView | null>(null);
   const [filteredLoading, setFilteredLoading] = useState(false);
   const [filteredError, setFilteredError] = useState("");
   const [e1ProposalRead, setE1ProposalRead] = useState<{
     rows: readonly A2AuditLogRow[];
     session: typeof session;
     proposals: ReadonlyMap<string, A2AuditLogRow | undefined>;
+    tickets: A2OperationRow[];
   }>();
   const [readAt, setReadAt] = useState<number | null>(null);
   const [retentionRun, setRetentionRun] = useState<RetentionExecution | null>(null);
@@ -1809,7 +1813,7 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
   const [retentionPreview, setRetentionPreview] = useState<RetentionPreview | null>(null);
   const [retentionPreviewError, setRetentionPreviewError] = useState<string | null>(null);
   const [retentionLoading, setRetentionLoading] = useState(true);
-  const [{ readOverview, clearNames }] = useState(createA2PageReader);
+  const [{ readPending, readRecords, clearNames }] = useState(createA2PageReader);
   const canRead = principal.authorities.includes("platform_a2_read");
   const { reload: reloadBell } = useShellApprovals(canRead, { pathname: "/platform/audit" });
   const displaySignal = useRef<AbortSignal | undefined>(undefined);
@@ -1849,15 +1853,52 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
   const syncPending = () => setPendingCommands(a2Commands.list());
   useEffect(() => { syncPending(); }, [session?.adminId]);
 
-  // No signal for write verification: it must finish even if the page is hidden.
-  const loadMain = async (signal?: AbortSignal) => {
+  // 写入可能晚于翻页返回。按当前筛选刷新，但始终按原单号核对写入结果。
+  const query = { tab, view, qType, qOperator, qPage, qPageSize, linkedPendingObject, linkedTicketId,
+    linkedH6Object, ticketId, historyId, histPage, histPageSize, enteredFilter, notices };
+  const syncedPage = useRef({ pending: 0, history: 0 });
+  const sharedSummary = useRef<ReturnType<typeof fetchA2Overview> | undefined>(undefined);
+  const queryRef = useRef(query);
+  queryRef.current = query;
+  const loadMain = async (signal?: AbortSignal, expectedId?: string) => {
     const seq = ++mainSeq.current;
     setMainLoading(true);
     try {
-      const next = await readOverview({}, signal, signal && canRead ? reloadBell : undefined);
+      const q = queryRef.current;
+      const locateId = q.tab === "pending" ? q.linkedTicketId || q.ticketId || undefined : undefined;
+      const summary = fetchA2Overview({}, signal);
+      sharedSummary.current = summary;
+      queueMicrotask(() => { if (sharedSummary.current === summary) sharedSummary.current = undefined; });
+      const next = await readPending({
+        pageNum: q.qPage, pageSize: q.qPageSize, queueType: q.qType, queueRole: q.qOperator,
+        linkedObject: q.linkedPendingObject, locateId,
+      }, summary, signal);
+      // 页外只补查写后回执、未决操作和礼品码深链。补查结果不计入列表或页签数量。
+      const ids = new Set(a2Commands.list().filter(r => isDecisionKind(r.kind) && isPendingCommandOwnedBy(r)).map(r => r.target));
+      if (expectedId) ids.add(expectedId);
+      if (q.linkedH6Object !== null && q.linkedTicketId) ids.add(q.linkedTicketId);
+      for (const notice of q.notices) if (typeof notice !== "string") ids.add(notice.proposalId);
+      for (const row of next.operationQueue) ids.delete(row.id);
+      const extra = await Promise.all([...ids].map(async id => {
+        try { return await fetchA2Operation(id, signal); }
+        catch (error) {
+          if (isRecord(error) && error.status === 404) return null;
+          throw error;
+        }
+      }));
+      for (const detail of extra) {
+        if (!detail) continue;
+        next.operationQueue.push(detail.ticket);
+        next.operationHistory.push(...detail.history);
+      }
+      signal?.throwIfAborted();
       if (seq === mainSeq.current) {
+        if (q.qPage !== next.pageNum) {
+          syncedPage.current.pending = next.pageNum;
+          setQPage(next.pageNum);
+        }
         setMain(next);
-        // 总览包含已处理的票。缺快照、单批不符或复检结果矛盾时保留待审提示。
+        // 缺快照、单批不符或复检结果矛盾时保留待审提示。
         setRefusals(current => current.filter(item => typeof item === "string" || !next.operationQueue.some(row => {
           const batch = row.giftCodeBatch;
           if (!isH6BatchTicket(row) || row.id !== item.proposalId || row.obj !== item.batchId || !batch) return false;
@@ -1888,7 +1929,8 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
 
   const loadFiltered = async (filter: A2AuditFilter, signal?: AbortSignal) => {
     const seq = ++filteredSeq.current;
-    if (filterEmpty(filter)) {
+    const q = queryRef.current;
+    if (q.tab !== "records") {
       setFiltered(null);
       setFilteredError("");
       setFilteredLoading(false);
@@ -1896,8 +1938,20 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
     }
     setFilteredLoading(true);
     try {
-      const next = await readOverview(filter, signal);
-      if (seq === filteredSeq.current) { setFiltered(next); setFilteredError(""); }
+      const next = await readRecords(filter, {
+        history: q.view === "history" || !!q.linkedTicketId, logs: q.view === "logs",
+        pageNum: q.histPage, pageSize: q.histPageSize,
+        locateId: q.linkedTicketId || q.historyId || undefined,
+        locatePending: !!q.enteredFilter && sameFilter(q.enteredFilter, filter),
+      }, signal, filterEmpty(filter) ? sharedSummary.current : undefined);
+      if (seq === filteredSeq.current && !signal?.aborted) {
+        if (q.view === "history" && next.historyPage !== q.histPage) {
+          syncedPage.current.history = next.historyPage;
+          setHistPage(next.historyPage);
+        }
+        setFiltered(next);
+        setFilteredError("");
+      }
     } catch (error) {
       if (seq === filteredSeq.current && !signal?.aborted) { setFiltered(null); setFilteredError(displayAdminReadError(error)); }
     } finally {
@@ -1941,16 +1995,16 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
     }
   };
 
-  /** 页头「刷新」：重读当前需要的总览（一次或两次）、清理范围、上次手动清理和提案退款金额，不动已应用条件（ST-50）。 */
+  /** 页头刷新保留已应用条件。首次进入由下面的分页读取发起请求。 */
   const refreshAll = (entering = false) => {
-    // Coverage and export capabilities already reconnect their own effects on reveal.
+    if (canRead) reloadBell();
     if (!entering) {
       clearNames();
       void refreshCoverage();
       if (exportMaskingCapability?.failed) setExportMaskingRead(value => value + 1);
+      void reloadMain();
+      void loadFiltered(appliedRef.current, displaySignal.current);
     }
-    void reloadMain();
-    void loadFiltered(appliedRef.current, displaySignal.current);
     void refreshRetentionPreview(displaySignal.current);
     void refreshRetentionRun();
   };
@@ -1971,8 +2025,8 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
     }
     setTab(h6Link ? "pending" : route.tab);
     setView(route.view);
-    setQType(route.type);
-    setQOperator(route.role);
+    setQType(h6Link ? "all" : route.type);
+    setQOperator(h6Link ? "all" : route.role);
     setFilterDraft(recordFilter);
     setAppliedFilter(recordFilter);
     appliedRef.current = recordFilter;
@@ -1998,6 +2052,31 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useLayoutEffect(() => {
+    setMain(null);
+  }, [qType, qOperator, linkedPendingObject]);
+
+  useLayoutEffect(() => {
+    if (syncedPage.current.pending === qPage) {
+      syncedPage.current.pending = 0;
+      return;
+    }
+    if (ready) void reloadMain();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, qType, qOperator, qPage, qPageSize, linkedPendingObject]);
+
+  useLayoutEffect(() => { setFiltered(null); }, [tab, view, appliedFilter]);
+
+  useLayoutEffect(() => {
+    if (!ready) return;
+    if (syncedPage.current.history === histPage) {
+      syncedPage.current.history = 0;
+      return;
+    }
+    void loadFiltered(appliedFilter, displaySignal.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, tab, view, appliedFilter, histPage, histPageSize]);
 
   // 替换写网址，不加历史；默认值不写，别的参数（userCode、returnTo）不动（ST-23、ST-24）。
   // 有已应用的筛选时页签一定写上：没写页签又带筛选的网址按外链兼容规则打开「操作记录」，刷新会跳走（M7）。
@@ -2029,9 +2108,9 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
   /* ────────────────── 派生数据 ────────────────── */
 
   const hasApplied = !filterEmpty(appliedFilter);
-  const records = hasApplied ? filtered : main;
-  const recordsLoading = hasApplied ? filteredLoading : mainLoading;
-  const recordsError = hasApplied ? filteredError : mainError;
+  const records = filtered;
+  const recordsLoading = filteredLoading;
+  const recordsError = filteredError;
   const mechanismParams = main?.mechanismParams ?? [];
   const confirmCategories = main?.confirmCategories ?? [];
   const reasonMin = parseA2ReasonMin(mechanismParams.find((p) => p.key === "ttl")?.value);
@@ -2044,20 +2123,18 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
   const pendingParams = useMemo(() => new Set(pendingCommands.filter((record) => record.kind === "param").map((record) => record.target)), [pendingCommands]);
   const retentionPending = pendingCommands.some((record) => record.kind === "retention");
 
-  /* 应急整组在前，资金类其次，其余按后端顺序（提交时间从新到旧），稳定排序（OP-74、PCN-10）。 */
-  const pendingQueue = useMemo(() => {
-    const rank = (ticket: A2OperationRow) => ticket.sos ? 0 : ticket.type === "fund" ? 1 : 2;
-    return (main?.operationQueue ?? []).filter(isActivePendingApproval)
-      .map((w, i) => ({ w, i }))
-      .sort((a, b) => rank(a.w) - rank(b.w) || a.i - b.i)
-      .map(({ w }) => { const e3Changes = e3ApprovalChanges(w, { params: e3Params, skus: e3Skus }); return e3Changes ? { ...w, e3Changes } : w; });
-  }, [main, e3Params, e3Skus]);
+  /* 后端先按应急、资金、提交时间排序，再分页。不展示附加的回执。 */
+  const pendingQueue = useMemo(() => (main?.pageRows ?? []).map(w => {
+    const e3Changes = e3ApprovalChanges(w, { params: e3Params, skus: e3Skus });
+    return e3Changes ? { ...w, e3Changes } : w;
+  }), [main, e3Params, e3Skus]);
   /**
    * 待确认记录对应的审批单还在队列里时，用后端这份补齐记录没存的字段（T04）：同一张单内容不变，
    * 第二轮的记录没有订单号和权限规则，第三轮认不出的存成 null。不在队列里时用记录自己存的，前后值缺就不加额外门槛；
    * 退款单的对象就是订单号（后端发起时核过 obj 等于 orderNo）。
    */
-  const recordTicket = (record: A2PendingCommand) => pendingQueue.find((w) => w.id === record.target);
+  const recordTicket = (record: A2PendingCommand) => pendingQueue.find(w => w.id === record.target)
+    ?? main?.operationQueue.find(w => w.id === record.target && isActivePendingApproval(w));
   const recordOrderNo = (record: A2PendingCommand) => record.refundOrderNo ?? recordTicket(record)?.refundOrderNo
     ?? (record.fundEffect === "ORDER_REFUND" ? record.obj : undefined);
   const recordRule = (record: A2PendingCommand): DecisionRule => {
@@ -2069,17 +2146,10 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
     if (record.rule) return { ...record.rule, backendChecks: record.rule.backendChecks || record.rule.unmapped };
     return decisionRule({ action: record.action ?? "", obj: record.obj ?? "", operationCode: record.operationCode, fundEffect: record.fundEffect, before: "", after: "" });
   };
-  const queueRows = useMemo(() => pendingQueue.filter((w) => {
-    const tOk = qType === "all" || w.type === qType || (qType === "sos" && w.sos);
-    const mOk = qOperator === "all" || matchesA2OperationRole(w.operatorRole, qOperator);
-    const linkedOk = !linkedPendingObject || w.obj === linkedPendingObject
-      || w.sponsorChangeSnapshot?.preview.newSponsor.userNo === linkedPendingObject;
-    return tOk && mOk && linkedOk;
-  }), [pendingQueue, qType, qOperator, linkedPendingObject]);
-  const mineCount = pendingQueue.filter(isMine).length;
-  const qPages = Math.max(1, Math.ceil(queueRows.length / qPageSize));
-  const qSafePage = Math.min(qPage, qPages);
-  const qPageRows = queueRows.slice((qSafePage - 1) * qPageSize, qSafePage * qPageSize);
+  const mineCount = main?.mineCount ?? 0;
+  const queueTotal = main?.total ?? 0;
+  const qSafePage = main?.pageNum ?? qPage;
+  const qPageRows = pendingQueue;
   const queueFiltered = qType !== "all" || qOperator !== "all" || !!linkedPendingObject;
 
   // B37：退款金额来自这张提案，不能用订单总额替代；缺少权威金额仍禁用批准。
@@ -2097,7 +2167,7 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
   const logPageRows = useMemo(() => (records?.recentLogs ?? []).slice((logSafePage - 1) * logPageSize, logSafePage * logPageSize),
     [records, logSafePage, logPageSize]);
   // E3 规则单和记录只存了改后的值：当前规则读 E3，商品名读商城目录。没权限或没读到时写系列名和「未读取」。
-  const hasE3Rows = pendingQueue.some((w) => w.e3Changes) || logPageRows.some((l) => e3LogSetting(l));
+  const hasE3Rows = pendingQueue.some((w) => w.e3Changes) || view === "logs" && logPageRows.some((l) => e3LogSetting(l));
   useEffect(() => {
     if (!hasE3Rows || !session) return;
     const controller = new AbortController();
@@ -2108,14 +2178,22 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
   }, [hasE3Rows, main, session]);
   useEffect(() => {
     if (tab !== "records" || view !== "logs" || recordsLoading || !session) return;
-    const tickets = [...new Set(logPageRows.map(e1ApprovalTicket).filter(ticket => ticket !== undefined))];
-    if (!tickets.length) return;
+    const ids = new Set(logPageRows.map(e1ApprovalTicket).filter(ticket => ticket !== undefined));
+    const creates = new Set(logPageRows.filter(l => l.resourceType === "A2_OPERATION"
+      && (l.operationCode === "e1_sku_create" || l.createRequestId || l.resultSkuId || l.approvalAction?.startsWith("新增商品 · ")))
+      .map(l => l.resourceId).filter((id): id is string => !!id));
+    for (const row of logPageRows) {
+      const id = e1ApprovalTicket(row);
+      if (id && row.action === "E1_SKU_CREATED") creates.add(id);
+    }
+    if (!ids.size && !creates.size) return;
     const controller = new AbortController();
-    void Promise.all(tickets.map(async ticket => {
-      const proposal = await fetchA2ProposalLog(ticket, controller.signal).catch(() => undefined);
-      return [ticket, proposal] as const;
-    })).then(entries => {
-      if (!controller.signal.aborted) setE1ProposalRead({ rows: logPageRows, session, proposals: new Map(entries) });
+    void Promise.all([
+      Promise.all([...ids].map(async id => [id, await fetchA2ProposalLog(id, controller.signal).catch(() => undefined)] as const)),
+      Promise.all([...creates].map(id => fetchA2Operation(id, controller.signal).then(r => r.ticket, () => undefined))),
+    ]).then(([entries, tickets]) => {
+      if (!controller.signal.aborted) setE1ProposalRead({ rows: logPageRows, session, proposals: new Map(entries),
+        tickets: tickets.filter((w): w is A2OperationRow => !!w) });
     });
     return () => controller.abort();
   }, [logPageRows, recordsLoading, session, tab, view]);
@@ -2123,7 +2201,8 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
   const historyRows = records?.operationHistory ?? [];
   const e1CreateTickets = useMemo(() => {
     const tickets = new Map<string, E1LogTicket>();
-    for (const row of [...(main?.operationQueue ?? []), ...(records?.operationQueue ?? [])]) {
+    const createRows = e1ProposalRead?.rows === logPageRows && e1ProposalRead.session === session ? e1ProposalRead.tickets : [];
+    for (const row of [...(main?.operationQueue ?? []), ...(records?.operationQueue ?? []), ...createRows]) {
       if (row.operationCode === "e1_sku_create") tickets.set(row.id, row);
     }
     for (const row of [...(main?.operationHistory ?? []), ...(records?.operationHistory ?? [])]) {
@@ -2133,7 +2212,7 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
       }
     }
     return tickets;
-  }, [main, records]);
+  }, [main, records, e1ProposalRead, logPageRows, session]);
   const e1LogEvidence = (log: A2AuditLogRow) => {
     const ticketId = log.resourceType === "A2_OPERATION" ? log.resourceId : e1ApprovalTicket(log);
     const ticket = ticketId ? e1CreateTickets.get(ticketId) : undefined;
@@ -2177,26 +2256,42 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
     const result = (records?.operationQueue ?? []).find(ticket => ticket.id === id && ticket.status === "approved" && !ticket.f4ResultUnreadable)?.businessResult;
     return result ? f4ApprovalResultCell(result) : historyResult(id);
   };
-  const histPages = Math.max(1, Math.ceil(historyRows.length / histPageSize));
-  const histSafePage = Math.min(histPage, histPages);
-  const histPageRows = historyRows.slice((histSafePage - 1) * histPageSize, histSafePage * histPageSize);
+  const historyTotal = records?.historyTotal ?? 0;
+  const histSafePage = records?.historyPage ?? histPage;
+  const histPageRows = historyRows;
   const recordStats = records?.stats;
 
   // 数据变少时把网址里的页码收回到最后一页，只在读取成功后收（ST-13、ST-26）。
   useEffect(() => {
-    if (records && !recordsLoading && logPage > logPages) setLogPage(logPages);
-  }, [records, recordsLoading, logPage, logPages]);
+    if (view === "logs" && records && !recordsLoading && logPage > logPages) setLogPage(logPages);
+  }, [view, records, recordsLoading, logPage, logPages]);
 
   /* 读回后这一条不在了就关抽屉（第五节）。 */
   const ticket = ticketId ? pendingQueue.find((w) => w.id === ticketId) ?? null : null;
   useEffect(() => { if (ticketId && !mainLoading && !ticket) setTicketId(null); }, [ticketId, mainLoading, ticket]);
+  // 列表保留现有行内操作所需字段。打开抽屉时只复核所选工单，状态或权限变动再刷新本页。
+  useEffect(() => {
+    if (!ticketId) return;
+    const current = mainRef.current?.operationQueue.find(w => w.id === ticketId);
+    if (!current || !isActivePendingApproval(current)) return;
+    const controller = new AbortController();
+    const seq = mainSeq.current;
+    const stillOpen = () => !controller.signal.aborted && mainSeq.current === seq && queryRef.current.ticketId === ticketId;
+    void fetchA2Operation(ticketId, controller.signal).then(({ ticket: fresh }) => {
+      if (stillOpen() && JSON.stringify(current) !== JSON.stringify(fresh)) void reloadMain();
+    }, () => {
+      if (stillOpen()) void reloadMain();
+    });
+    return () => controller.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ticketId]);
   // 选中一张 F5 补发、冲正、状态变更单时重读这几笔奖励现在的样子（只显示，不挡批准）。
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { if (ticket) readF5Current(f5RecordIds(fundTicket(ticket)), true); }, [ticketId]);
+  useEffect(() => { if (ticket) readF5Current(f5RecordIds(fundTicket(ticket)), true); }, [ticket?.id]);
   const log = logId ? logRows.find((l) => l.id === logId) ?? null : null;
   useEffect(() => { if (logId && !recordsLoading && !log) setLogId(null); }, [logId, recordsLoading, log]);
   const history = historyId ? historyRows.find((h) => h.id === historyId) ?? null : null;
-  useEffect(() => { if (historyId && !recordsLoading && !history) setHistoryId(null); }, [historyId, recordsLoading, history]);
+  useEffect(() => { if (historyId && (records || recordsError) && !recordsLoading && !history) setHistoryId(null); }, [historyId, recordsLoading, history, records, recordsError]);
   useEffect(() => {
     if (!ready || !linkedTicketId) return;
     const fallback = (object: string) => {
@@ -2209,7 +2304,7 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
     };
     if (linkedH6Object !== null) {
       if (mainLoading || !main) return;
-      // 总览含全部可见审批单，只有这里有发起理由、本人标记和当前决定权限。
+      // 待审按单号定位，已处理的礼品码单从单笔回执跳到相应历史页。
       const matches = (w: A2OperationRow) => w.id === linkedTicketId && isH6BatchTicket(w)
         && (!linkedH6Object || w.obj === linkedH6Object);
       const index = pendingQueue.findIndex(matches);
@@ -2218,12 +2313,11 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
       if (index >= 0) {
         setQType("all");
         setQOperator("all");
-        setQPage(Math.floor(index / qPageSize) + 1);
         setTicketId(linkedTicketId);
       } else if (historyIndex >= 0) {
         setTab("records");
         setView("history");
-        setHistPage(Math.floor(historyIndex / histPageSize) + 1);
+        setHistPage(1);
         setHistoryId(linkedTicketId);
       } else fallback("");
       setLinkedH6Object(null);
@@ -2263,7 +2357,7 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
 
   /* ────────────────── 写操作的共用路 ────────────────── */
 
-  const refreshAfterWrite = () => Promise.all([loadMain().catch(() => undefined), loadFiltered(appliedRef.current)]);
+  const refreshAfterWrite = (id?: string) => Promise.all([loadMain(undefined, id).catch(() => undefined), loadFiltered(appliedRef.current)]);
 
   const refreshE1ApprovalCoverage = async (w: A2OperationRow, request: A4ActionConfirmReq) => {
     const lead = fundLead(w);
@@ -2275,7 +2369,7 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
     update({ coverage: undefined, coverageLead: lead, amplifies: true, approvalWriteBlock: `${refused}正在核对最新兑付覆盖率和审批状态。` });
 
     // reload returns the fresh dashboard, even while AView is still rendering its previous snapshot.
-    const [[overview], dashboard] = await Promise.all([refreshAfterWrite(), refreshCoverage()]);
+    const [[overview], dashboard] = await Promise.all([refreshAfterWrite(w.id), refreshCoverage()]);
     const ledger = dashboard?.ledger;
     const latestCoverage = ledger?.valuationReliable ? ledger : undefined;
     const belowRedline = !!latestCoverage && (latestCoverage.redlineBreached || latestCoverage.coverageRatio < latestCoverage.redlinePct);
@@ -2350,7 +2444,7 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
           ctx.closeActionConfirm?.();
           await refreshRetentionPreview();
         }
-        await (refreshFailure?.(cause) ?? refreshAfterWrite());
+        await (refreshFailure?.(cause) ?? refreshAfterWrite(isDecisionKind(extra.kind) ? extra.target : undefined));
         if (!isCurrent()) return "unknown";
         if (unknown) { toast(unknownToast, "warn"); return "unknown"; }
         throw cause;
@@ -2374,7 +2468,7 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
 
   // 人工驳回和撤回没有复检码，不能把同一张单的自动驳回认成人工决定。
   const confirmH6Manual = async (kind: "reject" | "withdraw", id: string, batchId: string) => {
-    const [latest] = await refreshAfterWrite();
+    const [latest] = await refreshAfterWrite(id);
     const confirmed = !!latest?.operationQueue.some(row => row.id === id && isH6BatchTicket(row) && row.obj === batchId
       && row.status === DECISION_STATUS[kind] && row.giftCodeBatch && !row.giftCodeBatch.checkResult);
     if (confirmed) h6ApprovalReasons.current.delete(`${session?.adminId}:${id}`);
@@ -2438,7 +2532,7 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
     async (receipt) => {
       if (receipt && "kind" in receipt) {
         if (receipt.kind !== "UNKNOWN") h6PendingMessage = showH6Approval(receipt, reason, pendingTarget);
-        await refreshAfterWrite();
+        await refreshAfterWrite(w.id);
         return receipt.kind !== "UNKNOWN";
       }
       if (isH6BatchTicket(w)) {
@@ -2447,7 +2541,7 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
           && confirmH6Manual(kind, w.id, w.obj);
       }
       if (sponsorApproval && (!receipt || receipt.id === w.id && receipt.status === "rejected")) {
-        const latest = await loadMain();
+        const latest = await loadMain(undefined, w.id);
         void loadFiltered(appliedRef.current);
         sponsorStale = sponsorStaleText(sponsorDecisionSnapshot(latest, w.id, "rejected"));
         return !!sponsorStale;
@@ -2457,7 +2551,7 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
       const oldSkuId = createApproval && !w.createRequestId ? legacyE1CreateSkuId(w) : undefined;
       if (receipt.id !== w.id || receipt.status !== DECISION_STATUS[kind]
         || createApproval && (receipt.operationCode !== "e1_sku_create" || !skuId || oldSkuId && skuId !== oldSkuId)) return false;
-      const next = await loadMain();
+      const next = await loadMain(undefined, w.id);
       void loadFiltered(appliedRef.current);
       const decided = next.operationQueue.find((item) => item.id === w.id && item.status === DECISION_STATUS[kind]);
       const history = next.operationHistory.find((item) => item.id === w.id && item.st === DECISION_STATUS[kind]);
@@ -2599,12 +2693,12 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
       clearDecisionPendingNote(record);
       if (decision) {
         showH6Approval(decision, record.reason, "page");
-        await refreshAfterWrite();
+        await refreshAfterWrite(record.target);
       } else toast(DECISION_DONE(DECISION_VERB[kind], record.target), "success");
       return receipt;
     }
     if (receipt.state === "SUCCEEDED" && kind === "approve" && record.operationCode === "e1_sku_create") {
-      const latest = await loadMain().catch(() => undefined);
+      const latest = await loadMain(undefined, record.target).catch(() => undefined);
       if (!hasOriginal()) return;
       const ticket = latest?.operationQueue.find(row => row.id === record.target && row.status === "approved" && row.operationCode === "e1_sku_create");
       if (!ticket || !approvedE1CreateSkuId(ticket, record.createRequestId)) {
@@ -2616,7 +2710,7 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
     const sponsorStale = isSponsorApproval && receipt.state === "REJECTED" && receipt.businessMessage === "SPONSOR_CHANGE_STALE";
     let sponsorRefusal: string | undefined;
     if (isSponsorApproval && receipt.state === "SUCCEEDED" || sponsorStale) {
-      const latest = await loadMain().catch(() => undefined);
+      const latest = await loadMain(undefined, record.target).catch(() => undefined);
       if (!hasOriginal()) return;
       const snapshot = latest && sponsorDecisionSnapshot(latest, record.target, sponsorStale ? "rejected" : "approved");
       sponsorRefusal = sponsorStaleText(snapshot);
@@ -2836,11 +2930,11 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
     }
     if (record.kind === "export") {
       // 后端把命令号写进导出详情。查到只说明文件生成过，下一步按原记录的当前状态显示。
-      const found = await fetchA2Overview({ action: "A2_AUDIT_EXPORTED", object: record.commandKey }).catch(() => null);
+      const found = await fetchA2Logs({ action: "A2_AUDIT_EXPORTED", object: record.commandKey }, undefined, 1).catch(() => null);
       const original = a2Commands.list().find(saved => saved.commandKey === record.commandKey);
       if (!original) return;
       if (!found) { notePending(original, "查询失败，导出记录暂时读不到。原记录继续保留。"); return; }
-      const hit = found.recentLogs[0];
+      const hit = found[0];
       notePending(original, hit
         ? `查到：${logTime(hit)} 有这次的导出记录（${hit.obj.split(" · ").pop()}）。原记录继续保留。`
         : "没查到这次导出的记录，可能没有生成。原记录继续保留。");
@@ -3371,7 +3465,7 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
           if (w.operationCode === REWARD_RANGE_OP && ["LEARNING_COURSE_REVISION_CONFLICT", "LEARNING_REWARD_RANGE_COURSES_OUTSIDE"].includes(code)) {
             // 共用路径已按同单读过一次：已读到终态就用它，第二次读失败不把有证据的驳回降成「结果未知」（F20、OP-71）。
             let found = ticketStatus(mainRef.current, w.id);
-            if (found?.status !== "rejected") { await loadMain().catch(() => undefined); found = ticketStatus(mainRef.current, w.id) ?? found; }
+            if (found?.status !== "rejected") { await loadMain(undefined, w.id).catch(() => undefined); found = ticketStatus(mainRef.current, w.id) ?? found; }
             const bare = (text: string) => text.replace(/\s*–\s*/, "–").replace(/\s*UVT$/, "");
             blockAfterWrite(found?.status !== "rejected" ? approvalUnconfirmed
               : code === "LEARNING_REWARD_RANGE_COURSES_OUTSIDE"
@@ -3518,7 +3612,7 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
   const exportPending = pendingCommands.some((record) => record.kind === "export");
   const exportReading = mainLoading || recordsLoading || exportMaskingRefreshing;
   const exportReadBlock = exportReading ? "操作记录还在读取，读完再导出"
-    : !main || recordsError || !records ? "操作记录读取失败，暂不能导出" : undefined;
+    : !main || tab === "records" && (recordsError || !records) ? "操作记录读取失败，暂不能导出" : undefined;
   const exportBlock = !canExport ? undefined
     : exportPending ? "导出有一次结果未知，先到页面上方核对"
       : exportReadBlock ?? (logRows.length === 0 ? "当前筛选没有可导出的记录" : undefined);
@@ -3679,7 +3773,7 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
 
   const applyFilter = (next: A2AuditFilter) => {
     setFilterDraft(next);
-    setAppliedFilter(next);
+    setAppliedFilter({ ...next });
     appliedRef.current = next;
     // 上一组条件的结果不能当这组的显示，读完前是读取中（M4）。
     setFiltered(null);
@@ -3688,7 +3782,6 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
     setHistPage(1);
     setLogId(null);
     setHistoryId(null);
-    void loadFiltered(next, displaySignal.current);
   };
 
   const submitFilter = () => {
@@ -3722,14 +3815,18 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
   };
 
   /* 带筛选进来时的定位提示；这个对象还有待审批单时给直达（第三节「操作记录」）。 */
-  const locatePending = hasApplied && filtered ? filtered.operationQueue.filter(isActivePendingApproval) : [];
+  const locatePending = hasApplied && filtered ? filtered.matchingPending : [];
   const openTicketFromRecords = (id: string) => {
     closeDrawers();
     setTab("pending");
     setQType("all");
     setQOperator("all");
-    const index = pendingQueue.findIndex((w) => w.id === id);
-    if (index >= 0) setQPage(Math.floor(index / qPageSize) + 1);
+    setMainLoading(true);
+    setQPage(1);
+    if (qPage === 1 && qType === "all" && qOperator === "all") {
+      queryRef.current = { ...queryRef.current, tab: "pending", ticketId: id };
+      void reloadMain();
+    }
     setTicketId(id);
   };
   const locateNotice = enteredFilter && sameFilter(enteredFilter, appliedFilter) && (
@@ -3742,7 +3839,7 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
 
   /* ────────────────── 渲染 ────────────────── */
 
-  const pendingCount = main ? pendingQueue.length : "—";
+  const pendingCount = main ? main.pendingCount : "—";
   const copyId = (value: string) => {
     void navigator.clipboard?.writeText(value).then(() => toast("已复制审批单号", "success"), () => toast("复制失败，请手动选择单号", "error"));
   };
@@ -3879,7 +3976,7 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
             key: "sos",
             label: "应急",
             dot: "neutral",
-            value: main ? pendingQueue.filter(w => w.sos).length : "—",
+            value: main ? main.sosCount : "—",
             unit: main ? "条" : undefined,
             explain: { label: "应急的说明", content: "紧急停用的恢复申请和应急预案执行，排在最前。" },
             selected: qType === "sos",
@@ -3890,7 +3987,7 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
             key: "fund",
             label: "资金类",
             dot: "neutral",
-            value: main ? pendingQueue.filter(w => w.type === "fund").length : "—",
+            value: main ? main.fundCount : "—",
             unit: main ? "条" : undefined,
             explain: { label: "资金类的说明", content: "会改变用户资金、提现或平台账目的审批单。" },
             selected: qType === "fund",
@@ -3963,7 +4060,7 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
                 })}
             </tbody>
           </Table>
-          {queueRows.length > 0 && <Pager label="待审批的操作" sizeLabel="待审批" total={queueRows.length} page={qSafePage} pageSize={qPageSize} sizes={[10, 20, 50]}
+          {queueTotal > 0 && <Pager label="待审批的操作" sizeLabel="待审批" total={queueTotal} page={qSafePage} pageSize={qPageSize} sizes={[10, 20, 50]}
             loading={mainLoading} onPage={setQPage} onPageSize={(size) => { setQPageSize(size); setQPage(1); }} />}
         </Panel>
       </>}
@@ -4013,7 +4110,7 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
         <Panel flush title={view === "logs" ? "操作记录" : "审批结果"}>
           {recordsFilter}
           <Table label={view === "logs" ? "操作记录" : "审批结果"}><tbody>
-            <TableMessage columns={logColumns} role="alert" title="操作记录加载失败">操作记录读取失败，不显示旧数据：{recordsError} <Button size="sm" onClick={() => void (hasApplied ? loadFiltered(appliedFilter, displaySignal.current) : reloadMain())}>重试</Button></TableMessage>
+            <TableMessage columns={logColumns} role="alert" title="操作记录加载失败">操作记录读取失败，不显示旧数据：{recordsError} <Button size="sm" onClick={() => void loadFiltered(appliedFilter, displaySignal.current)}>重试</Button></TableMessage>
           </tbody></Table>
         </Panel>
       ) : view === "logs" ? (
@@ -4095,7 +4192,7 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
                 })}
             </tbody>
           </Table>
-          {historyRows.length > 0 && <Pager label="处理历史" sizeLabel="审批结果" total={historyRows.length} page={histSafePage} pageSize={histPageSize} sizes={[4, 8, 12]}
+          {historyTotal > 0 && <Pager label="处理历史" sizeLabel="审批结果" total={historyTotal} page={histSafePage} pageSize={histPageSize} sizes={[4, 8, 12]}
             loading={recordsLoading} onPage={setHistPage} onPageSize={(size) => { setHistPageSize(size); setHistPage(1); }} />}
         </Panel>
       )}
