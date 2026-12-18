@@ -282,7 +282,7 @@ export function SupportBulkComposer({ctx,onClose,createBlocked,workbench}:{ctx:M
   useM1Resume(() => {
     if (!workbench || busy) return;
     setNotReceived(false); setAck(false); setMutationAction(null);
-    if (step === 3 && !pending) setStep(2);
+    if (step === 3 && !pending && selection) void refreshPreview(selection);
     if (job) setBatchReadsRequired(current => ({ ...current, [job.batchId]: {
       after: resultReadSequence.current, reason: "正在读取批次最新状态",
     } }));
@@ -391,10 +391,15 @@ export function SupportBulkComposer({ctx,onClose,createBlocked,workbench}:{ctx:M
   const selectableCount = query && query.total <= query.pageSize
     ? candidateRows.filter(row => !row.block).length : query?.selectableCount ?? 0;
 
+  function refreshPreview(previous: BulkPreview) {
+    const customerIds = [...previous.customers, ...previous.excluded].map(c => c.id);
+    return generatePreview({ input: { filters: { ...filters, keyword: undefined }, customerIds, excludedIds: [], selectionMode: "CROSS_PAGE" }, advance: true }, previous);
+  }
   async function generatePreview(intent: PreviewIntent, previous?: BulkPreview) {
     if (busy || previewDenied || pending) return;
     const saved = stamp.current;
-    setBusy(true); setError(""); setRestoredFailure(""); setSelection(null); setAck(false); setPreviewUnknown(false); setPreviewIntent(intent);
+    setBusy(true); setError(""); setRestoredFailure(""); setAck(false); setPreviewUnknown(false);
+    if (!previous) { setSelection(null); setPreviewIntent(intent); }
     let previewRequested = false;
     try {
       const current = await supportEnhancements.bulkCandidates(intent.input.filters, 1);
@@ -429,6 +434,7 @@ export function SupportBulkComposer({ctx,onClose,createBlocked,workbench}:{ctx:M
     } catch (e) {
       if (saved !== stamp.current) return;
       if (isBulkAccessFailure(e)) { closeForAccessFailure(e); return; }
+      if (previous) { setSelection(null); setStep(1); setPreviewIntent(intent); }
       setError(bulkPreviewError(e)); setPreviewUnknown(previewRequested);
     } finally { if (saved === stamp.current) setBusy(false); }
   }
@@ -537,8 +543,7 @@ export function SupportBulkComposer({ctx,onClose,createBlocked,workbench}:{ctx:M
     if (!recover && !original && selection) {
       const locks = readRecipientLocks();
       if (selection.customers.some(c => locks.reason(c.id))) {
-        const customerIds = [...selection.customers, ...selection.excluded].map(c => c.id);
-        await generatePreview({ input: { filters: { ...filters, keyword: undefined }, customerIds, excludedIds: [], selectionMode: "CROSS_PAGE" }, advance: true }, selection);
+        await refreshPreview(selection);
         return;
       }
     }
@@ -649,7 +654,7 @@ export function SupportBulkComposer({ctx,onClose,createBlocked,workbench}:{ctx:M
   const userCode=(id:string)=>identities[id]?.userNo??`U${id.padStart(8,"0")}`;
   const listName=(id:string)=>identities[id]?userNicknameText(identities[id].nickname,undefined):`系统编号 ${id}`;
   const recipientRecords=(preview:BulkPreview)=>preview.customers.map(c=>{const p=profiles[c.id];return {
-    id:c.id, value:userNicknameText(String(identities[c.id]?.nickname??p?.identity.data?.nickname??"客户"),p?.identity.data?.phoneMasked),
+    id:c.id, value:userNicknameText(String(c.nickname??identities[c.id]?.nickname??p?.identity.data?.nickname??"客户"),p?.identity.data?.phoneMasked),
     reference:String(p?.identity.data?.userNo??userCode(c.id)),
   };});
   const excluded=(preview:FrozenBulkPreview)=>preview.excluded.length>0&&<Fold inset title="排除的客户" open={previewList === "excluded"} onOpenChange={open=>setPreviewList(open ? "excluded" : "")} summary={`${preview.excluded.length} 位`}><RecordList label="排除的客户" records={preview.excluded.map(c=>({id:c.id,value:listName(c.id),object:preview.localExclusions.get(c.id)??reasonText[c.reason]??"资料或资格不符，需核对",reference:userCode(c.id)}))}/></Fold>;
