@@ -62,6 +62,7 @@ function AlertRow({ href, tone, onClose, children }: { href?: string; tone?: str
 
 export default function NotificationDrawer({
   open,
+  summary,
   directAlerts,
   accountAlerts,
   alertsLoading,
@@ -74,6 +75,7 @@ export default function NotificationDrawer({
   onClose,
 }: {
   open: boolean;
+  summary: { totalAlertCount: number; alertCountText: string; incomplete: boolean };
   directAlerts: ShellAlert[];
   accountAlerts: ShellAlert[];
   alertsLoading: boolean;
@@ -103,7 +105,7 @@ export default function NotificationDrawer({
   useEffect(() => {
     if (!open) setAccountAlertsOpen(false);
   }, [open]);
-  const totalAlertCount = directAlerts.length + accountAlerts.length;
+  const { totalAlertCount, alertCountText, incomplete } = summary;
   const accountHighCount = accountAlerts.filter((alert) => alert.level === "high").length;
   const hasOccurrenceTime = directAlerts.some((alert) => alert.occurredAt)
     || (accountAlertsOpen && accountAlerts.some((alert) => alert.occurredAt));
@@ -126,7 +128,7 @@ export default function NotificationDrawer({
       open={open}
       onClose={onClose}
       title="告警和待审批的申请"
-      sub={`${totalAlertCount} 条告警${canReadA2 ? ` · ${pendingOperations?.length ?? "—"} 项待审批` : ""}`}
+      sub={`${alertCountText} 条告警${canReadA2 ? ` · ${pendingOperations?.length ?? "—"} 项待审批` : ""}${incomplete ? " · 部分来源读取失败" : ""}`}
       aria-label="告警和待审批的申请"
       footer={canOpenAudit ? (
         <Link href="/platform/audit" prefetch={false} onClick={onClose} className="rd-btn rd-alert-cta" data-variant="primary">

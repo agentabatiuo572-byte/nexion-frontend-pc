@@ -339,6 +339,8 @@ async function parseHighRiskAlerts(response: Response): Promise<OpsDashboardAler
 type AlertSnapshot = {
   alerts: OpsDashboardAlert[];
   error: string | null;
+  /** 仅铃铛展示上次结果；首页和兑付判断仍只读本次 alerts。 */
+  lastSuccess?: { alerts: OpsDashboardAlert[]; at: string };
   /** 第一次读取有结果了。还没读完时不能当成没有告警。 */
   settled?: boolean;
 };
@@ -421,9 +423,10 @@ function createAlertStore(key: Source) {
       let next: AlertSnapshot;
       try {
         if (!response) throw networkError;
-        next = { alerts: await parsers[key](response), error: null, settled: true };
+        const alerts = await parsers[key](response);
+        next = { alerts, error: null, settled: true, lastSuccess: { alerts, at: new Date().toISOString() } };
       } catch (error) {
-        next = { alerts: [], error: displayAdminReadError(error), settled: true };
+        next = { alerts: [], error: displayAdminReadError(error), settled: true, lastSuccess: getSnapshot().lastSuccess };
       }
       if (request !== sequence || !adminReadCurrent(epoch)) return;
       snapshotEpoch = epoch;

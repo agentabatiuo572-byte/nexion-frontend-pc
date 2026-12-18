@@ -70,8 +70,9 @@ export function useAdvisorOptions(canReadOptions: boolean, canFilter: boolean, a
     setAttempt((value) => value + 1);
   };
   const current = canReadOptions ? options : UNAVAILABLE_OPTIONS;
-  const delivered = current.state === "ready";
-  const showAdvisor = canFilter && (delivered || current.state === "failed" || (current.state === "loading" && attempt > 0));
+  // 名单读取失败不等于未提供筛选：日期和已应用的客服条件仍可用（ST-40）。
+  const delivered = current.state === "ready" || current.state === "failed";
+  const showAdvisor = canFilter && (delivered || (current.state === "loading" && attempt > 0));
   return { options: current, retry, delivered, canFilter, showAdvisor };
 }
 export type AdvisorOptionsState = ReturnType<typeof useAdvisorOptions>;
@@ -128,8 +129,9 @@ export function useScopeFilter(
   const { options, delivered, canFilter } = advisors;
   const pendingAdvisor = canFilter && advisorValid(saved.advisor);
   const waitingForDelivery = options.state === "loading" && !!(saved.from || saved.to || pendingAdvisor);
-  const allowsAdvisor = (value: string) => canFilter && options.state === "ready"
-    && (value === ADVISOR_NONE ? options.allowUnbound : options.items.some((item) => String(item.adminId) === value));
+  // 名单失败时只校验格式，由服务端校验账号范围；重试成功后再核对名单。
+  const allowsAdvisor = (value: string) => canFilter && (options.state === "failed" ? advisorValid(value)
+    : options.state === "ready" && (value === ADVISOR_NONE ? options.allowUnbound : options.items.some((item) => String(item.adminId) === value)));
   const advisor = allowsAdvisor(saved.advisor) ? saved.advisor : "";
   const from = delivered ? saved.from : "";
   const to = delivered ? saved.to : "";
@@ -149,13 +151,13 @@ export function useScopeFilter(
   useEffect(() => {
     if (!active) return;
     if (dropDates || dropAdvisor) {
-      if (delivered && dropAdvisor) setAdvisorReset(true);
+      if (options.state === "ready" && dropAdvisor) setAdvisorReset(true);
       const patch = { ...(dropDates ? { from: "", to: "" } : {}), ...(dropAdvisor ? { advisor: "" } : {}) };
       setApplied((current) => ({ ...current, ...patch }));
       setDraft((current) => ({ ...current, ...patch }));
     }
     writeParams({ ...(names.from ? { [names.from]: urlFrom } : {}), ...(names.to ? { [names.to]: urlTo } : {}), [names.advisor]: urlAdvisor });
-  }, [active, writeParams, delivered, names.from, names.to, names.advisor, urlFrom, urlTo, urlAdvisor, dropDates, dropAdvisor]);
+  }, [active, writeParams, options.state, names.from, names.to, names.advisor, urlFrom, urlTo, urlAdvisor, dropDates, dropAdvisor]);
   const resetDates = () => { setDateError(null); setRevision((value) => value + 1); };
   // 去掉一个条件只动这一项：已应用的其余条件不变，另一项没点「查询」的草稿也不顺带生效（ST-18）。
   const remove = (patch: Partial<ScopeFilterValue>) => { setDraft((current) => ({ ...current, ...patch })); setApplied((current) => ({ ...current, ...patch })); };
