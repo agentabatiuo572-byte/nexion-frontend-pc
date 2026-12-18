@@ -4263,12 +4263,21 @@ export function A2Audit({ ctx, coverage, coverageLoading, coverageUnavailable, h
   const shownCanWithdraw = !!shown && shownOwn && canWithdraw(shown);
   // 自己发起的单：有批准权的照样看到批准、驳回，禁用，原因在按钮提示里（OP-66）；没有批准权的不显示（OP-124）。
   const shownOwnLocked = shownOwn && canApprove;
+  // 退场时只保留按钮显示状态；点击仍由 confirmDecision 按当前队列校验。
+  const drawerBlocks = useRef<Partial<Record<A2DecisionKind, string>>>({});
+  if (ticket) {
+    drawerBlocks.current = {
+      approve: decideBlock(ticket, "approve"),
+      reject: decideBlock(ticket, "reject"),
+      withdraw: decideBlock(ticket, "withdraw"),
+    };
+  }
   const ticketFooter = shown && !isRetiredExportApproval(shown.operationCode) && (shownCanWithdraw || shownCanApprove || shownCanReject || shownOwnLocked ? (
     <Decision note={shownBlockNote}
       explain={shownCanApprove && !shownOwn && !shown.retiredOperation ? approvalTiming(shown).drawer : undefined}
-      danger={shownCanReject || shownOwnLocked ? <Button disabledReason={decideBlock(shown, "reject")} onClick={() => confirmDecision(shown, "reject")}>驳回</Button> : undefined}
-      others={shownCanWithdraw ? <Button disabledReason={decideBlock(shown, "withdraw")} onClick={() => confirmDecision(shown, "withdraw")}>撤回我的申请</Button> : undefined}
-      primary={shownCanApprove || shownOwnLocked ? <Button variant="primary" disabledReason={decideBlock(shown, "approve")} onClick={() => confirmDecision(shown, "approve")}>批准</Button> : undefined} />
+      danger={shownCanReject || shownOwnLocked ? <Button disabledReason={drawerBlocks.current.reject} onClick={() => confirmDecision(shown, "reject")}>驳回</Button> : undefined}
+      others={shownCanWithdraw ? <Button disabledReason={drawerBlocks.current.withdraw} onClick={() => confirmDecision(shown, "withdraw")}>撤回我的申请</Button> : undefined}
+      primary={shownCanApprove || shownOwnLocked ? <Button variant="primary" disabledReason={drawerBlocks.current.approve} onClick={() => confirmDecision(shown, "approve")}>批准</Button> : undefined} />
   ) : <Decision note={shownBlock && shownBlock !== NO_DECIDE ? shownBlockNote : WAIT_OTHERS} />);
 
   /* 操作记录抽屉 */
