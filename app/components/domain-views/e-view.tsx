@@ -527,7 +527,8 @@ function ELegacyDomainView({ meta }: { meta: DomainViewMeta }) {
   const priorCounts = useRef<typeof readE4Counts | null>(null);
   useLayoutEffect(() => {
     if (tab !== "E4") return;
-    void readE4List(priorList.current === readE4List && !!e4ReadAt && !e4Loading);
+    // 换条件时切走会留下 loading，但上次读成功的订单仍在，切回先显示它们。
+    void readE4List(priorList.current === readE4List && !!e4ReadAt);
     priorList.current = readE4List;
     return () => { e4ListSeq.current += 1; listRead.cancel(); };
   }, [tab, readE4List, listRead]);
