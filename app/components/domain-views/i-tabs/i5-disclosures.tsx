@@ -15,7 +15,8 @@ import Link from "next/link";
 import { Copy, FilePen, FileText, Globe2, History, ListChecks, MapPinned, Plus, RefreshCw, ShieldAlert, ShieldCheck, Users } from "lucide-react";
 import { AdminIdentityCell, AdminIdentityInline, adminIdentityFullText, BlockState, Button, Cell, Change, Conclusion, ConfigList, ConfigRow, Decision, Drawer, Explain, Fact, Facts, Field, Fold, IconButton, Input, InlineMeter, InlineRetry, IrreversibleTag, JudgmentPoints, ListBand, ListTime, LocaleTabs, Modal, MoreMenu, Notice, PageHeader, PageTabs, Panel, RecordList, Select, StatusTag, Steps, Table, TableMessage, Td, Textarea, Th, Tr, type JudgmentRow, type StateTone, useTabIds } from "@/app/components/rd";
 import { fetchA2Overview, type A2OperationRow } from "@/lib/admin/a2-client";
-import { businessClock, businessDay, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
+import { announcePermissionDenied, isPermissionDenied } from "@/lib/admin/operation-confirm-error";
+import { businessClock, businessDay, businessStamp, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { disclosurePublicationIssue, hasStoredDisclosureEnglish } from "@/lib/admin/disclosure-publication-diagnostic";
 import { findHighOp } from "@/lib/admin/high-ops-registry";
 import type { DisclosureChapterView, DisclosureJurisdictionOption, DisclosureJurisdictionView, DisclosureVersionItemView } from "@/lib/admin/i-client";
@@ -133,7 +134,7 @@ function readTab(allowed: readonly TabKey[]): TabKey {
 }
 
 /** 页面入口：页签、待确认条和三个页签的权限。 */
-export function I5Disclosures({ ctx, errorText }: { ctx: ICtx; errorText: string | null }) {
+export function I5Disclosures({ ctx, errorText, onConfirmBlock }: { ctx: ICtx; errorText: string | null; onConfirmBlock: (reason?: string) => void }) {
   const session = useAdminAuth((state) => state.session);
   const isSuperadmin = session?.role === "superadmin";
   const has = useCallback((code: string) => isSuperadmin || !!session?.authorities.includes(code), [isSuperadmin, session?.authorities]);
@@ -166,7 +167,13 @@ export function I5Disclosures({ ctx, errorText }: { ctx: ICtx; errorText: string
     setVisited((current) => current.includes(initial) ? current : [...current, initial]);
   }, [tabs]);
 
+  const [queueFailed, setQueueFailed] = useState(false);
+  const disclosureBlock = queueFailed || errorText ? STALE : undefined;
+  useEffect(() => {
+    onConfirmBlock(tab === "disclosure" ? disclosureBlock : undefined);
+  }, [tab, disclosureBlock, onConfirmBlock]);
   const writes = useI5Writes({
+    disclosureBlock,
     actions: ctx.actions,
     toast: ctx.toast,
     has,
@@ -221,7 +228,7 @@ export function I5Disclosures({ ctx, errorText }: { ctx: ICtx; errorText: string
     <DisclosureHeader tab={tab} head={tab ? heads[tab] : undefined} readOnly={readOnly} guideExtra={permissionNote ? <p>{permissionNote}</p> : undefined} />
     {writes.notices}
     {tabs.length > 1 && tab && <PageTabs ids={tabIds} label="法律条款与风险披露内容" value={tab} onChange={choose} items={tabs.map((value) => ({ value, label: TAB_LABEL[value] }))} />}
-    {visited.includes("disclosure") && <div {...tabIds.panel("disclosure")} hidden={tab !== "disclosure"} className="rd-tab-pane"><DisclosureTab ctx={ctx} errorText={errorText} writes={writes} has={has} queueNonce={queueNonce} onHead={reportHead} /></div>}
+    {visited.includes("disclosure") && <div {...tabIds.panel("disclosure")} hidden={tab !== "disclosure"} className="rd-tab-pane"><DisclosureTab ctx={ctx} errorText={errorText} writes={writes} has={has} queueNonce={queueNonce} queueFailed={queueFailed} setQueueFailed={setQueueFailed} onHead={reportHead} /></div>}
     {visited.includes("legal") && <div {...tabIds.panel("legal")} hidden={tab !== "legal"} className="rd-tab-pane"><LegalTab ctx={ctx} writes={writes} canWrite={legalWrite} canPublish={legalPublish} nonce={legalNonce} focus={legalFocus} onHead={reportHead} /></div>}
     {visited.includes("privacy") && <div {...tabIds.panel("privacy")} hidden={tab !== "privacy"} className="rd-tab-pane"><PrivacyTab ctx={ctx} writes={writes} canWrite={legalWrite} canPublish={legalPublish} nonce={privacyNonce} onHead={reportHead} /></div>}
     {writes.releaseModal}
@@ -238,7 +245,7 @@ function DisclosureHeader({ tab, head, readOnly, guideExtra }: { tab: TabKey | n
   );
 }
 
-function DisclosureTab({ ctx, errorText, writes, has, queueNonce, onHead }: { ctx: ICtx; errorText: string | null; writes: I5Writes; has: (code: string) => boolean; queueNonce: number; onHead: (key: TabKey, head: TabHead) => void }) {
+function DisclosureTab({ ctx, errorText, writes, has, queueNonce, queueFailed, setQueueFailed, onHead }: { ctx: ICtx; errorText: string | null; writes: I5Writes; has: (code: string) => boolean; queueNonce: number; queueFailed: boolean; setQueueFailed: (failed: boolean) => void; onHead: (key: TabKey, head: TabHead) => void }) {
   const { toast, openActionConfirm, actions, content, contentLoading } = ctx;
   const reach = useReach();
   const data = content.disclosures;
@@ -251,8 +258,10 @@ function DisclosureTab({ ctx, errorText, writes, has, queueNonce, onHead }: { ct
   const [refreshing, setRefreshing] = useState(false);
   const [readAt, setReadAt] = useState("");
   const [queue, setQueue] = useState<A2OperationRow[]>([]);
-  const [queueFailed, setQueueFailed] = useState(false);
-  const [queueRead, setQueueRead] = useState(false);
+  const [queueReadAt, setQueueReadAt] = useState("");
+  const [queueLoading, setQueueLoading] = useState(false);
+  const [autoFailed, setAutoFailed] = useState(false);
+  const queueRequest = useRef(0);
   const [jurCode, setJurCode] = useState<string | null>(null);
   const [detailKey, setDetailKey] = useState<string | null>(null);
   const [detailLang, setDetailLang] = useState<Lang>("zh");
@@ -266,26 +275,37 @@ function DisclosureTab({ ctx, errorText, writes, has, queueNonce, onHead }: { ct
   const leaveEditor = (next: () => void) => { if (editorSwitch.current) editorSwitch.current.attempt(next); else next(); };
   const closeEditor = useCallback(() => setEditor(null), []);
 
-  const loadQueue = useCallback(async () => {
+  const loadQueue = useCallback(async (automatic = false) => {
     if (!canQueue) return;
+    const request = ++queueRequest.current;
+    setQueueLoading(true);
     try {
       const overview = await fetchA2Overview({ domain: "I" });
+      if (request !== queueRequest.current) return;
       setQueue(overview.operationQueue.filter((row) => row.status === "pending" && /披露|受限动作/.test(row.action)));
+      setQueueReadAt(businessStamp(Date.now()));
       setQueueFailed(false);
-    } catch {
-      setQueue([]);
+    } catch (cause) {
+      if (request !== queueRequest.current) return;
+      const status = (cause as { status?: number })?.status;
+      if (status === 401 || status === 403 || isPermissionDenied(cause)) {
+        setQueue([]);
+        setQueueReadAt("");
+        if (status !== 401) announcePermissionDenied({ silent: true });
+      }
+      setAutoFailed(automatic);
       setQueueFailed(true);
     } finally {
-      setQueueRead(true);
+      if (request === queueRequest.current) setQueueLoading(false);
     }
-  }, [canQueue]);
+  }, [canQueue, setQueueFailed]);
   useEffect(() => { void loadQueue(); }, [loadQueue, queueNonce]);
 
   useEffect(() => {
     const poll = () => {
       if (document.visibilityState !== "visible") return;
       void actions.reloadIContent("page");
-      void loadQueue();
+      void loadQueue(true);
     };
     const timer = window.setInterval(poll, 10_000);
     document.addEventListener("visibilitychange", poll);
@@ -344,7 +364,7 @@ function DisclosureTab({ ctx, errorText, writes, has, queueNonce, onHead }: { ct
   };
 
   /** 写入口不能点的原因：读取中、数据旧、结果未确认、审批中，按这个顺序（ST-32、OP-93）。 */
-  const blocked = (target?: string, approvalBusy = false) => refreshing ? READING : errorText ? STALE : target && writes.isLocked(target) ? WRITE_LOCKED : approvalBusy ? IN_APPROVAL : undefined;
+  const blocked = (target?: string, approvalBusy = false) => refreshing ? READING : errorText || queueFailed ? STALE : target && writes.isLocked(target) ? WRITE_LOCKED : approvalBusy ? IN_APPROVAL : undefined;
   const regionBlocked = (code: string) => blocked(`jur:${code}`, inApproval(code));
 
   const submit = (target: string, spec: Omit<ProposeSpec, "gate" | "sourceDomain" | "type" | "gateLabel"> & { gateLabel: string }) =>
@@ -700,6 +720,7 @@ function DisclosureTab({ ctx, errorText, writes, has, queueNonce, onHead }: { ct
   };
 
   // ---------- 读取状态 ----------
+  if (content.readDenied) return <BlockState state="denied" title="没有查看权限" detail={errorText} />;
   if (contentLoading && !data) return <BlockState state="loading" title="正在加载风险披露数据…" />;
   if (!data) return <BlockState state="error" title="风险披露加载失败" detail={errorText ?? "暂时读不到，请稍后重试。"} onRetry={() => void refresh()} retrying={refreshing} />;
 
@@ -728,8 +749,8 @@ function DisclosureTab({ ctx, errorText, writes, has, queueNonce, onHead }: { ct
   const headActions = canDraft ? <Button variant="primary" icon={<Plus size={15} aria-hidden />} disabledReason={newVersionBlocked} onClick={openNewVersion}>新建版本</Button> : undefined;
   const todoHint = [drafts.length && `${drafts.length} 个草稿待发布`, unswitched.length && `${unswitched.length} 个版本已发布未切换`, queue.length && `${queue.length} 个操作待审批`].filter(Boolean).join(" · ") || undefined;
   // 审批看不到或没读到时只说能确定的，不把未知当成没有（T09）。
-  const queueUnknown = !canQueue || queueFailed || !queueRead;
-  const queueLimit = queueUnknown ? (!canQueue ? "这个账号看不到待审批" : queueRead ? "待审批没读到" : "待审批还在读取") : undefined;
+  const queueUnknown = !canQueue || queueFailed || !queueReadAt;
+  const queueLimit = !canQueue ? "这个账号看不到待审批" : queueReadAt ? undefined : queueFailed ? "待审批没读到" : "待审批还在读取";
   // 兑换受限是全平台阻断，比版本状态要紧：写进结论，版本状态挪到第二行（VS-23）。
   const exchangeAlso = exchangeRestricted ? "风险披露闸门也在阻断兑换" : undefined;
   const versionNote = unmapped.length ? `${unmapped.length} 个启用的适用范围还没有生效版本：${unmapped.map((item) => item.code).join("、")}` : effectiveCount === 0 ? "还没有适用范围配置生效版本" : undefined;
@@ -779,7 +800,7 @@ function DisclosureTab({ ctx, errorText, writes, has, queueNonce, onHead }: { ct
       { key: "effective", label: "生效的适用范围", dot: "ok", value: effectiveCount, unit: "个", explain: { label: "生效的适用范围的口径", content: "已发布、正在生效的适用范围数，已归档的不算。" } },
     ]} />
 
-    {queueFailed && <Notice tone="warn" title="待审批读取失败" action={<InlineRetry onRetry={() => void loadQueue()} />}>审批中的操作这里看不到，到「操作记录与审批」核对。</Notice>}
+    {queueFailed && <Notice tone="warn" title="待审批读取失败" action={<InlineRetry onRetry={() => void loadQueue()} retrying={queueLoading} />}>{!queueReadAt ? "审批中的操作这里看不到，到「操作记录与审批」核对。" : autoFailed ? `自动刷新失败，下面是 ${queueReadAt} 的数据` : `以下是 ${queueReadAt} 的数据，刷新失败`}</Notice>}
     {todoCount > 0 && <Panel title="草稿和待审批" sub={`时间为${businessZone().label}`} flush>
         <Table label="草稿和待审批" className="i5-queue-table">
           <thead><tr><Th>内容</Th><Th>状态</Th><Th>变更 / 下一步</Th><Th align="right">操作</Th></tr></thead>

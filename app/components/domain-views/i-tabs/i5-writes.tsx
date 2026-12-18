@@ -244,7 +244,8 @@ export function LeaveDialog({ guard, saveLabel, saveName = `${saveLabel}后继�
   );
 }
 
-export function useI5Writes({ actions, toast, has, onSettled, onReadBack }: {
+export function useI5Writes({ actions, toast, has, disclosureBlock, onSettled, onReadBack }: {
+  disclosureBlock?: string;
   actions: IContentActions;
   toast: (message: string, kind?: ToastKind) => void;
   has: (authority: string) => boolean;
@@ -265,6 +266,10 @@ export function useI5Writes({ actions, toast, has, onSettled, onReadBack }: {
   useEffect(() => sync(), [sync]);
   usePendingReplayDeadline(nextRecoveryDeadline(pending));
 
+  // 已经打开的确认框持有旧的 send，提交前仍须按最新的队列读取结果判断。
+  const latestBlock = useRef(disclosureBlock);
+  latestBlock.current = disclosureBlock;
+  const blockedByRead = ({ op }: I5Write) => op.kind === "a2" || op.kind === "content" ? latestBlock.current : undefined;
   const canQuery = has("platform_a2_read");
   const canWrite = ({ target, op }: I5Write) => {
     if (op.kind === "a2") return has("content_i5_read") && (has("platform_a2_write") || has("platform_a2_proposal_create"))
@@ -289,7 +294,8 @@ export function useI5Writes({ actions, toast, has, onSettled, onReadBack }: {
       : !canQueryOriginal ? "这个账号查不了原审批单，请能看操作记录的同事核查"
         : next.kind !== "query" ? next.block : !outcome ? next.block
           : "error" in outcome ? "查询没有成功，请重新查询原操作" : "已查到原回执，不能按原操作重试";
-    return { ...next, block, offer: !expired && writable };
+    const readBlock = blockedByRead(record);
+    return { ...next, block: readBlock ?? block, canRetry: !readBlock && next.canRetry, offer: !expired && writable };
   };
 
   const note = (record: I5Pending, text: string) => setNotes((current) => ({ ...current, [record.commandKey]: text }));
@@ -319,6 +325,8 @@ export function useI5Writes({ actions, toast, has, onSettled, onReadBack }: {
 
   /** 新操作。对象有待确认时不发，也不碰存下的原操作（OP-93、OP-94）。 */
   const send = async (write: I5Write) => {
+    const readBlock = blockedByRead(write);
+    if (readBlock) throw new Error(readBlock);
     if (pendingWrites.list().some((record) => record.target === write.target)) throw new Error(WRITE_LOCKED);
     const scope = `${write.target}|${write.label}`;
     const key = createA2CommandKey("i5");
@@ -359,6 +367,7 @@ export function useI5Writes({ actions, toast, has, onSettled, onReadBack }: {
           return;
         }
       }
+      if (blockedByRead(record)) return;
       setOutcomes(({ [record.commandKey]: _outcome, ...remaining }) => remaining);
       if (await execute({ target: record.target, label: record.label, op: record.op }, record.fingerprint, record.commandKey, true) === "done") toast("原操作已完成，请核对最新内容", "success");
     } catch (cause) {

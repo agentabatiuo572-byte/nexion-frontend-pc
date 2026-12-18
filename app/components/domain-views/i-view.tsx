@@ -17,6 +17,7 @@ import { fetchI6LearningOverview, fetchIContentOverviews, iContentActions, type 
 import { KConfirmModal } from "./k-tabs/confirm-modal";
 import { tabs } from "./page-modules";
 import type { ConfirmReq, ICtx, ActionConfirmReq } from "./i-tabs/types";
+import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { i6DecimalCompare } from "@/lib/admin/i6-amount";
 import { InlineRetry, RdPage } from "@/app/components/rd";
@@ -101,6 +102,7 @@ export function IDomainView({ meta }: { meta: DomainViewMeta }) {
   const tab = useMemo(() => FOLD[meta.l2Id] ?? "I1", [meta.l2Id]);
   const [mc, setActionConfirm] = useState<ActionConfirmReq | null>(null);
   const [cf, setCf] = useState<ConfirmReq | null>(null);
+  const [disclosureBlock, setDisclosureBlock] = useState<string>();
   const contentPermissionScope = useAdminAuth((state) => {
     const session = state.session;
     return [
@@ -147,7 +149,11 @@ export function IDomainView({ meta }: { meta: DomainViewMeta }) {
       nextContent => {
         const nextError = contentErrorForTab(tab, nextContent);
         if (currentScope.current === scopeKey && latestContentRequest.current?.result === result) {
-          setContentSnapshot(current => nextError && current.dataScope === scopeKey
+          if (nextContent.readDenied) {
+            const legal = tab === "I5" && useAdminAuth.getState().session?.authorities.includes("content_legal_terms_read");
+            announcePermissionDenied(legal ? { silent: true } : tab === "I4" ? "/content/trust" : "/content/disclosures");
+          }
+          setContentSnapshot(current => nextError && !nextContent.readDenied && current.dataScope === scopeKey
             ? { ...current, loading: false, error: nextError, errorScope: scopeKey }
             : { data: nextContent, dataScope: scopeKey, loading: false, error: nextError, errorScope: scopeKey });
         }
@@ -249,7 +255,7 @@ export function IDomainView({ meta }: { meta: DomainViewMeta }) {
           coverageLead={mc.coverageLead}
           coverageCheck={mc.coverageCheck}
           blockedReason={courseRangeProblem ?? draftRangeProblem ?? mc.blockedReason}
-          buttonDisabledReason={mc.buttonDisabledReason}
+          buttonDisabledReason={tab === "I5" ? disclosureBlock ?? mc.buttonDisabledReason : mc.buttonDisabledReason}
           reasonPlaceholder={mc.reasonPlaceholder}
           validateReason={mc.validateReason}
           initialReason={mc.initialReason}
@@ -337,7 +343,7 @@ export function IDomainView({ meta }: { meta: DomainViewMeta }) {
   if (tab === "I5") {
     return (
       <RdPage className="idom">
-        <I5Disclosures ctx={ctx} errorText={contentError ? contentErrorText(contentError) : null} />
+        <I5Disclosures key={scopeKey} ctx={ctx} onConfirmBlock={setDisclosureBlock} errorText={contentError ? contentErrorText(contentError) : null} />
         {overlays}
       </RdPage>
     );

@@ -153,6 +153,10 @@ export function I6I18n({ ctx, errorText }: { ctx: ICtx; errorText: string | null
   const [readAt, setReadAt] = useState("");
   const [reloading, setReloading] = useState(false);
   const data = ctx.content.i18nLearning;
+  const [initialLanguages, setInitialLanguages] = useState<readonly OperatingLanguageCode[]>(OPERATING_LANGUAGE_CODES);
+  useEffect(() => {
+    if (tabs.length) void getRequiredContentLanguages().then(setInitialLanguages);
+  }, [tabs]);
   useEffect(() => { if (data) setReadAt(businessStamp(Date.now())); }, [data]);
   useEffect(() => { if (tabs.length) setTab(readTab(tabs)); }, [tabs]);
   const choose = useCallback((next: TabKey) => {
@@ -189,10 +193,10 @@ export function I6I18n({ ctx, errorText }: { ctx: ICtx; errorText: string | null
           { value: "courses", label: "学习课程" },
         ]} />}
       {canReadI6 && <div {...(tabs.length > 1 ? tabIds.panel("copy") : {})} hidden={tab !== "copy"} className="i6-tabpane">
-        <I18nLearningPage ctx={ctx} view="i18n" />
+        <I18nLearningPage ctx={ctx} view="i18n" initialLanguages={initialLanguages} />
       </div>}
       {canReadI7 && <div {...(tabs.length > 1 ? tabIds.panel("courses") : {})} hidden={tab !== "courses"} className="i6-tabpane">
-        <I18nLearningPage ctx={ctx} view="learn" />
+        <I18nLearningPage ctx={ctx} view="learn" initialLanguages={initialLanguages} />
       </div>}
     </>
   );
@@ -225,7 +229,7 @@ function messagePublication(message?: I18nMessagePairView) {
   return { missingLocales, hasEnglish, messageVariables, variablesMatch, qualityIssues, publicationIssues };
 }
 
-function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) {
+function I18nLearningPage({ ctx, view, initialLanguages }: { ctx: ICtx; view: "i18n" | "learn"; initialLanguages: readonly OperatingLanguageCode[] }) {
   const { toast, openActionConfirm, openConfirm, actions: backendActions, content, contentLoading } = ctx;
   const latest = useRef(ctx);
   latest.current = ctx;
@@ -386,7 +390,11 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
     }
     updateRecovery(value => value + 1);
   };
-  useEffect(() => { void reloadCourseApprovals(); }, [view, canReadA2, content.i18nLearning]);
+  // 首次概览落定后只核对一次；概览失败也要查原操作，后续换版仍重新核对。
+  const awaitingFirstOverview = contentLoading && !content.i18nLearning;
+  useEffect(() => {
+    if (!awaitingFirstOverview) void reloadCourseApprovals();
+  }, [view, canReadA2, content.i18nLearning, awaitingFirstOverview]);
   const [catFlt, setCatFlt] = useState<CatFlt>("all");
   const [messageSearch, setMessageSearch] = useState("");
   const [msgScope, setMsgScope] = useState<MsgScope>("all");
@@ -406,8 +414,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
   const [versionCourseId, setVersionCourseId] = useState("");
   const [courseTab, setCourseTab] = useState<"content" | "quiz" | "versions">("content");
   const [courseLang, setCourseLang] = useState<Lang>("en");
-  const [requiredLanguages, setRequiredLanguages] = useState<readonly OperatingLanguageCode[]>(OPERATING_LANGUAGE_CODES);
-  useEffect(() => { void getRequiredContentLanguages().then(setRequiredLanguages); }, []);
+  const [requiredLanguages = initialLanguages, setRequiredLanguages] = useState<readonly OperatingLanguageCode[]>();
   const readRequiredLanguages = async () => {
     const required = await getRequiredContentLanguages();
     setRequiredLanguages(required);
