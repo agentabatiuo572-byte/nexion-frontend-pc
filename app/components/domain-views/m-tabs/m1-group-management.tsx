@@ -97,6 +97,7 @@ export function M1GroupManagement({ mode, initialGroupId, actions, onChanged, on
   const owner = useRef(ownerKey);
   useM1Resume(() => {
     setLoading(true); setInviteUnresolved([]); setInviteRelease(undefined); setPreviewBusy(false);
+    if (!inviteBusy) { setInviteRevoke(undefined); setInviteError(""); }
     if (selectedId) setMembersReading(true);
     if (!saving) setDraft(previous => previous?.kind === "STATUS" ? undefined : previous && previous.kind !== "CREATE" ? { ...previous, stale: true } : previous);
   });
@@ -182,7 +183,13 @@ export function M1GroupManagement({ mode, initialGroupId, actions, onChanged, on
     } catch (cause) { if (authStamp() !== identity || controller.signal.aborted) return; if (!written && commandRejected(cause)) { groupPendingCommands.forget(saved.fingerprint, saved.commandKey); setPending(undefined); } if (!written && errorStatus(cause) === 409) setDraft(old => old ? { ...old, stale: true } : old); if ([401,403,404].includes(errorStatus(cause))) revoke(); setError(errorText(cause)); } finally { if (authStamp() === identity) setSaving(false); }
   };
   // Leaving the group, page or account invalidates any in-flight invite result for this view (late answers must not touch the new one).
-  useEffect(() => { inviteGen.current++; setInviteRevoke(undefined); setInviteError(""); setInviteBusy(false); }, [identity, selectedId, page, directorySize.pageSize, unassignedPage, unassignedSize.pageSize]);
+  const inviteScope = JSON.stringify([identity, selectedId, page, directorySize.pageSize, unassignedPage, unassignedSize.pageSize]);
+  const previousInviteScope = useRef(inviteScope);
+  useEffect(() => {
+    if (previousInviteScope.current === inviteScope) return;
+    previousInviteScope.current = inviteScope;
+    inviteGen.current++; setInviteRevoke(undefined); setInviteError(""); setInviteBusy(false);
+  }, [inviteScope]);
   // 待分组 agents sit in no group, so the super admin pages the global agent list and reads each code by agent.
   const unassignedKey = `${identity}|${refresh}|${unassignedPage}|${unassignedSize.pageSize}`, unassignedRows = unassigned?.key === unassignedKey ? unassigned.rows : [];
   const showingUnassigned = allowed && !selectedId && mode === "ALL" && directoryView === "unassigned";
