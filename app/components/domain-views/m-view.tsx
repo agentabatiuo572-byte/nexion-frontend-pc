@@ -215,8 +215,10 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
     });
     return () => controller.abort();
   }, [supervisesSupport, authEpoch]);
+  const [conversationSnapshotRevision, setConversationSnapshotRevision] = useState(0);
   useSupportInboxAlerts(mData?.conversationsAvailable ? mData.conversations : null, session?.adminId ?? 0,
-    supervisesSupport, alertMinutes ?? null, undefined, tab === "M3" || tab === "M1" ? mData?.inbox ?? null : undefined);
+    supervisesSupport, alertMinutes ?? null, undefined, tab === "M3" || tab === "M1" ? mData?.inbox ?? null : undefined,
+    tab === "M3" ? conversationSnapshotRevision : undefined);
   const [mLoading, setMLoading] = useState(true);
   const [mError, setMError] = useState<string | null>(null);
   const [uiParams, setUiParams] = useState<Record<string, string>>({});
@@ -228,7 +230,6 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
   const currentAuthEpoch = useRef(authEpoch);
   currentAuthEpoch.current = authEpoch;
   const mDataRef = useRef<MContentData | null>(null);
-  const [conversationSnapshotRevision, setConversationSnapshotRevision] = useState(0);
   const [connectionRevision, setConnectionRevision] = useState(0);
   const safeMData = mDataAuthEpoch.current === authEpoch ? mData : null;
   mDataRef.current = safeMData;
