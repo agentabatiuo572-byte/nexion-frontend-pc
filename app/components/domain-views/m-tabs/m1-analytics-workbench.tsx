@@ -1497,8 +1497,9 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
   const noManagedGroups = permission === "supervisor" && Array.isArray(todoGroups) && todoGroups.length === 0;
   const noScopedContent = noManagedGroups && !canMine;
   // 池和组自己读目录；无组页没有子区，进入和切回都要由外层核实目录。
+  const directoryView = scope ? section : searchParams.get("view");
   const needsGroupDirectory = canManageTodo && (todoActive || permission === "supervisor" && (
-    section !== "pool" && section !== "team" || noScopedContent || !canMine && !scope?.scopeSummary.groups.length
+    directoryView !== "pool" && directoryView !== "team" || noScopedContent || !canMine && scope?.scopeSummary.groups.length === 0
   ));
   useEffect(() => {
     setGroupsReading(needsGroupDirectory);
@@ -1553,8 +1554,14 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
   useEffect(() => {
     if (!scopeMode || transferEntryConsumed.current) return;
     transferEntryConsumed.current = true;
-    const params = new URLSearchParams(window.location.search), customerId = params.get("customerId");
-    if (scopeMode !== "PERSONAL" && params.get("action") === "transfer" && customerId && /^[1-9]\d*$/.test(customerId)) setTransferCustomer(customerId);
+    const url = new URL(window.location.href), customerId = url.searchParams.get("customerId");
+    if (url.searchParams.get("action") !== "transfer") return;
+    url.searchParams.delete("action");
+    if (scopeMode !== "PERSONAL" && customerId && /^[1-9]\d*$/.test(customerId)) {
+      setTransferCustomer(customerId);
+      url.searchParams.delete("customerId");
+    }
+    window.history.replaceState(null, "", url);
   }, [scopeMode]);
   useEffect(() => {
     const controller = new AbortController();
@@ -2187,7 +2194,10 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
     change({}); setRetry(n => n + 1);
   }
   function closeTransfer(keepCustomer = false) {
-    const url = new URL(window.location.href); url.searchParams.delete("action"); if (!keepCustomer) url.searchParams.delete("customerId"); window.history.replaceState(null, "", url);
+    const url = new URL(window.location.href);
+    if (keepCustomer && transferCustomer) url.searchParams.set("customerId", transferCustomer);
+    else url.searchParams.delete("customerId");
+    window.history.replaceState(null, "", url);
     setTransferCustomer(null);
   }
   const invalidateFund = useCallback((status: number) => {
@@ -2327,6 +2337,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
     } else if (exportsOnly) setExportRecordsRefresh(revision => revision + 1);
     else if (exportReadFailed) exportsPorts?.invalidateAccess();
     else if (noStatisticsMode) setExportScopeRevision(revision => revision + 1);
+    else if (section === "pool") setScopeRefresh(value => value + 1);
     else refreshScope();
   };
   const header = <><PageHeader pageId="M1" back={home ? <Link href={home} prefetch={false}><ArrowLeft size={14} aria-hidden /> 返回今日概览</Link> : undefined} align="summary" guideId={todoActive && !noScopedContent ? undefined : guideId} readOnly={pageReadOnly} title="客服工作台" summary={exportsOnly && !todoActive ? "查看和下载你提交的业绩导出。" : noScopedContent ? "设置负责组后，这里显示组里的客服和客户。" : "先处理客户待办，再核对分配和维护进展。"} actions={<>
@@ -2565,7 +2576,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
     {transferNotes}
     {isPersonal && <div hidden={section !== "personal"}><M1PersonalWorkbench {...sectionRead} teamList={personalTeam} onInvitationProjection={setInvitationProjection}
       permission="agent" ctx={ctx} view="customers" active={section === "personal"} onViewChange={() => setSection("personal")} /></div>}
-    {!isPersonal && section === "pool" && <M1SupervisorPool {...sectionRead} permission={leadPermission} toast={ctx.toast} initialGroupId={homeGroupId} />}
+    {!isPersonal && section === "pool" && <M1SupervisorPool {...sectionRead} revision={scopeRefresh} permission={leadPermission} toast={ctx.toast} initialGroupId={homeGroupId} />}
     {!isPersonal && section === "team" && <M1GroupManagement {...sectionRead} mode={mode} initialGroupId={initialGroupId ?? homeGroupId?.toString()} actions={<SupportSeatRolesButton permission={leadPermission} ctx={ctx} />} onChanged={() => { teamChanged.current = true; controllerRef.current?.abort(); generation.current++; setData(null); setProfileId(null); }} onViewCustomers={(groupId, category) => {
       managementCustomerGroup.current = groupId;
       managementReturnQuery.current = changeAnalyticsQuery(queryState, { groupId, view: "CUSTOMERS", basis: "CURRENT_CUSTOMER_HISTORY", category, agentId: undefined, keyword: undefined, firstState: "ALL", filter: "ALL" });

@@ -25,7 +25,7 @@ import { SupportRandomAssignment, hasPendingRandomAssignment } from "./support-r
 import { compactSupportBoardValue } from "./support-leaderboard";
 import { SupportAvatar, advisorAvatarPath } from "./support-avatar";
 import { supportGroupClient, type SupportGroup } from "../../../../lib/admin/support-group-client";
-import { setSupportPoolRoute, readSupportPoolCustomer, verifySupportTransfer, type SupportRouteInput, type SupportReadMode } from "../../../../lib/admin/m-support-client";
+import { setSupportPoolRoute, readSupportPoolCustomer, findSupportPoolCustomer, verifySupportTransfer, type SupportRouteInput, type SupportReadMode } from "../../../../lib/admin/m-support-client";
 
 const actorStamp = () => { const auth = useAdminAuth.getState(); return adminShellSessionKey(auth.session, auth.authEpoch); };
 const POOL_REASONS: Record<SupportPoolReason, string> = {
@@ -137,7 +137,7 @@ function errorText(error: unknown, reading = false): string {
   return "待分配服务暂时不可用，没有提交任何分配，请重试。";
 }
 
-export function M1SupervisorPool({ permission, initialGroupId, toast, scopeBlock, onRefreshingChange }: M1SectionRead & { permission: MSupportPermission; initialGroupId?: number; toast: MCtx["toast"] }) {
+export function M1SupervisorPool({ permission, initialGroupId, toast, scopeBlock, onRefreshingChange, revision }: M1SectionRead & { revision: number; permission: MSupportPermission; initialGroupId?: number; toast: MCtx["toast"] }) {
   const adminId = useAdminAuth((state) => state.session?.adminId);
   const authEpoch = useAdminAuth((state) => state.authEpoch);
   const hasWrite = useAdminAuth(state => Boolean(state.session?.authorities.includes("service_m1_write")));
@@ -169,6 +169,9 @@ export function M1SupervisorPool({ permission, initialGroupId, toast, scopeBlock
   const [agentsReload, setAgentsReload] = useState(0);
   const [selected, setSelected] = useState<Map<string, SupportBindingPoolItem>>(() => new Map());
   const [staleIds, setStaleIds] = useState<Set<string>>(() => new Set());
+  const [departedId, setDepartedId] = useState<string>();
+  const [unchecked, setUnchecked] = useState<string[]>([]);
+  const checkedScope = useRef<typeof scope>(null);
   const [confirm, setConfirm] = useState(false);
   const [randomCustomers,setRandomCustomers]=useState<SupportBindingPoolItem[]|null>(null);
   const [target, setTarget] = useState<SupportAgentCandidate | null>(null);
@@ -186,8 +189,6 @@ export function M1SupervisorPool({ permission, initialGroupId, toast, scopeBlock
     setScopeReading(true); setConfirm(false); setRandomCustomers(null); setRouteItem(null);
     if (!pending) {
       setAssignmentCustomers([]); setTarget(null);
-      // Cross-page selections need a fresh pool row before another assignment.
-      setStaleIds(new Set(selected.keys()));
     }
   });
   useEffect(() => {
@@ -207,6 +208,9 @@ export function M1SupervisorPool({ permission, initialGroupId, toast, scopeBlock
     if (permission === "agent") return;
     const controller = new AbortController();
     waitingScope.current = true;
+    // Cross-page selections need a fresh pool row before another assignment.
+    if (!pending) setStaleIds(new Set(selected.keys()));
+    setDepartedId(undefined); setUnchecked([]);
     setScopeReading(true); setScopeError(""); setRouteItem(null);
     Promise.all([supportClient.overview({ signal: controller.signal }), supportGroupClient.groups(controller.signal)])
       .then(([overview, groups]) => {
@@ -223,7 +227,7 @@ export function M1SupervisorPool({ permission, initialGroupId, toast, scopeBlock
         setScopeError(errorText(cause, true));
       }).finally(() => { if (!controller.signal.aborted) setScopeReading(false); });
     return () => controller.abort();
-  }, [permission, adminId, authEpoch, scopeReload]);
+  }, [permission, adminId, authEpoch, scopeReload, revision]);
 
   const readableScope = Boolean(scope && (scope.mode === "ALL" || scope.groups.length > 0) && (groupId === undefined || scope.groups.some(group => Number(group.id) === groupId)));
 
@@ -235,8 +239,14 @@ export function M1SupervisorPool({ permission, initialGroupId, toast, scopeBlock
     supportClient.bindingPool({ pageNum: page, pageSize: poolSize.pageSize, groupId, keyword: keyword || undefined, reason: reasonFilter || undefined, signal: controller.signal })
       .then((result) => {
         if (controller.signal.aborted) return;
+        const lastPage = Math.max(1, Math.ceil(result.total / result.pageSize));
+        if (page > lastPage) { setPage(lastPage); return; }
         const removed = lastPool.current?.query === poolQuery ? pool?.records.filter(row => !result.records.some(item => item.customerId === row.customerId)) : undefined;
         lastPool.current = { query: poolQuery, at: new Date().toISOString() };
+        if (checkedScope.current !== scope) {
+          checkedScope.current = scope;
+          setUnchecked([...staleIds].filter(id => !result.records.some(row => row.customerId === id) && !removed?.some(row => row.customerId === id)));
+        }
         setPool(result); setError("");
         setPoolDetail(old => old && (result.records.find(row => row.customerId === old.customerId) ?? null));
         setSelected((prior) => {
@@ -277,7 +287,23 @@ export function M1SupervisorPool({ permission, initialGroupId, toast, scopeBlock
   const poolBlock = scopeBlock || scopeError || error || (scopeReading || loading || !pool ? "正在加载待分配客户…" : undefined);
   const assignBlock = poolBlock || agentsError || (agentsLoading || !agents ? "正在加载专属客服…"
     : hasPendingRandomAssignment(adminId ?? 0) ? "上次随机分配结果未知，不能另发分配。" : undefined);
-  const staleSelection = staleIds.size > 0 ? "其他页已选的客户还没重新核对，翻到所在页或清空选择后再操作" : undefined;
+  // 不在本页不等于出池。只对重读后仍待核对的选择按 ID 查证，不替代翻页读回的版本。
+  const needsCheck = staleIds.size > 0;
+  useEffect(() => {
+    if (!needsCheck || !unchecked.length || waitingScope.current || !readableScope) return;
+    const controller = new AbortController();
+    void (async () => {
+      for (const id of unchecked) {
+        const row = await findSupportPoolCustomer(id, groupId, controller.signal);
+        if (controller.signal.aborted) return;
+        if (!row) { setDepartedId(id); return; }
+      }
+      setDepartedId(undefined);
+    })().catch(() => { /* 读取失败不能证明出池，保留待核对状态。 */ });
+    return () => controller.abort();
+  }, [unchecked, groupId, readableScope, needsCheck]);
+  const staleSelection = departedId && staleIds.has(departedId) ? "已选客户里有人已不在待分配，清空选择后重新勾选。"
+    : staleIds.size > 0 ? "其他页已选的客户还没重新核对，翻到所在页或清空选择后再操作" : undefined;
   const poolPager = usePagerSnapshot(pool ? { total: pool.total, page: pool.pageNum, pageSize: pool.pageSize } : null, loading, authEpoch);
   const agentPager = usePagerSnapshot(agents && !agentsError ? { total: agents.total, page: agents.pageNum, size: agents.pageSize } : null, agentsLoading, authEpoch);
   const records = pool?.records ?? [];
