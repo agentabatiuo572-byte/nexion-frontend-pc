@@ -556,11 +556,8 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const [teamUpdatedNotice, setTeamUpdatedNotice] = useState<{ asOfText: string } | null>(null);
   const [freshNow, setFreshNow] = useState(() => Date.now());
   const teamView = useRef<{ scope: string; epoch: typeof phoneEpoch; team: TeamContext } | null>(null);
-  // 切回首页直接取最新统计；深页必须带版本，用原版本核对，换版仍走原来的冲突处理。
-  const resumeTeamPage = useEffectEvent(() => {
-    if (page === 1) teamView.current = null;
-  });
-  useEffect(() => { resumeTeamPage(); }, []);
+  // 切回按新一次查看取最新统计：深页先取首页的新版本再读原页，页码不丢（统计每分钟换版，沿用旧版本会被拒回第 1 页）。
+  useEffect(() => () => { teamView.current = null; }, []);
   const [lastExportOptions, setLastExportOptions] = useState<{ scope: string; options: UserProfileExportOptions | undefined } | null>(null);
   const exportOptions = canRead && canExport && lastExportOptions?.scope === scope ? lastExportOptions.options : undefined;
   const [listFailure, setListFailure] = useState<unknown>(null);

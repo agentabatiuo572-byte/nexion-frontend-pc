@@ -25,7 +25,6 @@ function useInviteProps(model: ReturnType<typeof useSelfInviteCode>): PersonalIn
   const [replaying, setReplaying] = useState(false);
   const [checked, setChecked] = useState(false);
   const resetConfirmation = useEffectEvent(() => {
-    model.setConfirming(false);
     model.verifiedRelease.inline?.cancel();
     if (model.canReplay) model.setError("");
     setChecked(false);
