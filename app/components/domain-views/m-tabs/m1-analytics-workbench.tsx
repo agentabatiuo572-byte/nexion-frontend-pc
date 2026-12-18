@@ -1553,8 +1553,14 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
   useEffect(() => {
     if (!scopeMode || transferEntryConsumed.current) return;
     transferEntryConsumed.current = true;
-    const params = new URLSearchParams(window.location.search), customerId = params.get("customerId");
-    if (scopeMode !== "PERSONAL" && params.get("action") === "transfer" && customerId && /^[1-9]\d*$/.test(customerId)) setTransferCustomer(customerId);
+    const url = new URL(window.location.href), customerId = url.searchParams.get("customerId");
+    if (url.searchParams.get("action") !== "transfer") return;
+    url.searchParams.delete("action");
+    if (scopeMode !== "PERSONAL" && customerId && /^[1-9]\d*$/.test(customerId)) {
+      setTransferCustomer(customerId);
+      url.searchParams.delete("customerId");
+    }
+    window.history.replaceState(null, "", url);
   }, [scopeMode]);
   useEffect(() => {
     const controller = new AbortController();
@@ -2187,7 +2193,10 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
     change({}); setRetry(n => n + 1);
   }
   function closeTransfer(keepCustomer = false) {
-    const url = new URL(window.location.href); url.searchParams.delete("action"); if (!keepCustomer) url.searchParams.delete("customerId"); window.history.replaceState(null, "", url);
+    const url = new URL(window.location.href);
+    if (keepCustomer && transferCustomer) url.searchParams.set("customerId", transferCustomer);
+    else url.searchParams.delete("customerId");
+    window.history.replaceState(null, "", url);
     setTransferCustomer(null);
   }
   const invalidateFund = useCallback((status: number) => {
