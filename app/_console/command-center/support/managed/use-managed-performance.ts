@@ -81,7 +81,7 @@ function member(row: Row, href: string): ManagedPerfMemberRow {
   const move = row.movement;
   const rankChange = move.kind === "up" ? move.places : move.kind === "down" ? -move.places : move.kind === "same" ? 0 : move.kind === "new" ? "new" : null;
   return {
-    id: row.id, agent: { name: row.name, account: row.account }, avatarUrl: row.avatarUrl, href,
+    id: row.id, agent: { name: row.name, account: row.account }, avatarUrl: row.avatarUrl, avatarVersion: row.avatarVersion, href,
     rank: row.rank, tied: row.isTied, rankPending: row.rank === null, rankChange, rankChangeReason: move.kind === "new" ? undefined : move.explanation,
     netUsdt: row.performance?.amount.value ?? null, depositUsdt: row.performance?.inflow.value ?? null,
     withdrawUsdt: row.performance?.withdrawal.value ?? null, firstChargeCount: firstPayment(row),

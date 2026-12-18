@@ -380,6 +380,7 @@ export function PersonalProfileCard({
   agent,
   avatarTone = 0,
   avatarUrl,
+  avatarVersion,
   roleLabel = "专属客服",
   avatarAction,
   avatarRecovery,
@@ -451,7 +452,7 @@ export function PersonalProfileCard({
 
   const identityEl = (
     <div className="shp-me">
-      <SupportAvatarBadge name={agent.name} toneIndex={avatarTone} size={56} avatarUrl={avatarUrl} />
+      <SupportAvatarBadge name={agent.name} toneIndex={avatarTone} size={56} avatarUrl={avatarUrl} avatarVersion={avatarVersion} />
       <div className="shp-me-info">
         <b className="shp-me-name" title={fullNameTitle}>
           {displayName}

@@ -138,6 +138,7 @@ export function usePersonalProfile(scope: SupportHomeScope, session: SupportHome
   const profile: PersonalProfileCardProps = {
     status: "ready", agent: { name, account: session.username }, inviteCode,
     errorMessage: errorMessage || (imCopyFailed ? "自动复制失败，请手动选择 IM 链接复制。" : undefined),
+    avatarVersion: avatar?.avatarVersion,
     avatarUrl: avatar?.assetId ? "/api/admin/platform/accounts/self/avatar/content" : undefined,
     avatarAction: saved || drafts.length ? undefined : avatarAction,
     avatarRecovery: saved || drafts.length ? { message: saved?.acknowledged ? "头像已保存，请刷新核对。" : "上次头像操作结果未知，请先核对。",

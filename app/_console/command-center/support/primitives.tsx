@@ -1,6 +1,7 @@
 "use client";
 
 import "./shared.css";
+import { useSupportAvatar } from "@/app/components/domain-views/m-tabs/support-avatar";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { AlertTriangle, ChevronDown, ChevronRight, ChevronUp, Loader2, RefreshCw, type LucideIcon } from "lucide-react";
@@ -211,13 +212,16 @@ export function SupportAvatarBadge({
   name,
   toneIndex = 0,
   size = 26,
-  avatarUrl,
+  avatarUrl: path,
+  avatarVersion,
 }: {
   name: string;
   toneIndex?: number;
   size?: 26 | 30 | 40 | 48 | 56;
   avatarUrl?: string | null;
+  avatarVersion?: number;
 }) {
+  const { url: avatarUrl } = useSupportAvatar(path, size, avatarVersion);
   const initial = (name.trim().charAt(0) || "?").toUpperCase();
   const tone = ((toneIndex % 5) + 5) % 5;
   return (
