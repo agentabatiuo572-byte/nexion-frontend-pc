@@ -14,7 +14,19 @@ import { Modal, Button, Facts, Fact, Field, Textarea, Check, Notice, Fold, Table
 import { useMOperationReason } from "./m-operation-reason";
 
 type RandomPending = PendingMutationRecord & { actorId: number; payload: { previewId: string; expectedRulesVersion: number; reason: string }; customers: SupportBindingPoolItem[]; preview: RandomPreview };
-export const randomAssignmentCommands = createPendingMutationStore<RandomPending>({ storageKey: "nexion-support-random-assignment", retainExpiredRecords: true, isValidRecord: r => Number.isSafeInteger(r.actorId) && Boolean(r.payload?.previewId) && Array.isArray(r.customers) && Array.isArray(r.preview?.customers) && Array.isArray(r.preview.excluded) && Number.isSafeInteger(r.preview.count) && typeof r.preview.expiresAt === "string" });
+function validCustomerId(id: unknown) {
+  return typeof id === "string" && /^\d+$/.test(id) && Number.isSafeInteger(Number(id)) && Number(id) > 0;
+}
+export const randomAssignmentCommands = createPendingMutationStore<RandomPending>({
+  storageKey: "nexion-support-random-assignment", retainExpiredRecords: true,
+  isValidRecord: ({ actorId, payload, customers, preview }) => Number.isSafeInteger(actorId)
+    && typeof payload?.previewId === "string" && !!payload.previewId && typeof payload.reason === "string"
+    && Number.isSafeInteger(payload.expectedRulesVersion) && payload.expectedRulesVersion === preview?.rulesVersion
+    && Array.isArray(customers) && customers.every(c => validCustomerId(c?.customerId) && (c.displayName === undefined || typeof c.displayName === "string"))
+    && Array.isArray(preview?.customers) && preview.customers.every(c => validCustomerId(c?.id) && Number.isSafeInteger(c.poolVersion))
+    && Array.isArray(preview.excluded) && preview.excluded.every(c => validCustomerId(c?.customerId) && typeof c.reason === "string" && !!c.reason.trim())
+    && preview.count === preview.customers.length && typeof preview.expiresAt === "string" && Number.isFinite(Date.parse(preview.expiresAt)),
+});
 export const hasPendingRandomAssignment = (actorId: number) => randomAssignmentCommands.list().some(r => r.actorId === actorId);
 const exclusionLabels: Record<string, string> = { ISOLATED_CUSTOMER: "已隔离", ALREADY_BOUND: "已有绑定", POOL_VERSION_CHANGED: "客户池版本已变化", REVIEW_REQUIRED: "历史归属需人工确认" };
 /** 分段切换的选中键：方向键、Home、End、回车、空格。 */
