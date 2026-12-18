@@ -388,6 +388,8 @@ export interface A2OperationRow {
   after: string;
   /** Absent for legacy tickets. Null means a structured snapshot was present but unreadable. */
   withdrawalChanges?: WithdrawalProposalChanges | null;
+  /** E3 规则单的变更，审批页读到当前规则和商品目录后补上（a2-e3-config）。 */
+  e3Changes?: WithdrawalProposalChanges;
   operator: string;
   operatorIdentity?: AdminIdentity | null;
   operatorRole: string;
@@ -1215,8 +1217,8 @@ function dailyReportAuditDelta(action: string, detail: Record<string, unknown>) 
   }
 }
 
-function contentChanges(action: string, detail: Record<string, unknown>): A2AuditLogRow["contentChanges"] {
-  if (action === "I9_IMPORTANT_NOTICE_TEMPLATE_SAVED" && isSnapshotRecord(detail.before) && isSnapshotRecord(detail.after)) {
+function contentChanges(action: string, resourceType: string, detail: Record<string, unknown>): A2AuditLogRow["contentChanges"] {
+  if ((action === "I9_IMPORTANT_NOTICE_TEMPLATE_SAVED" || resourceType === "DEVICE_E3_CONFIG") && isSnapshotRecord(detail.before) && isSnapshotRecord(detail.after)) {
     return { before: detail.before, after: detail.after };
   }
   // 客服资料只有随请求一起调整的 IM 留有双侧快照，不能从现有名册补前值。
@@ -1258,7 +1260,7 @@ function fromLog(log: BackendAuditLog): A2AuditLogRow {
     operationCode: optionalIdentifier(log.operationCode ?? detail.operationCode),
     createRequestId: optionalIdentifier(log.createRequestId ?? detail.createRequestId),
     resultSkuId: optionalIdentifier(log.resultSkuId ?? detail.resultSkuId),
-    contentChanges: contentChanges(action, detail),
+    contentChanges: contentChanges(action, resourceType, detail),
     beforeValue: typeof detail.before === "string" ? detail.before : undefined,
     afterValue: typeof detail.after === "string" ? detail.after : undefined,
     obj,

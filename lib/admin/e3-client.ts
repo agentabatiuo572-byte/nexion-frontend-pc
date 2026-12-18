@@ -146,6 +146,8 @@ function text(value: string | number | null | undefined, fallback = "") {
   return normalized || fallback;
 }
 
+export const toFrontendKey = (backendKey: string) => BACKEND_TO_FRONTEND_KEY[backendKey] ?? backendKey;
+
 function toBackendKey(frontendKey: string) {
   return FRONTEND_TO_BACKEND_KEY[frontendKey] ?? frontendKey;
 }
@@ -160,7 +162,7 @@ function toBackendValue(frontendKey: string, value: string) {
   return value;
 }
 
-function toFrontendValue(frontendKey: string, value: string | number | null) {
+export function toFrontendValue(frontendKey: string, value: string | number | null) {
   const normalized = text(value, "—");
   if (frontendKey.startsWith("E.device.capacity.applyTo.")) {
     return normalized === "true" || normalized === "1" ? "参与递减" : normalized === "false" || normalized === "0" ? "免递减" : normalized;
@@ -173,7 +175,7 @@ function toFrontendValue(frontendKey: string, value: string | number | null) {
 
 function frontendParams(config: Record<string, string | number | null> | null | undefined) {
   return Object.entries(config ?? {}).reduce<Record<string, string>>((acc, [key, value]) => {
-    const frontendKey = BACKEND_TO_FRONTEND_KEY[key] ?? key;
+    const frontendKey = toFrontendKey(key);
     acc[frontendKey] = toFrontendValue(frontendKey, value);
     return acc;
   }, {});
