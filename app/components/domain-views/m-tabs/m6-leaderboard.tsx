@@ -14,7 +14,7 @@ import { useAdminAuth } from "@/lib/store/admin-auth";
 import { adminShellSessionKey } from "@/lib/admin/shell-authorities";
 import { canAccessResolvedPath, defaultConsolePath, resolveVisibleDomains } from "@/lib/nav/console-nav";
 import Link from "next/link";
-import { acquireAvatar } from "./support-avatar";
+import { acquireAvatar, avatarCacheKey } from "./support-avatar";
 import { LEADERBOARD_RANGE_CONTRACT, LEADERBOARD_RANGE_MAX_DAYS, LeaderboardRangeDataStartUnavailable, LeaderboardUpgrading, bindLeaderboardQuery, boundLeaderboardSelectorError, fetchLeaderboardAvatar, locateLeaderboardSelf, supportLeaderboardClient, type LeaderboardDetail, type LeaderboardPage, type LeaderboardQuery } from "@/lib/admin/support-leaderboard-client";
 import { supportPerformanceAnalyticsClient, type SupportAnalyticsMonth } from "@/lib/admin/support-analytics-client";
 import { AdminIdentityInline, BlockState, Button, Conclusion, Decision, Drawer, Explain, FilterBar, FilterField, Input, ListTime, Notice, PageHeader, PageTabs, RdPage, Segments, Select, useTabIds, WithReason } from "@/app/components/rd";
@@ -397,7 +397,7 @@ export function M6Leaderboard() {
       const source = row.avatarUrl;
       if (!source) continue;
       // parseLeaderboardPage already checked every URL against the row, scope and snapshot.
-      const lease = acquireAvatar(`${epoch}:${data.viewVersion}:${source}&size=96`, signal => fetchLeaderboardAvatar(source, row.id, q, data.viewVersion, signal));
+      const lease = acquireAvatar(avatarCacheKey(epoch, `${source}&size=96`, row.avatarVersion), signal => fetchLeaderboardAvatar(source, row.id, q, data.viewVersion, signal));
       releases.push(lease.release);
       lease.result.then(url => {
         if (!active || !url) return;

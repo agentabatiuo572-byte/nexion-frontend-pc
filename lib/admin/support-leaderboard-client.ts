@@ -145,7 +145,7 @@ export function parseFirstPaymentBreakdown(value: unknown, total: string | null)
 function row(value: unknown, meta: LeaderboardMetadata, breakdown = false): SupportBoardRow & {
   performance?: PerformanceTotals; extra?: LeaderboardExtra; firstPaymentBreakdown?: ReturnType<typeof parseFirstPaymentBreakdown>;
 } {
-  const fields = "agentId name agentAccount alias avatarUrl groupName qualification rank isTied rankMetricCoverage firstPayment customers amount movement canViewCustomers performance";
+  const fields = "agentId name agentAccount alias avatarUrl avatarVersion groupName qualification rank isTied rankMetricCoverage firstPayment customers amount movement canViewCustomers performance";
   const r = object(value, breakdown ? `${fields} firstPaymentBreakdown` : fields);
   const qualification = enumeration(r.qualification, ["ACTIVE", "DISABLED", "REMOVED", "HANDOVER_REQUIRED", "UNKNOWN"] as const);
   const projection = meta.generation === "READY" ? performanceTotals(r.performance) : undefined;
@@ -180,11 +180,12 @@ function row(value: unknown, meta: LeaderboardMetadata, breakdown = false): Supp
   const agentId = id(r.agentId), name = text(r.name);
   if (!name.trim()) invalid("name");
   const avatarUrl = r.avatarUrl === null ? undefined : text(r.avatarUrl);
+  const avatarVersion = r.avatarVersion == null ? undefined : integer(r.avatarVersion);
   // B259：客服登录账号，后端上线前不带这个字段；带了就必须是非空字符串。
   const account = r.agentAccount === undefined || r.agentAccount === null ? undefined : text(r.agentAccount).trim() || invalid("agentAccount");
   const firstPaymentBreakdown = breakdown ? parseFirstPaymentBreakdown(r.firstPaymentBreakdown,
     firstPayment.coverage === "complete" ? firstPayment.value : null) : undefined;
-  return { firstPaymentBreakdown, performance: projection, extra: projection ? leaderboardExtra(r.performance, meta.board, rank) : undefined, id: agentId, name, account, nameIdentity: adminIdentityFromParts(name, account ?? "", r.alias), groupName: text(r.groupName), avatarUrl, qualification, rank, isTied: tied, rankStatus: confirmed ? "confirmed" : main.coverage === "unavailable" ? "unavailable" : "provisional", amount, firstPayment, customers, movement, unavailableReason: confirmed ? undefined : "名次未确定", canViewCustomers: bool(r.canViewCustomers) };
+  return { firstPaymentBreakdown, performance: projection, extra: projection ? leaderboardExtra(r.performance, meta.board, rank) : undefined, id: agentId, name, account, nameIdentity: adminIdentityFromParts(name, account ?? "", r.alias), groupName: text(r.groupName), avatarUrl, avatarVersion, qualification, rank, isTied: tied, rankStatus: confirmed ? "confirmed" : main.coverage === "unavailable" ? "unavailable" : "provisional", amount, firstPayment, customers, movement, unavailableReason: confirmed ? undefined : "名次未确定", canViewCustomers: bool(r.canViewCustomers) };
 }
 export function leaderboardQueryString(input: LeaderboardQuery): string {
   const q = object(input, `${PARAMETERS} includeFirstPaymentBreakdown`), params = new URLSearchParams();

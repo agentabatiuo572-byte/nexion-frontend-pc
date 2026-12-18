@@ -59,6 +59,18 @@ function startAvatar(key: string, load: (signal: AbortSignal) => Promise<Blob | 
   return entry;
 }
 
+/** Only a dedicated avatar version can replace the board snapshot in the cache key.
+ * Keep the complete signed-off query for the request and for older, unversioned rows. */
+export function avatarCacheKey(epoch: number, source: string, version?: number) {
+  if (version !== undefined && source.startsWith("/api/admin/content/support-workbench/leaderboard/")) {
+    const [path, query] = source.split("?");
+    const params = new URLSearchParams(query);
+    params.delete("expectedVersion");
+    source = `${path}?${params}`;
+  }
+  return `${epoch}:${version ?? ""}:${source}`;
+}
+
 /** The complete validated URL (including customer/scope), version and epoch identify a read. */
 export function acquireAvatar(key: string, load: (signal: AbortSignal) => Promise<Blob | null>) {
   prune();
