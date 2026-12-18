@@ -1701,9 +1701,10 @@ function SessionDock({ ctx, hidden, onScopeInvalidated, snapshotRevision, m1Read
   }, [hidden, open, owned, conv?.customerId, conv?.holder, snapshotRevision, detailRetry]);
   const heldByOther = conv?.holder === undefined ? checkedHold?.revision === snapshotRevision && checkedHold.other : Boolean(conv.holder && conv.holder.adminId !== currentAdminId);
   const holderKnown = conv?.holder !== undefined || checkedHold?.revision === snapshotRevision;
-  const canDraft = !m1Read?.failed && (holderKnown ? !heldByOther : retainDraft && checkedHold?.other === false) && Boolean(draftAssignmentId) && canWriteM3 && Boolean(supportReadModes?.includes("PERSONAL")) && conversationsAvailable && owned && conv?.detailReady === true && conv.writeState?.canReply !== false;
-  const refreshingDraft = m1Read?.refreshing || (retainDraft && canDraft && (!holderKnown || !assignmentId));
-  const canWrite = canDraft && holderKnown && Boolean(assignmentId) && !refreshingDraft;
+  const detailRefreshing = retainDraft && !conv?.detailReady && !detailError;
+  const canDraft = !m1Read?.failed && (holderKnown ? !heldByOther : retainDraft && checkedHold?.other === false) && Boolean(draftAssignmentId) && canWriteM3 && Boolean(supportReadModes?.includes("PERSONAL")) && conversationsAvailable && owned && (conv?.detailReady === true || detailRefreshing) && conv.writeState?.canReply !== false;
+  const refreshingDraft = m1Read?.refreshing || (retainDraft && canDraft && (detailRefreshing || !holderKnown || !assignmentId));
+  const canWrite = canDraft && conv.detailReady === true && holderKnown && Boolean(assignmentId) && !refreshingDraft;
   const dockSlot = `dock|${currentAdminId}|${lastId}`;
   const draftKey = currentAdminId && conv?.customerId && draftAssignmentId ? dockDraftKey(currentAdminId, conv.customerId, conv.id, draftAssignmentId) : "";
   const newSendBlocked = !!currentAdminId && !!conv?.customerId && blocksNewSend(pendingSendCustomers(currentAdminId, convos), conv.customerId);
