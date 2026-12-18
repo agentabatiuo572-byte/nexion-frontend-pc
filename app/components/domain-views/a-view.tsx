@@ -50,8 +50,10 @@ export function ADomainView({ meta }: { meta: DomainViewMeta }) {
   const coverage = bDomain.hasData && !bDomain.error && bDomain.ledger.valuationReliable
     ? { coverageRatio: bDomain.ledger.coverageRatio, redlinePct: bDomain.ledger.redlinePct, healthyPct: bDomain.ledger.healthyPct, redlineBreached: bDomain.ledger.redlineBreached }
     : undefined;
+  const valuationUnreliable = !bDomain.loading && bDomain.hasData && !bDomain.error && !bDomain.ledger.valuationReliable;
   const h5CoverageBlock = bDomain.loading || !coverage || coverage.coverageRatio <= 0 || coverage.redlinePct <= 0
-    ? "兑付覆盖率还没读到，刷新后才能批准。"
+    // 读到了但 UVT 估值不可靠时覆盖率算不出，刷新也没用，和双账本页同一说法。
+    ? valuationUnreliable ? "UVT 暂时无法估值，兑付覆盖率算不出，现在不能批准；恢复后再批，或驳回。" : "兑付覆盖率还没读到，刷新后才能批准。"
     // 是否突破红线以后端按原额比较的 redlineBreached 为准，两位百分比贴线时会四舍五入成「达线」。
     : coverage.redlineBreached || coverage.coverageRatio < coverage.redlinePct ? "兑付覆盖率低于红线，现在不能批准；恢复后再批，或驳回。" : undefined;
 
