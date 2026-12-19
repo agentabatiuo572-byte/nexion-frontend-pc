@@ -1,0 +1,92 @@
+/* M1 客服经营数据开发预览页样式：只用 --rd-* 令牌，不写原始色值或字号。 */
+
+.m1dp-shell {
+  display: grid;
+  grid-template-columns: var(--rd-sidebar-w) minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  min-height: 100vh;
+  background: var(--rd-bg);
+  color: var(--rd-ink);
+}
+
+.m1dp-main {
+  grid-column: 2;
+  grid-row: 2;
+  min-width: 0;
+  padding: 14px var(--rd-page-pad) 40px;
+}
+
+.m1dp-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.m1dp-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--rd-space-2);
+  padding: 8px 12px;
+  border-radius: var(--rd-r-tile);
+  background: var(--rd-surface-subtle);
+}
+
+.m1dp-bar-left {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.m1dp-bar-title {
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+  font-weight: var(--rd-weight-semibold);
+  color: var(--rd-ink);
+}
+
+.m1dp-bar-sub {
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
+  color: var(--rd-ink-3);
+}
+
+.m1dp-bar-right {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--rd-space-2);
+}
+
+.m1dp-log {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--rd-space-3);
+  padding: 6px 12px;
+  border-radius: var(--rd-r-tile);
+  background: var(--rd-role-3-bg);
+  color: var(--rd-role-3);
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+  font-weight: var(--rd-weight-medium);
+}
+
+.m1dp-drawer-desc {
+  margin: 0 0 12px;
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+  color: var(--rd-ink-2);
+}
+
+.m1dp-drawer-table {
+  --rd-cell-pad-y: 8px;
+  --rd-cell-pad: 10px;
+}
+
+.m1dp-drawer-static {
+  animation: none !important;
+}
