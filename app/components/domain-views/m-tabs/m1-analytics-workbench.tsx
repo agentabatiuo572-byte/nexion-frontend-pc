@@ -10,14 +10,14 @@ import { nexGridBrandText } from "@/lib/admin/brand-copy";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { ArrowLeft, ArrowDown, ArrowUp, BarChart3, Calendar, Check, ChevronDown, Coins, Lock, Users, RefreshCw } from "lucide-react";
+import { ArrowLeft, ArrowDown, ArrowUp, BarChart3, Calendar, Check, ChevronDown, ChevronRight, Coins, Lock, MessageSquare, Moon, RefreshCw, TriangleAlert, Users } from "lucide-react";
 import * as Popover from "@radix-ui/react-popover";
 import { DomainModuleLoading } from "../domain-module-state";
 import { useRouter, useSearchParams } from "next/navigation";
 import { supportPerformanceAnalyticsClient as analytics, type SupportAnalyticsMonth, type SupportAnalyticsQuery, type SupportAnalyticsResponse, type SupportAnalyticsView, type SupportAnalyticsDetailView, type SupportAnalyticsCustomer } from "@/lib/admin/support-analytics-client";
 import { PERFORMANCE_EXPORT_DETAIL, PERFORMANCE_EXPORT_SUMMARY, sameCoveredPerformance, samePerformanceWindow } from "@/lib/admin/support-performance-contract";
-import { isSupportScopeDenial, isSupportSessionExpired, SupportClientError, supportClient, supportCustomerNotFound, SUPPORT_SESSION_ROLE_LABEL, type SupportSessionHold, type SupportTeamOrder } from "@/lib/admin/m-support-client";
-import { formatBusinessTimeCompact, parseBusinessTime } from "@/lib/admin/business-time";
+import { customerDeviceValues, isSupportScopeDenial, isSupportSessionExpired, SupportClientError, supportClient, supportCustomerNotFound, SUPPORT_SESSION_ROLE_LABEL, type SupportSessionHold, type SupportTeamOrder } from "@/lib/admin/m-support-client";
+import { businessDay, businessListTime, formatBusinessTimeCompact, parseBusinessTime } from "@/lib/admin/business-time";
 import { todoListHref, todoSessionsHref } from "@/lib/admin/support-todo-route";
 import { useCustomerDeviceRead } from "@/lib/admin/use-customer-device-read";
 import { useCanSeeHome } from "@/app/components/shell/console-menu";
@@ -32,7 +32,7 @@ import { AdminIdentityInline, adminIdentityFullText, ListTime, Button, BlockStat
 import { canAccessResolvedPath, resolveVisibleDomains } from "@/lib/nav/console-nav";
 import { HDSelect, type HDOption } from "./hd-ui";
 import { M1PersonalWorkbench, SupportSeatRolesButton, maintenanceCommands } from "./m1-personal-workbench";
-import { deviceCell, deviceColumns, useM1CustomerColumns, visibleDeviceColumns } from "./m1-customer-columns";
+import { activityColumns, deviceCell, deviceColumns, M1_ACTIVITY_B352_ENABLED, readCustomerActivityB352, useM1CustomerColumns, visibleDeviceColumns } from "./m1-customer-columns";
 import { teamGrowthColumns } from "@/app/components/invitation/team-columns";
 import { M1StatisticDetails, fundAmount, fundLabels, type FundMetric, type StatisticSource } from "./m1-statistic-details";
 import { M1LiveService } from "./m1-live-service";
@@ -47,7 +47,7 @@ import { poolCommands, routeCommands } from "./m1-supervisor-pool";
 import { randomAssignmentCommands } from "./support-random-assignment";
 import { SupportBulkComposer, hasBulkPending } from "./support-bulk-composer";
 import { SelfAvatarEditor } from "./self-avatar-editor";
-import { SupportAvatar } from "./support-avatar";
+import { SupportAvatar, useSupportAvatar } from "./support-avatar";
 import { compactSupportBoardValue } from "./support-leaderboard";
 import { analyticsDelayMinutes } from "@/lib/admin/support-freshness";
 import { AnalyticsFreshness, analyticsUpdateNote } from "./analytics-freshness";
@@ -747,6 +747,143 @@ function CustomerSortControls({
   );
 }
 
+type GroupDirectoryItem = SupportAnalyticsResponse["scopeSummary"]["groups"][number];
+
+function groupColorSlot(groupId: string | null | undefined): 1 | 2 | 3 | 4 | 5 | 6 | null {
+  if (!groupId || !/^[1-9]\d*$/.test(groupId)) return null;
+  return (Number((BigInt(groupId) - BigInt(1)) % BigInt(6)) + 1) as 1 | 2 | 3 | 4 | 5 | 6;
+}
+
+function activityDaysAgo(lastEffectiveAt: string | null): number | null {
+  if (!lastEffectiveAt) return null;
+  const ts = parseBusinessTime(lastEffectiveAt);
+  if (!Number.isFinite(ts)) return null;
+  const zoneId = businessZone().zoneId;
+  const todayStr = businessDay(0, zoneId);
+  const eventStr = new Intl.DateTimeFormat("en-CA", { timeZone: zoneId, year: "numeric", month: "2-digit", day: "2-digit" }).format(ts);
+  const [ty, tm, td] = todayStr.split("-").map(Number);
+  const [ey, em, ed] = eventStr.split("-").map(Number);
+  if (![ty, tm, td, ey, em, ed].every(Number.isFinite)) return null;
+  return Math.max(0, Math.round((Date.UTC(ty, tm - 1, td) - Date.UTC(ey, em - 1, ed)) / 86_400_000));
+}
+
+function formatNextDueShort(nextDueAt: string | null): { label: string; title?: string } {
+  if (!nextDueAt) return { label: "—" };
+  const parsed = businessListTime(nextDueAt);
+  if (!parsed.iso) return { label: parsed.short };
+  return { label: `下次 ${parsed.short.split(" ")[0]}`, title: `下次维护：${parsed.full}` };
+}
+
+function activityServiceTag(task: SupportAnalyticsCustomer["task"]): { label: string; tone: "warn" | "blue" | "neutral"; replyIcon?: boolean } {
+  if (task.status === "UNAVAILABLE") return { label: "任务资料待加载", tone: "neutral" };
+  if (task.waitingReply === true) return { label: "待回复", tone: "warn", replyIcon: true };
+  if (task.due === true) return { label: "待维护", tone: "neutral" };
+  if (task.firstContact === true) return { label: "首次待联系", tone: "blue" };
+  if (task.enabled === false) return { label: "暂停主动维护", tone: "neutral" };
+  if (task.status !== "COMPLETE") return { label: "未知", tone: "neutral" };
+  return { label: "正常跟进", tone: "neutral" };
+}
+
+function ActivityAdvisorCell({ row, groups }: { row: SupportAnalyticsCustomer; groups: readonly GroupDirectoryItem[] }) {
+  const { url, onError } = useSupportAvatar(row.owner.advisorAvatarRef, 26, row.owner.advisorAvatar?.version);
+  if (row.category === "ANOMALY") {
+    return (
+      <div className="m1-act-own">
+        <span className="m1-act-av" data-nil="" aria-hidden="true">
+          <TriangleAlert size={13} strokeWidth={2} aria-hidden />
+        </span>
+        <div className="m1-act-two">
+          <span className="m1-act-own-muted">归属异常</span>
+          <span className="m1-act-sub">待核对</span>
+        </div>
+      </div>
+    );
+  }
+  if (!row.owner.agentId) {
+    return (
+      <div className="m1-act-own">
+        <span className="m1-act-av" data-nil="" aria-hidden="true">—</span>
+        <div className="m1-act-two">
+          <span className="m1-act-own-muted">{row.category === "PENDING" ? "无专属客服" : "归属未知"}</span>
+          <span className="m1-act-sub">{row.category === "PENDING" ? "待分配" : "待核对"}</span>
+        </div>
+      </div>
+    );
+  }
+  const slot = groupColorSlot(row.owner.groupId);
+  const groupName = row.owner.groupId
+    ? (groups.find(group => group.groupId === row.owner.groupId)?.name || "组名未同步")
+    : (row.placement === "UNGROUPED" ? "待分组" : "组未知");
+  const advisorFallback = row.owner.agentName || "名称未同步";
+  const advisorDisplay = row.owner.agentIdentity?.displayName || advisorFallback;
+  const advisorFull = row.owner.agentIdentity ? adminIdentityFullText(row.owner.agentIdentity) : advisorDisplay;
+  return (
+    <div className="m1-act-own" title={`${advisorFull} · ${groupName}`}>
+      {url ? (
+        <img src={url} alt="" aria-hidden="true" width={26} height={26} className="m1-act-av-img" onError={onError} />
+      ) : (
+        <span className="m1-act-av" data-group={slot ?? undefined} aria-hidden="true">
+          {advisorDisplay.trim().slice(0, 1) || "?"}
+        </span>
+      )}
+      <div className="m1-act-two">
+        <span className="m1-act-own-name">
+          <span className="m1-act-el">{advisorDisplay}</span>
+        </span>
+        <span className="m1-act-sub">
+          {url && <span className="m1-act-gd" data-group={slot ?? undefined} aria-hidden="true" />}
+          <span className="m1-act-el">{groupName}</span>
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function activityBalanceCell(row: SupportAnalyticsCustomer, currency: Currency): ReactNode {
+  const unit = nexGridBrandText(currency);
+  const bal = "balances" in row.funds ? row.funds.balances?.find(item => item.currency === currency) : undefined;
+  if (row.funds.balanceStatus === "READY" && bal?.confirmedAmount != null) {
+    const formatted = fullAmount(bal.confirmedAmount);
+    const isZero = /^-?0(\.0+)?$/.test(bal.confirmedAmount);
+    const fullText = `${bal.confirmedAmount} ${unit}`;
+    return (
+      <span className={isZero ? "m1-act-zero" : "m1-act-val is-hold"} title={fullText} aria-label={`余额 ${fullText}`}>
+        {formatted}
+      </span>
+    );
+  }
+  if (bal?.observedAmount != null) {
+    return <TeamDash reason={`已数到 ${bal.observedAmount} ${unit}，完整数还在统计`} />;
+  }
+  return <TeamDash reason={row.funds.balanceStatus === "UNAVAILABLE" ? "余额资料暂不可用" : "余额尚未核实"} />;
+}
+
+function activityDeviceCell(key: "heldDevices" | "onlineDevices", row: SupportAnalyticsCustomer): ReactNode {
+  if (key === "heldDevices") {
+    if (row.deviceCounts) {
+      const values = customerDeviceValues(row.deviceCounts);
+      if (values.deviceHeldCount === null) return <TeamDash reason={values.deviceHeldReason} />;
+      return <span className={values.deviceHeldCount === 0 ? "m1-act-zero" : "m1-act-val"}>{fmtNum(values.deviceHeldCount)}</span>;
+    }
+    if (row.devices.held.status === "AVAILABLE" && row.devices.held.confirmed !== null) {
+      return <span className={row.devices.held.confirmed === 0 ? "m1-act-zero" : "m1-act-val"}>{fmtNum(row.devices.held.confirmed)}</span>;
+    }
+    return (
+      <TeamDash
+        reason={
+          row.devices.held.observed !== null
+            ? `已数到 ${row.devices.held.observed} 台，完整数还在统计`
+            : "持有设备数暂时无法确认"
+        }
+      />
+    );
+  }
+  if (!row.deviceCounts) return <TeamDash />;
+  const values = customerDeviceValues(row.deviceCounts);
+  if (values.deviceOnlineCount === null) return <TeamDash reason={values.deviceOnlineReason} />;
+  return <span className={values.deviceOnlineCount === 0 ? "m1-act-zero" : "m1-act-val"}>{fmtNum(values.deviceOnlineCount)}</span>;
+}
+
 /** 「客户统计」主表（仅 CUSTOMERS 视图）：含团队列、5 组可选团队扩展列、新列序与表体内加载/空/错态。总览、活跃等视角仍走原 AnalyticsTable。 */
 function CustomerStatisticsTable({
   data,
@@ -755,6 +892,9 @@ function CustomerStatisticsTable({
   cancelled,
   personal,
   query,
+  currency,
+  groups,
+  isActivityLayout,
   perf,
   team,
   teamFresh,
@@ -779,6 +919,9 @@ function CustomerStatisticsTable({
   cancelled: boolean;
   personal: boolean;
   query: AnalyticsQueryState;
+  currency: Currency;
+  groups: readonly GroupDirectoryItem[];
+  isActivityLayout: boolean;
   perf: AnalyticsPerf;
   team?: TeamContext;
   teamFresh: ReturnType<typeof teamFreshness>;
@@ -811,11 +954,26 @@ function CustomerStatisticsTable({
   const recentDirectAmountVisible = isTeamShell && showInviteCounts && columns.isVisible("recentDirectAmount");
   const recentDirectPaidVisible = isTeamShell && showInviteCounts && columns.isVisible("recentDirectPaidCount");
   const visibleDevices = visibleDeviceColumns(columns);
-  const extraCount = visibleDevices.length + [
+  const teamExtraCount = [
     teamAmountVisible, directTeamVisible, indirectTeamVisible, firstSevenTeamVisible, selfPaymentVisible,
     recentTeamAmountVisible, recentDirectAmountVisible, recentDirectPaidVisible,
   ].filter(Boolean).length;
-  const visibleColumnCount = 5 + (showInviter ? 1 : 0) + (showInviteCounts ? 1 : 0) + extraCount;
+  const extraCount = visibleDevices.length + teamExtraCount;
+  const activityLastVisible = isActivityLayout && columns.isVisible("activityLast");
+  const activityDays30Visible = isActivityLayout && M1_ACTIVITY_B352_ENABLED && columns.isVisible("activityDays30");
+  const activityOnlineVisible = isActivityLayout && M1_ACTIVITY_B352_ENABLED && columns.isVisible("activityOnline");
+  const activityServiceVisible = isActivityLayout && columns.isVisible("activityService");
+  const activityBalanceVisible = isActivityLayout && columns.isVisible("activityBalance");
+  const activityTimesVisible = isActivityLayout && columns.isVisible("activityTimes");
+  const activityColCount = 3 + visibleDevices.length + teamExtraCount + [
+    activityLastVisible, activityDays30Visible, activityOnlineVisible, activityServiceVisible, activityBalanceVisible, activityTimesVisible,
+  ].filter(Boolean).length;
+  const visibleColumnCount = isActivityLayout
+    ? activityColCount
+    : 5 + (showInviter ? 1 : 0) + (showInviteCounts ? 1 : 0) + extraCount;
+  const activityDaysWindow = activityDays ?? 30;
+  const currencyUnit = nexGridBrandText(currency);
+  const activityCompactFit = isActivityLayout && teamExtraCount === 0 && !columns.isVisible("onlineDevices");
   const activeTeamWindow: TeamWindow = query.teamWindow ?? DEFAULT_TEAM_WINDOW;
   const activeWinLabel = teamWindowLabel(activeTeamWindow);
 
@@ -859,17 +1017,152 @@ function CustomerStatisticsTable({
 
   const records = data?.records ?? [];
 
+  const renderTeamExtraHeaders = () => (
+    <>
+      {teamAmountVisible && (
+        <Th align="right" className="m1-cust-c-team-num" title="团队累计有效付款订单额（USDT），不随月份、统计规则、币种变；只显示，不能点。">
+          <TeamTh
+            align="right"
+            main="团队订单额"
+            sortMark={query.teamSort === "TEAM_AMOUNT_USDT" ? <TeamSortMark sort="TEAM_AMOUNT_USDT" direction={activeDirection} directionLabels={["从高到低", "从低到高"]} compact /> : undefined}
+            sub={<span className="m1-th-lock"><Lock size={11} aria-hidden /><span>累计 · USDT</span></span>}
+          />
+        </Th>
+      )}
+      {directTeamVisible && (
+        <Th align="right" className="m1-cust-c-team-num" title="直接邀请（第 1 层）付费人数和累计订单额（USDT），不随筛选条件变；只显示，不能点。">
+          <TeamTh
+            align="right"
+            main="直接邀请"
+            sortMark={query.teamSort === "DIRECT_PAID_COUNT" ? <TeamSortMark sort="DIRECT_PAID_COUNT" direction={activeDirection} compact /> : undefined}
+            sub={<span className="m1-th-lock"><Lock size={11} aria-hidden /><span>付费人数 · 订单额 USDT</span></span>}
+          />
+        </Th>
+      )}
+      {indirectTeamVisible && (
+        <Th align="right" className="m1-cust-c-team-num" title="间接邀请（第 2 层及以下）付费人数和累计订单额（USDT），不随筛选条件变；只显示，不能点。">
+          <TeamTh align="right" main="间接邀请" sub={<span className="m1-th-lock"><Lock size={11} aria-hidden /><span>付费人数 · 订单额 USDT</span></span>} />
+        </Th>
+      )}
+      {firstSevenTeamVisible && (
+        <Th align="right" className="m1-cust-c-team-num" title="第 1–7 层总人数和累计订单额（USDT），不随筛选条件变；只显示，不能点。第 7 层以下超出 1–7 层统计范围；团队等级、七层奖励和对碰各按原规则计算，这里的人数和金额只用于观察。">
+          <TeamTh align="right" main="第 1–7 层" sub={<span className="m1-th-lock"><Lock size={11} aria-hidden /><span>人数 · 订单额 USDT</span></span>} />
+        </Th>
+      )}
+      {selfPaymentVisible && (
+        <Th align="right" className="m1-cust-c-team-num" title="这位客户本人的累计有效付款订单额（USDT）和单数，不随筛选条件变；只显示，不能点。">
+          <TeamTh align="right" main="本人付费" sub={<span className="m1-th-lock"><Lock size={11} aria-hidden /><span>累计 · USDT</span></span>} />
+        </Th>
+      )}
+      {recentTeamAmountVisible && (
+        <Th align="right" className="m1-cust-c-team-num" title={`团队成员${activeWinLabel}有效付款净订单额（USDT），不随月份、统计规则、币种变；只显示，不能点。`}>
+          <TeamTh
+            align="right"
+            main={`${activeWinLabel} 新增订单额`}
+            sortMark={query.teamSort === "RECENT_TEAM_AMOUNT_USDT" ? <TeamSortMark sort="RECENT_TEAM_AMOUNT_USDT" direction={activeDirection} directionLabels={["从高到低", "从低到高"]} compact /> : undefined}
+            sub={<span className="m1-th-lock"><Lock size={11} aria-hidden /><span>全部层 · USDT</span></span>}
+          />
+        </Th>
+      )}
+      {recentDirectAmountVisible && (
+        <Th align="right" className="m1-cust-c-team-num" title={`直接邀请（第 1 层）成员${activeWinLabel}有效付款净订单额（USDT），不随月份、统计规则、币种变；只显示，不能点。`}>
+          <TeamTh align="right" main={`${activeWinLabel} 直接新增订单额`} sub={<span className="m1-th-lock"><Lock size={11} aria-hidden /><span>第 1 层 · USDT</span></span>} />
+        </Th>
+      )}
+      {recentDirectPaidVisible && (
+        <Th align="right" className="m1-cust-c-team-num" title={`直接邀请（第 1 层）成员${activeWinLabel}首次有效付款人数，不随月份、统计规则、币种变；只显示，不能点。`}>
+          <TeamTh align="right" main={`${activeWinLabel} 直接新付费人数`} sub={<span className="m1-th-lock"><Lock size={11} aria-hidden /><span>第 1 层</span></span>} />
+        </Th>
+      )}
+    </>
+  );
+
+  const renderTeamExtraCells = (teamRow: { teamStatus: SupportAnalyticsCustomer["teamStatus"]; teamStats: SupportAnalyticsCustomer["teamStats"] }) => (
+    <>
+      {teamAmountVisible && <Td align="right" className="m1-cust-c-team-num"><TeamAmountListCell row={teamRow} lead={query.teamSort === "TEAM_AMOUNT_USDT"} /></Td>}
+      {directTeamVisible && <Td align="right" className="m1-cust-c-team-num"><TeamPaidGroupListCell row={teamRow} group="direct" leadPaid={query.teamSort === "DIRECT_PAID_COUNT"} /></Td>}
+      {indirectTeamVisible && <Td align="right" className="m1-cust-c-team-num"><TeamPaidGroupListCell row={teamRow} group="indirect" /></Td>}
+      {firstSevenTeamVisible && <Td align="right" className="m1-cust-c-team-num"><TeamFirstSevenListCell row={teamRow} /></Td>}
+      {selfPaymentVisible && <Td align="right" className="m1-cust-c-team-num"><TeamSelfPaymentListCell row={teamRow} /></Td>}
+      {recentTeamAmountVisible && <Td align="right" className="m1-cust-c-team-num"><TeamRecentAmountListCell row={teamRow} group="total" teamWindow={activeTeamWindow} lead={query.teamSort === "RECENT_TEAM_AMOUNT_USDT"} /></Td>}
+      {recentDirectAmountVisible && <Td align="right" className="m1-cust-c-team-num"><TeamRecentAmountListCell row={teamRow} group="direct" teamWindow={activeTeamWindow} /></Td>}
+      {recentDirectPaidVisible && <Td align="right" className="m1-cust-c-team-num"><TeamRecentDirectPaidListCell row={teamRow} teamWindow={activeTeamWindow} /></Td>}
+    </>
+  );
+
   return (
     <Table
-      label="客户统计"
+      label={isActivityLayout ? "客户统计 · 活跃" : "客户统计"}
       aria-busy={loading}
       className="m1-analytics-table m1-customer-table"
       data-team-v2=""
-      data-extra-cols={extraCount > 0 ? String(extraCount) : undefined}
-      data-inviter={showInviter ? "" : undefined}
-      data-invites={showInviteCounts ? "" : undefined}
+      data-activity={isActivityLayout ? "" : undefined}
+      data-activity-fit={activityCompactFit ? "" : undefined}
+      data-activity-b352={activityCompactFit && (activityDays30Visible || activityOnlineVisible) ? "" : undefined}
+      data-extra-cols={!isActivityLayout && extraCount > 0 ? String(extraCount) : undefined}
+      data-inviter={!isActivityLayout && showInviter ? "" : undefined}
+      data-invites={!isActivityLayout && showInviteCounts ? "" : undefined}
     >
       <thead>
+        {isActivityLayout ? (
+          <Tr>
+            <Th sticky="start" className="m1-act-c-customer"><TeamTh main="客户" sub="等级 · 用户编码" /></Th>
+            <Th className="m1-act-c-advisor"><TeamTh main="专属客服" sub="组" /></Th>
+            {activityLastVisible && (
+              <Th className="m1-act-c-last">
+                <TeamTh
+                  main="最近活动"
+                  sortMark={query.sortKey === "LAST_ACTIVE_AT" ? (
+                    <span className="tm-sort-mark" data-compact="" aria-label={`当前按最近活动${activeDirection === "DESC" ? "从近到远" : "从早到晚"}排序`}>
+                      {activeDirection === "DESC" ? <ArrowDown size={11} strokeWidth={2} aria-hidden /> : <ArrowUp size={11} strokeWidth={2} aria-hidden />}
+                    </span>
+                  ) : undefined}
+                  sub="具体时间"
+                />
+              </Th>
+            )}
+            {activityDays30Visible && (
+              <Th className="m1-act-c-days">
+                <TeamTh main={`${activityDaysWindow} 天活跃天数`} sub={`共 ${activityDaysWindow} 天`} />
+              </Th>
+            )}
+            {activityOnlineVisible && (
+              <Th className="m1-act-c-online">
+                <TeamTh main="在线" sub="最近登录" />
+              </Th>
+            )}
+            {activityServiceVisible && (
+              <Th className="m1-act-c-service">
+                <TeamTh main="服务状态" sub="下次维护" />
+              </Th>
+            )}
+            {activityBalanceVisible && (
+              <Th align="right" className="m1-act-c-balance">
+                <TeamTh align="right" main="余额" sub={currencyUnit} />
+              </Th>
+            )}
+            {visibleDevices.map(column => (
+              <Th key={column.key} align="right" className="m1-act-c-device">
+                <TeamTh align="right" main={column.key === "heldDevices" ? "设备" : column.label} sub="台" />
+              </Th>
+            ))}
+            {renderTeamExtraHeaders()}
+            {activityTimesVisible && (
+              <Th className="m1-act-c-times">
+                <TeamTh
+                  main="注册时间"
+                  sortMark={query.sortKey === "REGISTERED_AT" ? (
+                    <span className="tm-sort-mark" data-compact="" aria-label={`当前按注册时间${activeDirection === "DESC" ? "从近到远" : "从早到晚"}排序`}>
+                      {activeDirection === "DESC" ? <ArrowDown size={11} strokeWidth={2} aria-hidden /> : <ArrowUp size={11} strokeWidth={2} aria-hidden />}
+                    </span>
+                  ) : undefined}
+                  sub="绑定时间"
+                />
+              </Th>
+            )}
+            <Th sticky="end" align="right" className="m1-act-c-op">操作</Th>
+          </Tr>
+        ) : (
         <Tr>
           <Th sticky="start" className="m1-cust-c-customer">{personal ? "客户" : "客户 / 专属客服"}</Th>
           {showInviter && (
@@ -899,61 +1192,7 @@ function CustomerStatisticsTable({
               </Th>
             )
           )}
-          {teamAmountVisible && (
-            <Th align="right" className="m1-cust-c-team-num" title="团队累计有效付款订单额（USDT），不随月份、统计规则、币种变；只显示，不能点。">
-              <TeamTh
-                align="right"
-                main="团队订单额"
-                sortMark={query.teamSort === "TEAM_AMOUNT_USDT" ? <TeamSortMark sort="TEAM_AMOUNT_USDT" direction={activeDirection} directionLabels={["从高到低", "从低到高"]} compact /> : undefined}
-                sub={<span className="m1-th-lock"><Lock size={11} aria-hidden /><span>累计 · USDT</span></span>}
-              />
-            </Th>
-          )}
-          {directTeamVisible && (
-            <Th align="right" className="m1-cust-c-team-num" title="直接邀请（第 1 层）付费人数和累计订单额（USDT），不随筛选条件变；只显示，不能点。">
-              <TeamTh
-                align="right"
-                main="直接邀请"
-                sortMark={query.teamSort === "DIRECT_PAID_COUNT" ? <TeamSortMark sort="DIRECT_PAID_COUNT" direction={activeDirection} compact /> : undefined}
-                sub={<span className="m1-th-lock"><Lock size={11} aria-hidden /><span>付费人数 · 订单额 USDT</span></span>}
-              />
-            </Th>
-          )}
-          {indirectTeamVisible && (
-            <Th align="right" className="m1-cust-c-team-num" title="间接邀请（第 2 层及以下）付费人数和累计订单额（USDT），不随筛选条件变；只显示，不能点。">
-              <TeamTh align="right" main="间接邀请" sub={<span className="m1-th-lock"><Lock size={11} aria-hidden /><span>付费人数 · 订单额 USDT</span></span>} />
-            </Th>
-          )}
-          {firstSevenTeamVisible && (
-            <Th align="right" className="m1-cust-c-team-num" title="第 1–7 层总人数和累计订单额（USDT），不随筛选条件变；只显示，不能点。第 7 层以下超出 1–7 层统计范围；团队等级、七层奖励和对碰各按原规则计算，这里的人数和金额只用于观察。">
-              <TeamTh align="right" main="第 1–7 层" sub={<span className="m1-th-lock"><Lock size={11} aria-hidden /><span>人数 · 订单额 USDT</span></span>} />
-            </Th>
-          )}
-          {selfPaymentVisible && (
-            <Th align="right" className="m1-cust-c-team-num" title="这位客户本人的累计有效付款订单额（USDT）和单数，不随筛选条件变；只显示，不能点。">
-              <TeamTh align="right" main="本人付费" sub={<span className="m1-th-lock"><Lock size={11} aria-hidden /><span>累计 · USDT</span></span>} />
-            </Th>
-          )}
-          {recentTeamAmountVisible && (
-            <Th align="right" className="m1-cust-c-team-num" title={`团队成员${activeWinLabel}有效付款净订单额（USDT），不随月份、统计规则、币种变；只显示，不能点。`}>
-              <TeamTh
-                align="right"
-                main={`${activeWinLabel} 新增订单额`}
-                sortMark={query.teamSort === "RECENT_TEAM_AMOUNT_USDT" ? <TeamSortMark sort="RECENT_TEAM_AMOUNT_USDT" direction={activeDirection} directionLabels={["从高到低", "从低到高"]} compact /> : undefined}
-                sub={<span className="m1-th-lock"><Lock size={11} aria-hidden /><span>全部层 · USDT</span></span>}
-              />
-            </Th>
-          )}
-          {recentDirectAmountVisible && (
-            <Th align="right" className="m1-cust-c-team-num" title={`直接邀请（第 1 层）成员${activeWinLabel}有效付款净订单额（USDT），不随月份、统计规则、币种变；只显示，不能点。`}>
-              <TeamTh align="right" main={`${activeWinLabel} 直接新增订单额`} sub={<span className="m1-th-lock"><Lock size={11} aria-hidden /><span>第 1 层 · USDT</span></span>} />
-            </Th>
-          )}
-          {recentDirectPaidVisible && (
-            <Th align="right" className="m1-cust-c-team-num" title={`直接邀请（第 1 层）成员${activeWinLabel}首次有效付款人数，不随月份、统计规则、币种变；只显示，不能点。`}>
-              <TeamTh align="right" main={`${activeWinLabel} 直接新付费人数`} sub={<span className="m1-th-lock"><Lock size={11} aria-hidden /><span>第 1 层</span></span>} />
-            </Th>
-          )}
+          {renderTeamExtraHeaders()}
           {visibleDevices.map(column => <Th key={column.key} align="right" className="m1-cust-c-team-num">{column.label}</Th>)}
           <Th
             align="right"
@@ -990,6 +1229,7 @@ function CustomerStatisticsTable({
           </Th>
           <Th sticky="end" className="m1-cust-c-op">操作</Th>
         </Tr>
+        )}
       </thead>
       <tbody>
         {loading && !data && (
@@ -1083,6 +1323,139 @@ function CustomerStatisticsTable({
             }, trigger);
           });
           const teamRow = { teamStatus: row.teamStatus, teamStats: row.teamStats };
+          if (isActivityLayout) {
+            const rowCode = m1CustomerCode(row.customerId);
+            const rawLevel = row.level ? nexGridBrandText(row.level.trim()) : "";
+            const isZeroLevel = /^v?0$/i.test(rawLevel);
+            const daysAgo = activityDaysAgo(row.activity.lastEffectiveAt);
+            const b352 = readCustomerActivityB352(row);
+            const actTag = activityServiceTag(row.task);
+            const nextDue = row.task.status === "UNAVAILABLE" ? { label: "—" } : formatNextDueShort(row.task.nextDueAt);
+            const actDaysWindow = b352?.activeWindowDays ?? activityDaysWindow;
+            return (
+              <Tr key={row.customerId} inert={loading} selected={selectedInviteesId === row.customerId}>
+                <Td sticky="start" className="m1-act-c-customer">
+                  <div className="m1-act-who" title={`${rowName} · ${rowCode}`}>
+                    <SupportAvatar name={rowName} path={row.avatar ?? undefined} size={30} readOnly />
+                    <div className="m1-act-two">
+                      <span className="m1-act-ln1">
+                        <button type="button" className="m1-act-nm" title={`${rowName}：查看资料与记录`} onClick={() => openProfile(row.customerId)}>
+                          <span>{rowName}</span>
+                        </button>
+                        {rawLevel && <span className={isZeroLevel ? "m1-act-lv is-zero" : "m1-act-lv"}>{rawLevel}</span>}
+                      </span>
+                      <span className="m1-act-sub m-user-code">{rowCode}</span>
+                    </div>
+                  </div>
+                </Td>
+                <Td className="m1-act-c-advisor">
+                  <ActivityAdvisorCell row={row} groups={groups} />
+                </Td>
+                {activityLastVisible && (
+                  <Td className="m1-act-c-last">
+                    {row.activity.lastEffectiveAt ? (
+                      <div className="m1-act-two">
+                        {M1_ACTIVITY_B352_ENABLED && b352?.dormant && daysAgo !== null && daysAgo > 0 ? (
+                          <span>
+                            <span className="m1-act-tag is-warn">
+                              <Moon size={11} strokeWidth={2} aria-hidden />
+                              <span>{daysAgo} 天没来</span>
+                            </span>
+                          </span>
+                        ) : (
+                          <span className="m1-act-strong">{daysAgo === 0 ? "今天" : daysAgo !== null ? `${daysAgo} 天前` : "活动记录"}</span>
+                        )}
+                        <span className="m1-act-sub"><ListTime value={row.activity.lastEffectiveAt} /></span>
+                      </div>
+                    ) : row.activity.state === "UNKNOWN" || row.activity.status !== "AVAILABLE" ? (
+                      <div className="m1-act-two">
+                        <TeamDash reason="活动记录暂时无法确认" />
+                        <span className="m1-act-sub">—</span>
+                      </div>
+                    ) : (
+                      <span className="m1-act-muted">还没有活动</span>
+                    )}
+                  </Td>
+                )}
+                {activityDays30Visible && (
+                  <Td className="m1-act-c-days">
+                    {b352 && b352.activeDays != null ? (
+                      b352.activeDays === 0 ? (
+                        <span className="m1-act-zero" title={b352.activeDaysCoverage === "PARTIAL" ? "采集覆盖不全，已记录 0 天" : undefined}>0 天</span>
+                      ) : (
+                        <div className="m1-act-days" title={b352.activeDaysCoverage === "PARTIAL" ? `采集覆盖不全，已记录 ${b352.activeDays} 天` : `近 ${actDaysWindow} 天内活跃 ${b352.activeDays} 天`}>
+                          <span className="m1-act-days-num">
+                            <span className="m1-act-val">{fmtNum(b352.activeDays)}</span>
+                            <span className="m1-act-unit">天</span>
+                          </span>
+                          <span className="m1-act-tk" aria-hidden="true">
+                            <i style={{ width: `${Math.min(100, Math.max(4, (b352.activeDays / Math.max(1, actDaysWindow)) * 100))}%` }} />
+                          </span>
+                        </div>
+                      )
+                    ) : (
+                      <TeamDash reason={b352?.activeDaysCoverage === "FAILED" ? "活跃天数读取失败" : "活跃天数暂时无法确认"} />
+                    )}
+                  </Td>
+                )}
+                {activityOnlineVisible && (
+                  <Td className="m1-act-c-online">
+                    {b352?.onlineState === "ONLINE" ? (
+                      <div className="m1-act-two">
+                        <span className="m1-act-ln1"><span className="m1-act-dot is-on" aria-hidden="true" /><span className="m1-act-online">在线</span></span>
+                        <span className="m1-act-sub"><ListTime value={b352.lastLoginAt ?? null} /></span>
+                      </div>
+                    ) : b352?.onlineState === "OFFLINE" ? (
+                      <div className="m1-act-two">
+                        <span className="m1-act-ln1"><span className="m1-act-dot is-off" aria-hidden="true" /><span className="m1-act-offline">离线</span></span>
+                        <span className="m1-act-sub">{b352.everLoggedIn === false ? "未登录" : <ListTime value={b352.lastLoginAt ?? null} />}</span>
+                      </div>
+                    ) : (
+                      <div className="m1-act-two">
+                        <span className="m1-act-ln1"><span className="m1-act-dot is-unk" aria-hidden="true" /><span className="m1-act-muted">未知</span></span>
+                        <span className="m1-act-sub">{b352?.onlineState === "FAILED" ? "读取失败" : "—"}</span>
+                      </div>
+                    )}
+                  </Td>
+                )}
+                {activityServiceVisible && (
+                  <Td className="m1-act-c-service">
+                    <div className="m1-act-two">
+                      <span>
+                        <span className={`m1-act-tag is-${actTag.tone}`}>
+                          {actTag.replyIcon && <MessageSquare size={11} strokeWidth={2} aria-hidden />}
+                          <span>{actTag.label}</span>
+                        </span>
+                      </span>
+                      <span className="m1-act-sub" title={nextDue.title}>{nextDue.label}</span>
+                    </div>
+                  </Td>
+                )}
+                {activityBalanceVisible && (
+                  <Td align="right" className="m1-act-c-balance">{activityBalanceCell(row, currency)}</Td>
+                )}
+                {visibleDevices.map(column => (
+                  <Td key={column.key} align="right" className="m1-act-c-device">{activityDeviceCell(column.key, row)}</Td>
+                ))}
+                {renderTeamExtraCells(teamRow)}
+                {activityTimesVisible && (
+                  <Td className="m1-act-c-times">
+                    <div className="m1-act-two">
+                      <span className="m1-act-time-main"><ListTime value={row.registeredAt} /></span>
+                      <span className="m1-act-sub"><ListTime value={row.assignedAt} /></span>
+                    </div>
+                  </Td>
+                )}
+                <Td sticky="end" align="right" className="m1-act-c-op">
+                  {session && row.category === "BOUND" ? (
+                    <Button size="sm" loading={checking} disabledReason={session.blocked} onClick={() => session.start(row)}>发起会话</Button>
+                  ) : (
+                    <Button size="sm" onClick={() => openProfile(row.customerId)}>查看资料</Button>
+                  )}
+                </Td>
+              </Tr>
+            );
+          }
           const activityText = row.activity.state === "ACTIVE" ? "本统计期活跃" : row.activity.state === "INACTIVE" ? "本统计期未活跃" : "活动未知";
           return (
             <Tr key={row.customerId} inert={loading} selected={selectedInviteesId === row.customerId}>
@@ -1164,14 +1537,7 @@ function CustomerStatisticsTable({
                   </Td>
                 )
               )}
-              {teamAmountVisible && <Td align="right" className="m1-cust-c-team-num"><TeamAmountListCell row={teamRow} lead={query.teamSort === "TEAM_AMOUNT_USDT"} /></Td>}
-              {directTeamVisible && <Td align="right" className="m1-cust-c-team-num"><TeamPaidGroupListCell row={teamRow} group="direct" leadPaid={query.teamSort === "DIRECT_PAID_COUNT"} /></Td>}
-              {indirectTeamVisible && <Td align="right" className="m1-cust-c-team-num"><TeamPaidGroupListCell row={teamRow} group="indirect" /></Td>}
-              {firstSevenTeamVisible && <Td align="right" className="m1-cust-c-team-num"><TeamFirstSevenListCell row={teamRow} /></Td>}
-              {selfPaymentVisible && <Td align="right" className="m1-cust-c-team-num"><TeamSelfPaymentListCell row={teamRow} /></Td>}
-              {recentTeamAmountVisible && <Td align="right" className="m1-cust-c-team-num"><TeamRecentAmountListCell row={teamRow} group="total" teamWindow={activeTeamWindow} lead={query.teamSort === "RECENT_TEAM_AMOUNT_USDT"} /></Td>}
-              {recentDirectAmountVisible && <Td align="right" className="m1-cust-c-team-num"><TeamRecentAmountListCell row={teamRow} group="direct" teamWindow={activeTeamWindow} /></Td>}
-              {recentDirectPaidVisible && <Td align="right" className="m1-cust-c-team-num"><TeamRecentDirectPaidListCell row={teamRow} teamWindow={activeTeamWindow} /></Td>}
+              {renderTeamExtraCells(teamRow)}
               {visibleDevices.map(column => <Td key={column.key} align="right" className="m1-cust-c-team-num">{deviceCell(column.key, row.deviceCounts)}</Td>)}
               <Td align="right" className="m1-cust-c-perf">
                 {isCurrentAsset ? (
@@ -1494,14 +1860,18 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
     { key: "selfPayment", label: "本人付费订单额", extra: true, group: "团队" },
     ...teamGrowthColumns(queryState.teamWindow, growthCapability, customerTeam),
     ...(!isPersonal ? deviceColumns : []),
+    ...(!isPersonal ? activityColumns(M1_ACTIVITY_B352_ENABLED) : []),
     { key: "perf", label: "累计业绩额", locked: "核心业绩列不能关" },
     { key: "first", label: "首充", locked: "首充状态不能关" },
     { key: "status", label: "服务状态 / 最近活动", locked: "服务状态列不能关" },
     { key: "actions", label: "操作", locked: "操作列不能关" },
   ], [isPersonal, custShowInviter, custShowInviteCounts, isCustomerTeamLegacy, queryState.teamWindow, growthCapability, customerTeam]);
-  const { columns: customerColumns, controls: customerPresets, columnsReady } = useM1CustomerColumns(
-    "m1-analytics-customers-v3", customerColumnDefs, isCustomerTeamShell && custShowInviteCounts, teamList.deviceCapability, columnsDisabled,
-    fromOverview && searchParams.get("view") === "customers" ? searchParams.get("preset") : null);
+  const customerEntryPreset = !isPersonal && searchParams.get("view") === "customers" && (fromOverview || searchParams.get("preset") === "activity")
+    ? searchParams.get("preset")
+    : null;
+  const { columns: customerColumns, controls: customerPresets, columnsReady, isActivityMode: isCustomerActivityMode } = useM1CustomerColumns(
+    "m1-analytics-customers-v4", customerColumnDefs, isCustomerTeamShell && custShowInviteCounts, teamList.deviceCapability, columnsDisabled,
+    customerEntryPreset);
   const waitingForColumns = isCustomerStatistics && !columnsReady;
   const includeDeviceCounts = isCustomerStatistics && visibleDeviceColumns(customerColumns).length > 0;
   const deviceReadKey = deviceRead.keyFor(includeDeviceCounts);
@@ -2577,6 +2947,24 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
     : queryState.basis === "CURRENT_ASSET"
       ? `按当前设备 · 不取历史首充和累计业绩额 · 活跃按${activityWindowText}`
       : `按现在名下客户 · 首充按注册以来 · 活跃按${activityWindowText} · 充值、邀请累充排序按 ${currencyUnit}`;
+  const anomalyCount = !isPersonal && isCustomerStatistics
+    ? (queryState.agentId === undefined
+        ? (data?.view === "CUSTOMERS" ? data.scopeSummary.anomaly : (queryState.groupId === undefined ? scope.scopeSummary.anomaly : null))
+        : (queryState.groupId === undefined ? scope.scopeSummary.anomaly : null))
+    : null;
+  const openAnomalyCustomers = () => {
+    setKeyword("");
+    change({
+      view: "CUSTOMERS",
+      category: "ANOMALY",
+      agentId: undefined,
+      bindingSource: undefined,
+      opportunity: undefined,
+      keyword: undefined,
+      firstState: "ALL",
+      filter: "ALL",
+    });
+  };
   const customerTeamExplain = isCustomerStatistics && (isCustomerTeamShell || isCustomerTeamNoStats)
     ? <p>团队列固定为累计 USDT，按当前邀请关系统计，和奖励结算记录不一定一致；带下划线的人数可点开名单，其余团队数和金额只显示。</p>
     : null;
@@ -2637,7 +3025,19 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
     {showStatistics && <Panel className="sa-stats" title={isPersonal ? "本人客户画像" : currentTab === "customers" ? mode === "ALL" ? "全部客户" : "负责组客户" : mode === "ALL" ? "平台运营总览" : "我的分组数据"}
       sub={<>
         <span>{waitingForGroup ? "—" : selectedGroup?.name || (queryState.groupId ? "组名未同步" : isPersonal ? "本人当前客户" : mode === "ALL" ? "全部获准客服范围" : `全部负责组 · ${groups.length} 个`)}{isCustomerStatistics || queryState.basis === "CURRENT_ASSET" ? "" : ` · ${nexGridBrandText(currency)}`}{data ? <> · <AnalyticsFreshness asOf={data.asOf} delayMinutes={delayMinutes} label="" explain={false} onRefresh={() => refreshScope()} />{statisticsSyncing ? " · 数据仍在同步" : ""}</> : <> · {businessZone().label}</>}</span>
-        {isCustomerStatistics && (isCustomerTeamShell || isCustomerTeamNoStats) && (
+        {!isPersonal && isCustomerStatistics && queryState.category !== "ANOMALY" && anomalyCount !== null && anomalyCount > 0 && (
+          <button
+            type="button"
+            className="m1-cust-anomaly-btn"
+            disabled={loading}
+            onClick={openAnomalyCustomers}
+          >
+            <TriangleAlert size={13} strokeWidth={2} aria-hidden />
+            <span>归属异常 {fmtNum(anomalyCount)} 位</span>
+            <ChevronRight size={12} strokeWidth={1.9} aria-hidden />
+          </button>
+        )}
+        {isCustomerStatistics && !isCustomerActivityMode && (isCustomerTeamShell || isCustomerTeamNoStats) && (
           <span className="m1-panel-hint">
             团队列里带<span className="tm-hint-u">下划线</span>的人数可点开名单，其余团队数和金额只显示
             {isCustomerTeamPublished && growthNote && ` · ${growthNote}`}
@@ -2645,7 +3045,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
         )}
       </>}
       actions={isCustomerStatistics ? <>
-        {isCustomerTeamShell && growthEnabled && (
+        {isCustomerTeamShell && growthEnabled && (!isCustomerActivityMode || ["recentTeamAmount", "recentDirectAmount", "recentDirectPaidCount"].some(key => customerColumns.isVisible(key)) || (customerQuery.teamSort ? TEAM_GROWTH_SORTS.includes(customerQuery.teamSort as typeof TEAM_GROWTH_SORTS[number]) : false)) && (
           <TeamWindowSwitch
             compact
             value={queryState.teamWindow ?? DEFAULT_TEAM_WINDOW}
@@ -2664,7 +3064,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
           onChange={change}
         />
         {!isPersonal && customerPresets}
-        {(isCustomerTeamShell || !isPersonal && teamList.deviceCapability === "supported") && (
+        {(isCustomerTeamShell || !isPersonal) && (
           <ColumnPicker
             columns={customerColumns}
             title="显示更多列"
@@ -2743,7 +3143,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
               />
             </span>
             <span className="m1-cond-follow">{customerCondFollow}</span>
-            {!isCustomerTeamLegacy && (
+            {!isCustomerActivityMode && !isCustomerTeamLegacy && (
               <span className="m1-cond-fix">
                 <Lock size={12} strokeWidth={2} aria-hidden />
                 <span>
@@ -2755,11 +3155,15 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
             )}
           </div>
           <div className="m1-cust-legend">
-            <span><span className="m1-ld is-on" aria-hidden="true" />本统计期活跃</span>
-            <span><span className="m1-ld is-off" aria-hidden="true" />本统计期未活跃</span>
+            {!isCustomerActivityMode && (
+              <>
+                <span><span className="m1-ld is-on" aria-hidden="true" />本统计期活跃</span>
+                <span><span className="m1-ld is-off" aria-hidden="true" />本统计期未活跃</span>
+              </>
+            )}
             <span><span className="m1-ld-dash" aria-hidden="true">—</span>暂时无法确认，悬停看原因</span>
             <span>点客户名查看资料与记录</span>
-            {(isCustomerTeamShell || isCustomerTeamNoStats) && (
+            {!isCustomerActivityMode && (isCustomerTeamShell || isCustomerTeamNoStats) && (
               <span>团队按当前邀请关系统计，和奖励结算记录不一定一致</span>
             )}
           </div>
@@ -2799,6 +3203,9 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
           cancelled={cancelled}
           personal={isPersonal}
           query={customerQuery}
+          currency={currency}
+          groups={groups}
+          isActivityLayout={isCustomerActivityMode}
           perf={perf}
           team={customerTeam}
           teamFresh={customerTeamFresh}
