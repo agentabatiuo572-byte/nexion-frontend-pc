@@ -315,6 +315,7 @@ function serviceTag(task: SupportAnalyticsCustomer["task"]): [string, "warn" | "
 }
 export type CustomerSessionStart = { checkingId: string | null; blocked?: string; start: (row: TodoSessionTarget) => void };
 const SESSION_RETURN_KEY = "nexion-m1-customers-return-v1";
+const keywordSlot = (base: string, view: SupportAnalyticsView) => view === "AGENTS" ? `${base}:agents` : base;
 
 // The existing house picker lacks Escape/arrow focus; keep its appearance and supply keyboard behavior here.
 export function analyticsOptionIndex(key: string, selected: number, length: number): number {
@@ -2080,7 +2081,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
         // 从别页带条件进入时只按入口条件查，不套用之前记住的关键词。
         if (!freshEntry && agentId === undefined && !requestedGroup && !Object.keys(changes).length) {
           try {
-            const savedKeyword = sessionStorage.getItem(keywordKey);
+            const savedKeyword = sessionStorage.getItem(keywordSlot(keywordKey, restored.view));
             if (savedKeyword && savedKeyword.length <= 200) { restored.keyword = savedKeyword; setKeyword(savedKeyword); }
           } catch { /* Search remains usable without memory. */ }
         }
@@ -2388,11 +2389,11 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
       if (!isPersonal && cause instanceof SupportClientError) {
         const status = analyticsResponseStatus(cause);
         if (rejectGroup(cause)) return;
-        if ((status === 403 || status === 404) && (queryState.agentId || managedData)) {
+        if ((status === 403 || status === 404) && queryState.agentId) {
           setSelectedAgent(null);
-          const message = queryState.agentId ? ADMIN_ERROR_MESSAGES.SUPPORT_AGENT_NOT_FOUND : analyticsErrorText(cause);
+          const message = ADMIN_ERROR_MESSAGES.SUPPORT_AGENT_NOT_FOUND;
           setError(message);
-          if (queryState.agentId) setSelectionError(message);
+          setSelectionError(message);
           if (status === 403) announcePermissionDenied({ silent: true });
           return;
         }
@@ -2419,6 +2420,8 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
         if (queryState.expectedVersion || managedData && !conflictRetried.current) {
           conflictRetried.current = true;
           if (managedData || queryState.mode === "PERSONAL") setRestoreNotice(VERSION_RESTARTED);
+          // 名单换了版本，顶部总数和两桶业绩一起重读，不留旧数。
+          if (managedData) { headline.onRetry(); unattributed.onRetry(); }
           setQueryState(previous => changeAnalyticsQuery(previous, {}));
         }
       }
@@ -2595,7 +2598,11 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
       else url.searchParams.set(key, String(value));
     }
     teamList.replaceQuery(url, queryState.keyword);
-    try { sessionStorage.setItem(keywordKey, queryState.keyword ?? ""); } catch { /* Search remains usable without memory. */ }
+    try {
+      // 搜客服和搜客户的词分开记；只留当前名单的那一份。
+      sessionStorage.removeItem(keywordSlot(keywordKey, queryState.view === "AGENTS" ? "CUSTOMERS" : "AGENTS"));
+      sessionStorage.setItem(keywordSlot(keywordKey, queryState.view), queryState.keyword ?? "");
+    } catch { /* Search remains usable without memory. */ }
   }, [scope, noScopedContent, section, todoActive, currentTab, queryState, columnEntry, unavailableGroupId, keywordKey, exportsPorts]);
   useLayoutEffect(() => {
     if ((!scope && !canManageTodo) || !pendingTabFocus.current) return;
@@ -2967,6 +2974,8 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
   };
   const financePeriod = queryState.basis === "PERIOD_EVENT";
   const hasFinanceKeyword = Boolean(queryState.keyword?.trim());
+  // 没选客服时，资金按范围内全部客户算，比顶部「当前客户」多出待分配和归属异常的。
+  const fundsBeyondBound = queryState.category !== "BOUND";
   const attribution = unattributed.data?.performance?.attribution;
   const orderAmounts = data?.scopeSummary.financial.currencies.find(row => row.currency === currency);
   const openCustomer = (row: { userId: number | string }) => { setInviteesView(null); setProfileId(String(row.userId)); };
@@ -3034,7 +3043,9 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
           )
           : hasFinanceKeyword
             ? `符合搜索的客户 · 不随月份变 · ${currency}`
-            : undefined,
+            : fundsBeyondBound
+              ? <span title="包括待分配和归属异常的客户；顶部「当前客户」只数已分配给客服的。">含待分配客户 · 不随月份变 · {currency}</span>
+              : undefined,
         currentFundsLoading: loading && !data, currentFundsError: listError, onRetryCurrentFunds: list.onRetry,
         currentBalance: measuredMoney(fundAmount(data?.funds ?? null, "balance", currency)),
         withdrawingAmount: measuredMoney(fundAmount(data?.funds ?? null, "processingPrincipal", currency)),
@@ -3046,12 +3057,13 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
         onRetryOrderBasis: list.onRetry,
         orderBasisNote: financePeriod
           ? `${queryState.month} 发生 · 金额单位 ${currency}`
-          : `${currency} · 注册以来，按现在名下的客户算，不分月份`,
+          : `${currency} · 注册以来，${hasFinanceKeyword ? "只算符合搜索的客户" : fundsBeyondBound ? "按现在的客户算，含待分配的" : "按现在名下的客户算"}，不分月份`,
         firstPaidCustomers: measuredCount(data?.scopeSummary.financial.firstCandidates),
         periodDeposit: measuredMoney(orderAmounts?.deposits), periodDevicePurchase: measuredMoney(orderAmounts?.purchases),
         cumulativeDeposit: measuredMoney(deposits),
-        // 汇总不按客户关键词裁剪；回到这个月、组、客服和币种的完整资金记录。
-        onOpenOrderBasisDetail: () => {
+        // 期间三项不按客户关键词裁剪，点开回到完整记录；客户累计充值跟着搜索算，点开保留搜索。
+        onOpenOrderBasisDetail: metric => {
+          if (metric === "cumulativeDeposit") { change({ sortKey: undefined, direction: undefined }); return; }
           setKeyword("");
           change({ keyword: undefined, category: "ALL", sortKey: undefined, direction: undefined });
         },

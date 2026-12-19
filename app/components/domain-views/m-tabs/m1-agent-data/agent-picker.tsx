@@ -225,7 +225,7 @@ export function M1AgentPicker({
                 {avatarInitial(selected.name)}
               </span>
             )}
-            <span>{selected ? agentText(selected) : "全部专属客服"}</span>
+            <span className="m1d-el">{selected ? agentText(selected) : "全部专属客服"}</span>
           </span>
           <ChevronDown size={14} className="m1d-picker-caret" aria-hidden />
         </button>

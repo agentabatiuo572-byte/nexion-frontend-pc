@@ -625,6 +625,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 6px;
+  min-width: 120px;
+  max-width: 260px;
   height: var(--rd-control-h);
   padding: 0 10px;
   border-radius: var(--rd-radius-control);
@@ -730,7 +732,6 @@
 }
 
 .m1d-picker-opt[aria-selected="true"] {
-  background: var(--rd-surface-hover);
   font-weight: var(--rd-weight-semibold);
 }
 
@@ -861,6 +862,28 @@
 
 .m1d-th-active .m1d-th2-legend {
   gap: 3px;
+}
+
+/* 列窄时收起这句，表头保持两行 */
+.m1d-th-active .m1d-th2 {
+  container-type: inline-size;
+}
+
+.m1d-th2-hint {
+  display: none;
+}
+
+@container (min-width: 190px) {
+  .m1d-th2-hint {
+    display: inline;
+  }
+}
+
+/* 多出「未知」图例时要更宽才放得下 */
+@container (max-width: 229px) {
+  .m1d-th2-legend:nth-of-type(3) ~ .m1d-th2-hint {
+    display: none;
+  }
 }
 
 .m1d-th2-legend {
@@ -1077,11 +1100,6 @@
 
 .m1d-table .m1d-sub > .m1d-account-full:only-child {
   white-space: normal;
-}
-
-.m1d-status-sub {
-  flex-wrap: wrap;
-  row-gap: 2px;
 }
 
 .m1d-strong {

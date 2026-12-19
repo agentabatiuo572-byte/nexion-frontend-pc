@@ -167,7 +167,7 @@ export function M1FinanceTable({
       <Table label="资金记录明细" className="m1d-table">
         <thead>
           <Tr>
-            <Th style={{ width: widthMap.customer }}>
+            <Th sticky="start" style={{ width: widthMap.customer }}>
               <div className="m1d-th2">
                 <span className="m1d-th2-main">客户</span>
                 <span className="m1d-th2-sub">{enriched ? "等级 · 用户编码" : "用户编码"}</span>
@@ -221,7 +221,7 @@ export function M1FinanceTable({
                 <span className="m1d-th2-sub">{timeZoneLabel}</span>
               </div>
             </Th>
-            <Th align="right" style={{ width: widthMap.action }}>
+            <Th sticky="end" style={{ width: widthMap.action }}>
               <div className="m1d-th2">
                 <span className="m1d-th2-main">操作</span>
                 <span className="m1d-th2-sub">&nbsp;</span>
@@ -256,7 +256,7 @@ export function M1FinanceTable({
 
                 return (
                   <Tr key={row.id}>
-                    <Td>
+                    <Td sticky="start">
                       <div className="m1d-who">
                         <span className="m1d-av" aria-hidden>
                           {avatarInitial(displayName)}
@@ -442,7 +442,7 @@ export function M1FinanceTable({
                       </span>
                     </Td>
 
-                    <Td align="right">
+                    <Td sticky="end">
                       <Button size="sm" onClick={() => onOpenCustomerFinance?.(row)}>
                         客户资金详情
                       </Button>

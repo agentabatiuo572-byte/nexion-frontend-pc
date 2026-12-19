@@ -163,7 +163,7 @@ export function M1DevicesTable({
       <Table label="客户设备列表" className="m1d-table">
         <thead>
           <Tr>
-            <Th style={{ width: widthMap.device }}>
+            <Th sticky="start" style={{ width: widthMap.device }}>
               <div className="m1d-th2">
                 <span className="m1d-th2-main">设备</span>
                 <span className="m1d-th2-sub">类型</span>
@@ -224,7 +224,7 @@ export function M1DevicesTable({
                 </div>
               </Th>
             )}
-            <Th align="right" style={{ width: widthMap.action }}>
+            <Th sticky="end" style={{ width: widthMap.action }}>
               <div className="m1d-th2">
                 <span className="m1d-th2-main">操作</span>
                 <span className="m1d-th2-sub">&nbsp;</span>
@@ -255,7 +255,7 @@ export function M1DevicesTable({
 
                 return (
                   <Tr key={row.id}>
-                    <Td>
+                    <Td sticky="start">
                       <div className="m1d-kind">
                         <span className="m1d-ki" data-kind={typeMeta.kind} aria-hidden>
                           {renderDeviceIcon(typeMeta.kind)}
@@ -491,7 +491,7 @@ export function M1DevicesTable({
                       </Td>
                     )}
 
-                    <Td align="right">
+                    <Td sticky="end">
                       <Button size="sm" onClick={() => onOpenCustomerDevices?.(row)}>
                         客户设备详情
                       </Button>

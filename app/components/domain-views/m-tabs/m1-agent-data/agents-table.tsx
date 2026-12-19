@@ -356,7 +356,7 @@ export function M1AgentsTable({
       >
         <thead>
           <Tr>
-            <Th style={{ width: widthMap.agent }}>
+            <Th sticky="start" style={{ width: widthMap.agent }}>
               <div className="m1d-th2">
                 <span className="m1d-th2-main">客服</span>
                 <span className="m1d-th2-sub">登录名</span>
@@ -387,7 +387,7 @@ export function M1AgentsTable({
                     <SortBadge direction={sortDirection} label={dirLabel} />
                   )}
                 </span>
-                <span className="m1d-th2-sub">
+                <span className="m1d-th2-sub" title="条越长客户越多">
                   <span className="m1d-th2-legend">
                     <i className="m1d-sq" data-kind="active" aria-hidden />
                     活跃
@@ -402,7 +402,7 @@ export function M1AgentsTable({
                       未知
                     </span>
                   )}
-                  <span>条越长客户越多</span>
+                  <span className="m1d-th2-hint">条越长客户越多</span>
                 </span>
               </div>
             </Th>
@@ -493,7 +493,7 @@ export function M1AgentsTable({
                 </div>
               </Th>
             )}
-            <Th align="right" style={{ width: widthMap.action }}>
+            <Th sticky="end" style={{ width: widthMap.action }}>
               <div className="m1d-th2">
                 <span className="m1d-th2-main">操作</span>
                 <span className="m1d-th2-sub">&nbsp;</span>
@@ -569,7 +569,7 @@ export function M1AgentsTable({
 
                 return (
                   <Tr key={String(row.adminId)}>
-                    <Td>
+                    <Td sticky="start">
                       <div className="m1d-who">
                         <span
                           className="m1d-av"
@@ -611,8 +611,13 @@ export function M1AgentsTable({
                           <span className={row.groupName ? "m1d-el" : "m1d-ink3 m1d-el"}>
                             {row.groupName ?? "待分组"}
                           </span>
+                          {row.needsHandover && (
+                            <span className="m1d-tag" data-tone="warn" data-size="xs">
+                              待交接
+                            </span>
+                          )}
                         </span>
-                        <span className="m1d-sub m1d-status-sub">
+                        <span className="m1d-sub">
                           <i
                             className="m1d-dot"
                             data-state={
@@ -633,11 +638,6 @@ export function M1AgentsTable({
                                 ? "已停用"
                                 : "状态未知"}
                           </span>
-                          {row.needsHandover && (
-                            <span className="m1d-tag" data-tone="warn" data-size="xs">
-                              待交接
-                            </span>
-                          )}
                         </span>
                       </div>
                     </Td>
@@ -847,7 +847,7 @@ export function M1AgentsTable({
                       </Td>
                     )}
 
-                    <Td align="right">
+                    <Td sticky="end">
                       <div className="m1d-ops">
                         {row.canOpenLeaderboard !== false && onOpenAgentLeaderboard && (
                           <button

@@ -187,45 +187,6 @@ export function M1AgentDataPanel({
     [],
   );
 
-  if (panelState === "no-groups") {
-    return (
-      <section className="rd-panel m1d-panel" aria-label={panelTitle}>
-        <div className="m1d-state-box" role="status">
-          <div className="m1d-nogroup-art" aria-hidden>
-            <span className="m1d-nogroup-dot" />
-            <span className="m1d-nogroup-dot" data-center="">
-              <Users size={20} strokeWidth={1.8} />
-            </span>
-            <span className="m1d-nogroup-dot" />
-          </div>
-          <div className="m1d-state-title">
-            {panelStateMessage?.title ?? "你还没有负责的客服组"}
-          </div>
-          <div className="m1d-state-detail">
-            {panelStateMessage?.detail ?? "请超级管理员在「客服与分组」给你设置负责组。"}
-          </div>
-        </div>
-      </section>
-    );
-  }
-
-  if (panelState === "denied") {
-    return (
-      <section className="rd-panel m1d-panel" aria-label={panelTitle}>
-        <div className="m1d-state-box" role="status">
-          <span className="m1d-state-icon" data-tone="warn" aria-hidden>
-            <Lock size={20} strokeWidth={1.9} />
-          </span>
-          <div className="m1d-state-title">{panelStateMessage?.title ?? "无权限访问"}</div>
-          <div className="m1d-state-detail">
-            {panelStateMessage?.detail ??
-              "这个账号没有业绩统计的读取权限，需要时联系超级管理员。"}
-          </div>
-        </div>
-      </section>
-    );
-  }
-
   const activeLoading =
     segment === "agents"
       ? Boolean(agents.loading)
@@ -266,6 +227,45 @@ export function M1AgentDataPanel({
   useEffect(() => () => {
     if (sortFocusTimerRef.current !== undefined) window.clearTimeout(sortFocusTimerRef.current);
   }, []);
+
+  if (panelState === "no-groups") {
+    return (
+      <section className="rd-panel m1d-panel" aria-label={panelTitle}>
+        <div className="m1d-state-box" role="status">
+          <div className="m1d-nogroup-art" aria-hidden>
+            <span className="m1d-nogroup-dot" />
+            <span className="m1d-nogroup-dot" data-center="">
+              <Users size={20} strokeWidth={1.8} />
+            </span>
+            <span className="m1d-nogroup-dot" />
+          </div>
+          <div className="m1d-state-title">
+            {panelStateMessage?.title ?? "你还没有负责的客服组"}
+          </div>
+          <div className="m1d-state-detail">
+            {panelStateMessage?.detail ?? "请超级管理员在「客服与分组」给你设置负责组。"}
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  if (panelState === "denied") {
+    return (
+      <section className="rd-panel m1d-panel" aria-label={panelTitle}>
+        <div className="m1d-state-box" role="status">
+          <span className="m1d-state-icon" data-tone="warn" aria-hidden>
+            <Lock size={20} strokeWidth={1.9} />
+          </span>
+          <div className="m1d-state-title">{panelStateMessage?.title ?? "无权限访问"}</div>
+          <div className="m1d-state-detail">
+            {panelStateMessage?.detail ??
+              "这个账号没有业绩统计的读取权限，需要时联系超级管理员。"}
+          </div>
+        </div>
+      </section>
+    );
+  }
 
   const handleSortChange = (nextValue: string) => {
     const [field, dir] = nextValue.split(":");
@@ -688,7 +688,7 @@ export function M1AgentDataPanel({
                 </span>
                 <div className="m1d-state-title">
                   {finance.emptyTitle ??
-                    (finance.basis === "PERIOD_EVENT" && finance.month
+                    (finance.basis === "PERIOD_EVENT" && finance.month && !finance.appliedChips?.length
                       ? `${finance.month} 还没有资金记录。`
                       : "没有符合条件的资金记录。")}
                 </div>
