@@ -119,7 +119,7 @@ export function useM1CustomerColumns(
   entryPreset?: string | null,
   b352Enabled = M1_ACTIVITY_B352_ENABLED,
 ) {
-  const [entry] = useState(entryPreset);
+  const [entry, setEntry] = useState(entryPreset);
   const hasActivity = tableId === "m1-analytics-customers-v4" && definitions.some(column => activityKeys.some(key => key === column.key));
   const activityEntryCols = b352Enabled
     ? (devices === "supported" ? ACTIVITY_PRESET_B352_WITH_DEVICE : ACTIVITY_PRESET_B352)
@@ -133,8 +133,9 @@ export function useM1CustomerColumns(
         : undefined;
   // 用完整键集读写偏好，避免未开放列在恢复时被当成新选中的列；只给选择器和表格当前可用的投影。
   const choices = useTeamTableColumns(tableId, definitions.map(column => column.unavailable ? { ...column, unavailable: undefined } : column), temporary);
-  const [initialized, setInitialized] = useState(false);
-  useEffect(() => setInitialized(true), []);
+  // 与 useTableColumns 同一轮 effect 应用入口组合，避免先按旧设备列查一遍。
+  const [applied, setApplied] = useState<{ temporary?: readonly string[] }>();
+  useEffect(() => setApplied({ temporary }), [temporary]);
   // 能力未返回时展示层会隐藏设备列，首读要看隐藏前的选列，且只看本表有的列。
   const waitingForDevices = devices === undefined && definitions.some(column =>
     deviceKeys.some(key => key === column.key) && (choices.isVisible(column.key) || (entry === "activity" && hasActivity)));
@@ -164,8 +165,10 @@ export function useM1CustomerColumns(
   const active = columns.custom ? "custom" : matchCustomerPreset(visible, distinctCustomerPresets(presets, available));
   return {
     columns,
-    columnsReady: initialized && !waitingForDevices,
+    columnsReady: !!applied && applied.temporary === temporary && !waitingForDevices,
     isActivityMode,
+    entry,
+    setEntry,
     controls: <CustomerPresets showLabel presets={presets} availableOptionalColumns={available} active={active}
       disabled={disabled} onApply={preset => columns.setVisible(preset.columns)} />,
   };

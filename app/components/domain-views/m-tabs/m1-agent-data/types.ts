@@ -131,6 +131,7 @@ export interface M1AgentPickerProps {
 }
 
 export interface M1AppliedChip {
+  title?: string;
   key: string;
   label: string;
   onRemove: () => void;
@@ -242,7 +243,7 @@ export interface M1FinanceSummaryState {
   unassignedPerformance?: M1MeasuredMoney;
   unknownOwnerPerformance?: M1MeasuredMoney;
   /** 右侧「当前客户资金」周期与范围注记（如「当前 · 不随月份变 · USDT」）。 */
-  currentFundsScopeLabel?: string;
+  currentFundsScopeLabel?: ReactNode;
   currentFundsLoading?: boolean;
   currentFundsError?: string | null;
   currentFundsRetrying?: boolean;
@@ -345,6 +346,7 @@ export interface M1DeviceRow {
   ownerState?: "ASSIGNED" | "UNASSIGNED" | "UNKNOWN";
   owner?: M1AgentIdentity | null;
   hashrate: M1MeasuredDecimal;
+  lifecycleStatus?: string | null;
   holdingStatus?: "ACTIVE" | "DEACTIVATED" | "INACTIVE" | "UNKNOWN" | string | null;
   connectionStatus?: "ONLINE" | "OFFLINE" | "NO_HEARTBEAT" | "NOT_APPLICABLE" | "UNKNOWN" | string | null;
   deactivatedAt?: string | null;
@@ -401,7 +403,8 @@ export interface M1AgentDataPanelProps {
   /** 面板标题，默认按 scopeMode 取「客服经营数据」或「我的分组数据」。 */
   title?: string;
   scopeMode?: "all" | "managed";
-  updatedLabel?: string | null;
+  updatedLabel?: ReactNode;
+  updateNote?: string;
   syncingNote?: string | null;
   refreshing?: boolean;
   onRefresh?: () => void;

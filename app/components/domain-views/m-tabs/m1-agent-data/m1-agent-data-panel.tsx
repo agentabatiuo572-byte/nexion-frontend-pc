@@ -64,7 +64,7 @@ function AppliedChipsBar({
         <>
           <span>已应用</span>
           {chips!.map((chip) => (
-            <span key={chip.key} className="rd-chip">
+            <span key={chip.key} className="rd-chip" title={chip.title}>
               {chip.label}
               <button
                 type="button"
@@ -89,6 +89,7 @@ export function M1AgentDataPanel({
   title,
   scopeMode = "all",
   updatedLabel,
+  updateNote,
   syncingNote,
   refreshing = false,
   onRefresh,
@@ -279,7 +280,7 @@ export function M1AgentDataPanel({
             </button>
           )}
         </span>
-        <M1HeadlineExplain panelTitle={panelTitle} />
+        <M1HeadlineExplain panelTitle={panelTitle} updateNote={updateNote} />
         <div className="m1d-head-right">
           <span className="m1d-flab">负责组</span>
           <Select
@@ -380,6 +381,7 @@ export function M1AgentDataPanel({
                   type="search"
                   aria-label="搜索客服"
                   placeholder="客服名字或登录名"
+                  maxLength={200}
                   value={agents.searchDraft}
                   onChange={(e) => agents.onSearchDraftChange(e.target.value)}
                 />
@@ -546,6 +548,7 @@ export function M1AgentDataPanel({
                   type="search"
                   aria-label="搜索客户"
                   placeholder="客户名称或用户编码"
+                  maxLength={200}
                   value={finance.searchDraft}
                   onChange={(e) => finance.onSearchDraftChange(e.target.value)}
                 />
@@ -711,6 +714,7 @@ export function M1AgentDataPanel({
                   type="search"
                   aria-label="搜索客户"
                   placeholder="客户名称或用户编码"
+                  maxLength={200}
                   value={devices.searchDraft}
                   onChange={(e) => devices.onSearchDraftChange(e.target.value)}
                 />

@@ -5,7 +5,7 @@ import { Button, Explain } from "@/app/components/rd";
 import { formatCountText } from "./format";
 import type { M1HeadlineState, M1MeasuredCount } from "./types";
 
-export function M1HeadlineExplain({ panelTitle }: { panelTitle: string }) {
+export function M1HeadlineExplain({ panelTitle, updateNote }: { panelTitle: string; updateNote?: string }) {
   return (
     <Explain
       label={`${panelTitle}的说明`}
@@ -27,6 +27,7 @@ export function M1HeadlineExplain({ panelTitle }: { panelTitle: string }) {
           <p className="m1d-help-foot">
             30 天活跃和已首充旁边的短条，表示占当前客户的多少。点数字打开名单。
           </p>
+          {updateNote && <p className="m1d-help-foot">{updateNote}</p>}
         </div>
       }
     />

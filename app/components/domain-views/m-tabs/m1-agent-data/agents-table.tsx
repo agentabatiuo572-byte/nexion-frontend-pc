@@ -5,6 +5,7 @@ import { ArrowDown, ArrowUp, ChevronRight, MessageSquare } from "lucide-react";
 import { Button, Table, Td, Th, Tr, type TableColumns } from "@/app/components/rd";
 import { fmtNum } from "@/lib/format";
 import {
+  agentText,
   avatarInitial,
   formatCountText,
   formatMoneyDisplay,
@@ -496,7 +497,7 @@ export function M1AgentsTable({
             : rows.map((row) => {
                 const slot = groupColorSlot(row.groupId);
                 const isOff = row.accountStatus === "DISABLED";
-                const nameTitle = [row.name, row.nickname, row.username].filter(Boolean).join(" · ");
+                const nameTitle = agentText(row, true);
 
                 const boundInfo = formatCountText(row.boundCustomers);
                 const boundExact =
@@ -829,7 +830,7 @@ export function M1AgentsTable({
                           <button
                             type="button"
                             className="m1d-link-btn"
-                            aria-label={`到业绩榜看${row.name}的业绩`}
+                            aria-label={`到业绩榜看${agentText(row)}的业绩`}
                             onClick={() => onOpenAgentLeaderboard(row)}
                           >
                             看业绩
@@ -838,7 +839,7 @@ export function M1AgentsTable({
                         )}
                         <Button
                           size="sm"
-                          aria-label={`看${row.name}的客户`}
+                          aria-label={`看${agentText(row)}的客户`}
                           stableReason
                           disabledReason={
                             boundZero

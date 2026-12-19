@@ -1,5 +1,5 @@
 import { GIFT_CODE_TRIAL } from "./device-source.ts";
-import { PERFORMANCE_VERSION, legacyPerformanceSelectorError, performanceDecimal, performanceEvents, performanceGeneration, performanceMeasured, performanceInteger, performanceObject, performancePeriod, performanceText, performanceWindow, privatePerformance, samePerformanceWindow, type PerformanceWindow } from "./support-performance-contract";
+import { PERFORMANCE_VERSION, agentPeriodPerformance, legacyPerformanceSelectorError, performanceDecimal, performanceEvents, performanceGeneration, performanceMeasured, performanceInteger, performanceObject, performancePeriod, performanceText, performanceWindow, privatePerformance, samePerformanceWindow, type PerformanceWindow } from "./support-performance-contract";
 import { parseTeamContext, parseTeamRow, type TeamContext, type TeamRow } from "./team-statistics";
 import { missingSupportTeamRoute, parseCustomerDeviceCounts, supportTeamParams, SupportClientError, supportRequest, type SupportTeamQuery } from "./m-support-client.ts";
 import { parseBusinessTime } from "./business-time.ts";
@@ -342,7 +342,7 @@ export type SupportAnalyticsDeviceRow = ReturnType<typeof deviceRow>;
 type Metadata = ReturnType<typeof metadata>;
 export type SupportAnalyticsResponse = Metadata & PayableMetadata & { team?: TeamContext } & (
   { view: "OVERVIEW" | "CUSTOMERS" | "ACTIVITY"; records: (SupportAnalyticsCustomer & { performance?: ReturnType<typeof privatePerformance> })[] } |
-  { view: "AGENTS"; records: (SupportAnalyticsAgent & { performance?: ReturnType<typeof privatePerformance>; periodPerformance?: ReturnType<typeof privatePerformance> })[] } |
+  { view: "AGENTS"; records: (SupportAnalyticsAgent & { performance?: ReturnType<typeof privatePerformance>; periodPerformance?: ReturnType<typeof agentPeriodPerformance> })[] } |
   { view: "FINANCE"; records: SupportAnalyticsFinanceRow[] } |
   { view: "DEVICES"; records: SupportAnalyticsDeviceRow[] }
 );
@@ -416,15 +416,17 @@ export function parseSupportAnalyticsResponse(value: unknown, expected: { mode?:
   const expectedLength = remaining <= BigInt(0) ? 0 : Number(remaining < BigInt(meta.pageSize) ? remaining : BigInt(meta.pageSize));
   if (rows.length !== expectedLength || meta.canContinue !== (meta.versionState === "READY" && remaining > BigInt(rows.length))) malformed("pagination");
   switch (view) {
-    case "AGENTS": return { ...meta, view, records: unique(rows.map(value => {
-      const row = agent(value);
-      const raw = value as { current: { performance?: unknown }; period?: unknown };
-      const window = meta.performance?.window;
-      const period = window?.basis === "PERIOD_EVENT" && raw.period != null ? performanceObject(raw.period).performance : undefined;
-      const periodPerformance = period == null ? undefined : privatePerformance(period, window?.sourceVersion);
-      if (periodPerformance && window && !samePerformanceWindow(periodPerformance.window, window, false)) malformed("agentPeriod");
-      return { ...row, periodPerformance, performance: window && raw.current.performance != null ? privatePerformance(raw.current.performance, window.sourceVersion) : undefined };
-    }), x => x.accountId) };
+    case "AGENTS": {
+      if (meta.generation === "READY" && meta.basis === "PERIOD_EVENT" && !meta.performance) malformed("agentPeriod");
+      return { ...meta, view, records: unique(rows.map(value => {
+        const row = agent(value);
+        const raw = value as { current: { performance?: unknown }; period?: unknown };
+        const window = meta.performance?.window;
+        const periodPerformance = window?.basis === "PERIOD_EVENT"
+          ? agentPeriodPerformance(performanceObject(raw.period).performance, window) : undefined;
+        return { ...row, periodPerformance, performance: window && raw.current.performance != null ? privatePerformance(raw.current.performance, window.sourceVersion) : undefined };
+      }), x => x.accountId) };
+    }
     case "FINANCE": return { ...meta, view, records: rows.map(financeRow) };
     case "DEVICES": return { ...meta, view, records: unique(rows.map(deviceRow), x => x.deviceId) };
     default: return { ...meta, ...orderMeta, view, ...(team && { team }), records: unique(rows.map(value => {

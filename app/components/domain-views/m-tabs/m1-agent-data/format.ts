@@ -1,10 +1,11 @@
 "use client";
 
 import { useMemo } from "react";
-import { useTableColumns, type TableColumn, type TableColumns } from "@/app/components/rd";
+import { adminIdentityFullText, adminIdentityToastText, useTableColumns, type TableColumn, type TableColumns } from "@/app/components/rd";
 import { amountDisplay, fmtNum } from "@/lib/format";
 import type {
   M1AgentDataCapabilities,
+  M1AgentIdentity,
   M1AgentSortField,
   M1DataSegment,
   M1DeviceRow,
@@ -17,6 +18,12 @@ import type {
   M1MeasuredMoney,
   M1SortDirection,
 } from "./types";
+
+/** 面板的 nickname 只对应后台账号花名 alias，不是客户或客服的显示名。 */
+export function agentText(agent: M1AgentIdentity, full = false) {
+  const identity = { displayName: agent.name, alias: agent.nickname ?? null, account: agent.username ?? "" };
+  return !full && identity.alias ? adminIdentityToastText(identity) : adminIdentityFullText(identity);
+}
 
 /** 负责组色槽 1..6：按组 ID 稳定取模，未分组或无法解析返回 null（走中性灰）。 */
 export function groupColorSlot(
@@ -253,8 +260,8 @@ export interface ResolvedDeviceStatus {
 
 /**
  * 设备状态判定顺序（遵循 probe-m1data.md §4 与设计稿）：
- * 1. (holdingStatus === DEACTIVATED | INACTIVE) 且有 deactivatedAt → 已停用（优先于 connectionStatus）
- * 2. 云份额或 connectionStatus === NOT_APPLICABLE → 不适用
+ * 1. 生命周期为 DEACTIVATED / INACTIVE 且有 deactivatedAt → 已停用（优先于 connectionStatus）
+ * 2. connectionStatus === NOT_APPLICABLE → 不适用
  * 3. ONLINE → 在网；OFFLINE → 离线
  * 4. NO_HEARTBEAT：B351 开放时显示「暂无心跳」，未开放时退回「未知」
  * 5. 其他 → 未知；若 holdingStatus === UNKNOWN 附带「持有未知」提示。
@@ -264,14 +271,15 @@ export function resolveDeviceStatus(row: M1DeviceRow, deviceEnriched: boolean): 
   const conn = (row.connectionStatus ?? "").toUpperCase();
   const holdingUnknown = holding === "UNKNOWN";
 
-  if ((holding === "DEACTIVATED" || holding === "INACTIVE") && Boolean(row.deactivatedAt)) {
-    return { kind: "deactivated", label: "已停用", holdingUnknown: false };
+  const lifecycle = row.lifecycleStatus ?? holding;
+  if ((lifecycle === "DEACTIVATED" || lifecycle === "INACTIVE") && Boolean(row.deactivatedAt)) {
+    return { kind: "deactivated", label: "已停用", holdingUnknown };
   }
-  if (conn === "NOT_APPLICABLE" || deviceTypeMeta(row.deviceType).kind === "cloud") {
+  if (conn === "NOT_APPLICABLE") {
     return {
       kind: "not_applicable",
       label: "不适用",
-      tip: "云份额不上报心跳",
+      tip: deviceTypeMeta(row.deviceType).kind === "cloud" ? "云份额不上报心跳" : undefined,
       holdingUnknown,
     };
   }

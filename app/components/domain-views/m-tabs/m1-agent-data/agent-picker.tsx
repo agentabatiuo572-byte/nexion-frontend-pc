@@ -4,7 +4,7 @@ import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent, typ
 import * as Popover from "@radix-ui/react-popover";
 import { Check, ChevronDown, Search } from "lucide-react";
 import { InlineRetry, Input } from "@/app/components/rd";
-import { avatarInitial, groupColorSlot } from "./format";
+import { agentText, avatarInitial, groupColorSlot } from "./format";
 import type { M1AgentPickerOption, M1AgentPickerProps } from "./types";
 
 function highlightMatch(text: string, query: string): ReactNode {
@@ -82,6 +82,7 @@ export function M1AgentPicker({
     if (!open || !optionsFor || composing) return;
     const ctrl = new AbortController();
     setLoading(true);
+    setRemoteOptions(null);
     setError(null);
     optionsFor(query.trim(), ctrl.signal)
       .then((res) => {
@@ -154,7 +155,8 @@ export function M1AgentPicker({
           className="m1d-picker-trigger"
           disabled={disabled}
           aria-expanded={open && !disabled}
-          aria-label={`专属客服：${selected ? selected.name : "全部"}`}
+          aria-label={`专属客服：${selected ? agentText(selected) : "全部"}`}
+          title={selected ? agentText(selected, true) : undefined}
         >
           <span className="m1d-picker-trigger-val">
             {selected && (
@@ -168,7 +170,7 @@ export function M1AgentPicker({
                 {avatarInitial(selected.name)}
               </span>
             )}
-            <span>{selected ? selected.name : "全部专属客服"}</span>
+            <span>{selected ? agentText(selected) : "全部专属客服"}</span>
           </span>
           <ChevronDown size={14} className="m1d-picker-caret" aria-hidden />
         </button>
@@ -192,6 +194,7 @@ export function M1AgentPicker({
               ref={inputRef}
               type="search"
               value={query}
+              maxLength={200}
               aria-label="按名字或登录名搜索专属客服"
               placeholder="按名字或登录名找"
               onChange={(event) => setQuery(event.target.value)}
@@ -244,15 +247,15 @@ export function M1AgentPicker({
                 const slot = groupColorSlot(item.groupId);
                 const isOff = item.accountStatus === "DISABLED";
                 const isSelected = value === item.id;
-                const subText = item.groupName
-                  ? `${item.username} · ${item.groupName}`
-                  : `${item.username} · 待分组`;
+                const login = item.username.trim() !== item.name.trim() ? item.username : null;
                 return (
                   <button
                     key={item.id}
                     type="button"
                     role="option"
                     aria-selected={isSelected}
+                    aria-label={`${agentText(item)} · ${item.groupName || "待分组"}`}
+                    title={agentText(item, true)}
                     data-active={activeIndex === optionIdx ? "" : undefined}
                     className="m1d-picker-opt"
                     onMouseEnter={() => setActiveIndex(optionIdx)}
@@ -270,12 +273,13 @@ export function M1AgentPicker({
                     <span className="m1d-two">
                       <span className="m1d-ln1">
                         <strong className="m1d-strong m1d-el">{highlightMatch(item.name, query)}</strong>
-                        {item.nickname && (
-                          <span className="m1d-alias">{highlightMatch(item.nickname, query)}</span>
-                        )}
+                        {item.nickname ? (
+                          <span className="m1d-alias"> · {highlightMatch(item.nickname, query)}</span>
+                        ) : login && <strong className="m1d-strong"> · {highlightMatch(login, query)}</strong>}
                       </span>
                       <span className="m1d-sub">
-                        <span className="m1d-el">{highlightMatch(subText, query)}</span>
+                        {item.nickname && login && <span>{highlightMatch(login, query)} · </span>}
+                        <span className="m1d-el">{highlightMatch(item.groupName || "待分组", query)}</span>
                       </span>
                     </span>
                     {isSelected && <Check size={14} className="m1d-picker-opt-check" aria-hidden />}

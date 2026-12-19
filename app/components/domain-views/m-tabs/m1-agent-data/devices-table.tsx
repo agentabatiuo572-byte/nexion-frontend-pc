@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
+import { businessZone } from "@/lib/admin/business-time";
 import { Activity, ArrowDown, ArrowUp, Cloud, Server, Smartphone, WifiOff } from "lucide-react";
 import { Button, ListTime, Table, Td, Th, Tr, type TableColumns } from "@/app/components/rd";
 import {
@@ -209,7 +210,7 @@ export function M1DevicesTable({
               <Th style={{ width: widthMap.deactivatedAt }}>
                 <div className="m1d-th2">
                   <span className="m1d-th2-main">停用时间</span>
-                  <span className="m1d-th2-sub">&nbsp;</span>
+                  <span className="m1d-th2-sub">{businessZone().label}</span>
                 </div>
               </Th>
             )}
