@@ -166,7 +166,7 @@ function deviceReadout(data: Record<string, unknown>) {
       ? <Row label="有效总算力" value={statuses.effectiveHashrateTotal === "READY" ? data.effectiveHashrateTotal : "暂无法确认"}/>
       : <Row label="实际总算力" value={measuredHashrate(data.hashrateTotal, !!states)}/>}
   </div>;
-  return { heldText, online, rows };
+  return { heldText, online, rows, hasEffectiveTotal: !!statuses?.effectiveHashrateTotal };
 }
 
 const historicalDeviceStates = new Map([
@@ -842,7 +842,9 @@ export function M3CustomerProfile({ ctx, customerId, source, m1WriteBlock, onM1R
   };
   const summaryUnit = nexGridBrandText(String(summaryCode ?? ""));
   const deviceView = !pageError.devices && deviceGroup?.status === "READY" && deviceGroup.data ? deviceReadout(deviceGroup.data) : null;
-  const deviceScope = "持有和在网只算当前持有的设备。在网情况依心跳判断。有效总算力按平台规则合计已启用设备的登记值，手机取标定值，其他设备取每台登记值。离线或暂无心跳仍计入，待停用、已停用、未激活和已回收设备不计入。合计仅供平台内比较，不代表实时测量值。完整客户档案保留历史记录。";
+  const deviceScope = deviceView?.hasEffectiveTotal
+    ? "持有和在网只算当前持有的设备。在网情况依心跳判断。有效总算力按平台规则合计已启用设备的登记值，手机取标定值，其他设备取每台登记值。离线或暂无心跳仍计入，待停用、已停用、未激活和已回收设备不计入。合计仅供平台内比较，不代表实时测量值。完整客户档案保留历史记录。"
+    : "持有和在网只算当前持有的设备。启用后仍需收到心跳才能判断是否在网。登记算力只列已启用设备，相同数值按台数合并，单位不同不能相加。完整客户档案还包含已回收和已停用的历史记录。";
   // 这个账号在这里能办的事：没有的不给入口，写清谁办（M3、OP-126）。
   const accountEntry = source !== "M1";
   const readOnlyAnnotations = source === "M1" && !conversationId;
