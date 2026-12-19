@@ -167,23 +167,32 @@ function deviceReadout(data: Record<string, unknown>) {
   return { heldText, online, rows };
 }
 
+const historicalDeviceStates = new Map([
+  ["RECYCLED", "已回收"], ["RETIRED", "已退役"], ["REFUNDED", "已退款"],
+  ["TRANSFERRED", "已转出"], ["UNBOUND", "已解绑"],
+]);
+
 function ProfileDevice({ row }: { row: Record<string, unknown> }) {
   const state = row.lifecycleState;
+  // 历史设备已退出当前持有范围，仍按记录中的业务状态展示。
+  const historical = state === "UNKNOWN" && typeof row.status === "string"
+    ? historicalDeviceStates.get(row.status) : undefined;
   const status = state === "ENABLED" ? "已启用" : state === "DEACTIVATED" ? "已停用"
-    : state === "PENDING_DEACTIVATION" ? "待停用" : state === "NOT_ACTIVATED" ? "未激活" : "未知";
+    : state === "PENDING_DEACTIVATION" ? "待停用" : state === "NOT_ACTIVATED" ? "未激活" : historical ?? "未知";
+  const notApplicable = state === "DEACTIVATED" || state === "NOT_ACTIVATED" || !!historical;
   const noHeartbeat = state === "ENABLED" && row.heartbeatAt == null;
   const gift = isGiftCodeTrial(row.sourceChannel);
   const serial = gift ? `${GIFT_CODE_TRIAL_NAME} · ${show(row.instanceNo)}` : show(row.instanceNo);
   return <Fold inset title={<span className="m3-device-name">{show(row.name)}</span>} summary={<span className="m3-device-summary">{serial}</span>}
-    closedReason={state === "DEACTIVATED" ? <span className="m3-device-summary">已停用 · {serial}</span> : undefined}>
+    closedReason={notApplicable ? <span className="m3-device-summary">{status} · {serial}</span> : undefined}>
     <div className="m3-device-readout">
       {gift && <Row label="来源" value={GIFT_CODE_TRIAL_NAME}/>}
       {state != null && <Row label="设备状态" value={status}/>}
-      <Row label="在网情况" value={state === "DEACTIVATED" ? "不适用" : noHeartbeat ? "暂无心跳" : labelState(row.runtimeStatus)}/>
+      <Row label="在网情况" value={notApplicable ? "不适用" : noHeartbeat ? "暂无心跳" : labelState(row.runtimeStatus)}/>
       {state != null && <Row numeric label="登记算力" value={row.storedHashrate}/>}
       <Row label="实际算力" value={measuredHashrate(row.hashrate, state != null)}/>
       <Row numeric amount label="实际收益" value={row.dailyUsdt}/>
-      <Row label="最近心跳" value={noHeartbeat ? "暂无心跳" : state === "DEACTIVATED" && row.heartbeatAt == null ? "不适用" : dates(row.heartbeatAt)}/>
+      <Row label="最近心跳" value={noHeartbeat ? "暂无心跳" : notApplicable && row.heartbeatAt == null ? "不适用" : dates(row.heartbeatAt)}/>
       <Row label="激活时间" value={dates(row.activatedAt)}/>
     </div>
   </Fold>;
