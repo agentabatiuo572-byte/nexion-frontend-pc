@@ -156,7 +156,11 @@ export function useM1CustomerColumns(
         ...projected.filter(column => !column.locked && column.group !== "活跃" && column.group !== "设备"),
       ]
     : projected;
-  const columns = { ...choices, all, isVisible, extraSelected: visible.length };
+  // 用户自己改了列，入口组合就到此为止：刚存下的选择接着生效，刷新和返回都不再套用入口组合。
+  const columns = { ...choices, all, isVisible, extraSelected: visible.length,
+    setVisible: (keys: readonly string[]) => { choices.setVisible(keys); setEntry(null); },
+    toggle: (key: string) => { choices.toggle(key); setEntry(null); },
+    reset: () => { choices.reset(); setEntry(null); } };
   const presets = [
     { key: "team", label: CUSTOMER_PRESET_LABELS.fission, columns: teamColumns },
     devicePreset(devices),

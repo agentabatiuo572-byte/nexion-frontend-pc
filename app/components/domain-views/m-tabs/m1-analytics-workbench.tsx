@@ -231,6 +231,9 @@ function activeAnalyticsConditions(state: AnalyticsQueryState, groups: SupportAn
 function analyticsResponseStatus(error: SupportClientError) {
   return error.status >= 200 && error.status < 300 ? error.apiCode : error.status;
 }
+/** 翻页撞上新版本后已经自动回第一页重查，提示只说结果，不让人再操作。 */
+const VERSION_RESTARTED = "数据有更新，已从第一页重新查询。";
+
 export function analyticsErrorText(error: unknown): string {
   if (error instanceof AnalyticsEntryError) return error.message;
   const contractError = supportContractReadError(error);
@@ -1136,7 +1139,7 @@ function CustomerStatisticsTable({
               state="empty"
               title={
                 data?.total === null
-                  ? "还没数到记录，总数还在统计。"
+                  ? query.firstState && query.firstState !== "ALL" ? "首充记录还没读全，暂时列不出名单。" : "还没数到记录，总数还在统计。"
                   : canClearFilters
                     ? "没有符合条件的客户。"
                     : "当前筛选下没有记录。"
@@ -1768,8 +1771,8 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
     && !queryState.groupId && !queryState.agentId && !waitingForGroup && queryState.basis === "PERIOD_EVENT";
   const bucketMonth = showBuckets && !calendarError && !calendarReading ? monthCalendar?.find(row => row.month === queryState.month) : undefined;
   function rejectGroup(cause: unknown) {
-    if (!queryState.groupId || !(cause instanceof SupportClientError) || (cause.backendMessage !== "SUPPORT_GROUP_NOT_FOUND"
-      && (queryState.agentId || ![403, 404].includes(analyticsResponseStatus(cause) ?? 0)))) return false;
+    // 组看不了时后端固定回 SUPPORT_GROUP_NOT_FOUND；403 是账号自己的权限变了，不能说成原组失效。
+    if (!queryState.groupId || !(cause instanceof SupportClientError) || cause.backendMessage !== "SUPPORT_GROUP_NOT_FOUND") return false;
     setUnavailableGroupId(String(queryState.groupId));
     setRestoreNotice("原组已不在当前负责范围，请重新选择分组。");
     setPendingPager(null); setData(null); setProfileId(null); setFundMetric(null); teamList.reset();
@@ -2337,7 +2340,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
           || payable && failure.code === "SUPPORT_PAYABLE_VERSION_CHANGED")
           && (queryState.expectedVersion || teamList.returnedQuery.current || teamList.version.current || queryState.pageNum > 1)) {
           teamList.restart(false);
-          setRestoreNotice(analyticsErrorText(cause));
+          setRestoreNotice(VERSION_RESTARTED);
           change({}, true);
           return;
         }
@@ -2350,7 +2353,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
         setEventsOpen(false); setFundMetric(null); setProfileId(null);
         if (queryState.expectedVersion || managedData && !conflictRetried.current) {
           conflictRetried.current = true;
-          if (managedData || queryState.mode === "PERSONAL") setRestoreNotice(analyticsErrorText(cause));
+          if (managedData || queryState.mode === "PERSONAL") setRestoreNotice(VERSION_RESTARTED);
           setQueryState(previous => changeAnalyticsQuery(previous, {}));
         }
       }
@@ -2415,6 +2418,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
     if (changes.view === "CUSTOMERS" && !dropGrowth) changes = { teamWindow: DEFAULT_TEAM_WINDOW, ...changes };
     if (changes.view && changes.view !== "CUSTOMERS") setColumnEntry(null);
     conflictRetried.current = false;
+    if (!discardPage) setRestoreNotice(current => current === VERSION_RESTARTED ? "" : current);
     setQueryState(previous => {
       const next = changeAnalyticsQuery(previous, changes);
       if (!isPersonal && next.view === "DEVICES") {
@@ -2500,6 +2504,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
     if (!data) return;
     const next = nextAnalyticsPage(queryState, data, number);
     if (!next) return;
+    setRestoreNotice(current => current === VERSION_RESTARTED ? "" : current);
     forgetDrawerSource();
     controllerRef.current?.abort(); generation.current++; setData(null); setProfileId(null);
     setPendingPager(paginationFor(data));
@@ -2551,7 +2556,8 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
   const canRequestExports = authSession?.authorities.some(code => code === PERFORMANCE_EXPORT_SUMMARY || code === PERFORMANCE_EXPORT_DETAIL);
   const scopeBlock = scopeReading ? "正在核对当前可见范围…" : scopeError || (scopeDenied || waitingForGroup ? "无权限访问" : undefined);
   const sectionRead = { scopeBlock, onRefreshingChange: setSectionReading };
-  const statisticsReading = showStatistics && (loading || calendarReading || periodReading || headline.loading || unattributed.loading);
+  const listReading = showStatistics && (loading || calendarReading || periodReading);
+  const statisticsReading = listReading || showStatistics && (headline.loading || unattributed.loading);
   const customerBlock = scopeBlock || (loading || calendarReading || periodReading ? "正在加载…" : error || calendarError || undefined);
   const sessionStart: CustomerSessionStart = { checkingId: sessionCheck, blocked: customerBlock,
     start: row => { if (!customerBlock) checkReception(row, () => openSessions(row), () => setSessionError(row)); } };
@@ -2608,7 +2614,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
   const related = !personalHeader && leaderboardReachable && <nav className="rd-links" aria-label="相关页面"><span>相关页面</span><a className="rd-link" href="/service/leaderboard" onClick={event => { event.preventDefault(); router.push("/service/leaderboard"); }}>业绩榜</a></nav>;
   const dialogPorts = exportsPorts === undefined ? openedExportPorts : exportsPorts;
   const exportDialog = openedExportPorts && dialogPorts && !statisticsUnavailable && <PerfExportDialog key="performance-export" ports={dialogPorts}
-    exportBlocked={exportDisabledReason || (!exportsPorts || statisticsReading ? "正在加载导出内容…" : !canOpenExport ? "无权限访问" : undefined)}
+    exportBlocked={exportDisabledReason || (!exportsPorts || listReading ? "正在加载导出内容…" : !canOpenExport ? "无权限访问" : undefined)}
     initialMonth={queryState.month} initialScope={scope ? queryState.groupId ? `GROUP:${queryState.groupId}` : scope.scopeSummary.mode === "PERSONAL" ? "SELF" : scope.scopeSummary.mode === "MANAGED" ? "MANAGED_GROUPS" : "ALL" : undefined}
     onClose={() => setOpenedExportPorts(null)} onRecords={() => { setOpenedExportPorts(null); openTab("exports"); }} />;
   const currency = queryState.currency ?? "USDT";
@@ -3223,7 +3229,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
           <PersonalAnalyticsTable invitationProjection={invitationProjection} data={data} currency={currency} openProfile={(id) => { setInviteesView(null); setProfileId(id); }} openInvitees={canOpenInvitees ? (target, trigger) => { inviteesTrigger.current = trigger ?? null; setProfileId(null); setInviteesView(target); } : undefined} selectedInviteesId={inviteesView?.subject.targetId} session={undefined} perf={perf} canClearFilters={canClearAnalyticsFilters} onClearFilters={clearAnalyticsFilters} /></>
       </>}
       </>}
-      {pager && <AnalyticsPagination data={pager} page={queryState.pageNum} pageSize={queryState.pageSize ?? ANALYTICS_SIZES[0]} sizes={ANALYTICS_SIZES} loading={statisticsReading || !!scopeBlock || !!error || !data} onPage={page} onPageSize={pageSize => change({ pageSize })} />}
+      {pager && <AnalyticsPagination data={pager} page={queryState.pageNum} pageSize={queryState.pageSize ?? ANALYTICS_SIZES[0]} sizes={ANALYTICS_SIZES} loading={listReading || !!scopeBlock || !!error || !data} onPage={page} onPageSize={pageSize => change({ pageSize })} />}
       {data && queryState.view !== "OVERVIEW" && data.versionState === "UNKNOWN" && <p className="sa-disclosure">这份数据还在变，暂时不能翻页；请刷新后重试。</p>}
     </Panel>}
     {(showStatistics || periodDetail) && fundSource && <M1StatisticDetails key={`${periodDetail ?? fundMetric}:${fundSource.kind === "fund" ? fundSource.origin.asOf : ""}`} source={fundSource} onClose={() => { setFundMetric(null); setPeriodDetail(null); }} onInvalid={invalidateFund} />}

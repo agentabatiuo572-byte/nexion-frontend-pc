@@ -399,14 +399,16 @@ export function M6Leaderboard() {
     void readWithVersionRetry().catch(cause => {
       if (!active || controller.signal.aborted || liveKey.current !== requestKey || isSupportSessionExpired(cause)) return;
       if (notice === SELECTOR_RECOVERING) setNotice(undefined);
-      if (targetAgent && status(cause) === 403) {
+      const scopeDenied = status(cause) === 403 && cause instanceof SupportClientError && cause.backendMessage === "SUPPORT_LEADERBOARD_SCOPE_DENIED";
+      if (scopeDenied) setTargetAgent(undefined);
+      if (targetAgent && status(cause) === 403 && !scopeDenied) {
         setTargetAgent(undefined); deny();
       }
       else if (targetAgent && scopeChanged(cause)) {
         setScopeStale(true); setLastGood(undefined); setExportOpen(false);
         setFailure({ key: requestKey, text: message(cause), conflict: true });
       }
-      else if (status(cause) === 403 && query.scope !== "all" && cause instanceof SupportClientError && cause.backendMessage === "SUPPORT_LEADERBOARD_SCOPE_DENIED") {
+      else if (scopeDenied && query.scope !== "all") {
         setScopeStale(true); setLastGood(undefined); setExportOpen(false);
         resetFirstPage("当前账号不能查看所选范围，已返回全员榜。");
         setQuery(current => ({ ...current, scope: "all", groupId: undefined }));
