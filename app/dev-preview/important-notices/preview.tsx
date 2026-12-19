@@ -12,7 +12,7 @@ import { Sidebar } from "@/app/components/shell/sidebar";
 import { TopBar } from "@/app/components/shell/topbar";
 import { CONSOLE_NAV, type NavDomain } from "@/lib/nav/console-nav";
 import type { NoticeDraft, NoticeEventKey, NoticeFieldPath, NoticeOverview, NoticeTemplate } from "@/lib/admin/i9-important-notice-contract";
-import { noticeDraft, noticeFormValidation, noticeReasonError, validateNoticeChange } from "@/lib/admin/i9-important-notice-client";
+import { noticeDraft, noticeFormValidation, noticeReasonError, noticeStartDraft, validateNoticeChange } from "@/lib/admin/i9-important-notice-client";
 import {
   I9View,
   type I9ConfirmState,
@@ -133,7 +133,7 @@ function leaveEditor(model: ScenarioModel, target: LeaveTarget): ScenarioModel {
     return { ...next, confirm: { kind, eventKey, template, validateReason: noticeReasonError } };
   }
   const baseline = findTemplate(model.overview, target);
-  return { ...next, editor: { eventKey: target, baseline, draft: noticeDraft(baseline) } };
+  return { ...next, editor: { eventKey: target, baseline, draft: model.canWrite ? noticeStartDraft(baseline) : noticeDraft(baseline) } };
 }
 
 function buildScenario(state: I9PreviewStateName): ScenarioModel {
@@ -176,7 +176,7 @@ function buildScenario(state: I9PreviewStateName): ScenarioModel {
       model.editor = {
         eventKey: "VRANK_V1",
         baseline: v1,
-        draft: cloneDraft(v1),
+        draft: noticeStartDraft(v1),
         dirty: false,
       };
     } else if (state === "first-edit-days") {
@@ -847,6 +847,7 @@ function PreviewHost({ stateName, theme }: { stateName: I9PreviewStateName; them
   if (editor && model.overview && model.canWrite && !editor.locked) {
     const validation = noticeFormValidation(editor, model.overview);
     editor.dirty = validation.dirty;
+    editor.edited = validation.edited;
     editor.fieldErrors ??= validation.fieldErrors;
     editor.saveBlockedReason ??= validation.saveBlockedReason;
     if (model.conflict) {
@@ -861,8 +862,8 @@ function PreviewHost({ stateName, theme }: { stateName: I9PreviewStateName; them
   }
 
   const leave = (target: LeaveTarget) => {
-    const dirty = editor?.dirty && (!editor.locked || model.conflict);
-    setModel(cur => dirty ? { ...cur, leaveTarget: target } : leaveEditor(cur, target));
+    const edited = editor?.edited && (!editor.locked || model.conflict);
+    setModel(cur => edited ? { ...cur, leaveTarget: target } : leaveEditor(cur, target));
   };
   const requestSave = (afterSave?: LeaveTarget) => {
     if (!writable || !editor || editor.locked) return;

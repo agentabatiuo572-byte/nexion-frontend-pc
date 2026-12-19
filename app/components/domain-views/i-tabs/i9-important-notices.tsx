@@ -7,7 +7,7 @@ import { businessClock, businessListTime } from "@/lib/admin/business-time";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import {
   fetchNoticeOverview, noticeCommandRequest, noticeDraft, noticeFormValidation,
-  noticeFailure, noticeReasonError, noticeRecovery, pendingNoticeCommands, queryNoticeCommand,
+  noticeFailure, noticeReasonError, noticeRecovery, noticeStartDraft, pendingNoticeCommands, queryNoticeCommand,
   replayNoticeCommand, saveNoticeTemplate, validateNoticeChange,
   type NoticeCommand, type NoticeFieldErrors,
 } from "@/lib/admin/i9-important-notice-client";
@@ -120,10 +120,10 @@ export function I9ImportantNotices({ toast }: { toast: (text: string, kind?: Toa
   const validation = form && overview && canWrite && !pending ? noticeFormValidation(form, overview) : undefined;
   const switcher = useRef<EditorSwitch | null>(null);
   const continuation = useRef<LeaveSaveContinuation | undefined>(undefined);
-  const guard = useLeaveGuard(!!validation?.dirty, closeEditor, switcher);
+  const guard = useLeaveGuard(!!validation?.edited, closeEditor, switcher);
   const saveBlocked = form?.conflict || !writable || form && staleKeys.includes(form.eventKey)
     ? "先刷新，加载到最新内容再操作" : validation?.saveBlockedReason;
-  guard.registerSave(form && validation?.dirty ? { blocked: saveBlocked, run: requestSave } : undefined);
+  guard.registerSave(form && validation?.edited ? { blocked: saveBlocked, run: requestSave } : undefined);
 
   function closeEditor() {
     if (form) rejectedDrafts.current.delete(form.eventKey);
@@ -248,7 +248,7 @@ export function I9ImportantNotices({ toast }: { toast: (text: string, kind?: Toa
     if (!base) return;
     const command = pendingNoticeCommands(actorId).find(item => item.base.eventKey === key);
     setForm(command && canWrite ? edit(command.base, noticeDraft(noticeCommandRequest(command)))
-      : rejectedDrafts.current.get(key) ?? edit(base));
+      : rejectedDrafts.current.get(key) ?? edit(base, canWrite ? noticeStartDraft(base) : undefined));
   }
 
   function toggle(key: NoticeEventKey, enabled: boolean) {

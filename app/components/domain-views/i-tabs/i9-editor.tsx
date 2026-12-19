@@ -428,6 +428,8 @@ export interface I9EditorState {
   unavailablePageRoute?: string;
   /** 草稿是否已改动；不传时按 draft 与 baseline 对比计算。 */
   dirty?: boolean;
+  /** 操作者自己改过才算，只带出默认文案不算；决定离开和点页面其它控件时拦不拦。 */
+  edited?: boolean;
 }
 
 export interface I9EditorProps {
@@ -715,9 +717,16 @@ export function I9Editor({
       nav={nav}
       footer={footer}
     >
-      {banner && (
+      {banner ? (
         <Notice tone={banner.tone} title={banner.title}>
           {banner.detail}
+        </Notice>
+      ) : !inputsReadOnly && isI9TemplateContentEmpty(baseline.content) && (
+        <Notice tone="progress" title="已带出默认文案，还没保存">
+          {effectiveTarget === "IM"
+            ? "核对文字，补上兜底 IM 后保存。"
+            : "去向已改，检查正文、说明和按钮，不要再写「专属顾问」。"}
+          奖励要由顾问兑现；不发奖励，就清空奖励并改正文。
         </Notice>
       )}
 
