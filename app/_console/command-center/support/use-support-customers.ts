@@ -9,6 +9,7 @@ import { customerDeviceValues, supportClient, type SupportCustomer } from "@/lib
 import { capabilityStatus, deviceColumnUnavailable } from "@/lib/admin/support-home-capabilities";
 import { supportContractMalformed } from "@/lib/admin/m-support-read-contract";
 import { supportPerformanceAnalyticsClient, type SupportAnalyticsCustomer } from "@/lib/admin/support-analytics-client";
+import { analyticsDelayMinutes, STATISTICS_DELAY_MINUTES } from "@/lib/admin/support-freshness";
 import { fundReasonText, type SupportListFunds } from "@/lib/admin/support-funds";
 import { checkHomeAnalytics, checkHomeOverview, homeGrowth7d, homeOpportunityStats, type HomeCustomerScope } from "@/lib/admin/support-home-client";
 import type { FixedOrder } from "@/lib/admin/support-opportunities";
@@ -121,7 +122,7 @@ async function readPreview(scope: HomeCustomerScope, team: boolean, includeDevic
       supportContractMalformed("home.personalCustomers");
     }
     return { rows: rows.map(row => personalRow(row, team && result.team?.mode !== "NO_ACCESS", listTime)),
-      asOf: overview.evaluatedAt, team: result.team, fundsError: rows.length > 0 && rows.every(row => row.funds?.status !== "READY"
+      asOf: overview.evaluatedAt, delayMinutes: STATISTICS_DELAY_MINUTES, team: result.team, fundsError: rows.length > 0 && rows.every(row => row.funds?.status !== "READY"
         || fundFields.every(field => row.funds?.fieldStatuses[field] === "ERROR")) };
   }
   const query = { ...page, view: "CUSTOMERS", category: "BOUND", groupId: scope.groupId,
@@ -134,7 +135,7 @@ async function readPreview(scope: HomeCustomerScope, team: boolean, includeDevic
     supportContractMalformed("home.managedCustomers");
   }
   return { rows: result.records.map(row => managedRow(row, team && result.team?.mode !== "NO_ACCESS", listTime)),
-    asOf: result.asOf, team: result.team, fundsError: false };
+    asOf: result.asOf, delayMinutes: analyticsDelayMinutes(result), team: result.team, fundsError: false };
 }
 
 // 固定名单由服务端从完整客户范围选取，不能用首页预览行做二次筛选。
@@ -191,7 +192,7 @@ export function useSupportCustomers(scope: SupportHomeScope, onOpen: (customer: 
     return result;
   });
   const { data } = preview;
-  const asOf = useHomeAsOf(data?.asOf);
+  const asOf = useHomeAsOf(data?.asOf, data?.delayMinutes);
   const teamAsOf = useHomeTeamAsOf(data?.team);
   if (!preference) return null;
   const combos: SupportCustomerComboOption[] = [{ key: "service", label: "服务" }];

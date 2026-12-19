@@ -7,6 +7,7 @@ import type { KeyboardEvent, MouseEvent } from "react";
 import { AlertTriangle, Gift, Loader2, RefreshCw, Trophy } from "lucide-react";
 import { Explain } from "@/app/components/rd";
 import { decimalValues, moneyDisplayParts } from "@/lib/admin/b0-decimal";
+import { PERFORMANCE_UPDATE_NOTE } from "@/lib/admin/support-freshness";
 import { fmtNum } from "@/lib/format";
 import {
   SupportAgentName,
@@ -363,7 +364,7 @@ export function ManagedGroupPerformance({
         <div className="sh-sup-ghero-cell">
           <span className="sh-sup-ghero-k">
             <span>组合计 · 业绩额</span>
-            <Explain label="组合计口径说明" content="按榜上客服相加，不参榜的不算" />
+            <Explain label="组合计口径说明" content={`按榜上客服相加，不参榜的不算。${PERFORMANCE_UPDATE_NOTE}`} />
           </span>
           <SupportMoney raw={total.netUsdt} size="hero" colorSign unavailableReason={total.netUnavailableReason} />
           <span className="sh-sup-ghero-sub">{periodLabel} · 业绩额 = 客户入金 − 客户提现</span>

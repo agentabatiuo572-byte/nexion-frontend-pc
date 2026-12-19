@@ -17,6 +17,7 @@ import Link from "next/link";
 import { acquireAvatar, avatarCacheKey } from "./support-avatar";
 import { LEADERBOARD_RANGE_CONTRACT, LEADERBOARD_RANGE_MAX_DAYS, LeaderboardRangeDataStartUnavailable, LeaderboardUpgrading, bindLeaderboardQuery, boundLeaderboardSelectorError, fetchLeaderboardAvatar, locateLeaderboardSelf, supportLeaderboardClient, type LeaderboardDetail, type LeaderboardPage, type LeaderboardQuery } from "@/lib/admin/support-leaderboard-client";
 import { supportPerformanceAnalyticsClient, type SupportAnalyticsMonth } from "@/lib/admin/support-analytics-client";
+import { PERFORMANCE_DELAY_MINUTES, PERFORMANCE_UPDATE_NOTE } from "@/lib/admin/support-freshness";
 import { AdminIdentityInline, BlockState, Button, Conclusion, Decision, Drawer, Explain, FilterBar, FilterField, Input, ListTime, Notice, PageHeader, PageTabs, RdPage, Segments, Select, useTabIds, WithReason } from "@/app/components/rd";
 import { prioritizeExplicitPageScroll } from "@/app/components/shell/use-page-tab-scroll";
 import { toast, useUI } from "@/lib/store/ui";
@@ -663,7 +664,7 @@ export function M6Leaderboard() {
           </>}
         </>}
         meta={<span className="rd-toolbar">
-          {data && <span><span role="status">数据时间 <ListTime value={data.asOf} timeZone={rangeAvailable ? data.businessZone : undefined} />（{rangeAvailable ? zoneLabel : businessZone().label}）</span><Explain label="数据时间说明" content={rangeAvailable ? "系统定时发布新的一版；打开、切回这页和点「刷新」时加载最新发布的一版，不自动刷新。" : "系统每 10 分钟发布一版；打开、切回这页和点「刷新」时加载最新发布的一版，不自动刷新。"} /></span>}
+          {data && <span><span role="status">数据时间 <ListTime value={data.asOf} timeZone={rangeAvailable ? data.businessZone : undefined} />（{rangeAvailable ? zoneLabel : businessZone().label}）</span><Explain label="数据时间说明" content={`${PERFORMANCE_UPDATE_NOTE}打开、切回这页或点「刷新」只读取最近发布的榜单，页面不自动刷新。数据超过 ${PERFORMANCE_DELAY_MINUTES} 分钟未更新或最新一次发布失败时，暂时不能发起新导出。`} /></span>}
           {!denied && <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={reading || exportRead === "reading"} onClick={reload}>刷新</Button>}
         </span>} />
       <PageTabs label="榜单" ids={tabs} value={board} onChange={(next: SupportBoardKey) => changeQuery({ ...currentQuery, board: next })}

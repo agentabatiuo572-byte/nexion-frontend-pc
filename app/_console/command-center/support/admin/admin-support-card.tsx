@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { Headset, Link2, Route, Trophy, Users } from "lucide-react";
 import { Explain } from "@/app/components/rd";
 import { moneyDisplayParts } from "@/lib/admin/b0-decimal";
+import { PERFORMANCE_UPDATE_NOTE } from "@/lib/admin/support-freshness";
 import { amountDisplay, fmtNum } from "@/lib/format";
 import { SupportBindingsChart } from "../bindings-chart";
 import { SupportBlockMessage, SupportInlineNote, SupportNavLink } from "../primitives";
@@ -746,6 +747,7 @@ export function AdminSupportCard({
     <>
       <p>
         <b>本月业绩</b>：
+        {PERFORMANCE_UPDATE_NOTE}
         {performance?.hasGroups === false
           ? "来自业绩榜（业绩额 · 全员 · 本月），按个人展示前 9 位。"
           : "各组按客户统计口径算；待分组客服的个人排行来自业绩榜（业绩额 · 全员 · 本月），两种口径的数可能不同。"}

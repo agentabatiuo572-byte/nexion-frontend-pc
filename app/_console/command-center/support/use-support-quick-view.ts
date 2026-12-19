@@ -10,6 +10,7 @@ import { supportContractMalformed } from "@/lib/admin/m-support-read-contract";
 import { INTERFACE_LANGUAGES } from "@/lib/admin/platform-experience-client";
 import { ASSIGNMENT_SOURCE_LABELS, SUPPORT_ASSIGNMENT_SOURCES } from "@/lib/admin/support-advisor-contract";
 import { parseSupportCustomerStatistics } from "@/lib/admin/support-analytics-client";
+import { PERFORMANCE_DELAY_MINUTES } from "@/lib/admin/support-freshness";
 import { fundReasonText, type SupportFundSummary } from "@/lib/admin/support-funds";
 import { capabilityStatus } from "@/lib/admin/support-home-capabilities";
 import { readHomePayableMarker } from "@/lib/admin/support-home-client";
@@ -154,7 +155,7 @@ export function useSupportQuickView(scope: SupportHomeScope, onCustomerLost?: (i
   const out = lost || isSupportFundDenial(summary.cause) || teamReadFailure(marker.cause).kind === "out-of-scope";
   const teamAsOf = useHomeTeamAsOf(team && "publication" in team && team.mode !== "RELATION_ERROR" ? team.publication : undefined);
   const asOf = useHomeAsOf(row?.evaluatedAt);
-  const statisticsAsOf = useHomeAsOf(row?.performance?.statistics?.window.asOf);
+  const statisticsAsOf = useHomeAsOf(row?.performance?.statistics?.window.asOf, PERFORMANCE_DELAY_MINUTES);
   const fundsAsOf = useHomeAsOf(summary.data?.evaluatedAt ?? undefined);
   useEffect(() => {
     if (target && target.key !== scope.key) setTarget(undefined);

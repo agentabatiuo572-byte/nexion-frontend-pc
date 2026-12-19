@@ -14,6 +14,7 @@ import { announcePermissionDenied, isPermissionDenied } from "@/lib/admin/operat
 import { createPendingMutationStore, isRetryExpired, RETRY_EXPIRED_TEXT, type PendingMutationExtra, type PendingMutationRecord } from "@/lib/admin/pending-mutation-store";
 import { performanceEnum as enumeration, performanceInstant as instant, performanceInteger as integer, performanceList as array, performanceMalformed as invalid, performanceObject as object, performanceText as text, performanceWindow, samePerformanceWindow } from "@/lib/admin/support-performance-contract";
 import { PERFORMANCE_EXPORT_SUMMARY as SUMMARY, PERFORMANCE_EXPORT_DETAIL as DETAIL } from "@/lib/admin/support-performance-contract";
+import { PERFORMANCE_DELAY_NOTE } from "@/lib/admin/support-freshness";
 import { normalizeSessionRole } from "@/lib/admin/session-role";
 import { roleLabel } from "@/lib/nav/console-nav";
 import { EXPORT_TASK_MASKING_CONFLICT, EXPORT_TYPES, ExportOutcomeUnknownError, type ExportCheck, type ExportColumns, type ExportDialogData, type ExportDownload, type ExportDraft, type ExportConditionDifference, type ExportSelection, type ExportVisibleReceipt, type ExportOriginal, type ExportPreviewQuery, type ExportQuery, type ExportSubmitted, type ExportTask, type ExportType, type PerfExportPorts, type SubmitLookup } from "./perf-view";
@@ -34,7 +35,7 @@ function requesterRoleLabel(value: unknown) {
   return label === code ? raw : label;
 }
 const COVERAGE_TEXT: Record<string, string> = { COMPLETE: "完整", PARTIAL: "部分数据还在核对", UNKNOWN: "暂时无法确认是否完整", FAILED: "核对没完成" };
-const STALE_BLOCKED = "这一版数据更新延迟，暂时不能导出。关掉这个框，在页面上刷新到最新一版后再导出。";
+const STALE_BLOCKED = `${PERFORMANCE_DELAY_NOTE}，暂时不能导出。关掉这个框，在页面上刷新到最新一版后再导出。`;
 const SCOPES = ["SELF", "MANAGED_GROUPS", "ALL"] as const;
 const STATES = ["PENDING_GENERATION", "PENDING_APPROVAL", "APPROVED", "REJECTED", "WITHDRAWN", "READY", "FAILED", "EXPIRED"] as const;
 type Operator = { id: string; epoch: number; name: string; nameIdentity?: AdminIdentity | null; authorities: readonly string[] };

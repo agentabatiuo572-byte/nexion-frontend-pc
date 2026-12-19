@@ -7,6 +7,7 @@ import { boardExtra, leaderboardTotals } from "@/app/components/domain-views/m-t
 import { businessListTime, businessZone } from "@/lib/admin/business-time";
 import { supportContractMalformed } from "@/lib/admin/m-support-read-contract";
 import { supportPerformanceAnalyticsClient } from "@/lib/admin/support-analytics-client";
+import { PERFORMANCE_DELAY_NOTE } from "@/lib/admin/support-freshness";
 import { ADMIN_ERROR_MESSAGES } from "@/lib/admin/error-messages";
 import { capabilityStatus, readFirstPaymentCapability } from "@/lib/admin/support-home-capabilities";
 import { LEADERBOARD_RANGE_CONTRACT, LeaderboardUpgrading, supportLeaderboardClient, type LeaderboardQuery } from "@/lib/admin/support-leaderboard-client";
@@ -81,6 +82,7 @@ function boardState(read: PerformanceRead) {
     : page?.state === "COMPLETE" && !page.self.row ? "unranked" : read.status;
   return { status, onRetry: read.onRetry, retrying: read.retrying, errorDetail: read.errorDetail,
     asOf: page && businessListTime(page.asOf, page.businessZone).short,
+    publishDetail: page?.stale && !page.refreshFailed ? PERFORMANCE_DELAY_NOTE : undefined,
     publishStatus: page?.refreshFailed ? "refreshFailed" : page?.stale ? "stale" : "fresh" } as const;
 }
 

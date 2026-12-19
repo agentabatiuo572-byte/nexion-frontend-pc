@@ -15,6 +15,7 @@ import {
   type LeaderboardPage, type LeaderboardQuery,
 } from "@/lib/admin/support-leaderboard-client";
 import { PERFORMANCE_VERSION } from "@/lib/admin/support-performance-contract";
+import { PERFORMANCE_DELAY_NOTE } from "@/lib/admin/support-freshness";
 import { replacePersonalFilter, supportHomeLeaderboardHref } from "@/lib/nav/support-home";
 import { homeFailureDetail, useSupportRead, type SupportHomeScope } from "../use-support-read";
 import type { ManagedGroupOption, ManagedGroupPerformanceProps, ManagedPerfGroupRow, ManagedPerfMemberRow,
@@ -138,7 +139,7 @@ async function readGroup(group: ManagedGroupOption, query: LeaderboardQuery, sig
     if (result.provisional) return { ...incomplete, incompleteMessage: "这一版名次未定" };
     const { first } = result;
     const asOf = businessListTime(first.asOf, first.businessZone).full;
-    const delay = first.refreshFailed ? "最新一版没有发布成功" : first.stale ? "发布延迟" : undefined;
+    const delay = first.refreshFailed ? "最新一版没有发布成功" : first.stale ? PERFORMANCE_DELAY_NOTE : undefined;
     return result.total ? { ...base, ...result.total, asOf, delay } : { ...incomplete, incompleteReason: result.error };
   } catch (cause) {
     if (signal.aborted || isSupportSessionExpired(cause)) throw cause;
@@ -197,7 +198,7 @@ export function useManagedPerformance(scope: SupportHomeScope, groups: ManagedGr
   if (!key || !href || isSupportScopeDenial(board.cause)) return null;
   const page = data?.first;
   const delay = page?.refreshFailed ? "最新一版没有发布成功"
-    : page?.stale ? "最新一版发布延迟" : undefined;
+    : page?.stale ? PERFORMANCE_DELAY_NOTE : undefined;
   const groupDelay = parts.data?.some(row => row.delay) ? "部分组的榜单发布延迟或更新失败" : undefined;
   const props: ManagedGroupPerformanceProps = {
     status: board.cause instanceof LeaderboardUpgrading ? "upgrading" : page?.total === 0 ? "empty" : board.status,

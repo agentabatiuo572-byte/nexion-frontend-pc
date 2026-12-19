@@ -4,6 +4,7 @@ import "./personal.css";
 import { useSyncExternalStore } from "react";
 import { AlertTriangle, Loader2, Trophy } from "lucide-react";
 import { businessZone, subscribeBusinessZone } from "@/lib/admin/business-time";
+import { PERFORMANCE_UPDATE_NOTE } from "@/lib/admin/support-freshness";
 import { fmtNum } from "@/lib/format";
 import {
   SupportBlockMessage,
@@ -74,9 +75,8 @@ export function PersonalRankCard({
   const zone = useSyncExternalStore(subscribeBusinessZone, businessZone, businessZone);
   const resolvedZoneLabel = timeZoneLabel ?? zone.label;
   const showAsOf = status !== "loading" && status !== "upgrading" && Boolean(asOf);
-  const publishHover = publishedAt
-    ? `名次按业绩榜最近一次发布算，系统定时发布新的一版；这一版 ${publishedAt} 发布（${resolvedZoneLabel}）`
-    : "名次按业绩榜最近一次发布算，系统定时发布新的一版";
+  const publishHover = `${PERFORMANCE_UPDATE_NOTE}名次以最近发布的业绩榜为准。`
+    + (publishedAt ? `这一版 ${publishedAt} 发布（${resolvedZoneLabel}）` : "");
 
   const showDelay =
     status !== "loading" &&

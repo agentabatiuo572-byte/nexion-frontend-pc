@@ -2,6 +2,7 @@ import { createElement, type ReactNode } from "react";
 import { businessDay } from "@/lib/admin/business-time";
 import { supportGroupClient } from "@/lib/admin/support-group-client";
 import { supportAnalyticsClient } from "@/lib/admin/support-analytics-client";
+import { PERFORMANCE_DELAY_MINUTES } from "@/lib/admin/support-freshness";
 import { fmtNum } from "@/lib/format";
 import { supportHomeLeaderboardHref, supportHomeSessionHref } from "@/lib/nav/support-home";
 import { adminSupportPendingRows, type PendingFailure, type PendingRow } from "../../pending";
@@ -87,7 +88,7 @@ export function useAdminHomeExtension(home: SupportHomeContext): AdminHomeExtens
     return { month, ...await readPeoplePerformance(month, hasGroups, signal) };
   });
   const month = groups.data?.month ?? people.data?.month ?? businessDay().slice(0, 7);
-  const groupAsOf = useHomeAsOf(groups.data?.asOf);
+  const groupAsOf = useHomeAsOf(groups.data?.asOf, PERFORMANCE_DELAY_MINUTES);
   const groupSource = directory.errorDetail ? directory : groups;
   const cardReads: Read[] = [];
   if (directoryKey) cardReads.push(source(directory));

@@ -9,6 +9,7 @@ import { MContentReadError } from "@/lib/admin/m-support-read-contract";
 import { announcePermissionDenied, isPermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { adminShellSessionKey } from "@/lib/admin/shell-authorities";
 import { useCapabilities } from "@/lib/admin/support-home-capabilities";
+import { STATISTICS_DELAY_MINUTES } from "@/lib/admin/support-freshness";
 import type { HomeCustomerScope } from "@/lib/admin/support-home-client";
 import { teamFreshness, teamFreshUntil } from "@/lib/admin/team-display";
 import type { TeamContext } from "@/lib/admin/team-statistics";
@@ -113,9 +114,9 @@ function useExpired(deadline: number) {
   return Date.now() > deadline;
 }
 
-export function useHomeAsOf(value?: string) {
+export function useHomeAsOf(value?: string, delayMinutes = STATISTICS_DELAY_MINUTES) {
   const time = value ? parseBusinessTime(value) : NaN;
-  const delayed = useExpired(time + 120_000);
+  const delayed = useExpired(time + delayMinutes * 60_000);
   if (!Number.isFinite(time)) return;
   const stamp = businessStamp(time);
   return `截至 ${stamp.startsWith(businessDay()) ? stamp.slice(11) : stamp}${delayed ? " · 统计更新延迟" : ""}`;
