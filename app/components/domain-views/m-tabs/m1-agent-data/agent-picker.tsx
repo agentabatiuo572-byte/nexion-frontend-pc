@@ -273,12 +273,10 @@ export function M1AgentPicker({
                     <span className="m1d-two">
                       <span className="m1d-ln1">
                         <strong className="m1d-strong m1d-el">{highlightMatch(item.name, query)}</strong>
-                        {item.nickname ? (
-                          <span className="m1d-alias"> · {highlightMatch(item.nickname, query)}</span>
-                        ) : login && <strong className="m1d-strong"> · {highlightMatch(login, query)}</strong>}
+                        {item.nickname && <span className="m1d-alias">· {highlightMatch(item.nickname, query)}</span>}
                       </span>
                       <span className="m1d-sub">
-                        {item.nickname && login && <span>{highlightMatch(login, query)} · </span>}
+                        {login && <span className="m1d-account-full">{highlightMatch(login, query)} ·</span>}
                         <span className="m1d-el">{highlightMatch(item.groupName || "待分组", query)}</span>
                       </span>
                     </span>

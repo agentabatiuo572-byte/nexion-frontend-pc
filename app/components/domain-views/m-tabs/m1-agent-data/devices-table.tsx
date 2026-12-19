@@ -3,8 +3,10 @@
 import { useMemo } from "react";
 import { businessZone } from "@/lib/admin/business-time";
 import { Activity, ArrowDown, ArrowUp, Cloud, Server, Smartphone, WifiOff } from "lucide-react";
-import { Button, ListTime, Table, Td, Th, Tr, type TableColumns } from "@/app/components/rd";
+import { AdminIdentityInline, Button, ListTime, Table, Td, Th, Tr, type TableColumns } from "@/app/components/rd";
 import {
+  agentIdentity,
+  agentText,
   avatarInitial,
   deviceSourceLabel,
   deviceTypeMeta,
@@ -25,7 +27,7 @@ import type {
 const DEVICE_COL_WEIGHTS_ENRICHED: Readonly<Record<string, number>> = {
   device: 165,
   customer: 165,
-  owner: 170,
+  owner: 200,
   hashrate: 85,
   status: 115,
   sourceActivated: 105,
@@ -341,14 +343,9 @@ export function M1DevicesTable({
                           (() => {
                             const ownerSlot = groupColorSlot(row.owner.groupId);
                             const ownerOff = row.owner.accountStatus === "DISABLED";
-                            const ownerTitle = [
-                              row.owner.name,
-                              row.owner.nickname,
-                              row.owner.username,
-                              row.owner.groupName ?? "待分组",
-                            ]
-                              .filter(Boolean)
-                              .join(" · ");
+                            const owner = agentIdentity(row.owner);
+                            const ownerAccount = !owner.alias && owner.account !== owner.displayName ? owner.account : null;
+                            const ownerTitle = `${agentText(row.owner, true)} · ${row.owner.groupName ?? "待分组"}`;
                             return (
                               <div className="m1d-own">
                                 <span
@@ -361,13 +358,11 @@ export function M1DevicesTable({
                                   {avatarInitial(row.owner.name)}
                                 </span>
                                 <div className="m1d-two">
-                                  <span className="m1d-ln1" title={ownerTitle}>
-                                    <span className="m1d-strong m1d-el">{row.owner.name}</span>
-                                    {row.owner.nickname && (
-                                      <span className="m1d-alias">{row.owner.nickname}</span>
-                                    )}
+                                  <span className="m1d-strong" title={ownerTitle}>
+                                    <AdminIdentityInline identity={owner} fallback={owner.displayName} clip wrap={false} compact={!owner.alias} showTitle={false} />
                                   </span>
                                   <span className="m1d-sub">
+                                    {ownerAccount && <span className="m1d-account-full">{ownerAccount} ·</span>}
                                     <span className="m1d-el">{row.owner.groupName ?? "待分组"}</span>
                                   </span>
                                 </div>

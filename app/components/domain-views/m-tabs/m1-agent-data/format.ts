@@ -3,6 +3,7 @@
 import { useMemo } from "react";
 import { adminIdentityFullText, adminIdentityToastText, useTableColumns, type TableColumn, type TableColumns } from "@/app/components/rd";
 import { amountDisplay, fmtNum } from "@/lib/format";
+import type { AdminIdentity } from "@/lib/admin/admin-identity";
 import type {
   M1AgentDataCapabilities,
   M1AgentIdentity,
@@ -20,8 +21,12 @@ import type {
 } from "./types";
 
 /** 面板的 nickname 只对应后台账号花名 alias，不是客户或客服的显示名。 */
+export function agentIdentity(agent: M1AgentIdentity): AdminIdentity {
+  return { displayName: agent.name, alias: agent.nickname ?? null, account: agent.username ?? "" };
+}
+
 export function agentText(agent: M1AgentIdentity, full = false) {
-  const identity = { displayName: agent.name, alias: agent.nickname ?? null, account: agent.username ?? "" };
+  const identity = agentIdentity(agent);
   return !full && identity.alias ? adminIdentityToastText(identity) : adminIdentityFullText(identity);
 }
 

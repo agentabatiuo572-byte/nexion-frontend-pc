@@ -675,7 +675,10 @@ function ActivityAdvisorCell({ row, groups }: { row: SupportAnalyticsCustomer; g
     : (row.placement === "UNGROUPED" ? "待分组" : "组未知");
   const advisorFallback = row.owner.agentName || "名称未同步";
   const advisorDisplay = row.owner.agentIdentity?.displayName || advisorFallback;
-  const advisorFull = row.owner.agentIdentity ? adminIdentityFullText(row.owner.agentIdentity) : advisorDisplay;
+  const advisorFull = adminIdentityFullText(row.owner.agentIdentity, advisorDisplay);
+  // 没花名时登录名放第二行写全，名字不用给它让位（PRD 花名 4.1）。
+  const identity = row.owner.agentIdentity;
+  const advisorAccount = identity && !identity.alias && identity.account !== identity.displayName ? identity.account : null;
   return (
     <div className="m1-act-own" title={`${advisorFull} · ${groupName}`}>
       {url ? (
@@ -687,9 +690,10 @@ function ActivityAdvisorCell({ row, groups }: { row: SupportAnalyticsCustomer; g
       )}
       <div className="m1-act-two">
         <span className="m1-act-own-name">
-          <span className="m1-act-el">{advisorDisplay}</span>
+          <AdminIdentityInline identity={identity} fallback={<span className="m1-act-el">{advisorDisplay}</span>} clip wrap={false} compact={!identity?.alias} showTitle={false} />
         </span>
         <span className="m1-act-sub">
+          {advisorAccount && <span className="m1d-account-full">{advisorAccount} ·</span>}
           {url && <span className="m1-act-gd" data-group={slot ?? undefined} aria-hidden="true" />}
           <span className="m1-act-el">{groupName}</span>
         </span>

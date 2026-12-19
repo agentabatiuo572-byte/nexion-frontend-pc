@@ -2,9 +2,10 @@
 
 import { useMemo } from "react";
 import { ArrowDown, ArrowUp, ChevronRight, MessageSquare } from "lucide-react";
-import { Button, Table, Td, Th, Tr, type TableColumns } from "@/app/components/rd";
+import { AdminIdentityInline, Button, Table, Td, Th, Tr, type TableColumns } from "@/app/components/rd";
 import { fmtNum } from "@/lib/format";
 import {
+  agentIdentity,
   agentText,
   avatarInitial,
   formatCountText,
@@ -24,7 +25,7 @@ import type {
 
 const AGENT_COL_WEIGHTS: Readonly<Record<string, number>> = {
   agent: 166,
-  group: 100,
+  group: 118,
   bound: 72,
   active: 208,
   todo: 87,
@@ -498,6 +499,7 @@ export function M1AgentsTable({
                 const slot = groupColorSlot(row.groupId);
                 const isOff = row.accountStatus === "DISABLED";
                 const nameTitle = agentText(row, true);
+                const identity = agentIdentity(row);
 
                 const boundInfo = formatCountText(row.boundCustomers);
                 const boundExact =
@@ -565,18 +567,19 @@ export function M1AgentsTable({
                               title={nameTitle}
                               onClick={() => onOpenAgentCustomers(row, "all")}
                             >
-                              <span className="m1d-name-text">{row.name}</span>
-                              {row.nickname && <em className="m1d-alias">{row.nickname}</em>}
+                              <AdminIdentityInline identity={identity} fallback={row.name} clip compact showTitle={false} />
                             </button>
                           ) : (
-                            <span className="m1d-ln1" title={nameTitle}>
-                              <span className="m1d-strong m1d-el">{row.name}</span>
-                              {row.nickname && <em className="m1d-alias">{row.nickname}</em>}
+                            <span className="m1d-strong" title={nameTitle}>
+                              <AdminIdentityInline identity={identity} fallback={row.name} clip compact showTitle={false} />
                             </span>
                           )}
-                          <span className="m1d-sub">
-                            <span className="m1d-el">{row.username}</span>
-                          </span>
+                          {identity.account.trim() !== row.name.trim() && (
+                            // 没花名时登录名写全，放不下就换行（PRD 花名 4.1）。
+                            <span className="m1d-sub m1d-mono">
+                              <span className={row.nickname ? "m1d-el" : "m1d-account-full"}>{identity.account}</span>
+                            </span>
+                          )}
                         </div>
                       </div>
                     </Td>

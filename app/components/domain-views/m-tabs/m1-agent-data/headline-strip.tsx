@@ -23,6 +23,8 @@ export function M1HeadlineExplain({ panelTitle, updateNote }: { panelTitle: stri
             <dd>当前客户里，注册以来充过值或购过机的。</dd>
             <dt>客户设备</dt>
             <dd>当前客户名下的实体设备、手机和云份额。</dd>
+            <dt>本月新增</dt>
+            <dd>这个月第一次归到这位客服名下的客户。从别的客服转来的也算，转走又转回的不重复算。</dd>
           </dl>
           <p className="m1d-help-foot">
             30 天活跃和已首充旁边的短条，表示占当前客户的多少。点数字打开名单。
