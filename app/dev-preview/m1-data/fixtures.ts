@@ -70,7 +70,7 @@ export const PREVIEW_GROUPS_UNGROUPED: readonly M1GroupOption[] = [
   { id: "", name: "全部获准范围" },
 ];
 
-export const PREVIEW_CURRENCIES: readonly string[] = ["USDT", "USDC", "CNY", "VND", "USD"];
+export const PREVIEW_CURRENCIES: readonly string[] = ["USDT", "UVT"];
 export const PREVIEW_MONTHS: readonly string[] = ["2026-12", "2026-11", "2026-10", "2026-09"];
 
 export const PREVIEW_HEADLINE_PEAK: M1HeadlineState = {

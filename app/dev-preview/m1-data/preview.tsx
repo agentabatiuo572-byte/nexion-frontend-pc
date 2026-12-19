@@ -422,6 +422,10 @@ export function M1DataPreview() {
     if (state === "finance-empty") return [];
     if (state === "finance-partial") return PREVIEW_FINANCE_ROWS_PARTIAL;
     let list = PREVIEW_FINANCE_ROWS;
+    // 提现记录要等 B350，没开放的样张里不出现。
+    if (state === "finance-pending" || state === "finance-agent-hint") {
+      list = list.filter((row) => row.eventKind !== "WITHDRAW");
+    }
     if (financeAgentId) {
       list = list.filter((row) => String(row.owner?.adminId ?? "") === financeAgentId);
     }
@@ -692,7 +696,7 @@ export function M1DataPreview() {
                 infoBanner={
                   state === "prod-now"
                     ? {
-                        text: "还没有负责组，19 位客服都待分组。建好组、分好人以后，这里能按组看，主管也能看到自己组的数据。",
+                        text: `还没有负责组，${agentsRows.length} 位客服都待分组。建好组、分好人以后，这里能按组看，主管也能看到自己组的数据。`,
                         actionLabel: "去客服与分组",
                         onAction: () => setActionLog("前往「客服与分组」"),
                       }
@@ -745,11 +749,7 @@ export function M1DataPreview() {
                         ? null
                         : state === "agents-unknown"
                           ? null
-                          : state === "managed"
-                            ? 6
-                            : state === "prod-now"
-                              ? 19
-                              : 28,
+                          : agentsRows.length,
                     observedCount: state === "agents-unknown" ? 24 : null,
                     currentPageCount: agentsRows.length,
                     versionState:
@@ -820,14 +820,9 @@ export function M1DataPreview() {
                     total:
                       state === "finance-partial"
                         ? null
-                        : state === "finance-empty"
-                          ? 0
-                          : state === "finance-filtered"
-                            ? 42
-                            : 1286,
+                        : financeRows.length,
                     currentPageCount: financeRows.length,
                     versionState: state === "finance-partial" ? "PARTIAL" : "READY",
-                    canNext: state !== "finance-partial",
                     onPage: setFinancePage,
                     onPageSize: (sz) => {
                       setFinancePageSize(sz);
@@ -862,7 +857,7 @@ export function M1DataPreview() {
                     page: devicePage,
                     pageSize: devicePageSize,
                     sizes: [20, 50],
-                    total: state === "devices-filtered" ? 86 : 4514,
+                    total: devicesRows.length,
                     currentPageCount: devicesRows.length,
                     versionState: "READY",
                     onPage: setDevicePage,
