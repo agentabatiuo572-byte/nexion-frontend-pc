@@ -38,6 +38,7 @@
 .a1-page .a1-list-tools { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--rd-space-3) var(--rd-space-6); padding: var(--rd-space-3) var(--rd-panel-pad-x) var(--rd-space-4); }
 .a1-page .a1-list-tools > :first-child { flex: 0 1 auto; min-width: 0; }
 .a1-page .a1-search { position: relative; flex: 0 1 280px; min-width: 220px; display: flex; align-items: center; margin-bottom: calc((var(--rd-control-h-sm) - var(--rd-control-h)) / 2); }  /* 紧跟状态分布，和图例那一行垂直居中；放不下时换到下一行（ST-15） */
+.a1-page .a1-list-tools .rd-dist-legend:not(:has(.rd-dist-item[aria-pressed="true"])) { padding-right: 18px; }  /* 选中项多出的勾（12px 加 6px 间距）先留好，点状态时搜索框不跟着挪 */
 .a1-page .a1-search-icon { position: absolute; left: var(--rd-space-3); color: var(--rd-text-3); pointer-events: none; }
 .a1-page .a1-search-input { padding-left: var(--rd-space-7); }
 .a1-page .a1-empty-filter { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--rd-space-2); }
