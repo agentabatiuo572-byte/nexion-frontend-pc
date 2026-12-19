@@ -323,8 +323,17 @@ function parseDetailResponse(value: unknown, expected: ReturnType<typeof query>,
   return { ...meta, view, records, detailSummary: summary };
 }
 function deviceRow(value: unknown) {
-  const r = object(value, "deviceId customerId deviceType hashrate holdingStatus connectionStatus acquisition activatedAt deactivatedAt");
-  return { deviceId: id(r.deviceId), customerId: id(r.customerId), deviceType: nullableText(r.deviceType), hashrate: decimal(r.hashrate), holdingStatus: enumeration(r.holdingStatus, ["AVAILABLE", "UNKNOWN"]), connectionStatus: enumeration(r.connectionStatus, ["ONLINE", "OFFLINE", "UNKNOWN", "NOT_APPLICABLE"]), acquisition: enumeration(r.acquisition, ACQUISITIONS), activatedAt: nullableInstant(r.activatedAt), deactivatedAt: nullableInstant(r.deactivatedAt) };
+  const r = object(value, "deviceId customerId deviceType hashrate holdingStatus connectionStatus acquisition activatedAt deactivatedAt deviceName displayType sourceChannel lifecycleStatus");
+  return {
+    deviceId: id(r.deviceId), customerId: id(r.customerId), deviceType: nullableText(r.deviceType), hashrate: decimal(r.hashrate),
+    holdingStatus: enumeration(r.holdingStatus, ["AVAILABLE", "UNKNOWN"]),
+    connectionStatus: enumeration(r.connectionStatus, ["ONLINE", "OFFLINE", "UNKNOWN", "NOT_APPLICABLE"]),
+    acquisition: enumeration(r.acquisition, ACQUISITIONS), activatedAt: nullableInstant(r.activatedAt), deactivatedAt: nullableInstant(r.deactivatedAt),
+    ...("deviceName" in r && { deviceName: nullableText(r.deviceName) }),
+    ...("displayType" in r && { displayType: nullableText(r.displayType) }),
+    ...("sourceChannel" in r && { sourceChannel: nullableText(r.sourceChannel) }),
+    ...("lifecycleStatus" in r && { lifecycleStatus: nullableText(r.lifecycleStatus) }),
+  };
 }
 export type SupportAnalyticsCustomer = ReturnType<typeof customer> & TeamRow;
 export type SupportAnalyticsAgent = ReturnType<typeof agent>;
@@ -556,6 +565,7 @@ export const supportPerformanceAnalyticsClient = {
   async query(options: SupportAnalyticsQuery, generation?: "READY" | "UPGRADING" | "LEGACY"): Promise<SupportAnalyticsResponse> {
     if (generation === "LEGACY") return supportAnalyticsClient.query(options);
     const expected = query(options);
+    if (expected.view === "DEVICES") expected.params.set("deviceDisplay", "1");
     expected.params.set("metricVersion", PERFORMANCE_VERSION);
     expected.params.delete("businessZone");
     let result;

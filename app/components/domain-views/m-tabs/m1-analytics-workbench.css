@@ -30,6 +30,7 @@
 .m1-customer-table col:nth-child(1){width:24%}.m1-customer-table col:nth-child(2){width:16%}.m1-customer-table col:nth-child(3){width:12%}.m1-customer-table col:nth-child(4){width:13%}.m1-customer-table col:nth-child(5){width:21%}.m1-customer-table col:nth-child(6){width:14%}
 .m1-finance-table col:nth-child(1){width:24%}.m1-finance-table col:nth-child(2){width:12%}.m1-finance-table col:nth-child(3){width:15%}.m1-finance-table col:nth-child(4){width:20%}.m1-finance-table col:nth-child(5){width:13%}
 .m1-device-table col:nth-child(1){width:26%}.m1-device-table col:nth-child(2){width:12%}.m1-device-table col:nth-child(3){width:14%}.m1-device-table col:nth-child(4){width:17%}.m1-device-table col:nth-child(5){width:13%}
+.m1-device-table .m1-device-name{display:block;white-space:normal;overflow-wrap:anywhere}
 @media(max-width:1100px){.m1-analytics-table :is(th,td){padding-inline:8px}.m1-customer-table .support-avatar,.m1-agent-table .support-avatar{display:none}}
 
 .m1-pool{display:grid;gap:16px}
