@@ -6,6 +6,7 @@ import { containsHan } from "./content-language-rules";
 import { fetchDirectCommandReceiptDetails } from "./direct-command-receipt";
 import { displayAdminError, formatAdminApiError, guardedFetch } from "./error-messages";
 import { explicitRejectionCode } from "./explicit-rejection";
+import { NOTICE_DEFAULT_COPY } from "./i9-default-copy";
 import {
   NOTICE_EVENT_KEYS, NOTICE_LANGUAGES, NOTICE_TEXT_FIELDS, noticeTextLimit,
   type NoticeContent, type NoticeDraft, type NoticeFieldPath, type NoticeLanguage,
@@ -164,6 +165,13 @@ export function noticeDraft(source: NoticeDraft): NoticeDraft {
   };
 }
 
+/** 还没填过文字的祝贺类模板，编辑时带出默认文案；其余从已保存的内容开始。 */
+export function noticeStartDraft(base: NoticeTemplate): NoticeDraft {
+  const draft = noticeDraft(base);
+  const empty = NOTICE_LANGUAGES.every(language => NOTICE_TEXT_FIELDS.every(field => !draft.content[language][field]));
+  return { ...draft, content: empty && NOTICE_DEFAULT_COPY[base.eventKey] || draft.content };
+}
+
 function sameDestination(a: ReturnType<typeof destination>, b: ReturnType<typeof destination>) {
   return a.targetType === b.targetType && a.imTool === b.imTool && a.imLink === b.imLink && a.pageRoute === b.pageRoute;
 }
@@ -181,10 +189,11 @@ export function noticeDraftChanged(base: NoticeTemplate, mine: NoticeDraft) {
 export function mergeNoticeDraft(base: NoticeTemplate, mine: NoticeDraft, latest: NoticeTemplate) {
   if (base.eventKey !== latest.eventKey) throw new Error("I9_RESPONSE_INVALID");
   const target = destination(mine);
+  const start = noticeStartDraft(base).content;
   const draft: NoticeDraft = {
     ...sameDestination(base, target) ? destination(latest) : target,
     validDays: base.validDays === mine.validDays ? latest.validDays : mine.validDays,
-    content: mapContent((language, field) => base.content[language][field].trim() === mine.content[language][field].trim()
+    content: mapContent((language, field) => start[language][field] === mine.content[language][field].trim()
       ? latest.content[language][field] : mine.content[language][field]),
   };
   return { base: latest, draft, reason: "" };
@@ -250,13 +259,15 @@ export function noticeFormValidation(form: {
   if (validDaysInput !== undefined && !/^\d+$/.test(validDaysInput)) errors.validDays = "要填 1–30 的整数";
   Object.assign(errors, form.rejected);
   const dirty = noticeDraftChanged(baseline, draft) || !!errors.validDays;
+  // 只带出默认文案、自己还没改过的，关掉时不用拦。
+  const edited = !!errors.validDays || !sameDraft(noticeStartDraft(baseline), noticeDraft(draft));
   const fieldErrors = form.submitted ? errors : Object.fromEntries(
     Object.entries(errors).filter(([path]) => form.touched?.[path as NoticeFieldPath]),
   );
   const saveBlockedReason = !dirty ? "还没有改动，不能保存"
     : Object.keys(fieldErrors).length ? "请先修正标出的问题，才能保存"
       : Object.keys(errors).length ? "先填齐必填内容再保存" : undefined;
-  return { dirty, fieldErrors, saveBlockedReason };
+  return { dirty, edited, fieldErrors, saveBlockedReason };
 }
 
 /** OperationConfirmModal 还会按当前理由政策核对可见字数。模板接口额外限制去首尾空白后的 UTF-16 长度。 */

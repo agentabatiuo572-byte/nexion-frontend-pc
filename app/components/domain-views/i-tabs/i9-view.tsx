@@ -30,7 +30,7 @@ import {
 import { OperationConfirmModal, PaginationExemption } from "@/app/components/domain-views/design-kit";
 import { LeaveDialog } from "@/app/components/domain-views/i-tabs/i5-writes";
 import { businessZone, parseBusinessTime } from "@/lib/admin/business-time";
-import { mergeNoticeDraft } from "@/lib/admin/i9-important-notice-client";
+import { mergeNoticeDraft, noticeStartDraft } from "@/lib/admin/i9-important-notice-client";
 import {
   NOTICE_LANGUAGES,
   type NoticeDraft,
@@ -370,6 +370,7 @@ function computeThreeWayConflict(
     ? ["title", "body", "note", "buttonLabel"]
     : ["title", "reward", "body", "note", "buttonLabel"];
 
+  const start = noticeStartDraft(baseline).content;
   const rows: I9ConflictReviewRow[] = [];
   if (baseline.enabled !== latest.enabled) {
     rows.push({
@@ -387,7 +388,7 @@ function computeThreeWayConflict(
 
   for (const field of fields) {
     for (const lang of NOTICE_LANGUAGES) {
-      const bVal = baseline.content[lang][field].trim();
+      const bVal = start[lang][field];
       const lVal = latest.content[lang][field].trim();
       const mVal = mine.content[lang][field].trim();
       const userChanged = mVal !== bVal;
@@ -616,7 +617,7 @@ function TemplateMatrixPanel({
                 let switchDisabledReason: string | undefined;
                 if (listLocked(t.eventKey)) switchDisabledReason = "先刷新，加载到最新内容再操作";
                 else if (pending) switchDisabledReason = "结果确认前不能操作";
-                else if (!t.enabled && empty) switchDisabledReason = "先填齐必填内容再启用";
+                else if (!t.enabled && empty) switchDisabledReason = "先点「编辑」核对默认文案、补上兜底 IM 并保存，再启用";
 
                 return (
                   <th
@@ -657,7 +658,7 @@ function TemplateMatrixPanel({
                         {enabledDay && <span>{enabledDay} 起</span>}
                       </div>
                     ) : empty ? (
-                      <div className="i9-lt-st" data-st="empty"><span>已停用 ·</span><span>文字未填</span></div>
+                      <div className="i9-lt-st" data-st="empty"><span>已停用 ·</span><span>{canWrite ? "文案待确认" : "文字未填"}</span></div>
                     ) : isFactoryFunds ? (
                       <div className="i9-lt-st" data-st="off"><span>已停用 ·</span><span>默认文案</span></div>
                     ) : (
@@ -1121,7 +1122,7 @@ export function I9View({
           {!savedStale && !staleReason && isInitialFactoryState && (
             <div className="i9-quiet-notice" role="status">
               <Info size={14} aria-hidden />
-              <span>12 套都已停用，还没有生成过弹窗。祝贺类先填文字再启用；资金类两套带默认文案，核对后启用。</span>
+              <span>12 套都已停用，还没有生成过弹窗。祝贺类点「编辑」会带出默认文案，补上兜底 IM 并保存后再启用；资金类两套核对后启用。</span>
             </div>
           )}
 
@@ -1278,7 +1279,7 @@ export function I9View({
           serviceRosterHref={serviceRosterHref}
           onOpenServiceRoster={onOpenServiceRoster}
           timeZoneLabel={zoneLabel}
-          keepOnControls={hasModalAboveEditor || editor.dirty}
+          keepOnControls={hasModalAboveEditor || (editor.edited ?? editor.dirty)}
           onClose={onCloseEditor}
           onNavigateTemplate={onNavigateTemplate}
           onDraftChange={onDraftChange}
