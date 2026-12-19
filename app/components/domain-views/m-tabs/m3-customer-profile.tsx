@@ -110,6 +110,85 @@ const statisticMoney = (value?: SupportCustomerStatistics["lifetime"][number]["d
   return display !== "-" && display !== EMPTY && value?.status === "PARTIAL" ? <>{display}（部分统计）</> : display;
 };
 function Row({ label, value, numeric = false, title, mono = false, amount = false }: { label: ReactNode; value: unknown; numeric?: boolean | "count"; title?: string; /** 用户编码这类编号用等宽字体（TX-28）。 */ mono?: boolean; /** 金额按全站写法显示（PRD §5A）；算力等其他数值照原样。 */ amount?: boolean }) { return <div className="cvp-row"><span className="k">{label}</span><span className={mono ? "v m-user-code" : "v"} data-exact={title} aria-label={title} tabIndex={title ? 0 : undefined}>{numeric && compactSupportBoardValue(value, numeric === "count" ? "count" : "amount") === "-" ? EMPTY : amount ? grouped(value) : show(value)}</span></div>; }
+function deviceCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+function deviceCountText(value: unknown) {
+  const count = compactSupportBoardValue(value, "count");
+  return count === "-" ? EMPTY : `${count} 台`;
+}
+
+function measuredHashrate(value: unknown, hasDeviceState: boolean) {
+  if (value == null && hasDeviceState) return "暂无实测数据";
+  return compactSupportBoardValue(value) === "-" ? EMPTY : value;
+}
+
+// 两个资料入口共用服务端的当前统计，明细含历史且有分页。
+function deviceReadout(data: Record<string, unknown>) {
+  const statuses = data.fieldStatuses as Record<string, string> | undefined;
+  const held = statuses?.heldCount === "READY" ? data.heldCount : null;
+  const { enabledCount, deactivatedCount, noHeartbeatCount, observedOnlineCount, telemetryUnknownCount, registeredHashrates } = data;
+  const heldText = deviceCountText(held);
+  let online = deviceCountText(data.onlineCount);
+  let states: string | undefined, registered: string | undefined;
+  if (deviceCount(held) && deviceCount(enabledCount) && deviceCount(deactivatedCount) && enabledCount + deactivatedCount <= held) {
+    const other = held - enabledCount - deactivatedCount;
+    states = `启用 ${enabledCount} 台 · 停用 ${deactivatedCount} 台` + (other ? ` · 其他 ${other} 台` : "");
+    if (data.onlineCount == null && deviceCount(observedOnlineCount) && deviceCount(telemetryUnknownCount)
+        && deviceCount(noHeartbeatCount) && noHeartbeatCount <= enabledCount && noHeartbeatCount <= telemetryUnknownCount
+        && observedOnlineCount + telemetryUnknownCount <= held) {
+      const unknown = telemetryUnknownCount - noHeartbeatCount;
+      const parts: string[] = [];
+      if (observedOnlineCount || enabledCount > telemetryUnknownCount) parts.push(`已核实 ${observedOnlineCount} 台`);
+      if (noHeartbeatCount) parts.push(`暂无心跳（${noHeartbeatCount} 台）`);
+      if (unknown) parts.push(`连接不明（${unknown} 台）`);
+      online = parts.join(" · ") || EMPTY;
+    }
+    if (Array.isArray(registeredHashrates)) {
+      const parts: string[] = [];
+      let missing = enabledCount;
+      for (const { value, count } of asRows(registeredHashrates)) {
+        if (typeof value !== "string" || !/^\d+(?:\.\d+)?$/.test(value) || !deviceCount(count) || !count) continue;
+        missing -= count;
+        parts.push(count === 1 ? value : `${value} × ${count} 台`);
+      }
+      if (missing > 0) parts.push(`未登记（${missing} 台）`);
+      registered = missing < 0 ? EMPTY : parts.join("、") || "不适用";
+    }
+  }
+  const rows = <div className="m3-device-readout">
+    <Row label="持有设备" value={heldText}/>
+    {states && <Row label="设备状态" value={states}/>}
+    <Row label="在网设备" value={online}/>
+    {registered && <Row label="登记算力" value={registered}/>}
+    <Row label="实际总算力" value={measuredHashrate(data.hashrateTotal, !!states)}/>
+  </div>;
+  return { heldText, online, rows };
+}
+
+function ProfileDevice({ row }: { row: Record<string, unknown> }) {
+  const state = row.lifecycleState;
+  const status = state === "ENABLED" ? "已启用" : state === "DEACTIVATED" ? "已停用"
+    : state === "PENDING_DEACTIVATION" ? "待停用" : state === "NOT_ACTIVATED" ? "未激活" : "未知";
+  const noHeartbeat = state === "ENABLED" && row.heartbeatAt == null;
+  const gift = isGiftCodeTrial(row.sourceChannel);
+  const serial = gift ? `${GIFT_CODE_TRIAL_NAME} · ${show(row.instanceNo)}` : show(row.instanceNo);
+  return <Fold inset title={<span className="m3-device-name">{show(row.name)}</span>} summary={<span className="m3-device-summary">{serial}</span>}
+    closedReason={state === "DEACTIVATED" ? <span className="m3-device-summary">已停用 · {serial}</span> : undefined}>
+    <div className="m3-device-readout">
+      {gift && <Row label="来源" value={GIFT_CODE_TRIAL_NAME}/>}
+      {state != null && <Row label="设备状态" value={status}/>}
+      <Row label="在网情况" value={state === "DEACTIVATED" ? "不适用" : noHeartbeat ? "暂无心跳" : labelState(row.runtimeStatus)}/>
+      {state != null && <Row numeric label="登记算力" value={row.storedHashrate}/>}
+      <Row label="实际算力" value={measuredHashrate(row.hashrate, state != null)}/>
+      <Row numeric amount label="实际收益" value={row.dailyUsdt}/>
+      <Row label="最近心跳" value={noHeartbeat ? "暂无心跳" : state === "DEACTIVATED" && row.heartbeatAt == null ? "不适用" : dates(row.heartbeatAt)}/>
+      <Row label="激活时间" value={dates(row.activatedAt)}/>
+    </div>
+  </Fold>;
+}
+
 /** 值是标签、链接、问号这类元素时用它（Row 只写文字和数）。 */
 function NodeRow({ label, children }: { label: ReactNode; children: ReactNode }) { return <div className="cvp-row"><span className="k">{label}</span><span className="v">{children}</span></div>; }
 /** 客户资料框里的一组：只展开入口对应的组，读取失败的组自己展开（DP-04、M11）。 */
@@ -612,7 +691,6 @@ export function M3CustomerProfile({ ctx, customerId, source, m1WriteBlock, onM1R
   const maintenancePager = usePagerSnapshot(maintenance && {
     total: Math.max(maintenance.totalCycles, maintenance.totalExecutions), page: maintenance.pageNum, pageSize: maintenance.pageSize,
   }, !maintenance && !maintenanceError, scopeKey);
-  const deviceStatuses = deviceGroup?.data?.fieldStatuses as Record<string,string>|undefined;
   const history = (() => { try { return (JSON.parse(ctx.pget("I.session.convos") ?? "[]") as SessionConvo[]).filter(c => c.customerId === customerId).sort((a,b)=>b.lastTs-a.lastTs); } catch { return []; } })();
   const latestServiceMessage = conversation?.messages.findLast(message => message.sourceSenderType === "AGENT" && message.origin !== "WELCOME");
   const cachedServiceTime = typeof service?.lastServiceAt === "string" ? parseBusinessTime(service.lastServiceAt) : 0;
@@ -752,10 +830,8 @@ export function M3CustomerProfile({ ctx, customerId, source, m1WriteBlock, onM1R
     return amount;
   };
   const summaryUnit = nexGridBrandText(String(summaryCode ?? ""));
-  const devicesRead = !pageError.devices && deviceGroup?.status === "READY";
-  const deviceScope = "持有和在网只算现在的设备。完整客户档案里的设备数是全部记录，含已回收和已停用的，两个数不一样是正常的。";
-  const heldDevices = compactSupportBoardValue(deviceStatuses?.heldCount === "READY" ? deviceGroup?.data?.heldCount : null, "count");
-  const onlineDevices = compactSupportBoardValue(deviceGroup?.data?.onlineCount, "count");
+  const deviceView = !pageError.devices && deviceGroup?.status === "READY" && deviceGroup.data ? deviceReadout(deviceGroup.data) : null;
+  const deviceScope = "持有和在网只算当前持有的设备。启用后仍需收到心跳才能判断是否在网。登记算力只列已启用设备，相同数值按台数合并，单位不同不能相加。完整客户档案还包含已回收和已停用的历史记录。";
   // 这个账号在这里能办的事：没有的不给入口，写清谁办（M3、OP-126）。
   const accountEntry = source !== "M1";
   const readOnlyAnnotations = source === "M1" && !conversationId;
@@ -875,7 +951,15 @@ export function M3CustomerProfile({ ctx, customerId, source, m1WriteBlock, onM1R
     </Fold>
     <Group title="风险信息" open={opens("风险信息")} summary={isRobot ? "没有风险等级" : riskLevel} note="这里只有风险等级。风险案件和账户安全明细要有对应权限的账号在用户详情里看。" {...groupReadProps("risk")} failed={Boolean(error)}>{isRobot ? <p className="m-admin-muted">机器人不进风控，没有风险等级。</p> : <><NodeRow label="风险等级"><StatusTag tone={riskLevel === "低风险" ? "ok" : riskLevel === "中风险" ? "warn" : riskLevel === "高风险" ? "danger" : "neutral"}>{riskLevel.replace(/风险$/, "")}</StatusTag></NodeRow>{profile?.risk.data?.serviceExplanation ? <div className="m3-profile-explanation"><span>服务说明</span><p>{show(profile.risk.data.serviceExplanation)}</p></div> : <Row label="服务说明" value={null}/>}<Row label="评估时间" value={dates(profile?.risk.data?.evaluatedAt)}/></>}</Group>
     {view360 && paymentSecurityPort && <PaymentSecurityBlock key={`${paymentScope}|modal|${paymentSecurityPort.key}`} port={paymentSecurityPort} reloadKey={profileScope} userLabel={paymentUserLabel} canRelease={canReleasePayment} writeBlockedReason={accountActionsBlockedByRobot ? ROBOT_WRITE_BLOCKED : invitationWriteBlock} onWriteBusy={setPaymentWriteBusy} retryMissingRelease onOpenDetail={openPaySub} />}
-    <Fold inset title="设备信息" explain={deviceScope} {...recordFold("设备信息")} alert={Boolean(pageError.devices)} summary={pageError.devices ? "加载失败" : devicesRead ? `持有 ${heldDevices === "-" ? EMPTY : `${heldDevices} 台`} · 在网 ${onlineDevices === "-" ? EMPTY : `${onlineDevices} 台`}` : deviceGroup ? statusText[deviceGroup.status] : "正在加载…"}>{pageError.devices ? <div role="alert">{pageError.devices}<Button size="sm" onClick={()=>setPageRetry(n=>n+1)}>重试设备</Button></div> : !deviceGroup ? <p role="status">正在加载设备…</p> : deviceGroup.status !== "READY" ? <p>{statusText[deviceGroup.status]}<Button size="sm" onClick={()=>setPageRetry(n=>n+1)}>重试设备</Button></p> : <><Row numeric="count" label="持有设备" value={deviceStatuses?.heldCount==="READY"?deviceGroup.data?.heldCount:null}/><Row numeric="count" label="在网设备" value={deviceGroup.data?.onlineCount}/><Row numeric label="实际总算力" value={deviceGroup.data?.hashrateTotal}/><p className="m-admin-muted">设备记录（含历史）</p>{!devices.length&&<p>没有设备记录。</p>}{devices.map((r,i)=><Fold inset key={String(r.id??i)} title={show(r.name)} summary={isGiftCodeTrial(r.sourceChannel) ? `${GIFT_CODE_TRIAL_NAME} · ${show(r.instanceNo)}` : show(r.instanceNo)}>{isGiftCodeTrial(r.sourceChannel) && <Row label="来源" value={GIFT_CODE_TRIAL_NAME}/>}<Row label="在网情况" value={labelState(r.runtimeStatus)}/><Row numeric label="实际算力" value={r.hashrate}/><Row numeric amount label="实际收益" value={r.dailyUsdt}/><Row label="最近心跳" value={dates(r.heartbeatAt)}/><Row label="激活时间" value={dates(r.activatedAt)}/></Fold>)}</>}
+    <Fold inset title="设备信息" explain={deviceScope} {...recordFold("设备信息")} alert={Boolean(pageError.devices)}
+      closedReason={deviceView && <span className="m3-device-summary">持有 {deviceView.heldText} · 在网 {deviceView.online}</span>}
+      summary={pageError.devices ? "加载失败" : deviceView ? null : deviceGroup ? statusText[deviceGroup.status] : "正在加载…"}>
+      {pageError.devices ? <div role="alert">{pageError.devices}<Button size="sm" onClick={()=>setPageRetry(n=>n+1)}>重试设备</Button></div> : !deviceGroup ? <p role="status">正在加载设备…</p> : deviceGroup.status !== "READY" ? <p>{statusText[deviceGroup.status]}<Button size="sm" onClick={()=>setPageRetry(n=>n+1)}>重试设备</Button></p> : <>
+        {deviceView?.rows}
+        <p className="m-admin-muted">设备记录（含历史）</p>
+        {!devices.length && <p>没有设备记录。</p>}
+        {devices.map((row, i) => <ProfileDevice key={String(row.id ?? i)} row={row}/>)}
+      </>}
       {devicePager && (typeof devicePager.total === "number" ? <Pager label="设备信息" total={devicePager.total} page={devicePager.page} pageSize={devicePager.pageSize} loading={!deviceGroup} sizes={deviceSize.sizes} onPage={setDevicePage} onPageSize={deviceSize.onPageSize} /> : devicePager.hasRows && <div className="rd-pager" data-list-pager="" data-list-label="设备信息"><span className="rd-pager-range">第 {devicePager.page} 页 · 共 — 条</span><div className="rd-pager-tools"><span className="rd-pager-size"><Select aria-label="设备信息每页条数" disabled={!deviceGroup} value={String(devicePager.pageSize)} onChange={value => deviceSize.onPageSize(Number(value))} options={deviceSize.sizes.map(size => ({ value: String(size), label: `${size} 条/页` }))} /></span><Button size="sm" aria-label="设备信息 上一页" disabled={!deviceGroup || devicePage<=1} onClick={()=>setDevicePage(devicePage-1)}>上一页</Button><Button size="sm" aria-label="设备信息 下一页" disabled onClick={()=>setDevicePage(devicePage+1)}>下一页</Button></div></div>)}
     </Fold>
     {gifts && <M3GiftCodes key={profileAuthorization} {...gifts} {...recordFold("礼品码")}
@@ -974,7 +1058,11 @@ export function M3CustomerProfile({ ctx, customerId, source, m1WriteBlock, onM1R
         })}</div>}</section>
         <section className="m3-profile-section"><div className="m3-profile-heading"><h4>客户标签</h4>{detailLink("标签与内部备注", readOnlyAnnotations ? "查看" : "管理")}</div>{annotationsRetained && annotationState}{(!annotationState || tags.length > 0) && <div className="m3-profile-tags">{tags.length ? tags.map((tag,index)=><span key={`${tag}:${index}`}>{tag}</span>) : <p className="m3-profile-state">暂无标签。</p>}</div>}{!annotationsRetained && annotationState}{profile?.annotations.status === "READY" && <><div className="m3-profile-heading"><h4>最新内部备注</h4>{detailLink("标签与内部备注", readOnlyAnnotations ? "查看" : "管理")}</div>{latestNote ? <p className="m3-profile-note" title={show(latestNote.text)}>{show(latestNote.text)}</p> : <p className="m3-profile-state">暂无内部备注。</p>}</>}</section>
         </>}
-        <Fold inset title="账户与设备" explain={<><p>{deviceScope}</p><p>时间为{businessZone().label}。</p></>} actions={detailLink("设备信息")} alert={Boolean(pageError.devices)||deviceGroup?.status==="ERROR"} summary={pageError.devices ? "设备读取失败" : devicesRead ? `在网 ${onlineDevices === "-" ? EMPTY : heldDevices === "-" ? `${onlineDevices} 台` : onlineDevices} / 持有 ${heldDevices === "-" ? EMPTY : `${heldDevices} 台`}` : deviceGroup ? statusText[deviceGroup.status] : "正在加载设备…"}>{pageError.devices ? <p className="m3-profile-state" role="alert">{pageError.devices}<button type="button" className="m3-profile-link" onClick={()=>setPageRetry(n=>n+1)}>重试设备</button></p> : !deviceGroup || deviceGroup.status !== "READY" ? <p className="m3-profile-state">{deviceGroup ? statusText[deviceGroup.status] : "正在加载设备…"}<button type="button" className="m3-profile-link" onClick={()=>setPageRetry(n=>n+1)}>重新加载</button></p> : <><Row label="持有设备" value={heldDevices}/><Row label="在网设备" value={compactSupportBoardValue(deviceGroup.data?.onlineCount, "count")}/><Row label="实际总算力" value={show(deviceGroup.data?.hashrateTotal)}/></>}{!profileFailed && <><Row label="地区" value={identity?.region}/><Row label="注册时间" value={dates(identity?.registeredAt)}/><Row label="最近登录" value={dates(identity?.lastLoginAt)}/><Row label="最近有效活动" value={dates(service?.lastEffectiveAt)}/></>}</Fold>
+        <Fold inset title="账户与设备" explain={<><p>{deviceScope}</p><p>时间为{businessZone().label}。</p></>} actions={detailLink("设备信息")} alert={Boolean(pageError.devices)||deviceGroup?.status==="ERROR"}
+          closedReason={deviceView && <span className="m3-device-summary">在网 {deviceView.online} / 持有 {deviceView.heldText}</span>}
+          summary={pageError.devices ? "设备读取失败" : deviceView ? null : deviceGroup ? statusText[deviceGroup.status] : "正在加载设备…"}>
+          {pageError.devices ? <p className="m3-profile-state" role="alert">{pageError.devices}<button type="button" className="m3-profile-link" onClick={()=>setPageRetry(n=>n+1)}>重试设备</button></p> : !deviceGroup || deviceGroup.status !== "READY" ? <p className="m3-profile-state">{deviceGroup ? statusText[deviceGroup.status] : "正在加载设备…"}<button type="button" className="m3-profile-link" onClick={()=>setPageRetry(n=>n+1)}>重新加载</button></p> : deviceView?.rows}
+          {!profileFailed && <><Row label="地区" value={identity?.region}/><Row label="注册时间" value={dates(identity?.registeredAt)}/><Row label="最近登录" value={dates(identity?.lastLoginAt)}/><Row label="最近有效活动" value={dates(service?.lastEffectiveAt)}/></>}</Fold>
         {!profileFailed && (statisticsGroup?.status === "FORBIDDEN" ? <DeniedRow title="首充与邀请" /> : <Fold inset title="首充与邀请" actions={detailLink("首充与邀请统计")} alert={statisticsGroup?.status === "ERROR" || !!countsHead || statisticsSummaryStale} alertTone={statisticsGroup?.status === "ERROR" ? "danger" : "warn"} summary={statisticsGroup?.status === "READY" ? statisticsSummaryStale ? "刷新失败" : countsHead || `首充：${firstState}` : statisticsGroup ? statusText[statisticsGroup.status] : "正在加载…"}>{statisticsState ?? <div className="m3-invite-group" aria-busy={statisticsInFlight || undefined}>{statisticsStale(true)}<NodeRow label="首充状态">{firstStateNode}</NodeRow>{countRows(true)}<NodeRow label={`邀请累充（${nexGridBrandText(summaryCurrency)}）`}>{statisticMoney(statistics?.invitations.deposits.find(row=>row.currency===summaryCurrency)?.deposits, true)}</NodeRow><Row label="账户活跃" value={statistics?.activity.status === "AVAILABLE" ? statistics.activity.state === "ACTIVE" ? "活跃" : statistics.activity.state === "INACTIVE" ? "近期未活跃" : EMPTY : EMPTY}/></div>}{statisticsLive}</Fold>)}
         {gifts && <M3GiftCodes key={profileAuthorization} {...gifts} />}
         <section className="m3-profile-section"><div className="m3-profile-heading"><h4>快捷操作</h4></div><nav className="m3-profile-shortcuts" aria-label="客户快捷入口">{([["历史会话","历史会话","clock",undefined],["重置密码","账户操作","lock",accountActionsBlockedByRobot?ROBOT_WRITE_BLOCKED:canResetPassword?undefined:passwordHelp],["账户操作","账户操作","wallet",accountActionsBlockedByRobot?ROBOT_WRITE_BLOCKED:hasAccountEntry?undefined:accountHelp],[readOnlyAnnotations?"查看备注":"添加备注","标签与内部备注","doc",undefined]] as const).filter(([,section]) => accountEntry || section !== "账户操作").map(([label,section,icon,blocked])=><Button key={label} aria-label={`打开客户资料查看${label}`} disabledReason={blocked} onClick={()=>open360(section)}><span aria-hidden="true"><Icon name={icon} size={15}/></span>{label}</Button>)}</nav>{accountEntry && !accountActionsBlockedByRobot && (!canResetPassword || !hasAccountEntry) && <p className="m3-profile-state">账户操作受限 <Explain label="账户操作受限的说明" content={!canResetPassword && !hasAccountEntry ? "这个账号不能重置密码和办账户操作，把鼠标放到按钮上看谁能办。" : !canResetPassword ? "这个账号不能重置密码，把鼠标放到按钮上看谁能办。" : "这个账号不能办账户操作，把鼠标放到按钮上看谁能办。"} /></p>}</section>
