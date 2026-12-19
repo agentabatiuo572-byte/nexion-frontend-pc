@@ -388,7 +388,7 @@
 .m1d-funds {
   display: grid;
   gap: 10px;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.72fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
 }
 
 .m1d-funds[data-single] {
@@ -450,7 +450,7 @@
 }
 
 .m1d-fund-metric {
-  flex: 1 1 0;
+  flex: 1 1 auto;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -565,6 +565,10 @@
   min-width: 0;
 }
 
+.m1d-funds + .m1d-fb {
+  margin-top: 8px;
+}
+
 .m1d-fb .m1d-flab {
   padding-left: 4px;
 }
@@ -638,6 +642,11 @@
   border-color: var(--rd-ink);
 }
 
+.m1d-picker-trigger:focus-visible {
+  outline: 2px solid var(--rd-focus);
+  outline-offset: 2px;
+}
+
 .m1d-picker-trigger:disabled {
   background: var(--rd-disabled-bg);
   color: var(--rd-text-disabled);
@@ -689,7 +698,7 @@
 }
 
 .m1d-picker-list {
-  max-height: 260px;
+  max-height: 274px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -841,6 +850,17 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
+}
+
+.m1d-th-active .m1d-th2-sub {
+  flex-wrap: wrap;
+  row-gap: 2px;
+  column-gap: 5px;
+  white-space: normal;
+}
+
+.m1d-th-active .m1d-th2-legend {
+  gap: 3px;
 }
 
 .m1d-th2-legend {
@@ -1053,6 +1073,15 @@
   flex: none;
   max-width: 100%;
   overflow-wrap: anywhere;
+}
+
+.m1d-table .m1d-sub > .m1d-account-full:only-child {
+  white-space: normal;
+}
+
+.m1d-status-sub {
+  flex-wrap: wrap;
+  row-gap: 2px;
 }
 
 .m1d-strong {

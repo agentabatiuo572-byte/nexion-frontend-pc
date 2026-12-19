@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import { Check, ChevronDown, Search } from "lucide-react";
 import { InlineRetry, Input } from "@/app/components/rd";
@@ -58,13 +58,19 @@ export function M1AgentPicker({
 }: M1AgentPickerProps) {
   const [open, setOpen] = useState(defaultOpen);
   const [query, setQuery] = useState(defaultQuery);
+  const [delayFetch, setDelayFetch] = useState(false);
   const [composing, setComposing] = useState(false);
   const [remoteOptions, setRemoteOptions] = useState<readonly M1AgentPickerOption[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [retrySeq, setRetrySeq] = useState(0);
-  const [activeIndex, setActiveIndex] = useState(0);
+  const [activeIndex, setActiveIndex] = useState(-1);
   const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const navViaKeyboardRef = useRef(false);
+  const baseId = useId();
+  const listboxId = `${baseId}-list`;
+  const optionId = (idx: number) => `${baseId}-opt-${idx}`;
 
   useEffect(() => {
     if (disabled && open) setOpen(false);
@@ -72,9 +78,11 @@ export function M1AgentPicker({
 
   useEffect(() => {
     setOpen(defaultOpen);
+    if (defaultOpen) setDelayFetch(false);
   }, [defaultOpen]);
 
   useEffect(() => {
+    setDelayFetch(false);
     setQuery(defaultQuery);
   }, [defaultQuery]);
 
@@ -84,21 +92,28 @@ export function M1AgentPicker({
     setLoading(true);
     setRemoteOptions(null);
     setError(null);
-    optionsFor(query.trim(), ctrl.signal)
-      .then((res) => {
-        if (!ctrl.signal.aborted) {
-          setRemoteOptions(res);
-          setLoading(false);
-        }
-      })
-      .catch((err) => {
-        if (!ctrl.signal.aborted) {
-          setError(err instanceof Error && err.message ? err.message : "客服名单加载失败");
-          setLoading(false);
-        }
-      });
-    return () => ctrl.abort();
-  }, [open, query, composing, optionsFor, retrySeq]);
+    const run = () => {
+      optionsFor(query.trim(), ctrl.signal)
+        .then((res) => {
+          if (!ctrl.signal.aborted) {
+            setRemoteOptions(res);
+            setLoading(false);
+          }
+        })
+        .catch((err) => {
+          if (!ctrl.signal.aborted) {
+            setError(err instanceof Error && err.message ? err.message : "客服名单加载失败");
+            setLoading(false);
+          }
+        });
+    };
+    const timer = delayFetch ? window.setTimeout(run, 300) : null;
+    if (!delayFetch) run();
+    return () => {
+      if (timer !== null) window.clearTimeout(timer);
+      ctrl.abort();
+    };
+  }, [open, query, delayFetch, composing, optionsFor, retrySeq]);
 
   const filtered = useMemo(() => {
     if (optionsFor) return remoteOptions ?? [];
@@ -111,11 +126,30 @@ export function M1AgentPicker({
     return options.find((item) => item.id === value) ?? (remoteOptions ?? []).find((item) => item.id === value) ?? null;
   }, [value, selectedOption, options, remoteOptions]);
 
+  const hasQuery = query.trim().length > 0;
   // 索引 0 = 全部专属客服，索引 1..N = filtered[i - 1]
   const totalCount = 1 + filtered.length;
+  const canMoveHighlight = !loading && !error && (!hasQuery || filtered.length > 0);
+
   useEffect(() => {
-    setActiveIndex(0);
-  }, [query, filtered.length, open]);
+    navViaKeyboardRef.current = false;
+    if (!open || loading || error) {
+      setActiveIndex(-1);
+      return;
+    }
+    if (hasQuery) {
+      setActiveIndex(filtered.length > 0 ? 1 : -1);
+    } else {
+      setActiveIndex(0);
+    }
+  }, [hasQuery, query, filtered.length, open, loading, error]);
+
+  useEffect(() => {
+    if (!open || activeIndex < 0) return;
+    if (!navViaKeyboardRef.current) return;
+    const target = listRef.current?.querySelector<HTMLElement>(`#${CSS.escape(optionId(activeIndex))}`);
+    target?.scrollIntoView({ block: "nearest" });
+  }, [activeIndex, open, filtered.length]);
 
   const pick = (option: M1AgentPickerOption | null) => {
     onChange(option ? option.id : "", option);
@@ -126,16 +160,31 @@ export function M1AgentPicker({
     if (composing) return;
     if (event.key === "ArrowDown") {
       event.preventDefault();
-      setActiveIndex((idx) => (idx + 1) % totalCount);
+      if (!canMoveHighlight) return;
+      navViaKeyboardRef.current = true;
+      setActiveIndex((idx) => (idx < 0 ? (hasQuery ? 1 : 0) : (idx + 1) % totalCount));
     } else if (event.key === "ArrowUp") {
       event.preventDefault();
-      setActiveIndex((idx) => (idx - 1 + totalCount) % totalCount);
+      if (!canMoveHighlight) return;
+      navViaKeyboardRef.current = true;
+      setActiveIndex((idx) => (idx < 0 ? totalCount - 1 : (idx - 1 + totalCount) % totalCount));
     } else if (event.key === "Enter") {
       event.preventDefault();
+      if (loading || error) return;
+      if (hasQuery && filtered.length === 0) return;
       if (activeIndex === 0) pick(null);
-      else if (filtered[activeIndex - 1]) pick(filtered[activeIndex - 1]);
+      else if (activeIndex > 0 && filtered[activeIndex - 1]) pick(filtered[activeIndex - 1]);
     }
   };
+
+  const activeDescendantId =
+    open &&
+    !loading &&
+    !error &&
+    activeIndex >= 0 &&
+    (activeIndex === 0 || Boolean(filtered[activeIndex - 1]))
+      ? optionId(activeIndex)
+      : undefined;
 
   const selectedSlot = selected ? groupColorSlot(selected.groupId) : null;
   const selectedDisabled = selected?.accountStatus === "DISABLED";
@@ -145,7 +194,13 @@ export function M1AgentPicker({
       open={open && !disabled}
       onOpenChange={(next) => {
         if (disabled) return;
+        setDelayFetch(false);
         setOpen(next);
+        if (next && optionsFor) {
+          setLoading(true);
+          setRemoteOptions(null);
+          setError(null);
+        }
         if (!next) setQuery(defaultQuery);
       }}
     >
@@ -193,28 +248,53 @@ export function M1AgentPicker({
             <Input
               ref={inputRef}
               type="search"
+              role="combobox"
+              aria-expanded={open && !disabled}
+              aria-autocomplete="list"
+              aria-controls={listboxId}
+              aria-activedescendant={activeDescendantId}
               value={query}
               maxLength={200}
               aria-label="按名字或登录名搜索专属客服"
               placeholder="按名字或登录名找"
-              onChange={(event) => setQuery(event.target.value)}
+              onChange={(event) => {
+                const next = event.target.value;
+                setDelayFetch(true);
+                setQuery(next);
+                if (optionsFor && !composing) {
+                  setLoading(true);
+                  setRemoteOptions(null);
+                  setError(null);
+                }
+              }}
               onCompositionStart={() => setComposing(true)}
               onCompositionEnd={(event) => {
+                const next = event.currentTarget.value;
                 setComposing(false);
-                setQuery(event.currentTarget.value);
+                setDelayFetch(true);
+                setQuery(next);
+                if (optionsFor) {
+                  setLoading(true);
+                  setRemoteOptions(null);
+                  setError(null);
+                }
               }}
               onKeyDown={handleKeyDown}
             />
           </div>
 
-          <div className="m1d-picker-list" role="listbox" aria-label="专属客服">
+          <div ref={listRef} id={listboxId} className="m1d-picker-list" role="listbox" aria-label="专属客服">
             <button
+              id={optionId(0)}
               type="button"
               role="option"
               aria-selected={value === ""}
               data-active={activeIndex === 0 ? "" : undefined}
               className="m1d-picker-opt"
-              onMouseEnter={() => setActiveIndex(0)}
+              onMouseEnter={() => {
+                navViaKeyboardRef.current = false;
+                setActiveIndex(0);
+              }}
               onClick={() => pick(null)}
             >
               <span>全部专属客服</span>
@@ -230,7 +310,12 @@ export function M1AgentPicker({
             {!loading && error && (
               <div className="m1d-picker-empty" role="alert">
                 <span>{error}</span>
-                <InlineRetry onRetry={() => setRetrySeq((n) => n + 1)} />
+                <InlineRetry
+                  onRetry={() => {
+                    setDelayFetch(false);
+                    setRetrySeq((n) => n + 1);
+                  }}
+                />
               </div>
             )}
 
@@ -251,6 +336,7 @@ export function M1AgentPicker({
                 return (
                   <button
                     key={item.id}
+                    id={optionId(optionIdx)}
                     type="button"
                     role="option"
                     aria-selected={isSelected}
@@ -258,7 +344,10 @@ export function M1AgentPicker({
                     title={agentText(item, true)}
                     data-active={activeIndex === optionIdx ? "" : undefined}
                     className="m1d-picker-opt"
-                    onMouseEnter={() => setActiveIndex(optionIdx)}
+                    onMouseEnter={() => {
+                      navViaKeyboardRef.current = false;
+                      setActiveIndex(optionIdx);
+                    }}
                     onClick={() => pick(item)}
                   >
                     <span

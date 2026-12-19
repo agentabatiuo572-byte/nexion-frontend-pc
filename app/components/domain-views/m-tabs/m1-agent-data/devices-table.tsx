@@ -25,15 +25,15 @@ import type {
 } from "./types";
 
 const DEVICE_COL_WEIGHTS_ENRICHED: Readonly<Record<string, number>> = {
-  device: 165,
-  customer: 165,
-  owner: 200,
-  hashrate: 85,
-  status: 115,
-  sourceActivated: 105,
+  device: 154,
+  customer: 158,
+  owner: 258,
+  hashrate: 64,
+  status: 112,
+  sourceActivated: 98,
   deactivatedAt: 96,
-  earnings: 85,
-  action: 110,
+  earnings: 82,
+  action: 104,
 };
 
 const DEVICE_COL_WEIGHTS_BASIC: Readonly<Record<string, number>> = {

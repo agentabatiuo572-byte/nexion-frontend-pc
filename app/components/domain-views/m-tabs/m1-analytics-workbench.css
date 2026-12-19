@@ -356,6 +356,8 @@
 .m1-cust-anomaly-btn:focus-visible{outline:2px solid var(--rd-focus);outline-offset:2px}
 @media (hover:hover) and (pointer:fine){.m1-cust-anomaly-btn:not(:disabled):hover{filter:brightness(.96)}}
 [data-theme="dark"] .m1-cust-anomaly-btn:not(:disabled):hover{filter:brightness(1.12)}
+.m1-cust-anomaly-err{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:var(--rd-radius-control);background:var(--rd-danger-bg);color:var(--rd-danger);font-size:var(--rd-text-note);line-height:var(--rd-lh-note);font-weight:var(--rd-weight-semibold);white-space:nowrap}
+.m1-cust-anomaly-err>svg{flex:none}
 
 /* ── 客户统计 · 「活跃」列组合 ── */
 .m1-analytics-table.m1-customer-table[data-activity]{--rd-cell-pad-y:8px;--rd-cell-pad:8px;table-layout:auto;width:100%}
@@ -365,14 +367,14 @@
 .m1-analytics-table.m1-customer-table[data-activity] :is(th,td).m1-act-c-times{padding-left:12px}
 .m1-analytics-table.m1-customer-table[data-activity] thead tr:last-child th{vertical-align:bottom}
 .m1-analytics-table.m1-customer-table[data-activity] td.m1-act-c-op{text-align:right}
-.m1-analytics-table.m1-customer-table[data-activity][data-activity-fit]:not([data-activity-b352]) .m1-act-c-customer{width:19.5%}
-.m1-analytics-table.m1-customer-table[data-activity][data-activity-fit]:not([data-activity-b352]) .m1-act-c-advisor{width:16.5%}
-.m1-analytics-table.m1-customer-table[data-activity][data-activity-fit]:not([data-activity-b352]) .m1-act-c-last{width:13%}
-.m1-analytics-table.m1-customer-table[data-activity][data-activity-fit]:not([data-activity-b352]) .m1-act-c-service{width:12%}
+.m1-analytics-table.m1-customer-table[data-activity][data-activity-fit]:not([data-activity-b352]) .m1-act-c-customer{width:19%}
+.m1-analytics-table.m1-customer-table[data-activity][data-activity-fit]:not([data-activity-b352]) .m1-act-c-advisor{width:21.5%}
+.m1-analytics-table.m1-customer-table[data-activity][data-activity-fit]:not([data-activity-b352]) .m1-act-c-last{width:11%}
+.m1-analytics-table.m1-customer-table[data-activity][data-activity-fit]:not([data-activity-b352]) .m1-act-c-service{width:11%}
 .m1-analytics-table.m1-customer-table[data-activity][data-activity-fit]:not([data-activity-b352]) .m1-act-c-balance{width:11%}
-.m1-analytics-table.m1-customer-table[data-activity][data-activity-fit]:not([data-activity-b352]) .m1-act-c-device{width:6.5%}
-.m1-analytics-table.m1-customer-table[data-activity][data-activity-fit]:not([data-activity-b352]) .m1-act-c-times{width:12%}
-.m1-analytics-table.m1-customer-table[data-activity][data-activity-fit]:not([data-activity-b352]) .m1-act-c-op{width:9.5%}
+.m1-analytics-table.m1-customer-table[data-activity][data-activity-fit]:not([data-activity-b352]) .m1-act-c-device{width:5.5%}
+.m1-analytics-table.m1-customer-table[data-activity][data-activity-fit]:not([data-activity-b352]) .m1-act-c-times{width:11%}
+.m1-analytics-table.m1-customer-table[data-activity][data-activity-fit]:not([data-activity-b352]) .m1-act-c-op{width:10%}
 .m1-analytics-table.m1-customer-table[data-activity][data-activity-fit][data-activity-b352] .m1-act-c-customer{width:15.5%}
 .m1-analytics-table.m1-customer-table[data-activity][data-activity-fit][data-activity-b352] .m1-act-c-advisor{width:12.5%}
 .m1-analytics-table.m1-customer-table[data-activity][data-activity-fit][data-activity-b352] .m1-act-c-last{width:10%}
@@ -391,6 +393,12 @@
 .m1-act-two{display:flex;flex-direction:column;gap:2px;min-width:0;max-width:100%}
 .m1-act-ln1{display:flex;align-items:center;gap:6px;min-width:0;max-width:100%}
 .m1-act-sub{display:flex;align-items:center;gap:5px;min-width:0;max-width:100%;font-size:var(--rd-text-axis);line-height:var(--rd-lh-axis);color:var(--rd-ink-3);overflow:hidden;text-overflow:ellipsis}
+.m1-act-acct{flex:0 0 auto;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.m1-act-sub:has(.m1-act-grp)>.m1-act-acct{max-width:calc(100% - 28px)}
+.m1-act-sub:has(.m1-act-grp[data-has-dot])>.m1-act-acct{max-width:calc(100% - 36px)}
+.m1-act-sep{flex:none}
+.m1-act-grp{display:inline-flex;align-items:center;gap:4px;flex:1 1 0;min-width:14px;overflow:hidden}
+.m1-act-grp[data-has-dot]{min-width:24px}
 .m1-act-el{overflow:hidden;text-overflow:ellipsis;min-width:0}
 .m1-act-nm{display:inline-flex;align-items:baseline;min-width:0;max-width:100%;padding:0;border:0;background:none;color:var(--rd-ink);font:inherit;font-size:var(--rd-text-aux);line-height:var(--rd-lh-aux);font-weight:var(--rd-weight-semibold);text-align:left;cursor:pointer}
 .m1-act-nm>span{overflow:hidden;text-overflow:ellipsis;min-width:0;text-decoration:underline;text-decoration-color:var(--rd-border-strong);text-decoration-thickness:1px;text-underline-offset:3px}

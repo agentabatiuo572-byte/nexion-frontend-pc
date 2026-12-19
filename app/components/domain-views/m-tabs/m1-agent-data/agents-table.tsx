@@ -24,20 +24,25 @@ import type {
 } from "./types";
 
 const AGENT_COL_WEIGHTS: Readonly<Record<string, number>> = {
-  agent: 166,
+  agent: 236,
   group: 118,
   bound: 72,
-  active: 208,
+  active: 160,
   todo: 87,
-  firstConfirmed: 74,
-  devices: 62,
-  balance: 102,
+  firstConfirmed: 70,
+  devices: 52,
+  balance: 106,
   cumulativeDeposit: 92,
   cumulativeDevicePurchase: 92,
   completedWithdraw: 92,
   dedicatedQualified: 84,
-  action: 130,
+  action: 118,
 };
+
+const AGENT_MIN_WIDTH_PX = 288;
+const AGENT_BASE_TOTAL = 932;
+const AGENT_SINGLE_EXTRA_TOTAL = 1024;
+const AGENT_BASE_TABLE_PX = 1138;
 
 export function useAgentsTableColumns(
   tableId: string,
@@ -299,13 +304,24 @@ export function M1AgentsTable({
     return keys;
   }, [showTodo, showFirst, showDevices, showDeposit, showPurchase, showWithdraw, showQualified]);
 
-  const widthMap = useMemo(() => {
+  const { widthMap, tableMinWidth } = useMemo(() => {
     const total = visibleKeys.reduce((acc, k) => acc + (AGENT_COL_WEIGHTS[k] ?? 90), 0);
-    const out: Record<string, string> = {};
+    const out: Record<string, string | undefined> = {};
+    const enforceAgentMin = total > AGENT_BASE_TOTAL && visibleKeys.includes("agent") && visibleKeys.includes("active");
     for (const k of visibleKeys) {
-      out[k] = `${(((AGENT_COL_WEIGHTS[k] ?? 90) / total) * 100).toFixed(2)}%`;
+      if (enforceAgentMin && k === "agent") {
+        out[k] = `${AGENT_MIN_WIDTH_PX}px`;
+      } else if (enforceAgentMin && k === "active") {
+        out[k] = undefined;
+      } else {
+        out[k] = `${(((AGENT_COL_WEIGHTS[k] ?? 90) / total) * 100).toFixed(2)}%`;
+      }
     }
-    return out;
+    const minW =
+      total > AGENT_SINGLE_EXTRA_TOTAL + 6
+        ? Math.round((total / AGENT_SINGLE_EXTRA_TOTAL) * AGENT_BASE_TABLE_PX)
+        : undefined;
+    return { widthMap: out, tableMinWidth: minW };
   }, [visibleKeys]);
 
   const maxBound = useMemo(() => {
@@ -333,7 +349,11 @@ export function M1AgentsTable({
 
   return (
     <div className="m1d-table-wrap">
-      <Table label="客服经营数据" className="m1d-table">
+      <Table
+        label="客服经营数据"
+        className="m1d-table"
+        style={tableMinWidth ? { minWidth: tableMinWidth } : undefined}
+      >
         <thead>
           <Tr>
             <Th style={{ width: widthMap.agent }}>
@@ -359,7 +379,7 @@ export function M1AgentsTable({
                 <span className="m1d-th2-sub">本月新增</span>
               </div>
             </Th>
-            <Th style={{ width: widthMap.active }}>
+            <Th style={widthMap.active ? { width: widthMap.active } : undefined} className="m1d-th-active">
               <div className="m1d-th2">
                 <span className="m1d-th2-main">
                   30 天活跃
@@ -592,7 +612,7 @@ export function M1AgentsTable({
                             {row.groupName ?? "待分组"}
                           </span>
                         </span>
-                        <span className="m1d-sub">
+                        <span className="m1d-sub m1d-status-sub">
                           <i
                             className="m1d-dot"
                             data-state={

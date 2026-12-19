@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, type FormEvent } from "react";
+import { useEffect, useId, useMemo, useRef, type FormEvent } from "react";
 import {
   Headphones,
   Loader2,
@@ -115,6 +115,9 @@ export function M1AgentDataPanel({
 }: M1AgentDataPanelProps) {
   const panelTitle = title ?? (scopeMode === "managed" ? "我的分组数据" : "客服经营数据");
   const tabIds = useTabIds();
+  const sortSelectId = useId();
+  const sortFocusStateRef = useRef<"idle" | "pending" | "waiting">("idle");
+  const sortFocusTimerRef = useRef<number | undefined>(undefined);
 
   const agentsColumns = useAgentsTableColumns(
     `${tableIdPrefix}-agents-v1`,
@@ -232,9 +235,47 @@ export function M1AgentDataPanel({
 
   const toolsDisabled = sortDisabled || activeLoading;
 
+  useEffect(() => {
+    sortFocusStateRef.current = "idle";
+    if (sortFocusTimerRef.current !== undefined) {
+      window.clearTimeout(sortFocusTimerRef.current);
+      sortFocusTimerRef.current = undefined;
+    }
+  }, [segment]);
+
+  useEffect(() => {
+    if (toolsDisabled) {
+      if (sortFocusStateRef.current === "pending") {
+        sortFocusStateRef.current = "waiting";
+        if (sortFocusTimerRef.current !== undefined) {
+          window.clearTimeout(sortFocusTimerRef.current);
+          sortFocusTimerRef.current = undefined;
+        }
+      }
+      return;
+    }
+    if (sortFocusStateRef.current === "waiting") {
+      sortFocusStateRef.current = "idle";
+      const activeEl = document.activeElement;
+      if (!activeEl || activeEl === document.body || activeEl === document.documentElement) {
+        document.getElementById(sortSelectId)?.focus();
+      }
+    }
+  }, [toolsDisabled, sortSelectId]);
+
+  useEffect(() => () => {
+    if (sortFocusTimerRef.current !== undefined) window.clearTimeout(sortFocusTimerRef.current);
+  }, []);
+
   const handleSortChange = (nextValue: string) => {
     const [field, dir] = nextValue.split(":");
     if (field && (dir === "ASC" || dir === "DESC")) {
+      sortFocusStateRef.current = "pending";
+      if (sortFocusTimerRef.current !== undefined) window.clearTimeout(sortFocusTimerRef.current);
+      sortFocusTimerRef.current = window.setTimeout(() => {
+        if (sortFocusStateRef.current === "pending") sortFocusStateRef.current = "idle";
+        sortFocusTimerRef.current = undefined;
+      }, 200);
       onSortChange(field as M1DataSortField, dir as M1SortDirection);
     }
   };
@@ -353,6 +394,7 @@ export function M1AgentDataPanel({
         <div className="m1d-toolrow-right">
           <span className="m1d-flab">排序</span>
           <Select
+            id={sortSelectId}
             aria-label="排序"
             value={activeSortValue}
             disabled={toolsDisabled}
@@ -393,7 +435,7 @@ export function M1AgentDataPanel({
                 onChange={agents.onCurrencyChange}
                 options={agents.currencyOptions.map((c) => ({ value: c, label: c }))}
               />
-              <Button type="submit" disabled={agents.loading}>
+              <Button type="submit" loading={agents.loading}>
                 查询
               </Button>
               <Button
@@ -490,7 +532,7 @@ export function M1AgentDataPanel({
         {segment === "finance" && (
           <>
             {!finance.monthsLoading && !finance.monthsError && (
-              <M1FinanceSummary summary={finance.summary} currency={finance.currency} />
+              <M1FinanceSummary summary={finance.summary} currency={finance.currency} basis={finance.basis} />
             )}
 
             <form className="m1d-fb" role="search" onSubmit={handleSubmit(finance.onQuery)}>
@@ -564,7 +606,8 @@ export function M1AgentDataPanel({
 
               <Button
                 type="submit"
-                disabled={Boolean(finance.loading || finance.monthsLoading || finance.monthsError)}
+                loading={Boolean(finance.loading)}
+                disabled={Boolean(finance.monthsLoading || finance.monthsError)}
               >
                 查询
               </Button>
@@ -651,7 +694,9 @@ export function M1AgentDataPanel({
                 </div>
                 <div className="m1d-state-detail">
                   {finance.emptyDetail ??
-                    "客户充值、购机、退款、付费消费或提现后，会显示在这里；也可以换个月份看。"}
+                    (financeEnriched
+                      ? "客户充值、购机、退款、付费消费或提现后，会显示在这里；也可以换个月份看。"
+                      : "客户充值、购机、退款或付费消费后，会显示在这里；也可以换个月份看。")}
                 </div>
                 {finance.canClear && (
                   <div className="m1d-state-action">
@@ -720,7 +765,7 @@ export function M1AgentDataPanel({
                 />
               </div>
 
-              <Button type="submit" disabled={devices.loading}>
+              <Button type="submit" loading={devices.loading}>
                 查询
               </Button>
               <Button
@@ -776,7 +821,10 @@ export function M1AgentDataPanel({
                   {devices.emptyTitle ?? "没有符合条件的设备。"}
                 </div>
                 <div className="m1d-state-detail">
-                  {devices.emptyDetail ?? "换个状态、专属客服或用户编码再查。"}
+                  {devices.emptyDetail ??
+                    (deviceEnriched
+                      ? "换个状态、专属客服或用户编码再查。"
+                      : "换个专属客服或用户编码再查。")}
                 </div>
                 {devices.canClear && (
                   <div className="m1d-state-action">

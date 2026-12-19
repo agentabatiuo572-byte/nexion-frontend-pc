@@ -2,7 +2,7 @@
 
 import { Explain, Fold, InlineRetry } from "@/app/components/rd";
 import { formatCountText, formatMoneyDisplay } from "./format";
-import type { M1FinanceSummaryState, M1MeasuredCount, M1MeasuredMoney } from "./types";
+import type { M1FinanceBasis, M1FinanceSummaryState, M1MeasuredCount, M1MeasuredMoney } from "./types";
 
 const UNATTRIBUTED_HELP =
   "只有超级管理员看得到。未分配：当时没有绑定客服的客户的业绩。归属未知：金额已核，查不清当时归哪位客服，不用处理。两类都没有明细。";
@@ -154,9 +154,11 @@ function renderCountMetric({
 export function M1FinanceSummary({
   summary,
   currency,
+  basis = "PERIOD_EVENT",
 }: {
   summary: M1FinanceSummaryState;
   currency: string;
+  basis?: M1FinanceBasis;
 }) {
   const showUnattr = Boolean(summary.showUnattributed);
   const showFold = summary.showOrderBasisFold !== false;
@@ -309,6 +311,21 @@ export function M1FinanceSummary({
                     />
                   )}
                 </span>
+              </div>
+            ) : basis === "CURRENT_CUSTOMER" ? (
+              <div className="m1d-order-row">
+                {renderMoneyMetric({
+                  label: "客户累计充值",
+                  money: summary.cumulativeDeposit,
+                  tone: "teal",
+                  currency,
+                  onOpen: summary.onOpenOrderBasisDetail
+                    ? () => summary.onOpenOrderBasisDetail?.("cumulativeDeposit")
+                    : undefined,
+                })}
+                {summary.orderBasisNote && (
+                  <span className="m1d-order-note">{summary.orderBasisNote}</span>
+                )}
               </div>
             ) : (
               <div className="m1d-order-row">

@@ -28,7 +28,7 @@ import { ServicePendingCount } from "@/app/components/shell/use-service-badges";
 import { adminShellSessionKey } from "@/lib/admin/shell-authorities";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { businessZone } from "@/lib/admin/business-time";
-import { AdminIdentityInline, adminIdentityFullText, ListTime, Button, BlockState, Cell, ColumnPicker, Drawer, Explain, Fact, Facts, FilterBar, FilterField, Fold, Input, Modal, Notice, PageHeader, PageTabs, Panel, Select, StatusTag, Table, TableLoading, TableMessage, Th, Tr, Td, useTabIds, type TableColumn, type TableColumns } from "@/app/components/rd";
+import { AdminIdentityInline, adminIdentityFullText, ListTime, Button, BlockState, Cell, ColumnPicker, Drawer, Explain, Fact, Facts, FilterBar, FilterField, Fold, InlineRetry, Input, Modal, Notice, PageHeader, PageTabs, Panel, Select, StatusTag, Table, TableLoading, TableMessage, Th, Tr, Td, useTabIds, type TableColumn, type TableColumns } from "@/app/components/rd";
 import { canAccessResolvedPath, resolveVisibleDomains } from "@/lib/nav/console-nav";
 import type { HDOption } from "./hd-ui";
 import { M1AgentDataPanel, defaultSortForSegment, type M1AgentPickerOption, type M1AgentRow, type M1DataSegment, type M1DataSortField, type M1AgentPickerProps } from "./m1-agent-data";
@@ -431,6 +431,7 @@ function CustomerSortControls({
   perfSortShown,
   teamMode,
   canTeamSort,
+  isActivityMode = false,
   disabled,
   onChange,
 }: {
@@ -440,13 +441,55 @@ function CustomerSortControls({
   perfSortShown: boolean;
   teamMode?: TeamContext["mode"];
   canTeamSort: boolean;
+  isActivityMode?: boolean;
   disabled?: boolean;
   onChange: Drill;
 }) {
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const dirBtnRef = useRef<HTMLButtonElement>(null);
+  const restoreTargetRef = useRef<"trigger" | "dir" | null>(null);
+  const restoreWaitingRef = useRef(false);
+  const restoreTimerRef = useRef<number | undefined>(undefined);
   const unit = nexGridBrandText(currency);
   const isCurrentAsset = query.basis === "CURRENT_ASSET";
+
+  useEffect(() => {
+    if (disabled) {
+      if (restoreTargetRef.current) {
+        restoreWaitingRef.current = true;
+        if (restoreTimerRef.current !== undefined) {
+          window.clearTimeout(restoreTimerRef.current);
+          restoreTimerRef.current = undefined;
+        }
+      }
+      return;
+    }
+    if (restoreWaitingRef.current && restoreTargetRef.current) {
+      const target = restoreTargetRef.current;
+      restoreTargetRef.current = null;
+      restoreWaitingRef.current = false;
+      const activeEl = document.activeElement;
+      if (!activeEl || activeEl === document.body || activeEl === document.documentElement) {
+        (target === "dir" ? dirBtnRef.current ?? triggerRef.current : triggerRef.current)?.focus();
+      }
+    }
+  }, [disabled]);
+
+  useEffect(() => () => {
+    if (restoreTimerRef.current !== undefined) window.clearTimeout(restoreTimerRef.current);
+  }, []);
+
+  const scheduleFocusRestore = (target: "trigger" | "dir") => {
+    restoreTargetRef.current = target;
+    restoreWaitingRef.current = false;
+    if (restoreTimerRef.current !== undefined) window.clearTimeout(restoreTimerRef.current);
+    restoreTimerRef.current = window.setTimeout(() => {
+      if (!restoreWaitingRef.current) restoreTargetRef.current = null;
+      restoreTimerRef.current = undefined;
+    }, 200);
+  };
 
   const baseItems: CustomerSortOption[] = [
     { id: "DEFAULT", label: "默认顺序" },
@@ -479,6 +522,7 @@ function CustomerSortControls({
 
   const selectOption = (option: CustomerSortOption) => {
     setOpen(false);
+    scheduleFocusRestore("trigger");
     if (option.id === "DEFAULT") {
       onChange({ sortKey: undefined, direction: undefined, teamSort: undefined, teamDirection: undefined });
       return;
@@ -524,6 +568,10 @@ function CustomerSortControls({
   };
 
   const [descLabel, ascLabel] = sortDirectionText(activeOption.id);
+  const triggerLabel =
+    activeOption.id === "DEFAULT" && isActivityMode && !query.opportunity
+      ? "最近活动 · 从近到远"
+      : activeOption.label;
 
   return (
     <span className="tm-sort-ctl">
@@ -531,14 +579,15 @@ function CustomerSortControls({
       <Popover.Root open={open && !disabled} onOpenChange={setOpen}>
         <Popover.Trigger asChild>
           <button
+            ref={triggerRef}
             type="button"
             className="rd-select m1-sort-trigger"
-            aria-label={`客户统计排序项：${activeOption.label}`}
+            aria-label={`客户统计排序项：${triggerLabel}`}
             aria-haspopup="menu"
             aria-expanded={open && !disabled}
             disabled={disabled}
           >
-            <span>{activeOption.label}</span>
+            <span>{triggerLabel}</span>
             <ChevronDown size={14} aria-hidden />
           </button>
         </Popover.Trigger>
@@ -590,12 +639,14 @@ function CustomerSortControls({
           </Button>
         ) : (
           <Button
+            ref={dirBtnRef}
             size="sm"
             className="tm-sort-dir"
             disabled={disabled}
             aria-label={activeDirection === "DESC" ? `当前${descLabel}，点此切换为${ascLabel}` : `当前${ascLabel}，点此切换为${descLabel}`}
             icon={activeDirection === "DESC" ? <ArrowDown size={13} aria-hidden /> : <ArrowUp size={13} aria-hidden />}
             onClick={() => {
+              scheduleFocusRestore("dir");
               const nextDir = activeDirection === "DESC" ? "ASC" : "DESC";
               if (activeIsTeam && query.teamSort) onChange({ teamSort: query.teamSort, teamDirection: nextDir });
               else if (query.sortKey) onChange({ sortKey: query.sortKey, direction: nextDir });
@@ -637,7 +688,7 @@ function formatNextDueShort(nextDueAt: string | null): { label: string; title?: 
 }
 
 function activityServiceTag(task: SupportAnalyticsCustomer["task"]): { label: string; tone: "warn" | "blue" | "neutral"; replyIcon?: boolean } {
-  if (task.status === "UNAVAILABLE") return { label: "任务资料待加载", tone: "neutral" };
+  if (task.status === "UNAVAILABLE") return { label: "暂时无法确认", tone: "neutral" };
   if (task.waitingReply === true) return { label: "待回复", tone: "warn", replyIcon: true };
   if (task.due === true) return { label: "待维护", tone: "neutral" };
   if (task.firstContact === true) return { label: "首次待联系", tone: "blue" };
@@ -696,9 +747,12 @@ function ActivityAdvisorCell({ row, groups }: { row: SupportAnalyticsCustomer; g
           <AdminIdentityInline identity={identity} fallback={<span className="m1-act-el">{advisorDisplay}</span>} clip wrap={false} compact={!identity?.alias} showTitle={false} />
         </span>
         <span className="m1-act-sub">
-          {advisorAccount && <span className="m1d-account-full">{advisorAccount} ·</span>}
-          {url && <span className="m1-act-gd" data-group={slot ?? undefined} aria-hidden="true" />}
-          <span className="m1-act-el">{groupName}</span>
+          {advisorAccount && <span className="m1-act-acct">{advisorAccount}</span>}
+          {advisorAccount && <span className="m1-act-sep" aria-hidden="true">·</span>}
+          <span className="m1-act-grp" data-has-dot={url ? "" : undefined}>
+            {url && <span className="m1-act-gd" data-group={slot ?? undefined} aria-hidden="true" />}
+            <span className="m1-act-el">{groupName}</span>
+          </span>
         </span>
       </div>
     </div>
@@ -849,6 +903,7 @@ function CustomerStatisticsTable({
   const activeDirection: "ASC" | "DESC" = query.teamSort && isTeamShell
     ? (query.teamDirection ?? "DESC")
     : query.sortKey === "PERFORMANCE_AMOUNT" ? "DESC" : (query.direction ?? "DESC");
+  const isDefaultActivitySort = isActivityLayout && !query.sortKey && !(query.teamSort && isTeamShell) && !query.opportunity;
 
   const teamHeaderSubTone = teamFresh?.state === "delayed" || teamFresh?.state === "failed" ? "warn" as const : undefined;
   const teamHeaderSub: ReactNode = teamFresh
@@ -978,7 +1033,7 @@ function CustomerStatisticsTable({
               <Th className="m1-act-c-last">
                 <TeamTh
                   main="最近活动"
-                  sortMark={query.sortKey === "LAST_ACTIVE_AT" ? (
+                  sortMark={query.sortKey === "LAST_ACTIVE_AT" || isDefaultActivitySort ? (
                     <span className="tm-sort-mark" data-compact="" aria-label={`当前按最近活动${activeDirection === "DESC" ? "从近到远" : "从早到晚"}排序`}>
                       {activeDirection === "DESC" ? <ArrowDown size={11} strokeWidth={2} aria-hidden /> : <ArrowUp size={11} strokeWidth={2} aria-hidden />}
                     </span>
@@ -1286,15 +1341,25 @@ function CustomerStatisticsTable({
                 )}
                 {activityServiceVisible && (
                   <Td className="m1-act-c-service">
-                    <div className="m1-act-two">
-                      <span>
-                        <span className={`m1-act-tag is-${actTag.tone}`}>
-                          {actTag.replyIcon && <MessageSquare size={11} strokeWidth={2} aria-hidden />}
-                          <span>{actTag.label}</span>
+                    {!row.owner.agentId && row.category !== "ANOMALY" ? (
+                      <div className="m1-act-two">
+                        <TeamDash
+                          reason="还没分配专属客服，没有维护任务"
+                          ariaLabel="服务状态：还没分配专属客服，没有维护任务"
+                        />
+                        <span className="m1-act-sub">—</span>
+                      </div>
+                    ) : (
+                      <div className="m1-act-two">
+                        <span>
+                          <span className={`m1-act-tag is-${actTag.tone}`}>
+                            {actTag.replyIcon && <MessageSquare size={11} strokeWidth={2} aria-hidden />}
+                            <span>{actTag.label}</span>
+                          </span>
                         </span>
-                      </span>
-                      <span className="m1-act-sub" title={nextDue.title}>{nextDue.label}</span>
-                    </div>
+                        <span className="m1-act-sub" title={nextDue.title}>{nextDue.label}</span>
+                      </div>
+                    )}
                   </Td>
                 )}
                 {activityBalanceVisible && (
@@ -2539,6 +2604,18 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
   }, [section, queryState.view, scope, canManageTodo, tabIds]);
   /** 首读失败「重试」读到之后焦点落在页面标题（两种外框里都是同一个 h1），不掉到页面上（BUG-710 N01）。 */
   const workbenchRef = useRef<HTMLElement>(null);
+  const customerFilterRef = useRef<HTMLDivElement>(null);
+  const pendingAnomalyFocusRef = useRef(false);
+  useLayoutEffect(() => {
+    if (!pendingAnomalyFocusRef.current || queryState.category !== "ANOMALY") return;
+    const chipBtn = customerFilterRef.current?.querySelector<HTMLButtonElement>(
+      'button.rd-chip-x[aria-label="移除条件 客户类别：归属异常"]',
+    );
+    if (chipBtn) {
+      pendingAnomalyFocusRef.current = false;
+      chipBtn.focus();
+    }
+  }, [queryState.category, showStatistics, managedData]);
   const workbenchTitle = useMemo(() => ({ get current() { return workbenchRef.current?.querySelector<HTMLElement>("h1") ?? null; } }), []);
   const visible = authSession ? resolveVisibleDomains(authSession) : [];
   const leaderboardReachable = !!authSession && (scope || readModes?.length || authSession.role === "super" || authSession.role === "superadmin") && authSession.authorities.some(code => code === "service_m1_read" || code === "service_m3_read") && canAccessResolvedPath(visible, "/service/leaderboard");
@@ -2803,6 +2880,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
       : `按现在名下客户 · 首充按注册以来 · 活跃按${activityWindowText} · 充值、邀请累充排序按 ${currencyUnit}`;
   const anomalyCount = headline.data?.scopeSummary.anomaly ?? null;
   const openAnomalyCustomers = () => {
+    pendingAnomalyFocusRef.current = true;
     setKeyword("");
     change({
       view: "CUSTOMERS",
@@ -2888,6 +2966,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
     },
   };
   const financePeriod = queryState.basis === "PERIOD_EVENT";
+  const hasFinanceKeyword = Boolean(queryState.keyword?.trim());
   const attribution = unattributed.data?.performance?.attribution;
   const orderAmounts = data?.scopeSummary.financial.currencies.find(row => row.currency === currency);
   const openCustomer = (row: { userId: number | string }) => { setInviteesView(null); setProfileId(String(row.userId)); };
@@ -2947,7 +3026,15 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
         unattributedLoading: unattributed.loading, unattributedError: unattributed.error,
         unattributedRetrying: unattributed.retrying, onRetryUnattributed: unattributed.onRetry,
         unassignedPerformance: bucketMoney(attribution?.unassigned?.amount), unknownOwnerPerformance: bucketMoney(attribution?.unknown?.amount),
-        currentFundsScopeLabel: activeAgent ? <span title={agentText(activeAgent, true)}>{agentText(activeAgent)}名下 · 不随月份变 · {currency}</span> : undefined,
+        currentFundsScopeLabel: activeAgent
+          ? (
+            <span title={agentText(activeAgent, true)}>
+              {agentText(activeAgent)}名下 · {hasFinanceKeyword ? "符合搜索的客户 · " : ""}不随月份变 · {currency}
+            </span>
+          )
+          : hasFinanceKeyword
+            ? `符合搜索的客户 · 不随月份变 · ${currency}`
+            : undefined,
         currentFundsLoading: loading && !data, currentFundsError: listError, onRetryCurrentFunds: list.onRetry,
         currentBalance: measuredMoney(fundAmount(data?.funds ?? null, "balance", currency)),
         withdrawingAmount: measuredMoney(fundAmount(data?.funds ?? null, "processingPrincipal", currency)),
@@ -2955,10 +3042,14 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
         completedWithdrawNetAmount: measuredMoney(fundAmount(data?.funds ?? null, "successNet", currency)),
         onOpenFundDetail: metric => setFundMetric(({ currentBalance: "balance", withdrawingAmount: "processingPrincipal",
           completedWithdrawAmount: "successPrincipal", completedWithdrawNetAmount: "successNet" } as const)[metric]),
-        showOrderBasisFold: financePeriod, orderBasisLoading: loading && !data, orderBasisError: listError,
-        onRetryOrderBasis: list.onRetry, orderBasisNote: `${queryState.month} 发生 · 金额单位 ${currency}`,
+        showOrderBasisFold: true, orderBasisLoading: loading && !data, orderBasisError: listError,
+        onRetryOrderBasis: list.onRetry,
+        orderBasisNote: financePeriod
+          ? `${queryState.month} 发生 · 金额单位 ${currency}`
+          : `${currency} · 注册以来，按现在名下的客户算，不分月份`,
         firstPaidCustomers: measuredCount(data?.scopeSummary.financial.firstCandidates),
         periodDeposit: measuredMoney(orderAmounts?.deposits), periodDevicePurchase: measuredMoney(orderAmounts?.purchases),
+        cumulativeDeposit: measuredMoney(deposits),
         // 汇总不按客户关键词裁剪；回到这个月、组、客服和币种的完整资金记录。
         onOpenOrderBasisDetail: () => {
           setKeyword("");
@@ -3013,17 +3104,29 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
     {showStatistics && !managedData && <Panel className="sa-stats" title={isPersonal ? "本人客户画像" : mode === "ALL" ? "全部客户" : "负责组客户"}
       sub={<>
         <span>{waitingForGroup ? "—" : selectedGroup?.name || (queryState.groupId ? "组名未同步" : isPersonal ? "本人当前客户" : mode === "ALL" ? "全部获准客服范围" : `全部负责组 · ${groups.length} 个`)}{isCustomerStatistics || queryState.basis === "CURRENT_ASSET" ? "" : ` · ${nexGridBrandText(currency)}`}{data ? <> · <AnalyticsFreshness asOf={data.asOf} delayMinutes={delayMinutes} label="" explain={false} onRefresh={() => refreshScope()} />{statisticsSyncing ? " · 数据仍在同步" : ""}</> : <> · {businessZone().label}</>}</span>
-        {!isPersonal && isCustomerStatistics && queryState.category !== "ANOMALY" && anomalyCount !== null && anomalyCount > 0 && (
-          <button
-            type="button"
-            className="m1-cust-anomaly-btn"
-            disabled={loading}
-            onClick={openAnomalyCustomers}
-          >
-            <TriangleAlert size={13} strokeWidth={2} aria-hidden />
-            <span>归属异常 {fmtNum(anomalyCount)} 位</span>
-            <ChevronRight size={12} strokeWidth={1.9} aria-hidden />
-          </button>
+        {!isPersonal && isCustomerStatistics && queryState.category !== "ANOMALY" && (
+          headline.error ? (
+            <span className="m1-cust-anomaly-err" role="status" title={headline.error}>
+              <TriangleAlert size={13} strokeWidth={2} aria-hidden />
+              <span>归属异常 —</span>
+              <InlineRetry
+                onRetry={headline.onRetry}
+                retrying={headline.retrying}
+                aria-label="重试读取归属异常人数"
+              />
+            </span>
+          ) : anomalyCount !== null && anomalyCount > 0 ? (
+            <button
+              type="button"
+              className="m1-cust-anomaly-btn"
+              disabled={loading}
+              onClick={openAnomalyCustomers}
+            >
+              <TriangleAlert size={13} strokeWidth={2} aria-hidden />
+              <span>归属异常 {fmtNum(anomalyCount)} 位</span>
+              <ChevronRight size={12} strokeWidth={1.9} aria-hidden />
+            </button>
+          ) : null
         )}
         {isCustomerStatistics && !isCustomerActivityMode && (isCustomerTeamShell || isCustomerTeamNoStats) && (
           <span className="m1-panel-hint">
@@ -3048,6 +3151,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
           perfSortShown={perfSortShown}
           teamMode={customerTeam?.mode}
           canTeamSort={isCustomerTeamShell}
+          isActivityMode={isCustomerActivityMode}
           disabled={!!queryState.opportunity || (isCustomerTeamShell ? teamControlsDisabled : loading)}
           onChange={change}
         />
@@ -3069,7 +3173,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
         : <><p>期间业绩按所选月份里发生的业务和当时的归属算；当前客户累计按现在的客户算，自 2026-11-20 22:57 起。</p><p>{caption}。{updateNote}</p>{customerTeamExplain}</>} explainLabel={`${isPersonal ? "本人客户画像" : mode === "ALL" ? "全部客户" : "负责组客户"}的说明`}>
       {restoreNotice && <Notice tone="warn" action={<Button ref={restoreNoticeActionRef} size="sm" type="button" onClick={() => setRestoreNotice("")}>知道了</Button>}>{restoreNotice}</Notice>}
       {isPersonal && <PageTabs level={2} label="数据视角" value={queryState.view} items={PERSONAL_DATASETS} onChange={value => change({ view: value, ...(value === "DEVICES" ? { basis: "CURRENT_ASSET" as const } : {}) })} />}
-      <div>
+      <div ref={customerFilterRef}>
       <FilterBar onSubmit={() => change({ keyword: keyword.trim() || undefined })} querying={loading} action={<Button type="submit">查询</Button>} onClear={clearAnalyticsFilters} canClear={canClearAnalyticsFilters}
         moreCount={isCustomerStatistics ? activeConditions.filter(condition => condition.key === "firstState").length : activeConditions.filter(condition => ["basis", "firstState", "direction"].includes(condition.key)).length}
         applied={activeConditions.map(condition => ({ key: condition.key, label: condition.label, onRemove: () => { if (condition.key === "keyword") setKeyword(""); change(condition.remove); } }))}

@@ -259,7 +259,7 @@ export interface M1FinanceSummaryState {
       | "completedWithdrawAmount"
       | "completedWithdrawNetAmount",
   ) => void;
-  /** 是否显示「按订单和付款记录统计」折叠行（默认在 PERIOD_EVENT 下显示）。 */
+  /** 是否显示「按订单和付款记录统计」折叠行（默认两种统计规则都显示）。 */
   showOrderBasisFold?: boolean;
   orderBasisDefaultOpen?: boolean;
   orderBasisOpen?: boolean;
@@ -272,8 +272,9 @@ export interface M1FinanceSummaryState {
   firstPaidCustomers?: M1MeasuredCount;
   periodDeposit?: M1MeasuredMoney;
   periodDevicePurchase?: M1MeasuredMoney;
+  cumulativeDeposit?: M1MeasuredMoney;
   onOpenOrderBasisDetail?: (
-    metric: "firstPaidCustomers" | "periodDeposit" | "periodDevicePurchase",
+    metric: "firstPaidCustomers" | "periodDeposit" | "periodDevicePurchase" | "cumulativeDeposit",
   ) => void;
 }
 

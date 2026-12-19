@@ -213,7 +213,9 @@ export function M1DataPreview() {
   const [financeCurrency, setFinanceCurrency] = useState("USDT");
   const [financePage, setFinancePage] = useState(1);
   const [financePageSize, setFinancePageSize] = useState(20);
-  const [foldOpen, setFoldOpen] = useState(() => initialState === "finance-fold");
+  const [foldOpen, setFoldOpen] = useState(
+    () => initialState === "finance-fold" || initialState === "finance-current",
+  );
 
   // Devices interactive state
   const [deviceAgentId, setDeviceAgentId] = useState("");
@@ -268,7 +270,7 @@ export function M1DataPreview() {
     setFinanceAgentId(state === "finance-filtered" || state === "finance-agent-hint" ? "101" : "");
     setFinanceKind(state === "finance-filtered" ? "DEPOSIT" : "");
     setFinanceSearch("");
-    setFoldOpen(state === "finance-fold");
+    setFoldOpen(state === "finance-fold" || state === "finance-current");
     setDeviceAgentId("");
     setDeviceStatus(state === "devices-filtered" ? "OFFLINE" : "");
     setDeviceSearch("");
@@ -468,12 +470,20 @@ export function M1DataPreview() {
                 ? {
                     ...PREVIEW_FINANCE_SUMMARY_PEAK,
                     showUnattributed: false,
-                    showOrderBasisFold: false,
+                    showOrderBasisFold: true,
+                    orderBasisNote: `${financeCurrency} · 注册以来，按现在名下的客户算，不分月份`,
                   }
                 : PREVIEW_FINANCE_SUMMARY_PEAK;
 
     return {
       ...base,
+      ...(financeBasis === "CURRENT_CUSTOMER"
+        ? {
+            showUnattributed: false,
+            showOrderBasisFold: true,
+            orderBasisNote: `${financeCurrency} · 注册以来，按现在名下的客户算，不分月份`,
+          }
+        : {}),
       orderBasisOpen: foldOpen,
       onOrderBasisOpenChange: setFoldOpen,
       onOpenFundDetail: (metric: string) => {
@@ -482,7 +492,7 @@ export function M1DataPreview() {
       },
       onOpenOrderBasisDetail: (metric: string) => setActionLog(`打开按订单统计明细：${metric}`),
     };
-  }, [state, scopeMode, financeAgentId, financeBasis, foldOpen]);
+  }, [state, scopeMode, financeAgentId, financeBasis, financeCurrency, foldOpen]);
 
   const agentChips = useMemo<readonly M1AppliedChip[]>(() => {
     const list: M1AppliedChip[] = [];

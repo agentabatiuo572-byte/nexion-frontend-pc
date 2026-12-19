@@ -30,13 +30,13 @@ import type {
 } from "./types";
 
 const FINANCE_COL_WEIGHTS_ENRICHED: Readonly<Record<string, number>> = {
-  customer: 180,
-  owner: 200,
-  kind: 145,
-  amount: 115,
-  productOrder: 180,
+  customer: 164,
+  owner: 260,
+  kind: 143,
+  amount: 105,
+  productOrder: 158,
   time: 95,
-  action: 110,
+  action: 100,
 };
 
 const FINANCE_COL_WEIGHTS_BASIC: Readonly<Record<string, number>> = {

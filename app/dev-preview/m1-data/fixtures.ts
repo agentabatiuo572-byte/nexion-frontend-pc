@@ -543,6 +543,7 @@ export const PREVIEW_FINANCE_SUMMARY_PEAK: M1FinanceSummaryState = {
   firstPaidCustomers: exactCount(212),
   periodDeposit: exactMoney("284220.5"),
   periodDevicePurchase: exactMoney("361480"),
+  cumulativeDeposit: exactMoney("3371110"),
 };
 
 export const PREVIEW_FINANCE_SUMMARY_FILTERED: M1FinanceSummaryState = {
@@ -557,6 +558,7 @@ export const PREVIEW_FINANCE_SUMMARY_FILTERED: M1FinanceSummaryState = {
   firstPaidCustomers: exactCount(41),
   periodDeposit: exactMoney("62400"),
   periodDevicePurchase: exactMoney("84200"),
+  cumulativeDeposit: exactMoney("342180.5"),
 };
 
 export const PREVIEW_FINANCE_SUMMARY_MANAGED: M1FinanceSummaryState = {
@@ -571,6 +573,7 @@ export const PREVIEW_FINANCE_SUMMARY_MANAGED: M1FinanceSummaryState = {
   firstPaidCustomers: exactCount(84),
   periodDeposit: exactMoney("102480"),
   periodDevicePurchase: exactMoney("146200"),
+  cumulativeDeposit: exactMoney("1284600"),
 };
 
 export const PREVIEW_FINANCE_SUMMARY_PARTIAL: M1FinanceSummaryState = {
@@ -588,6 +591,7 @@ export const PREVIEW_FINANCE_SUMMARY_PARTIAL: M1FinanceSummaryState = {
   firstPaidCustomers: partialCount(186, "完整数还在统计"),
   periodDeposit: partialMoney("214800"),
   periodDevicePurchase: unknownMoney("订单统计仍在同步"),
+  cumulativeDeposit: partialMoney("2918400"),
 };
 
 export const PREVIEW_FINANCE_SUMMARY_PROD_NOW: M1FinanceSummaryState = {
@@ -605,6 +609,7 @@ export const PREVIEW_FINANCE_SUMMARY_PROD_NOW: M1FinanceSummaryState = {
   firstPaidCustomers: exactCount(26),
   periodDeposit: exactMoney("31200"),
   periodDevicePurchase: exactMoney("44800"),
+  cumulativeDeposit: exactMoney("186420"),
 };
 
 export const PREVIEW_FINANCE_ROWS: readonly M1FinanceRow[] = [
