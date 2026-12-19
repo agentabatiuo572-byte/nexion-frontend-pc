@@ -25,7 +25,7 @@ const FUND_STATUS = ["READY", "PARTIAL", "UNKNOWN", "UNAVAILABLE"] as const;
 const FUND_REASONS = ["WALLET_MISSING", "WALLET_READ_FAILED", "WALLET_IDENTITY_UNVERIFIED", "USDT_BALANCE_UNVERIFIED", "NEX_BALANCE_UNVERIFIED", "SOURCE_OBSERVATION_UNVERIFIED", "WITHDRAWAL_READ_FAILED", "UNKNOWN_WITHDRAWAL_STATUS", "WITHDRAWAL_PRINCIPAL_UNVERIFIED", "WITHDRAWAL_SETTLEMENT_UNVERIFIED", "WITHDRAWAL_TIME_UNVERIFIED"] as const;
 const KINDS = ["DEPOSIT", "DEVICE_PURCHASE", "DEVICE_PURCHASE_REFUND", "CONSUMPTION"] as const;
 const FIRST_KINDS = ["DEPOSIT", "DEVICE_PURCHASE"] as const;
-const PARAMETERS = ["view", "mode", "category", "firstState", "filter", "keyword", "basis", "from", "to", "businessZone", "groupId", "agentId", "currency", "sortKey", "direction", "pageNum", "pageSize", "expectedVersion"];
+const PARAMETERS = ["view", "mode", "category", "firstState", "filter", "keyword", "basis", "from", "to", "businessZone", "groupId", "agentId", "currency", "sortKey", "direction", "pageNum", "pageSize", "expectedVersion", "visiblePaging"];
 
 export type SupportAnalyticsView = typeof VIEWS[number];
 export type SupportAnalyticsQuery = {
@@ -35,7 +35,7 @@ export type SupportAnalyticsQuery = {
   keyword?: string; basis?: typeof BASES[number]; from?: string; to?: string; businessZone?: "Asia/Shanghai";
   groupId?: number | string; agentId?: number | string; currency?: typeof CURRENCIES[number];
   sortKey?: typeof SORTS[number]; direction?: "ASC" | "DESC"; pageNum?: number; pageSize?: number;
-  expectedVersion?: string; signal?: AbortSignal;
+  expectedVersion?: string; visiblePaging?: 1; signal?: AbortSignal;
 };
 
 function malformed(field: string): never { return supportContractMalformed(`analytics.${field}`); }
@@ -520,6 +520,18 @@ export const supportAnalyticsClient = {
 const analyticsPath = "/support-workbench/analytics";
 const readAnalytics = (path: string, signal?: AbortSignal) => supportRequest(path, value => value, { signal });
 
+function performanceListQuery(options: SupportAnalyticsQuery) {
+  const expected = query(options);
+  expected.params.set("metricVersion", PERFORMANCE_VERSION);
+  expected.params.delete("businessZone");
+  if (options.visiblePaging === 1 && options.view !== "OVERVIEW") {
+    expected.params.set("visiblePaging", "1");
+    // 首充历史未齐时，按首充排序仍可翻页，按首充状态筛选仍须核实名单。
+    expected.firstDependent = expected.firstFiltered;
+  }
+  return expected;
+}
+
 export const supportPerformanceAnalyticsClient = {
   ...supportAnalyticsClient,
   async teamCustomers(options: SupportAnalyticsQuery, team: SupportTeamQuery, generation?: SupportAnalyticsResponse["generation"]): Promise<SupportAnalyticsResponse> {
@@ -528,10 +540,8 @@ export const supportPerformanceAnalyticsClient = {
     if (team.bindingSource && options.category !== "BOUND") malformed("bindingSource");
     if (team.opportunity && (options.category !== "BOUND" || options.sortKey || options.direction)) malformed("team.opportunity");
     const base = "teamSort" in order ? { ...options, sortKey: undefined, direction: undefined } : options;
-    const expected = query(base);
+    const expected = performanceListQuery(base);
     const { params } = expected;
-    params.set("metricVersion", PERFORMANCE_VERSION);
-    params.delete("businessZone");
     if ("teamSort" in order) {
       // query() 给旧接口补条件默认排序。选了团队排序就交给服务端决定并列时的默认次序。
       params.delete("sortKey");
@@ -564,10 +574,8 @@ export const supportPerformanceAnalyticsClient = {
   },
   async query(options: SupportAnalyticsQuery, generation?: "READY" | "UPGRADING" | "LEGACY"): Promise<SupportAnalyticsResponse> {
     if (generation === "LEGACY") return supportAnalyticsClient.query(options);
-    const expected = query(options);
+    const expected = performanceListQuery(options);
     if (expected.view === "DEVICES") expected.params.set("deviceDisplay", "1");
-    expected.params.set("metricVersion", PERFORMANCE_VERSION);
-    expected.params.delete("businessZone");
     let result;
     try {
       result = await readAnalytics(`${analyticsPath}?${expected.params}`, options.signal);

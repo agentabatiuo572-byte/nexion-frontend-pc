@@ -203,7 +203,8 @@ export function changeAnalyticsQuery(state: AnalyticsQueryState, changes: Partia
 }
 export function analyticsWireQuery(state: AnalyticsQueryState, calendar: readonly SupportAnalyticsMonth[]): SupportAnalyticsQuery {
   const { month, mode, teamSort, teamDirection, teamWindow, opportunity, bindingSource, ...query } = state;
-  return { ...query, mode, pageSize: state.view === "OVERVIEW" ? 1 : state.pageSize ?? ANALYTICS_SIZES[0], ...(state.basis === "PERIOD_EVENT" ? analyticsMonthWindow(month, calendar) : {}) };
+  return { ...query, mode, visiblePaging: state.view === "OVERVIEW" ? undefined : 1,
+    pageSize: state.view === "OVERVIEW" ? 1 : state.pageSize ?? ANALYTICS_SIZES[0], ...(state.basis === "PERIOD_EVENT" ? analyticsMonthWindow(month, calendar) : {}) };
 }
 export function nextAnalyticsPage(state: AnalyticsQueryState, data: SupportAnalyticsResponse, pageNum: number): AnalyticsQueryState | null {
   if (!Number.isSafeInteger(pageNum) || pageNum < 1 || Math.abs(pageNum - state.pageNum) !== 1 || data.versionState !== "READY" || !data.queryVersion || pageNum > state.pageNum && !data.canContinue) return null;
@@ -408,7 +409,7 @@ export function AnalyticsTable({ data, currency, drill, openProfile, invitationP
       const calendar = await analytics.months(signal);
       const selected = calendar.months.find(entry => entry.month === month);
       if (calendar.generation !== "READY" || !selected) return { read: { status: "missing" } };
-      const periodQuery = { view: "AGENTS" as const, basis: "PERIOD_EVENT" as const, from: selected.from, to: selected.to,
+      const periodQuery = { view: "AGENTS" as const, visiblePaging: 1 as const, basis: "PERIOD_EVENT" as const, from: selected.from, to: selected.to,
         agentId, groupId, currency: "USDT" as const, pageNum: 1, pageSize: 100, signal };
       const resolvePeriod = (response: SupportAnalyticsResponse) => {
         if (response.scopeSummary.mode !== origin.scopeSummary.mode) return { status: "denied" as const };
@@ -2537,6 +2538,8 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
   const monthOptions = monthCalendar ? analyticsMonths(monthCalendar) : [];
   const drill: Drill = changes => { setSection("stats"); setKeyword(""); change({ groupId: undefined, agentId: undefined, category: "ALL", keyword: undefined, firstState: "ALL", filter: "ALL", sortKey: undefined, direction: undefined, ...changes }); };
   const current = data?.selectedCurrent ?? data?.scopeSummary.current, personnel = data?.scopeSummary.personnel;
+  const statisticsSyncing = data && data.view !== "FINANCE" && (data.versionState !== "READY"
+    || data.view !== "OVERVIEW" && data.generation !== "LEGACY" && !["READY", "AVAILABLE"].includes(data.recordsStatus));
   const scopeCurrent = scope.selectedCurrent ?? scope.scopeSummary.current;
   const deposits = queryState.basis === "PERIOD_EVENT" ? data?.scopeSummary.financial.currencies.find(x => x.currency === currency)?.deposits : current?.ownLifetime.find(x => x.currency === currency)?.deposits;
   /** 旧资金汇总的几格（按订单和付款记录统计）：总览里口径和统计条的「客户入金」不同，收进第二层折叠并写清口径；资金视角照旧铺开。 */
@@ -2637,7 +2640,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
       onClose={closeEvents} />}
     {showStatistics && <Panel className="sa-stats" title={isPersonal ? "本人客户画像" : currentTab === "customers" ? mode === "ALL" ? "全部客户" : "负责组客户" : mode === "ALL" ? "平台运营总览" : "我的分组数据"}
       sub={<>
-        <span>{waitingForGroup ? "—" : selectedGroup?.name || (queryState.groupId ? "组名未同步" : isPersonal ? "本人当前客户" : mode === "ALL" ? "全部获准客服范围" : `全部负责组 · ${groups.length} 个`)}{isCustomerStatistics || queryState.basis === "CURRENT_ASSET" ? "" : ` · ${nexGridBrandText(currency)}`}{data ? <> · <AnalyticsFreshness asOf={data.asOf} label="" explain={false} onRefresh={() => refreshScope()} />{data.versionState === "READY" || queryState.view === "FINANCE" ? "" : " · 数据仍在同步"}</> : <> · {businessZone().label}</>}</span>
+        <span>{waitingForGroup ? "—" : selectedGroup?.name || (queryState.groupId ? "组名未同步" : isPersonal ? "本人当前客户" : mode === "ALL" ? "全部获准客服范围" : `全部负责组 · ${groups.length} 个`)}{isCustomerStatistics || queryState.basis === "CURRENT_ASSET" ? "" : ` · ${nexGridBrandText(currency)}`}{data ? <> · <AnalyticsFreshness asOf={data.asOf} label="" explain={false} onRefresh={() => refreshScope()} />{statisticsSyncing ? " · 数据仍在同步" : ""}</> : <> · {businessZone().label}</>}</span>
         {isCustomerStatistics && (isCustomerTeamShell || isCustomerTeamNoStats) && (
           <span className="m1-panel-hint">
             团队列里带<span className="tm-hint-u">下划线</span>的人数可点开名单，其余团队数和金额只显示
