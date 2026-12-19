@@ -84,6 +84,8 @@
 .rd-page .m3-profile-body > * + * { margin-top: var(--rd-space-4); }
 .rd-page .m3-profile-body > .rd-fold + .rd-fold { margin-top: 0; }
 .m3-profile-body .rd-fold :is(.rd-fold-title, .rd-fold-summary) { white-space: nowrap; }
+.m3-device-name, .m3-device-summary { white-space: normal; overflow-wrap: anywhere; }
+.m3-device-readout > .cvp-row { border-bottom: 1px solid var(--rd-line); }
 .m3-profile-body .rd-fold-actions { margin-left: var(--rd-space-2); }
 .m3-profile-body .rd-fold-actions .rd-btn-face > svg { display: none; }
 .rd-page .m3-profile-identity { margin-bottom: var(--rd-space-3); }
