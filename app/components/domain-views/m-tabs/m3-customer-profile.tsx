@@ -15,6 +15,7 @@ import { useAdminAuth } from "@/lib/store/admin-auth";
 import { supportEnhancements, type SupportProfile, type SupportGroup, type SupportFinanceFieldStatus } from "@/lib/admin/m-support-enhancements";
 import { perfText } from "./perf-view";
 import { ownerLabel } from "./hd-ui";
+import { PERFORMANCE_UPDATE_NOTE } from "@/lib/admin/support-freshness";
 import { profilePerf } from "./perf-wiring";
 import { supportClient, SupportClientError, isSupportFundDenial, isSupportScopeDenial, isSupportSessionExpired, supportCustomerNotFound, type SupportMaintenanceHistory } from "@/lib/admin/m-support-client";
 import { displayAdminError, displayAdminReadError, supportContractReadError } from "@/lib/admin/error-messages";
@@ -932,7 +933,7 @@ export function M3CustomerProfile({ ctx, customerId, source, m1WriteBlock, onM1R
       </>;
       const financeReady = profile?.finance.status === "READY";
       return <Group title="账户资金（全历史）" open={opens("账户资金（全历史）")} summary={fundCodes.length ? `${fundCodes.length} 个币种` : "暂无可信资料"} note="普通资金项按原币写；累计业绩额只算 USDT，自 2026-11-20 起。" {...groupReadProps("finance")} failed={Boolean(error)} available={financeReady ? undefined : fundBlock}>
-      <div className="cvp-row"><span className="k">累计业绩额<Explain label="累计业绩额怎么算" content={<><p>这位客户自 2026-11-20 22:57 起的入金减提现，只算 USDT。</p><dl className="m3-perf-rows"><div><dt>购机直接付款</dt><dd>算入金，只算一次</dd></div><div><dt>退款退回余额</dt><dd>不扣；客户把钱提走时按提现扣</dd></div><div><dt>直付退到站外</dt><dd>核实后在核实的那个月扣回</dd></div></dl></>} /></span><span className="v">{cumulativeText}{cumulativeReason && <span className="m3-perf-reason">{cumulativeReason}</span>}</span></div>
+      <div className="cvp-row"><span className="k">累计业绩额<Explain label="累计业绩额怎么算" content={<><p>这位客户自 2026-11-20 22:57 起的入金减提现，只算 USDT。</p><p>{PERFORMANCE_UPDATE_NOTE}来源或归属等资料不全时，仍会标明哪些数据尚未核实。</p><dl className="m3-perf-rows"><div><dt>购机直接付款</dt><dd>算入金，只算一次</dd></div><div><dt>退款退回余额</dt><dd>不扣；客户把钱提走时按提现扣</dd></div><div><dt>直付退到站外</dt><dd>核实后在核实的那个月扣回</dd></div></dl></>} /></span><span className="v">{cumulativeText}{cumulativeReason && <span className="m3-perf-reason">{cumulativeReason}</span>}</span></div>
       {!fundCodes.length && <p className="m-admin-muted">尚无可信币种资金资料，累计未知。</p>}
       {financeGaps.length > 0 && <Notice tone="warn" action={!financeStale && financeGaps.some(gap => gap.state !== "FORBIDDEN") ? <Button size="sm" loading={financeRereading} loadingText="重试中…" onClick={()=>void retryGroup("finance")}>重试</Button> : undefined}>部分资金资料暂时无法确认 <Explain label="哪些项目" content={financeGaps.map(gap => <p key={gap.state}>{gap.text}</p>)}/></Notice>}
       {financeReady && fundBlock}

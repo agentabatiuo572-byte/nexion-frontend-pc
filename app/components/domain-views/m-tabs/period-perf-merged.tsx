@@ -33,7 +33,8 @@ import {
 import { businessZone } from "@/lib/admin/business-time";
 import { nexGridBrandText } from "@/lib/admin/brand-copy";
 import { amountDisplay } from "@/lib/format";
-import { analyticsUpdateDelayed } from "./analytics-freshness";
+import { PERFORMANCE_DELAY_MINUTES, STATISTICS_DELAY_MINUTES } from "@/lib/admin/support-freshness";
+import { analyticsUpdateNote, useAnalyticsDelayed } from "./analytics-freshness";
 import { perfCountText, perfNote, perfObservedText, perfText, type PerfValue, type PeriodPerf } from "./perf-view";
 import "./period-perf-merged.css";
 
@@ -79,6 +80,7 @@ export interface PeriodPerfCurrentOverview {
   activityWindowDays?: number | null;
   /** 客户统计截至时间（原始时间字符串），用于在当前存量区标注独立截至时间。 */
   asOf?: string;
+  delayMinutes?: number;
 }
 
 export interface MergedPeriodPerfPanelProps {
@@ -100,7 +102,7 @@ export interface MergedPeriodPerfPanelProps {
   currencyDisabled?: boolean;
   /** 期间业绩统计截至时间（原始时间字符串）。 */
   asOf?: string;
-  /** 是否显示更新延迟提示；不传时按 asOf 是否超过 2 分钟自动判断。 */
+  /** 未指定时，期间业绩和当前客户按各自的截至时间判断。 */
   delayed?: boolean;
   /** 延迟提示里的「刷新」按钮回调。 */
   onRefresh?: () => void;
@@ -131,6 +133,7 @@ export interface MergedPeriodPerfPanelProps {
 
 const PANEL_EXPLAIN = (
   <>
+    <p>{analyticsUpdateNote(PERFORMANCE_DELAY_MINUTES)}</p>
     <p>
       按所选月份里发生的入金和提现算。业绩额与收支构成固定按 USDT 统计，越南盾只在导出文件里作参考；首充金额来源可切换 USDT / UVT 查看并打开来源明细。下方当前客户按当前存量统计，不随月份变化。
     </p>
@@ -263,12 +266,12 @@ export function MergedPeriodPerfPanel({
   const ready = "totals" in perf;
   const zoneLabel = businessZone().label;
   const currencyUnit = nexGridBrandText(currency);
-  const isDelayed =
-    delayed ??
-    Boolean(
-      (asOf && analyticsUpdateDelayed(asOf)) ||
-        (current?.asOf && analyticsUpdateDelayed(current.asOf)),
-    );
+  const currentMinutes = current?.delayMinutes ?? STATISTICS_DELAY_MINUTES;
+  const periodDelayed = useAnalyticsDelayed(asOf, PERFORMANCE_DELAY_MINUTES);
+  const currentDelayed = useAnalyticsDelayed(current?.asOf, currentMinutes);
+  const isDelayed = delayed ?? (periodDelayed || currentDelayed);
+  const currentOnly = delayed === undefined && currentDelayed && !periodDelayed;
+  const delayedAsOf = currentOnly ? current?.asOf : asOf;
 
   const controlsDisabled = status === "loading" || status === "denied";
 
@@ -447,10 +450,10 @@ export function MergedPeriodPerfPanel({
             <div className="m1-perf-delay" role="status">
               <div className="m1-perf-delay-main">
                 <AlertTriangle size={15} strokeWidth={2} aria-hidden="true" />
-                <span>统计更新延迟，当前显示的数据已超过 2 分钟</span>
-                {asOf && (
+                <span>统计更新延迟，当前显示的数据已超过 {currentOnly ? currentMinutes : PERFORMANCE_DELAY_MINUTES} 分钟</span>
+                {delayedAsOf && (
                   <span className="m1-perf-delay-sub">
-                    · 期间业绩截至 <ListTime value={asOf} />（{zoneLabel}）
+                    · {currentOnly ? "当前客户" : "期间业绩"}截至 <ListTime value={delayedAsOf} />（{zoneLabel}）
                   </span>
                 )}
               </div>

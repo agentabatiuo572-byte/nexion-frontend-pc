@@ -49,7 +49,8 @@ import { SupportBulkComposer, hasBulkPending } from "./support-bulk-composer";
 import { SelfAvatarEditor } from "./self-avatar-editor";
 import { SupportAvatar } from "./support-avatar";
 import { compactSupportBoardValue } from "./support-leaderboard";
-import { AnalyticsFreshness, useAnalyticsDelayed } from "./analytics-freshness";
+import { analyticsDelayMinutes } from "@/lib/admin/support-freshness";
+import { AnalyticsFreshness, analyticsUpdateNote } from "./analytics-freshness";
 import type { MCtx } from "./types";
 import "./m1-analytics-workbench.css";
 import { amountDisplay, fmtNum } from "@/lib/format";
@@ -57,7 +58,7 @@ import { PERF_UNAVAILABLE_VALUE, perfNote, perfText, type AnalyticsPerf, type Pe
 import { analyticsPerf, boardTotals, eventsPerf } from "./perf-wiring";
 import { NO_EXPORT_GROUP_REASON, UPGRADING_EXPORT_REASON, usePerformanceExportPorts, type ExportOptionsRead } from "./perf-export-ports";
 import { AnalyticsReadDenied, PerfEventsDrawer } from "./m1-performance";
-import { MergedPeriodPerfPanel, type MergedPeriodPerfPanelProps } from "./period-perf-merged";
+import { MergedPeriodPerfPanel } from "./period-perf-merged";
 import { PerfExportDialog } from "./perf-export";
 import { PerfExportRecords } from "./perf-export-records";
 import { InviterCell } from "@/app/components/invitation/invitation-view";
@@ -1235,13 +1236,6 @@ function SessionBusyDialog({ customer, hold, onRead, onClose }: { customer: stri
     <Facts><Fact k="客户">{customer}</Fact><Fact k="当前接待人"><AdminIdentityInline identity={holder.nameIdentity} fallback={holder.name} /> · {role}</Fact><Fact k="接待人最后发消息">{hold.lastSentAt ? dateText(hold.lastSentAt) : "—"}</Fact><Fact k="预计结束接待">{hold.autoEndAt ? `${dateText(hold.autoEndAt)}（${businessZone().label}）` : "—"}</Fact></Facts>
     <p>接待结束后才能发起会话，现在可以先看会话记录。</p><Fold inset title="接待规则" summary={hold.endMinutes === null ? "期限未读取" : `接待人 ${hold.endMinutes} 分钟不发消息就结束`}><p>客户发消息不延长接待；接待结束不会结束对话、不换专属客服，也不清除待回复。</p></Fold>
   </Modal>;
-}
-
-/** 两份统计各按自己的截至时间计时，到线只更新业绩区。 */
-function PersonalPeriodPanel(props: MergedPeriodPerfPanelProps) {
-  const periodDelayed = useAnalyticsDelayed(props.asOf);
-  const currentDelayed = useAnalyticsDelayed(props.current?.asOf);
-  return <MergedPeriodPerfPanel {...props} delayed={periodDelayed || currentDelayed} />;
 }
 
 // A return visit can start a fresh period read using only the last calendar bounds.
@@ -2538,6 +2532,8 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
   const monthOptions = monthCalendar ? analyticsMonths(monthCalendar) : [];
   const drill: Drill = changes => { setSection("stats"); setKeyword(""); change({ groupId: undefined, agentId: undefined, category: "ALL", keyword: undefined, firstState: "ALL", filter: "ALL", sortKey: undefined, direction: undefined, ...changes }); };
   const current = data?.selectedCurrent ?? data?.scopeSummary.current, personnel = data?.scopeSummary.personnel;
+  const delayMinutes = analyticsDelayMinutes(data ?? { generation: scope.generation, basis: queryState.basis ?? "CURRENT_CUSTOMER_HISTORY" });
+  const updateNote = analyticsUpdateNote(delayMinutes);
   const statisticsSyncing = data && data.view !== "FINANCE" && (data.versionState !== "READY"
     || data.view !== "OVERVIEW" && data.generation !== "LEGACY" && !["READY", "AVAILABLE"].includes(data.recordsStatus));
   const scopeCurrent = scope.selectedCurrent ?? scope.scopeSummary.current;
@@ -2617,11 +2613,11 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
     {exportDialog}
     {showPersonalPeriod && monthCalendar && calendarError && <Notice tone="warn" title={m1Stale(personalPeriod?.asOf ?? scope.asOf)} action={<Button size="sm" onClick={() => setCalendarRetry(n => n + 1)}>重试</Button>}>{calendarError}</Notice>}
     {showPersonalPeriod && personalPeriod && personalPeriodError && <Notice tone="warn" title={m1Stale(personalPeriod.asOf)} action={<Button size="sm" onClick={() => setPersonalPeriodRetry(n => n + 1)}>重试</Button>}>{personalPeriodError}</Notice>}
-    {showPersonalPeriod && <PersonalPeriodPanel perf={perf.period} month={monthCalendar?.length ? queryState.month : ""} asOf={personalPeriod?.asOf}
+    {showPersonalPeriod && <MergedPeriodPerfPanel perf={perf.period} month={monthCalendar?.length ? queryState.month : ""} asOf={personalPeriod?.asOf}
       monthOptions={monthOptions} onMonthChange={month => change({ month })}
       currency={currency} onCurrencyChange={currency => change({ currency })}
       onRefresh={() => refreshScope()}
-      current={{ bound: { confirmed: scope.scopeSummary.bound }, activityWindowDays: scopeCurrent.activity.window.days, asOf: scope.asOf,
+      current={{ bound: { confirmed: scope.scopeSummary.bound }, activityWindowDays: scopeCurrent.activity.window.days, asOf: scope.asOf, delayMinutes: analyticsDelayMinutes(scope),
         active: coveredCount(scopeCurrent.activity.active, [scopeCurrent.activity.status, scopeCurrent.activity.window.status]) }}
       firstSources={{ deposits: firstSources?.deposits, purchases: firstSources?.purchases }} onOpenFirstSource={setPeriodDetail}
       onDrillBound={() => drill({ view: "CUSTOMERS", category: "BOUND", basis: "CURRENT_CUSTOMER_HISTORY", filter: "ALL", firstState: "ALL" })}
@@ -2640,7 +2636,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
       onClose={closeEvents} />}
     {showStatistics && <Panel className="sa-stats" title={isPersonal ? "本人客户画像" : currentTab === "customers" ? mode === "ALL" ? "全部客户" : "负责组客户" : mode === "ALL" ? "平台运营总览" : "我的分组数据"}
       sub={<>
-        <span>{waitingForGroup ? "—" : selectedGroup?.name || (queryState.groupId ? "组名未同步" : isPersonal ? "本人当前客户" : mode === "ALL" ? "全部获准客服范围" : `全部负责组 · ${groups.length} 个`)}{isCustomerStatistics || queryState.basis === "CURRENT_ASSET" ? "" : ` · ${nexGridBrandText(currency)}`}{data ? <> · <AnalyticsFreshness asOf={data.asOf} label="" explain={false} onRefresh={() => refreshScope()} />{statisticsSyncing ? " · 数据仍在同步" : ""}</> : <> · {businessZone().label}</>}</span>
+        <span>{waitingForGroup ? "—" : selectedGroup?.name || (queryState.groupId ? "组名未同步" : isPersonal ? "本人当前客户" : mode === "ALL" ? "全部获准客服范围" : `全部负责组 · ${groups.length} 个`)}{isCustomerStatistics || queryState.basis === "CURRENT_ASSET" ? "" : ` · ${nexGridBrandText(currency)}`}{data ? <> · <AnalyticsFreshness asOf={data.asOf} delayMinutes={delayMinutes} label="" explain={false} onRefresh={() => refreshScope()} />{statisticsSyncing ? " · 数据仍在同步" : ""}</> : <> · {businessZone().label}</>}</span>
         {isCustomerStatistics && (isCustomerTeamShell || isCustomerTeamNoStats) && (
           <span className="m1-panel-hint">
             团队列里带<span className="tm-hint-u">下划线</span>的人数可点开名单，其余团队数和金额只显示
@@ -2680,10 +2676,10 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
           />
         )}
       </> : undefined}
-      explain={isPersonal ? <><p>你现在名下的客户。累计业绩额是这位客户自 2026-11-20 22:57 起的入金减提现。</p><p>{caption}。统计约每分钟更新一次，刷新读最近算好的一版。</p>{customerTeamExplain}</>
-        : mode === "MANAGED" ? currentTab === "customers" ? <><p>只算你负责的组：{groups.map(g => g.name || "组名未同步").join("、") || "—"}。别的组、未分配和归属未知的业绩不在这里。</p><p>统计约每分钟更新一次，刷新读最近算好的一版。</p>{customerTeamExplain}</>
-          : <><p>只算你负责的组：{groups.map(g => g.name || "组名未同步").join("、") || "—"}。</p><p>别的组不在这里。</p><p>未分配和归属未知的业绩只有超级管理员能看。</p></>
-        : <><p>期间业绩按所选月份里发生的业务和当时的归属算；当前客户累计按现在的客户算，自 2026-11-20 22:57 起。</p><p>{caption}。统计约每分钟更新一次，刷新读最近算好的一版。</p>{customerTeamExplain}</>} explainLabel={`${isPersonal ? "本人客户画像" : currentTab === "customers" ? mode === "ALL" ? "全部客户" : "负责组客户" : mode === "ALL" ? "平台运营总览" : "我的分组数据"}的说明`}>
+      explain={isPersonal ? <><p>你现在名下的客户。累计业绩额是这位客户自 2026-11-20 22:57 起的入金减提现。</p><p>{caption}。{updateNote}</p>{customerTeamExplain}</>
+        : mode === "MANAGED" ? currentTab === "customers" ? <><p>只算你负责的组：{groups.map(g => g.name || "组名未同步").join("、") || "—"}。别的组、未分配和归属未知的业绩不在这里。</p><p>{updateNote}</p>{customerTeamExplain}</>
+          : <><p>只算你负责的组：{groups.map(g => g.name || "组名未同步").join("、") || "—"}。</p><p>别的组不在这里。</p><p>未分配和归属未知的业绩只有超级管理员能看。</p><p>{updateNote}</p></>
+        : <><p>期间业绩按所选月份里发生的业务和当时的归属算；当前客户累计按现在的客户算，自 2026-11-20 22:57 起。</p><p>{caption}。{updateNote}</p>{customerTeamExplain}</>} explainLabel={`${isPersonal ? "本人客户画像" : currentTab === "customers" ? mode === "ALL" ? "全部客户" : "负责组客户" : mode === "ALL" ? "平台运营总览" : "我的分组数据"}的说明`}>
       {restoreNotice && <Notice tone="warn" action={<Button ref={restoreNoticeActionRef} size="sm" type="button" onClick={() => setRestoreNotice("")}>知道了</Button>}>{restoreNotice}</Notice>}
       {(isPersonal || queryState.view !== "CUSTOMERS") && <PageTabs level={2} label="数据视角" value={queryState.view} items={DATASETS.filter(x => isPersonal ? !["OVERVIEW", "AGENTS"].includes(x.value) : x.value !== "CUSTOMERS")} onChange={value => change({ view: value, ...(value === "DEVICES" ? { basis: "CURRENT_ASSET" as const } : {}) })} />}
       {/* 总览只有三个范围控件：包一层让三格等宽铺开（样式见 m1-analytics-workbench.css）。 */}
