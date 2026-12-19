@@ -508,7 +508,31 @@ export function AnalyticsTable({ data, currency, drill, openProfile, invitationP
     </>;
   }
   if (data.view === "FINANCE") return <Table label="授权客户资金事件" className="m1-analytics-table m1-finance-table"><colgroup><col /><col /><col /><col /><col /><col /></colgroup><thead><Tr><Th>客户 / 用户编码</Th><Th>事件类型</Th><Th>成功时间</Th><Th align="right">金额（{unit}）</Th><Th>历史覆盖</Th><Th sticky="end" fit>详情</Th></Tr></thead><tbody>{data.records.map((row, index) => <Tr key={`${row.customerId}:${row.orderNo}:${row.succeededAt}:${index}`}><Td><Button variant="ghost" size="sm" title={name(row)} onClick={() => openProfile(row.customerId)}>{name(row)}</Button><span className="rd-note"><span className="m-user-code">{m1CustomerCode(row.customerId)}</span></span></Td><Td>{row.kind === "DEPOSIT" ? "充值" : row.kind === "DEVICE_PURCHASE" ? "购机" : row.kind === "CONSUMPTION" ? "付费消费" : "购机退款"}</Td><Td><span className="sa-nowrap"><ListTime value={row.succeededAt} /></span></Td><Td align="right"><Numeric value={row.amount} kind="amount" cat="flow" label={`此笔当前查到的金额 ${unit}`} onClick={() => openProfile(row.customerId)} places={amountPlaces(data.records.map(item => item.amount))} /></Td><Td><span className="sa-nowrap">{row.historyStatus === "READY" ? "已核实" : "未同步"}</span></Td><Td sticky="end" fit><Button size="sm" onClick={() => openProfile(row.customerId)}>客户资金详情</Button></Td></Tr>)}</tbody></Table>;
-  if (data.view === "DEVICES") return <Table label="当前托管设备" className="m1-analytics-table m1-device-table"><colgroup><col /><col /><col /><col /><col /><col /></colgroup><thead><Tr><Th>设备 / 用户编码</Th><Th>类型</Th><Th align="right">算力</Th><Th>持有 / 连接</Th><Th>取得来源</Th><Th sticky="end" fit>详情</Th></Tr></thead><tbody>{data.records.map(row => <Tr key={row.deviceId}><Td><span title={row.deviceId}>{row.deviceId.length > 20 ? `${row.deviceId.slice(0, 8)}…${row.deviceId.slice(-8)}` : row.deviceId}</span><span className="rd-note"><span className="m-user-code">{m1CustomerCode(row.customerId)}</span></span></Td><Td>{row.deviceType === "SHARE" || row.deviceType === "CLOUD_SHARE" ? "云份额" : row.deviceType === "DEVICE" ? "实体设备" : row.deviceType === "SERVER" ? "服务器" : "未知"}</Td><Td align="right"><Numeric value={row.hashrate} kind="hashrate" label="设备算力" onClick={() => openProfile(row.customerId)} places={amountPlaces(data.records.map(item => item.hashrate))} /></Td><Td>{row.holdingStatus === "AVAILABLE" ? "已核实" : "未知"}<span className="rd-note">{row.connectionStatus === "ONLINE" ? "在网" : row.connectionStatus === "OFFLINE" ? "离线" : row.connectionStatus === "NOT_APPLICABLE" ? "不适用" : "未知"}</span></Td><Td>{row.acquisition === "PAID_PURCHASE" ? "付费购买" : row.acquisition === GIFT_CODE_TRIAL ? GIFT_CODE_TRIAL_NAME : "未知"}</Td><Td sticky="end" fit><Button size="sm" onClick={() => openProfile(row.customerId)}>客户设备详情</Button></Td></Tr>)}</tbody></Table>;
+  if (data.view === "DEVICES") return <Table label="当前托管设备" className="m1-analytics-table m1-device-table">
+    <colgroup><col /><col /><col /><col /><col /><col /></colgroup>
+    <thead><Tr><Th>设备名称 / 用户编码</Th><Th>类型</Th><Th align="right">算力</Th><Th>持有 / 连接</Th><Th>取得来源</Th><Th sticky="end" fit>详情</Th></Tr></thead>
+    <tbody>{data.records.map(row => {
+      const type = row.displayType || row.deviceType;
+      const typeLabel = type === "MOBILE" ? "手机" : type === "SHARE" || type === "CLOUD_SHARE" ? "云份额"
+        : type === "DEVICE" ? "实体设备" : type === "SERVER" ? "服务器" : "未知";
+      const paid = row.acquisition === "PAID_PURCHASE";
+      const source = row.acquisition === GIFT_CODE_TRIAL ? GIFT_CODE_TRIAL_NAME
+        : row.sourceChannel === "TRIAL" ? (paid ? "试用转正" : "试用来源")
+        : row.sourceChannel === "TRADE_IN" ? "以旧换新"
+        : paid ? "付费购买"
+        : row.sourceChannel === "ONBOARDING" && type === "MOBILE" ? "手机接入"
+        : row.sourceChannel === "ORDER" ? "订单来源" : "未知";
+      const stopped = (row.lifecycleStatus === "DEACTIVATED" || row.lifecycleStatus === "INACTIVE") && row.deactivatedAt !== null;
+      return <Tr key={row.deviceId}>
+        <Td><span className="m1-device-name" title={row.deviceId}>{row.deviceName?.trim() || "未知"}</span><span className="rd-note"><span className="m-user-code">{m1CustomerCode(row.customerId)}</span></span></Td>
+        <Td>{typeLabel}</Td>
+        <Td align="right"><Numeric value={row.hashrate} kind="hashrate" label="设备算力" onClick={() => openProfile(row.customerId)} places={amountPlaces(data.records.map(item => item.hashrate))} /></Td>
+        <Td>{row.holdingStatus === "AVAILABLE" ? "已核实" : "未知"}{stopped && " · 已停用"}<span className="rd-note">{row.connectionStatus === "ONLINE" ? "在网" : row.connectionStatus === "OFFLINE" ? "离线" : row.connectionStatus === "NOT_APPLICABLE" ? "不适用" : "未知"}</span></Td>
+        <Td>{source}</Td>
+        <Td sticky="end" fit><Button size="sm" onClick={() => openProfile(row.customerId)}>客户设备详情</Button></Td>
+      </Tr>;
+    })}</tbody>
+  </Table>;
   const personal = data.scopeSummary.mode === "PERSONAL";
   const showInviter = data.records.some(row => row.inviter !== undefined);
   // 旧版统计也返回 invitations。真人列表明确缺少新投影时，两个页签都不显示名单入口。
