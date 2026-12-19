@@ -6,6 +6,7 @@ import { DEFAULT_TEAM_WINDOW, type TeamContext, type TeamWindow } from "@/lib/ad
 
 export const TEAM_GROWTH_COLUMNS = ["recentTeamAmount", "recentDirectAmount", "recentDirectPaidCount"] as const;
 export const M1_DEVICE_COLUMNS = ["heldDevices", "onlineDevices"] as const;
+export const M1_ACTIVITY_COLUMNS = ["activityLast", "activityDays30", "activityOnline", "activityService", "activityBalance", "activityTimes"] as const;
 
 // 列键不随窗口变化。未开放的列保留在选择器里，不参与选择和记忆；未开放时不带具体窗口名（F2 / ST-20）。
 export function teamGrowthColumns(window: TeamWindow = DEFAULT_TEAM_WINDOW, capability?: CapabilityStatus, team?: TeamContext): TableColumn[] {
@@ -26,7 +27,7 @@ export function teamGrowthColumns(window: TeamWindow = DEFAULT_TEAM_WINDOW, capa
 const previous = {
   "c1-users-v4": ["c1-users-v3", "c1-users-v2", "c1-users"],
   "m1-personal-customers-v3": ["m1-personal-customers-v2", "m1-personal-customers-v1"],
-  "m1-analytics-customers-v3": ["m1-analytics-customers-v2", "m1-analytics-customers-v1"],
+  "m1-analytics-customers-v4": ["m1-analytics-customers-v3", "m1-analytics-customers-v2", "m1-analytics-customers-v1"],
   "invitees-members-v2": ["invitees-members-v1", "invitees-members"],
   "detail-team-members-v2": [],
   "analysis-team-members-v1": [],
@@ -53,7 +54,9 @@ export function useTeamTableColumns(table: keyof typeof previous, columns: reado
           break;
         }
         if (!Array.isArray(saved) || !saved.every(item => typeof item === "string")) continue;
-        const added = table.startsWith("m1-")
+        const added = table === "m1-analytics-customers-v4"
+          ? [...(old.endsWith("-v1") ? TEAM_GROWTH_COLUMNS : []), ...(old.endsWith("-v1") || old.endsWith("-v2") ? M1_DEVICE_COLUMNS : []), ...M1_ACTIVITY_COLUMNS]
+          : table.startsWith("m1-")
           ? [...(old.endsWith("-v1") ? TEAM_GROWTH_COLUMNS : []), ...M1_DEVICE_COLUMNS]
           : old === "c1-users-v3" ? TEAM_GROWTH_COLUMNS
           : table === "c1-users-v4" ? defaultHidden.filter(id => id !== "device" && (id !== "registered" || old === "c1-users"))

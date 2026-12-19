@@ -48,7 +48,7 @@ export function analyticsPerf(data: SupportAnalyticsResponse | null, personalPer
   const none = data?.generation === "READY" ? NO_PROJECTION
     : data?.generation === "UPGRADING" ? { state: "unavailable" as const, reason: UPGRADING } : PERF_UNAVAILABLE_VALUE;
   const amount = (record?: PerformanceTotals) => record ? measurement(record.amount) : none;
-  const projection = data?.performance, period = personalPeriod?.performance?.period;
+  const period = personalPeriod?.performance?.period;
   const customers = data?.view === "OVERVIEW" || data?.view === "CUSTOMERS" || data?.view === "ACTIVITY" ? data.records : [];
   return {
     period: period ? {
@@ -65,12 +65,6 @@ export function analyticsPerf(data: SupportAnalyticsResponse | null, personalPer
       })),
     } : { unavailable: personalPeriod?.generation === "UPGRADING" ? UPGRADING : none.reason },
     customers: Object.fromEntries(customers.map(row => [row.customerId, amount(row.performance)])),
-    agents: Object.fromEntries(data?.view === "AGENTS" ? data.records.map(row => [row.accountId, amount(row.performance)]) : []),
-    agentPeriods: Object.fromEntries(data?.view === "AGENTS" ? data.records.flatMap(row => row.periodPerformance
-      ? [[row.accountId, amount(row.periodPerformance)]] : []) : []),
-    groups: Object.fromEntries(Object.entries(projection?.groups ?? {}).map(([id, row]) => [id, { period: amount(row.period), current: amount(row.current) }])),
-    scope: { period: projection?.period ? boardTotals(projection.period.totals) : { amount: none, inflow: none, withdrawal: none }, current: amount(projection?.current) },
-    attribution: projection?.attribution && { unassigned: amount(projection.attribution.unassigned), unknown: amount(projection.attribution.unknown) },
   };
 }
 

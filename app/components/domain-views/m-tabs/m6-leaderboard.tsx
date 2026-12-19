@@ -84,6 +84,7 @@ export function M6Leaderboard() {
   const privateRead = !!session?.authorities.includes("service_m1_read") && canAccessResolvedPath(domains, "/service/overview");
   const [query, setQuery] = useState<LeaderboardQuery>({ board: "netContribution", currency: "USDT", scope: "all", pageNum: 1, pageSize: 20 });
   const [addressIdentity, setAddressIdentity] = useState<string>();
+  const [targetAgent, setTargetAgent] = useState<string>();
   const selectedMonth = useRef<string | undefined>(undefined);
   const [keyword, setKeyword] = useState("");
   /** 已应用的时间段和「自定义」里还没应用的起止日期。新打开页面默认「本月」（第 8 条）；去「当前绑定客户」再回来时这里不动，恢复原来的时间段。 */
@@ -104,10 +105,10 @@ export function M6Leaderboard() {
   const rangeNeedsCalendar = !legacyOnly && query.board !== "customers" && (range.preset !== "thisMonth"
     || !!selectedMonth.current && (!previous || rangeConfirmed.current));
   const waitingCalendar = rangeNeedsCalendar && calendar?.identity !== identity;
-  const keyForQuery = (query: LeaderboardQuery) => identity + "|" + JSON.stringify({ query, range, refresh, waitingCalendar, legacyOnly });
-  const requestKey = keyForQuery(query);
+  const keyForQuery = (query: LeaderboardQuery, agentId?: string) => identity + "|" + JSON.stringify({ query, range, refresh, waitingCalendar, legacyOnly, agentId });
+  const requestKey = keyForQuery(query, targetAgent);
   const liveKey = useRef(requestKey); liveKey.current = enabled ? requestKey : "";
-  const [result, setResult] = useState<{ key: string; data: LeaderboardPage }>();
+  const [result, setResult] = useState<{ key: string; data: LeaderboardPage; locatedId?: string }>();
   const [reread, setReread] = useState<{ identity: string; query: LeaderboardQuery; range: BoardRange; previousKey: string }>();
   const currentResult = result?.key === requestKey ? result : undefined;
   const currentFailure = failure?.key === requestKey ? failure : undefined;
@@ -132,7 +133,7 @@ export function M6Leaderboard() {
   /** 后端说能看的范围变了，按新授权重读还没读成：旧的组目录不再给。 */
   const [scopeStale, setScopeStale] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
-  const pendingLocate = useRef<{ identity: string; query: string; clearedSearch: boolean } | undefined>(undefined);
+  const pendingLocate = useRef<{ identity: string; query: string; clearedSearch?: boolean; linked?: boolean } | undefined>(undefined);
   const locateToast = useRef<string | undefined>(undefined);
   const settledBlock = useRef<{ identity: string; reason?: string } | undefined>(undefined);
   const [photos, setPhotos] = useState<{ key: string; urls: Record<string, string> }>();
@@ -169,7 +170,7 @@ export function M6Leaderboard() {
     if (!enabled || error || pending.identity !== identity || pending.query !== JSON.stringify(query)) { pendingLocate.current = undefined; return; }
     if (!data) return;
     pendingLocate.current = undefined;
-    const row = containerRef.current?.querySelector<HTMLTableRowElement>('tr[data-self="true"]');
+    const row = containerRef.current?.querySelector<HTMLTableRowElement>(pending.linked ? 'tr[data-selected]' : 'tr[data-self="true"]');
     const name = row?.querySelector<HTMLButtonElement>(".sl-person-name button");
     if (!row || !name) return;
     prioritizeExplicitPageScroll(row);
@@ -182,7 +183,7 @@ export function M6Leaderboard() {
       focusFrame = requestAnimationFrame(() => {
         if (liveKey.current !== requestKey) return;
         name.focus({ preventScroll: true });
-        locateToast.current = toast.success(text);
+        if (!pending.linked) locateToast.current = toast.success(text);
       });
     });
     return () => {
@@ -192,14 +193,18 @@ export function M6Leaderboard() {
   }, [data, enabled, error, identity, query, requestKey]);
 
   useLayoutEffect(() => {
-    const restore = () => {
+    const restore = (event?: PopStateEvent) => {
       if (window.location.pathname !== "/service/leaderboard") return;
-      const next = readBoardAddress(new URLSearchParams(window.location.search));
+      const params = new URLSearchParams(window.location.search);
+      if (!allowed || !event && addressIdentity && addressIdentity !== identity) params.delete("agentId");
+      const next = readBoardAddress(params);
+      setTargetAgent(next.agentId);
+      pendingLocate.current = undefined;
       setResult(undefined); setScopeStale(false); setFailure(undefined); setPhotos(undefined); closeDetail(); setKeyword("");
       selectedMonth.current = next.month;
       rejectedVersion.current = undefined;
       setRange(next.range); setRangeDraft({ open: false, from: "", to: "" }); setQuery(next.query);
-      setNotice(next.invalid ? INVALID_ADDRESS : undefined);
+      setNotice(next.invalidAgent ? "链接里的客服不对，已打开完整业绩榜" : next.invalid ? INVALID_ADDRESS : undefined);
       setAddressIdentity(identity);
       setRefresh(value => value + 1);
     };
@@ -214,6 +219,8 @@ export function M6Leaderboard() {
     window.addEventListener("popstate", restore);
     return () => {
       window.removeEventListener("popstate", restore);
+      setTargetAgent(undefined);
+      pendingLocate.current = undefined;
       setExportOpen(false);
       detailSequence.current++; detailAbort.current?.abort();
     };
@@ -221,11 +228,12 @@ export function M6Leaderboard() {
   }, [identity]);
 
   useEffect(() => {
-    if (!enabled || addressIdentity !== identity || window.location.pathname !== "/service/leaderboard") return;
+    if (addressIdentity !== identity || window.location.pathname !== "/service/leaderboard") return;
     const url = new URL(window.location.href);
-    writeBoardAddress(url, query, range, selectedMonth.current);
+    if (!targetAgent) url.searchParams.delete("agentId");
+    if (enabled) writeBoardAddress(url, query, range, selectedMonth.current);
     if (url.href !== window.location.href) window.history.replaceState(null, "", url);
-  }, [enabled, addressIdentity, identity, query, range, rangeAvailable, data]);
+  }, [enabled, addressIdentity, identity, query, range, rangeAvailable, data, targetAgent]);
 
   const needsCalendar = rangeAvailable || rangeNeedsCalendar;
   useEffect(() => {
@@ -337,6 +345,34 @@ export function M6Leaderboard() {
           return;
         }
       }
+      if (targetAgent) {
+        // 只在同版分页的实际行里找。并列、待核和「我的成绩」都不能用来推断页码。
+        const bound = bindLeaderboardQuery(next, query);
+        let page = next;
+        while (page.generation === "READY") {
+          if (page.matched !== next.matched || page.rows.length !== Math.min(page.pageSize, page.matched - (page.pageNum - 1) * page.pageSize)) {
+            supportContractMalformed("leaderboard.pageCoverage");
+          }
+          if (page.rows.some(row => row.id === targetAgent)) {
+            const target = { ...bound, pageNum: page.pageNum };
+            pendingLocate.current = { identity, query: JSON.stringify(target), linked: true };
+            setTargetAgent(undefined); setNotice(undefined); setQuery(target);
+            setLastGood({ identity, data: page });
+            setResult({ key: keyForQuery(target), data: page, locatedId: targetAgent });
+            return;
+          }
+          if (page.pageNum * page.pageSize >= next.matched) break;
+          boundQuery = { ...bound, pageNum: page.pageNum + 1 };
+          const following = await readPage(boundQuery);
+          if (!following || !active || controller.signal.aborted || liveKey.current !== requestKey) return;
+          page = following;
+        }
+        setTargetAgent(undefined);
+        setNotice(next.generation === "READY" && next.candidateCoverage === "COMPLETE"
+          ? "这位客服不在当前范围和统计期的业绩榜里" : "业绩榜还没统计完，暂时找不到这位客服");
+        commitPage(next, keyForQuery(query));
+        return;
+      }
       if (initial && wantedPage > 1) {
         const pageNum = Math.min(wantedPage, Math.max(1, Math.ceil(next.matched / next.pageSize)));
         boundQuery = { ...bindLeaderboardQuery(next, query), pageNum };
@@ -351,10 +387,28 @@ export function M6Leaderboard() {
       }
       commitPage(next, requestKey);
     };
-    void read().catch(cause => {
+    const readWithVersionRetry = async () => {
+      try { await read(); }
+      catch (cause) {
+        if (!targetAgent || status(cause) !== 409 || scopeChanged(cause)) throw cause;
+        if (!active || controller.signal.aborted || liveKey.current !== requestKey) return;
+        boundQuery = query;
+        await read();
+      }
+    };
+    void readWithVersionRetry().catch(cause => {
       if (!active || controller.signal.aborted || liveKey.current !== requestKey || isSupportSessionExpired(cause)) return;
       if (notice === SELECTOR_RECOVERING) setNotice(undefined);
-      if (status(cause) === 403 && query.scope !== "all" && cause instanceof SupportClientError && cause.backendMessage === "SUPPORT_LEADERBOARD_SCOPE_DENIED") {
+      const scopeDenied = status(cause) === 403 && cause instanceof SupportClientError && cause.backendMessage === "SUPPORT_LEADERBOARD_SCOPE_DENIED";
+      if (scopeDenied) setTargetAgent(undefined);
+      if (targetAgent && status(cause) === 403 && !scopeDenied) {
+        setTargetAgent(undefined); deny();
+      }
+      else if (targetAgent && scopeChanged(cause)) {
+        setScopeStale(true); setLastGood(undefined); setExportOpen(false);
+        setFailure({ key: requestKey, text: message(cause), conflict: true });
+      }
+      else if (scopeDenied && query.scope !== "all") {
         setScopeStale(true); setLastGood(undefined); setExportOpen(false);
         resetFirstPage("当前账号不能查看所选范围，已返回全员榜。");
         setQuery(current => ({ ...current, scope: "all", groupId: undefined }));
@@ -425,6 +479,7 @@ export function M6Leaderboard() {
     if (options && (!scopeStale && !options.scopeOptions.some(option => option.scope === scope && (!groupId || option.groups.some(group => group.id === groupId)))
       || !options.currencies.includes(next.currency as "USDT" | "UVT") || !rangeAvailable && query.board !== "customers" && next.board !== "customers" && next.month && !options.selectableMonths.includes(next.month))) return;
     closeDetail(); setNotice(undefined);
+    setTargetAgent(undefined);
     if (!rangeAvailable && next.month) selectedMonth.current = next.month;
     setQuery({ board: next.board, currency: next.currency as "USDT" | "UVT", scope: scope as LeaderboardQuery["scope"], groupId, month: rangeAvailable || next.board === "customers" ? undefined : next.month || undefined, keyword: query.keyword, pageNum: 1, pageSize: query.pageSize });
   };
@@ -523,6 +578,7 @@ export function M6Leaderboard() {
     rankingRef.current?.scrollIntoView({ block: "start", behavior: "auto" }); rankingRef.current?.focus({ preventScroll: true });
   };
   const applySearch = (value?: string) => {
+    setTargetAgent(undefined);
     closeDetail(); setNotice(undefined);
     setQuery(current => ({ ...(data ? bindLeaderboardQuery(data, current) : unboundFirstPage(current)), keyword: value, pageNum: 1 }));
   };
@@ -569,6 +625,7 @@ export function M6Leaderboard() {
   const appliedFrom = dataStart && period.from < dataStart.day && dataStart.day <= period.to ? dataStart.day : period.from;
   const rangeUnapplied = rangeDraft.open && !(rangeDraft.from === appliedFrom && rangeDraft.to === period.to);
   const changeRange = (next: BoardRange) => {
+    setTargetAgent(undefined);
     selectedMonth.current = undefined;
     closeDetail(); setNotice(undefined); setRange(next);
     setQuery(current => ({ ...current, month: undefined, from: undefined, to: undefined, pageNum: 1, expectedVersion: undefined }));
@@ -598,6 +655,7 @@ export function M6Leaderboard() {
       : "当前绑定客户不分月份，切回其他榜单可清除月份"
     : "当前已是默认筛选条件";
   const clearFilters = () => {
+    setTargetAgent(undefined);
     closeDetail(); setNotice(undefined); setKeyword("");
     if (board !== "customers") {
       selectedMonth.current = undefined;
@@ -736,7 +794,7 @@ export function M6Leaderboard() {
                 {upgrading ? <BlockState state="empty" title="名次和金额暂不显示" detail="升级完后点「刷新」查看新的一版。" onRetry={allowed ? reload : undefined} retryLabel="刷新" />
                   : readFailed || retrying ? <BlockState state="error" title="榜单加载失败" detail={error} onRetry={allowed ? reload : undefined} retrying={retrying} retryLabel="重试" />
                   : perfMissing ? <BlockState state="empty" title={PERF_UNAVAILABLE} detail="名次和金额暂不显示；首充人数、当前绑定客户两个榜照常看。" />
-                  : <RankingTable board={board} movement={showMovement} perf={perfOf} extra={extraOf} delivered={delivered} mine={mineRow} openId={visibleDetail?.agentId} mergedId={visibleDetail?.data ? visibleDetail.agentId : undefined} privateRead={privateRead} onOpen={openDetail}
+                  : <RankingTable board={board} movement={showMovement} perf={perfOf} extra={extraOf} delivered={delivered} mine={mineRow} openId={visibleDetail?.agentId ?? currentResult?.locatedId} mergedId={visibleDetail?.data ? visibleDetail.agentId : undefined} privateRead={privateRead} onOpen={openDetail}
                   onCustomers={customers}
                   state={data ? { kind: "ready", rows, selfId: selfRow?.id, empty: emptyText } : { kind: "loading" }} />}
                 {pagerData && !perfMissing && pagerData.matched > 0 && <BoardPager page={pagerData.pageNum} pages={pages} total={pagerData.candidateCoverage === "COMPLETE" ? pagerData.matched : undefined} pageSize={pagerData.pageSize} loading={!data || rereading}

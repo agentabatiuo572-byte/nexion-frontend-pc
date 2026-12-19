@@ -116,6 +116,18 @@ export function privatePerformance(value: unknown, expectedSource?: string) {
   return { ...performanceTotals(value), window };
 }
 
+export function agentPeriodPerformance(value: unknown, window: PerformanceWindow) {
+  const period = privatePerformance(value, window.sourceVersion);
+  if (window.basis !== "PERIOD_EVENT" || !samePerformanceWindow(period.window, window, false)) performanceMalformed("agentPeriod");
+  const counts = performanceObject(performanceObject(value).counts);
+  const raw = performanceObject(counts.newlyBound, "newlyBound");
+  const newlyBound = performanceMeasured(raw, performanceInteger);
+  if (Object.keys(raw).some(key => !["value", "observed", "status", "reasons"].includes(key))
+    || newlyBound.status === "PARTIAL" && newlyBound.observed === null
+    || newlyBound.reasons.some(reason => !reason.trim())) performanceMalformed("newlyBound");
+  return { ...period, newlyBound };
+}
+
 export const PERFORMANCE_INFLOW_CHANNELS = ["CHAIN_TOPUP", "VN_BANK_TOPUP", "CHAIN_DIRECT_PURCHASE", "VN_BANK_DIRECT_PURCHASE"] as const;
 export const PERFORMANCE_PAYOUT_CHANNELS = ["TRC20", "BEP20", "ERC20", "VN_BANK"] as const;
 export const PERFORMANCE_CHANNEL_LABELS: Record<string, string> = {

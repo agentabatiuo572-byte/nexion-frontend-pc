@@ -10,14 +10,14 @@ import { nexGridBrandText } from "@/lib/admin/brand-copy";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { ArrowLeft, ArrowDown, ArrowUp, BarChart3, Calendar, Check, ChevronDown, Coins, Lock, Users, RefreshCw } from "lucide-react";
+import { ArrowLeft, ArrowDown, ArrowUp, Calendar, Check, ChevronDown, ChevronRight, Coins, Lock, MessageSquare, Moon, RefreshCw, TriangleAlert } from "lucide-react";
 import * as Popover from "@radix-ui/react-popover";
 import { DomainModuleLoading } from "../domain-module-state";
 import { useRouter, useSearchParams } from "next/navigation";
 import { supportPerformanceAnalyticsClient as analytics, type SupportAnalyticsMonth, type SupportAnalyticsQuery, type SupportAnalyticsResponse, type SupportAnalyticsView, type SupportAnalyticsDetailView, type SupportAnalyticsCustomer } from "@/lib/admin/support-analytics-client";
 import { PERFORMANCE_EXPORT_DETAIL, PERFORMANCE_EXPORT_SUMMARY, sameCoveredPerformance, samePerformanceWindow } from "@/lib/admin/support-performance-contract";
-import { isSupportScopeDenial, isSupportSessionExpired, SupportClientError, supportClient, supportCustomerNotFound, SUPPORT_SESSION_ROLE_LABEL, type SupportSessionHold, type SupportTeamOrder } from "@/lib/admin/m-support-client";
-import { formatBusinessTimeCompact, parseBusinessTime } from "@/lib/admin/business-time";
+import { customerDeviceValues, isSupportScopeDenial, isSupportSessionExpired, SupportClientError, supportClient, supportCustomerNotFound, SUPPORT_SESSION_ROLE_LABEL, type SupportSessionHold, type SupportTeamOrder } from "@/lib/admin/m-support-client";
+import { businessDay, businessListTime, formatBusinessTimeCompact, parseBusinessTime } from "@/lib/admin/business-time";
 import { todoListHref, todoSessionsHref } from "@/lib/admin/support-todo-route";
 import { useCustomerDeviceRead } from "@/lib/admin/use-customer-device-read";
 import { useCanSeeHome } from "@/app/components/shell/console-menu";
@@ -28,11 +28,14 @@ import { ServicePendingCount } from "@/app/components/shell/use-service-badges";
 import { adminShellSessionKey } from "@/lib/admin/shell-authorities";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { businessZone } from "@/lib/admin/business-time";
-import { AdminIdentityInline, adminIdentityFullText, ListTime, Button, BlockState, Cell, ColumnPicker, Drawer, Explain, Fact, Facts, FilterBar, FilterField, Fold, Input, ListBand, Modal, Notice, PageHeader, PageTabs, Panel, Select, Segments, StatusTag, Table, TableLoading, TableMessage, Th, Tr, Td, useTabIds, type ListBandItem, type TableColumn, type TableColumns } from "@/app/components/rd";
+import { AdminIdentityInline, adminIdentityFullText, ListTime, Button, BlockState, Cell, ColumnPicker, Drawer, Explain, Fact, Facts, FilterBar, FilterField, Fold, InlineRetry, Input, Modal, Notice, PageHeader, PageTabs, Panel, Select, StatusTag, Table, TableLoading, TableMessage, Th, Tr, Td, useTabIds, type TableColumn, type TableColumns } from "@/app/components/rd";
 import { canAccessResolvedPath, resolveVisibleDomains } from "@/lib/nav/console-nav";
-import { HDSelect, type HDOption } from "./hd-ui";
+import type { HDOption } from "./hd-ui";
+import { M1AgentDataPanel, defaultSortForSegment, type M1AgentPickerOption, type M1AgentRow, type M1DataSegment, type M1DataSortField, type M1AgentPickerProps } from "./m1-agent-data";
+import { agentText } from "./m1-agent-data/format";
+import { agentRow, bucketMoney, deviceRow, financeRow, headlineValues, measuredCount, measuredMoney, useDataSources } from "./m1-data-wiring";
 import { M1PersonalWorkbench, SupportSeatRolesButton, maintenanceCommands } from "./m1-personal-workbench";
-import { deviceCell, deviceColumns, useM1CustomerColumns, visibleDeviceColumns } from "./m1-customer-columns";
+import { activityColumns, deviceCell, deviceColumns, M1_ACTIVITY_B352_ENABLED, readCustomerActivityB352, useM1CustomerColumns, visibleDeviceColumns } from "./m1-customer-columns";
 import { teamGrowthColumns } from "@/app/components/invitation/team-columns";
 import { M1StatisticDetails, fundAmount, fundLabels, type FundMetric, type StatisticSource } from "./m1-statistic-details";
 import { M1LiveService } from "./m1-live-service";
@@ -47,15 +50,14 @@ import { poolCommands, routeCommands } from "./m1-supervisor-pool";
 import { randomAssignmentCommands } from "./support-random-assignment";
 import { SupportBulkComposer, hasBulkPending } from "./support-bulk-composer";
 import { SelfAvatarEditor } from "./self-avatar-editor";
-import { SupportAvatar } from "./support-avatar";
-import { compactSupportBoardValue } from "./support-leaderboard";
+import { SupportAvatar, useSupportAvatar } from "./support-avatar";
 import { analyticsDelayMinutes } from "@/lib/admin/support-freshness";
 import { AnalyticsFreshness, analyticsUpdateNote } from "./analytics-freshness";
 import type { MCtx } from "./types";
 import "./m1-analytics-workbench.css";
 import { amountDisplay, fmtNum } from "@/lib/format";
 import { PERF_UNAVAILABLE_VALUE, perfNote, perfText, type AnalyticsPerf, type PerfValue } from "./perf-view";
-import { analyticsPerf, boardTotals, eventsPerf } from "./perf-wiring";
+import { analyticsPerf, eventsPerf } from "./perf-wiring";
 import { NO_EXPORT_GROUP_REASON, UPGRADING_EXPORT_REASON, usePerformanceExportPorts, type ExportOptionsRead } from "./perf-export-ports";
 import { AnalyticsReadDenied, PerfEventsDrawer } from "./m1-performance";
 import { MergedPeriodPerfPanel } from "./period-perf-merged";
@@ -117,7 +119,7 @@ const ANALYTICS_VIEW_LABEL: Record<SupportAnalyticsView, string> = {
   ACTIVITY: "活跃统计",
 };
 export type AnalyticsQueryState = Omit<SupportAnalyticsQuery, "signal" | "pageNum"> & SupportTeamOrder & { bindingSource?: BindingSource; month: string; pageNum: number };
-const DATASETS: Array<{ value: SupportAnalyticsView; label: string }> = [{ value: "OVERVIEW", label: "总览" }, { value: "AGENTS", label: "客服" }, { value: "CUSTOMERS", label: "客户" }, { value: "FINANCE", label: "资金" }, { value: "DEVICES", label: "设备" }, { value: "ACTIVITY", label: "活跃" }];
+const PERSONAL_DATASETS: Array<{ value: SupportAnalyticsView; label: string }> = [{ value: "CUSTOMERS", label: "客户" }, { value: "FINANCE", label: "资金" }, { value: "DEVICES", label: "设备" }, { value: "ACTIVITY", label: "活跃" }];
 const BASIS_OPTIONS: Array<{ value: Basis; label: string }> = [{ value: "PERIOD_EVENT", label: "按发生时归属" }, { value: "CURRENT_CUSTOMER_HISTORY", label: "按现在的客户" }, { value: "CURRENT_ASSET", label: "按当前设备" }];
 const FIRST_OPTIONS: Array<{ value: NonNullable<SupportAnalyticsQuery["firstState"]>; label: string }> = [{ value: "ALL", label: "全部首充状态" }, { value: "CONFIRMED", label: "有" }, { value: "NONE", label: "无" }, { value: "UNKNOWN", label: "历史未同步" }];
 const FILTER_OPTIONS: Array<{ value: NonNullable<SupportAnalyticsQuery["filter"]>; label: string }> = [{ value: "ALL", label: "全部服务状态" }, { value: "WINDOW_ACTIVE", label: "当前统计期活跃" }, { value: "WAITING_REPLY", label: "待回复" }, { value: "DUE", label: "待维护" }, { value: "FIRST_CONTACT", label: "首次待联系" }, { value: "DORMANT", label: "沉睡" }, { value: "UNKNOWN", label: "未知" }, { value: "STOPPED", label: "暂停维护" }];
@@ -158,7 +160,7 @@ export function analyticsMonths(calendar: readonly SupportAnalyticsMonth[]): HDO
   return calendar.map(({ month }) => ({ value: month, label: month.replace("-", "年") + "月" }));
 }
 export function initialAnalyticsQuery(mode: SupportAnalyticsResponse["scopeSummary"]["mode"], month = analyticsBusinessMonth()): AnalyticsQueryState {
-  return { view: mode === "MANAGED" ? "AGENTS" : mode === "ALL" ? "OVERVIEW" : "CUSTOMERS", basis: "CURRENT_CUSTOMER_HISTORY", currency: "USDT", category: "ALL", firstState: "ALL", filter: "ALL", month, pageNum: 1 };
+  return { view: mode === "PERSONAL" ? "CUSTOMERS" : "AGENTS", basis: "CURRENT_CUSTOMER_HISTORY", currency: "USDT", category: "ALL", firstState: "ALL", filter: "ALL", month, pageNum: 1 };
 }
 class AnalyticsEntryError extends Error {}
 export function analyticsEntryAgent(search: string): string | undefined {
@@ -211,24 +213,27 @@ export function nextAnalyticsPage(state: AnalyticsQueryState, data: SupportAnaly
   if (!Number.isSafeInteger(pageNum) || pageNum < 1 || Math.abs(pageNum - state.pageNum) !== 1 || data.versionState !== "READY" || !data.queryVersion || pageNum > state.pageNum && !data.canContinue) return null;
   return { ...state, pageNum, expectedVersion: data.queryVersion };
 }
-function activeAnalyticsConditions(state: AnalyticsQueryState, groups: SupportAnalyticsResponse["scopeSummary"]["groups"], defaultBasis: Basis, personal = false) {
+function activeAnalyticsConditions(state: AnalyticsQueryState, groups: SupportAnalyticsResponse["scopeSummary"]["groups"], defaultBasis: Basis, personal = false, agent?: M1AgentPickerOption | null) {
   const conditions: Array<{ key: string; label: string; remove: Partial<AnalyticsQueryState> }> = [];
   if (state.bindingSource) conditions.push({ key: "bindingSource", label: `绑定来源：${bindingSourceLabels[state.bindingSource]}`, remove: { bindingSource: undefined } });
   if (state.opportunity) conditions.push({ key: "opportunity", label: fixedOrders[state.opportunity].label, remove: { opportunity: undefined } });
-  // 统计规则在「更多筛选」里时，不是默认的「按现在的客户」就写成条件条，收起时也看得见（ST-15）。总览和客户统计的统计规则露在主区域，不另写。
+  // 非默认统计规则写成条件条（ST-15）。客户统计的统计规则露在主区域，不另写。
   if (state.view !== "OVERVIEW" && state.view !== "CUSTOMERS" && state.basis && state.basis !== defaultBasis) conditions.push({ key: "basis", label: `统计规则：${BASIS_OPTIONS.find(option => option.value === state.basis)?.label ?? "未知"}`, remove: { basis: defaultBasis } });
   if (state.groupId !== undefined) conditions.push({ key: "group", label: `负责组：${groups.find(group => group.groupId === String(state.groupId))?.name || "组名未同步"}`, remove: { groupId: undefined } });
   if (state.category && state.category !== "ALL") conditions.push({ key: "category", label: `客户类别：${({ BOUND: "已绑定", PENDING: "待分配", ANOMALY: "归属异常" })[state.category]}`, remove: { category: "ALL" } });
   if (state.firstState && state.firstState !== "ALL") conditions.push({ key: "firstState", label: `首充：${FIRST_OPTIONS.find(option => option.value === state.firstState)?.label || "状态未知"}`, remove: { firstState: "ALL" } });
   if (state.filter && state.filter !== "ALL") conditions.push({ key: "filter", label: `服务：${(personal ? PERSONAL_FILTER_OPTIONS : FILTER_OPTIONS).find(option => option.value === state.filter)?.label || "状态未知"}`, remove: { filter: "ALL" } });
-  if (state.agentId !== undefined) conditions.push({ key: "agent", label: `当前客服：账号 ${state.agentId}`, remove: { agentId: undefined } });
+  if (state.agentId !== undefined) conditions.push({ key: "agent", label: `专属客服：${agent ? agentText(agent) : `账号 ${state.agentId}`}`, remove: { agentId: undefined } });
   if (state.keyword) conditions.push({ key: "keyword", label: `关键词：${state.keyword}`, remove: { keyword: undefined } });
-  if (state.view !== "CUSTOMERS" && state.direction !== undefined) conditions.push({ key: "direction", label: `顺序：${state.direction === "ASC" ? "从低到高 / 从早到晚" : "从高到低 / 从近到远"}`, remove: { direction: undefined } });
+  if (personal && state.view !== "CUSTOMERS" && state.direction !== undefined) conditions.push({ key: "direction", label: `顺序：${state.direction === "ASC" ? "从低到高 / 从早到晚" : "从高到低 / 从近到远"}`, remove: { direction: undefined } });
   return conditions;
 }
 function analyticsResponseStatus(error: SupportClientError) {
   return error.status >= 200 && error.status < 300 ? error.apiCode : error.status;
 }
+/** 翻页撞上新版本后已经自动回第一页重查，提示只说结果，不让人再操作。 */
+const VERSION_RESTARTED = "数据有更新，已从第一页重新查询。";
+
 export function analyticsErrorText(error: unknown): string {
   if (error instanceof AnalyticsEntryError) return error.message;
   const contractError = supportContractReadError(error);
@@ -294,7 +299,6 @@ function CustomerValue({ value, observed, status, kind, label, onClick, places }
   const note = !missing ? text : status === "FAILED" || status === "UNAVAILABLE" ? "资料暂不可用" : observed == null ? "数据还在同步" : `已数到 ${observed}，完整数还在统计`;
   return <button type="button" className={`rd-link sa-cell-value sa-link${/^0(\.0+)?$/.test(text) ? " zero" : missing ? " unknown sa-dash" : ""}`} title={missing ? note : undefined} aria-label={`${label}：${note}；查看明细`} onClick={onClick}>{text}</button>;
 }
-function countValue(count: Count): string | null { return count.confirmed === null || count.status !== "AVAILABLE" ? null : String(count.confirmed); }
 function fundsCoverage(funds: SupportAnalyticsResponse["funds"]): "COMPLETE" | "PARTIAL" | "UNKNOWN" {
   const states = [funds?.balanceStatus, funds?.withdrawalStatus, funds?.walletReadStatus, funds?.withdrawalReadStatus];
   if (states.every(state => state === "READY")) return "COMPLETE";
@@ -311,6 +315,7 @@ function serviceTag(task: SupportAnalyticsCustomer["task"]): [string, "warn" | "
 }
 export type CustomerSessionStart = { checkingId: string | null; blocked?: string; start: (row: TodoSessionTarget) => void };
 const SESSION_RETURN_KEY = "nexion-m1-customers-return-v1";
+const keywordSlot = (base: string, view: SupportAnalyticsView) => view === "AGENTS" ? `${base}:agents` : base;
 
 // The existing house picker lacks Escape/arrow focus; keep its appearance and supply keyboard behavior here.
 export function analyticsOptionIndex(key: string, selected: number, length: number): number {
@@ -343,130 +348,7 @@ function PerfAmount({ value, label, onClick, fixedDecimals }: { value: PerfValue
   return <Cell num main={<button type="button" className={`rd-link sa-number sa-link${text === "—" ? " sa-quiet sa-dash" : isZero ? " sa-quiet" : ""}${catClass("flow", text)}`} title={note} aria-label={`${label}：${note ?? text}；查看明细`} onClick={onClick}>{text}</button>}
     sub={subtotal && <span title={partialFmt ? `已核 ${partialFmt.full} USDT` : undefined}>已核 <span className={catClass("flow", subtotal)}>{subtotal}</span></span>} />;
 }
-const PERF_SINCE = "自 2026-11-20 起";
-type AgentRow = Extract<SupportAnalyticsResponse, { view: "AGENTS" }>["records"][number];
-type AgentSubject = { agent: AgentRow; groupName?: string };
-type AgentStatisticsRead =
-  | { status: "loading" | "refresh-required" | "missing" | "denied" }
-  | { status: "error"; detail: string }
-  | { status: "ready"; subject: AgentSubject; amount: PerfValue };
-const agentReadReason = {
-  loading: "正在加载…",
-  "refresh-required": "数据已更新，点页头「刷新」从第一页重读。",
-  missing: "这位客服的资料暂时取不到",
-  denied: "你已没有这个组的查看权限",
-};
-function AgentStatisticsDrawer({ subject, read, month, currency, drill, onClose, onRetry }: {
-  subject?: AgentSubject; read: AgentStatisticsRead; month: string; currency: Currency; drill: Drill; onClose: () => void; onRetry?: () => void;
-}) {
-  const agent = subject?.agent, unit = nexGridBrandText(currency);
-  const agentPeriod: PerfValue = read.status === "ready" ? read.amount : { state: "unavailable", reason: read.status === "error" ? read.detail : agentReadReason[read.status] };
-  return <Drawer open title="客服统计详情" sub={agent ? <AdminIdentityInline identity={agent.displayNameIdentity} fallback={agent.displayName || `客服 ${agent.accountId}`} /> : undefined} onClose={onClose} footer={<div className="m1-drawer-actions"><Button type="button" onClick={onClose}>返回统计列表</Button></div>}><Facts>
-    {agent ? <>
-      <Fact k="当前组">{subject?.groupName || "待分组"}</Fact>
-      <Fact k="账号"><StatusTag tone={agent.account.accountState === "ENABLED" ? "ok" : "done"}>{agent.account.accountState === "ENABLED" ? "已启用" : agent.account.accountState === "DISABLED" ? "已停用" : "未知"}</StatusTag></Fact>
-      <Fact k="专属客服资格">{agent.account.serviceQualification === "ENABLED" ? "有效" : agent.account.serviceQualification === "DISABLED" ? "暂停" : agent.account.serviceQualification === "REMOVED" ? "已移除" : "未知"}</Fact>
-      {agentPeriod && <Fact k="期间业绩额" unit={agentPeriod.state === "complete" ? "USDT" : undefined}>{perfText(agentPeriod)}<span className="m1-fact-reason">{agentPeriod.state === "complete" ? month : perfNote(agentPeriod)}</span></Fact>}
-      <Fact k="已首充"><CountValue count={agent.current.firstConfirmed} label="已首充客户" onClick={() => drill({ view: "CUSTOMERS", agentId: agent.accountId, category: "BOUND", firstState: "CONFIRMED" })} /></Fact>
-      <Fact k="持有设备"><CountValue count={agent.current.devices.held} label="当前设备" onClick={() => drill({ view: "DEVICES", agentId: agent.accountId, category: "BOUND", basis: "CURRENT_ASSET" })} /></Fact>
-      <Fact k="客户累计充值" unit={agent.current.ownLifetime.find(x => x.currency === currency)?.deposits?.confirmed != null ? unit : undefined}><MoneyValue money={agent.current.ownLifetime.find(x => x.currency === currency)?.deposits} label={`客户累计充值 ${unit}`} plain onClick={() => drill({ view: "FINANCE", agentId: agent.accountId, category: "BOUND", basis: "CURRENT_CUSTOMER_HISTORY" })} /></Fact>
-      <Fact k="当前余额" unit={unit}><Numeric kind="amount" value={agent.funds.balances?.find(f => f.currency === currency)?.confirmedAmount ?? null} observed={agent.funds.balances?.find(f => f.currency === currency)?.observedAmount} label={`当前余额 ${unit}`} onClick={() => drill({ view: "CUSTOMERS", agentId: agent.accountId, category: "BOUND" })} /></Fact>
-    </> : null}
-    </Facts>
-    {/* 读取的终态各有样子，不停在「正在加载」；没有身份时不露个人资料。 */}
-    {!agent && read.status === "error" && <BlockState state="error" title="客服统计加载失败" detail={read.detail} onRetry={onRetry} />}
-    {!agent && read.status === "refresh-required" && <BlockState state="empty" title="数据已更新" detail="点页头「刷新」从第一页重读。" />}
-    {!agent && read.status === "missing" && <BlockState state="empty" title="这位客服的资料暂时取不到" detail="返回统计列表，或点页头「刷新」再看。" />}
-    {!agent && read.status === "denied" && <BlockState state="denied" title="你已没有这个组的查看权限" />}
-    {!agent && read.status === "loading" && <BlockState state="loading" title="正在加载…" />}
-  </Drawer>;
-}
-function agentScopeDenied(cause: unknown) {
-  if (!(cause instanceof SupportClientError)) return false;
-  const status = analyticsResponseStatus(cause);
-  return status === 403 || status === 404 && cause.backendMessage === "SUPPORT_GROUP_NOT_FOUND";
-}
-export function AnalyticsTable({ data, currency, drill, openProfile, invitationProjection, openInvitees, selectedInviteesId, session, perf, query, onSourceRefreshed, onSourceDenied, onAgentMissing, canClearFilters, onClearFilters }: { data: SupportAnalyticsResponse; currency: Currency; drill: Drill; openProfile: (customerId: string) => void; invitationProjection?: boolean; openInvitees?: (target: M1Invitees, trigger?: HTMLButtonElement) => void; selectedInviteesId?: string; session?: CustomerSessionStart; perf: AnalyticsPerf; query: AnalyticsQueryState; onSourceRefreshed: (data: SupportAnalyticsResponse) => void; onSourceDenied: () => void; onAgentMissing: (accountId: string) => void; canClearFilters?: boolean; onClearFilters?: () => void }) {
-  const { month, groupId } = query;
-  const [selection, setSelection] = useState<{ subject: AgentSubject; origin: SupportAnalyticsResponse } | null>(null);
-  const [read, setRead] = useState<AgentStatisticsRead>({ status: "loading" });
-  const agentId = selection?.subject.agent.accountId;
-  const requiresPeriod = selection?.origin.generation === "READY" && selection.origin.basis === "CURRENT_CUSTOMER_HISTORY" && !!selection.origin.performance?.window;
-  function selectAgent(agent: AgentRow) {
-    const subject = { agent, groupName: data.scopeSummary.groups.find(group => group.groupId === agent.account.groupId)?.name ?? undefined };
-    setSelection({ subject, origin: data });
-    const direct = agent.periodPerformance;
-    setRead(data.generation === "READY" && data.basis === "CURRENT_CUSTOMER_HISTORY" && data.performance?.window ? { status: "loading" }
-      : { status: "ready", subject, amount: direct?.window.month === month ? boardTotals(direct).amount
-        : data.generation === "UPGRADING" ? { state: "unavailable", reason: "数据正在升级" } : PERF_UNAVAILABLE_VALUE });
-  }
-  useEffect(() => {
-    const origin = selection?.origin, originWindow = origin?.performance?.window;
-    if (!agentId || !origin || !originWindow || !requiresPeriod) return;
-    const controller = new AbortController();
-    const signal = controller.signal;
-    type Result = { read: AgentStatisticsRead; source?: SupportAnalyticsResponse; targetRemoved?: boolean };
-    const readTarget = async (): Promise<Result> => {
-      const calendar = await analytics.months(signal);
-      const selected = calendar.months.find(entry => entry.month === month);
-      if (calendar.generation !== "READY" || !selected) return { read: { status: "missing" } };
-      const periodQuery = { view: "AGENTS" as const, visiblePaging: 1 as const, basis: "PERIOD_EVENT" as const, from: selected.from, to: selected.to,
-        agentId, groupId, currency: "USDT" as const, pageNum: 1, pageSize: 100, signal };
-      const resolvePeriod = (response: SupportAnalyticsResponse) => {
-        if (response.scopeSummary.mode !== origin.scopeSummary.mode) return { status: "denied" as const };
-        const window = response.performance?.window;
-        if (response.view !== "AGENTS" || window?.month !== month) return { status: "missing" as const };
-        const agent = response.records.find(row => row.accountId === agentId);
-        if (!agent?.periodPerformance || !samePerformanceWindow(agent.periodPerformance.window, window)) return { status: "missing" as const };
-        const groupName = response.scopeSummary.groups.find(group => group.groupId === agent.account.groupId)?.name ?? undefined;
-        return { status: "ready" as const, subject: { agent, groupName }, amount: boardTotals(agent.periodPerformance).amount, window };
-      };
-      const sameGeneration = (left: typeof originWindow, right: typeof originWindow) =>
-        left.sourceVersion === right.sourceVersion && left.asOf === right.asOf;
-      const period = resolvePeriod(await analytics.query(periodQuery, "READY"));
-      if (period.status !== "ready" || sameGeneration(period.window, originWindow)) return { read: period };
-      const sourceQuery = analyticsWireQuery({ ...query, pageNum: 1, expectedVersion: undefined }, []);
-      const sourceStatus = (source: SupportAnalyticsResponse): "denied" | "refresh-required" | "missing" | undefined => {
-        if (source.scopeSummary.mode !== origin.scopeSummary.mode) return "denied";
-        if (source.versionState !== "READY" || !source.queryVersion) return "refresh-required";
-        if (source.view !== "AGENTS" || !source.performance?.window) return "missing";
-      };
-      let source = await analytics.query({ ...sourceQuery, signal }, "READY");
-      let status = sourceStatus(source);
-      if (status) return { read: { status } };
-      if (query.pageNum > 1) {
-        source = await analytics.query({ ...sourceQuery, pageNum: query.pageNum, expectedVersion: source.queryVersion!, signal }, "READY");
-        status = sourceStatus(source);
-        if (status) return { read: { status } };
-      }
-      const refreshedPeriod = await analytics.query(periodQuery, "READY");
-      const fresh = resolvePeriod(refreshedPeriod);
-      if (fresh.status !== "ready") return { read: fresh };
-      if (refreshedPeriod.versionState !== "READY" || !refreshedPeriod.queryVersion) return { read: { status: "refresh-required" } };
-      if (!sameGeneration(fresh.window, source.performance!.window)) return { read: { status: "refresh-required" } };
-      return { read: fresh, source };
-    };
-    void readTarget().catch((cause): Result | undefined => {
-      if (isSupportSessionExpired(cause)) return;
-      if (agentScopeDenied(cause)) return { read: { status: "denied" } };
-      if (cause instanceof SupportClientError) {
-        const status = analyticsResponseStatus(cause);
-        if (status === 404 && cause.backendMessage === "SUPPORT_AGENT_NOT_FOUND") return { read: { status: "missing" }, targetRemoved: true };
-        if (status === 409) return { read: { status: "refresh-required" } };
-      }
-      return { read: { status: "error", detail: analyticsErrorText(cause) } };
-    }).then(result => {
-      if (signal.aborted || !result) return;
-      setRead(result.read);
-      if (result.read.status === "denied") onSourceDenied();
-      if (result.targetRemoved) onAgentMissing(agentId);
-      if (result.source) onSourceRefreshed(result.source);
-    });
-    return () => controller.abort();
-  }, [selection, agentId, requiresPeriod, month, groupId, query, onSourceRefreshed, onSourceDenied, onAgentMissing]);
-  const agentDrawer = selection && <AgentStatisticsDrawer read={read} subject={read.status === "ready" ? read.subject : read.status === "loading" ? selection.subject : undefined}
-    month={month} currency={currency} drill={drill} onClose={() => setSelection(null)}
-    onRetry={() => { if (selection) { setRead({ status: "loading" }); setSelection({ ...selection }); } }} />;
+function PersonalAnalyticsTable({ data, currency, openProfile, invitationProjection, openInvitees, selectedInviteesId, session, perf, canClearFilters, onClearFilters }: { data: SupportAnalyticsResponse; currency: Currency; openProfile: (customerId: string) => void; invitationProjection?: boolean; openInvitees?: (target: M1Invitees, trigger?: HTMLButtonElement) => void; selectedInviteesId?: string; session?: CustomerSessionStart; perf: AnalyticsPerf; canClearFilters?: boolean; onClearFilters?: () => void }) {
   if (!data.records.length) {
     const emptyCanClear = data.total !== null && Boolean(canClearFilters && onClearFilters);
     const isCustomerView = data.view === "CUSTOMERS" || data.view === "ACTIVITY";
@@ -484,31 +366,12 @@ export function AnalyticsTable({ data, currency, drill, openProfile, invitationP
           onRetry={emptyCanClear ? onClearFilters : undefined}
           retryLabel={emptyCanClear ? "清除筛选" : undefined}
         />
-        {agentDrawer}
       </>
     );
   }
   const name = (row: Pick<SupportAnalyticsCustomer, "nickname" | "customerNo" | "customerId">) => operatorNicknameText(row.nickname || "") || m1CustomerCode(row.customerId);
   const unit = nexGridBrandText(currency);
-  if (data.view === "AGENTS") {
-    const days = (data.selectedCurrent ?? data.scopeSummary.current).activity.window.days, assets = data.basis === "CURRENT_ASSET";
-    const activeHead = data.basis === "PERIOD_EVENT" ? `${month} 活跃` : days ? `近 ${days} 天活跃` : "当前统计期活跃";
-    const role = (row: (typeof data.records)[number]) => row.account.handoverRequired ? "待交接" : !row.account.serviceAccount ? "客服主管" : row.account.serviceQualification === "ENABLED" ? row.account.supervisorAccount ? "兼主管" : "" : "资格暂停或未知";
-    return <>
-    <Table label="客服统计" className="m1-analytics-table m1-agent-table"><colgroup><col /><col /><col /><col /><col /></colgroup><thead><Tr><Th>客服 / 当前组</Th><Th align="right">当前绑定</Th><Th align="right">{activeHead}</Th>
-      <Th align="right">{assets ? <span className="m1-th-stack">持有设备<small>当前 · 台</small></span>
-        : <span className="m1-th-stack"><span className="m1-th-title">当前客户累计业绩额<Explain label="当前客户累计业绩额的说明" content="按现在的客户算，自 2026-11-20 22:57 起。每位客服这个月的业绩额：点「查看统计」，或看业绩榜。" /></span><small>USDT · 按现在的客户 · {PERF_SINCE}</small></span>}</Th>
-      <Th sticky="end" fit>操作</Th></Tr></thead><tbody>{data.records.map(row => {
-      const customerCount = row.funds.customerCount !== undefined ? String(row.funds.customerCount) : row.current.firstConfirmed.confirmed !== null && row.current.firstNone.confirmed !== null && row.current.firstUnknown.confirmed !== null ? (BigInt(row.current.firstConfirmed.confirmed) + BigInt(row.current.firstNone.confirmed) + BigInt(row.current.firstUnknown.confirmed)).toString() : null;
-      const group = data.scopeSummary.groups.find(g => g.groupId === row.account.groupId);
-      const onlyAgent = (view: SupportAnalyticsView, extra: Partial<AnalyticsQueryState> = {}) => drill({ view, agentId: row.accountId, category: "BOUND", ...extra });
-      const groupLabel = group?.name || (row.account.groupId === null ? "待分组" : "组名未同步");
-      const agentFull = adminIdentityFullText(row.displayNameIdentity, row.displayName || "名称未同步");
-      return <Tr key={row.accountId} selected={agentId === row.accountId}><Td><div className="sa-identity" title={`${agentFull} · ${groupLabel}`}><SupportAvatar name={row.displayName || "客服"} path={row.avatarRef ?? undefined} version={row.avatar?.version} />{row.displayNameIdentity ? <Cell full={!row.displayNameIdentity.alias} title={`${agentFull} · ${groupLabel}`} main={<Button variant="ghost" size="sm" title={agentFull} onClick={() => onlyAgent("CUSTOMERS")}><AdminIdentityInline identity={row.displayNameIdentity} fallback={row.displayName || "名称未同步"} clip wrap={false} showTitle={false} /></Button>} sub={`${groupLabel}${role(row) ? ` · ${role(row)}` : ""}`} /> : <div><Button variant="ghost" size="sm" title={row.displayName || "客服"} onClick={() => onlyAgent("CUSTOMERS")}>{row.displayName || "名称未同步"}</Button><span className="rd-note">{groupLabel}{role(row) && ` · ${role(row)}`}</span></div>}</div></Td><Td align="right"><Numeric value={customerCount} label="当前绑定客户" onClick={() => onlyAgent("CUSTOMERS")} /></Td><Td align="right"><CountValue count={row.current.activity.active} coverage={[row.current.activity.status, row.current.activity.window.status]} label={activeHead} onClick={() => onlyAgent("ACTIVITY", { filter: "WINDOW_ACTIVE" })} /></Td><Td align="right">{assets ? <CountValue count={row.current.devices.held} label="当前持有设备" onClick={() => onlyAgent("DEVICES", { basis: "CURRENT_ASSET" })} /> : <PerfAmount value={perf.agents[row.accountId]} label="当前客户累计业绩额" onClick={() => onlyAgent("CUSTOMERS")} />}</Td><Td sticky="end" fit><Button size="sm" onClick={() => selectAgent(row)}>查看统计</Button></Td></Tr>;
-    })}</tbody></Table>
-    {agentDrawer}
-    </>;
-  }
+  if (data.view === "AGENTS") return null;
   if (data.view === "FINANCE") return <Table label="授权客户资金事件" className="m1-analytics-table m1-finance-table"><colgroup><col /><col /><col /><col /><col /><col /></colgroup><thead><Tr><Th>客户 / 用户编码</Th><Th>事件类型</Th><Th>成功时间</Th><Th align="right">金额（{unit}）</Th><Th>历史覆盖</Th><Th sticky="end" fit>详情</Th></Tr></thead><tbody>{data.records.map((row, index) => <Tr key={`${row.customerId}:${row.orderNo}:${row.succeededAt}:${index}`}><Td><Button variant="ghost" size="sm" title={name(row)} onClick={() => openProfile(row.customerId)}>{name(row)}</Button><span className="rd-note"><span className="m-user-code">{m1CustomerCode(row.customerId)}</span></span></Td><Td>{row.kind === "DEPOSIT" ? "充值" : row.kind === "DEVICE_PURCHASE" ? "购机" : row.kind === "CONSUMPTION" ? "付费消费" : "购机退款"}</Td><Td><span className="sa-nowrap"><ListTime value={row.succeededAt} /></span></Td><Td align="right"><Numeric value={row.amount} kind="amount" cat="flow" label={`此笔当前查到的金额 ${unit}`} onClick={() => openProfile(row.customerId)} places={amountPlaces(data.records.map(item => item.amount))} /></Td><Td><span className="sa-nowrap">{row.historyStatus === "READY" ? "已核实" : "未同步"}</span></Td><Td sticky="end" fit><Button size="sm" onClick={() => openProfile(row.customerId)}>客户资金详情</Button></Td></Tr>)}</tbody></Table>;
   if (data.view === "DEVICES") return <Table label="当前托管设备" className="m1-analytics-table m1-device-table">
     <colgroup><col /><col /><col /><col /><col /><col /></colgroup>
@@ -540,7 +403,7 @@ export function AnalyticsTable({ data, currency, drill, openProfile, invitationP
   // 旧版统计也返回 invitations。真人列表明确缺少新投影时，两个页签都不显示名单入口。
   const team = data.view === "CUSTOMERS" ? data.team : undefined;
   const showInviteCounts = (team && team.mode !== "LEGACY" || invitationProjection !== false) && data.records.some(row => row.invitations !== undefined);
-  // 客户、总览、活动三个视角共用这张客户表：邀请人后放邀请人数，服务状态和最近活动合成一格两行。
+  // 本人数据的活跃视角保留原表。
   return <Table label="客户统计" className={`m1-analytics-table m1-customer-table${showInviter ? "" : " m1-customer-table-5"}`} data-inviter={showInviter ? "" : undefined} data-invites={showInviteCounts ? "" : undefined}><colgroup><col className="m1-cust-col-customer" />{showInviter && <col className="m1-cust-col-inviter" />}{showInviteCounts && <col className="m1-cust-col-invites" />}<col className="m1-cust-col-first" /><col className="m1-cust-col-perf" /><col className="m1-cust-col-status" /><col className="m1-cust-col-op" /></colgroup><thead><Tr><Th>{personal ? "客户" : "客户 / 专属客服"}</Th>{showInviter && <Th>邀请人<Explain label="邀请人的说明" content="邀请这位客户注册的人。" /></Th>}{showInviteCounts && <Th align="right" className="m1-cust-th-invites">邀请人数<Explain label="邀请人数的说明" content={invitationCountsHeaderExplain(Boolean(openInvitees))} /></Th>}<Th className="m1-cust-th-first">首充</Th><Th align="right">{personal ? "累计业绩额（USDT）" : <span className="m1-th-title">累计业绩额（USDT）<Explain label="累计业绩额怎么算" content="这位客户自 2026-11-20 22:57 起的入金减提现，跟着客户走：转来之前在别的客服名下的也算在这里。" /></span>}</Th><Th>服务状态 / 最近活动</Th><Th sticky="end">操作</Th></Tr></thead><tbody>{data.records.map(row => {
     const [status, statusTone] = serviceTag(row.task), checking = session?.checkingId === row.customerId;
     const invView = team?.mode === "PUBLISHED" ? invitationCountsView(teamInvitationCounts(row.teamStats))
@@ -569,6 +432,7 @@ function CustomerSortControls({
   perfSortShown,
   teamMode,
   canTeamSort,
+  isActivityMode = false,
   disabled,
   onChange,
 }: {
@@ -578,13 +442,55 @@ function CustomerSortControls({
   perfSortShown: boolean;
   teamMode?: TeamContext["mode"];
   canTeamSort: boolean;
+  isActivityMode?: boolean;
   disabled?: boolean;
   onChange: Drill;
 }) {
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const dirBtnRef = useRef<HTMLButtonElement>(null);
+  const restoreTargetRef = useRef<"trigger" | "dir" | null>(null);
+  const restoreWaitingRef = useRef(false);
+  const restoreTimerRef = useRef<number | undefined>(undefined);
   const unit = nexGridBrandText(currency);
   const isCurrentAsset = query.basis === "CURRENT_ASSET";
+
+  useEffect(() => {
+    if (disabled) {
+      if (restoreTargetRef.current) {
+        restoreWaitingRef.current = true;
+        if (restoreTimerRef.current !== undefined) {
+          window.clearTimeout(restoreTimerRef.current);
+          restoreTimerRef.current = undefined;
+        }
+      }
+      return;
+    }
+    if (restoreWaitingRef.current && restoreTargetRef.current) {
+      const target = restoreTargetRef.current;
+      restoreTargetRef.current = null;
+      restoreWaitingRef.current = false;
+      const activeEl = document.activeElement;
+      if (!activeEl || activeEl === document.body || activeEl === document.documentElement) {
+        (target === "dir" ? dirBtnRef.current ?? triggerRef.current : triggerRef.current)?.focus();
+      }
+    }
+  }, [disabled]);
+
+  useEffect(() => () => {
+    if (restoreTimerRef.current !== undefined) window.clearTimeout(restoreTimerRef.current);
+  }, []);
+
+  const scheduleFocusRestore = (target: "trigger" | "dir") => {
+    restoreTargetRef.current = target;
+    restoreWaitingRef.current = false;
+    if (restoreTimerRef.current !== undefined) window.clearTimeout(restoreTimerRef.current);
+    restoreTimerRef.current = window.setTimeout(() => {
+      if (!restoreWaitingRef.current) restoreTargetRef.current = null;
+      restoreTimerRef.current = undefined;
+    }, 200);
+  };
 
   const baseItems: CustomerSortOption[] = [
     { id: "DEFAULT", label: "默认顺序" },
@@ -617,6 +523,7 @@ function CustomerSortControls({
 
   const selectOption = (option: CustomerSortOption) => {
     setOpen(false);
+    scheduleFocusRestore("trigger");
     if (option.id === "DEFAULT") {
       onChange({ sortKey: undefined, direction: undefined, teamSort: undefined, teamDirection: undefined });
       return;
@@ -662,6 +569,10 @@ function CustomerSortControls({
   };
 
   const [descLabel, ascLabel] = sortDirectionText(activeOption.id);
+  const triggerLabel =
+    activeOption.id === "DEFAULT" && isActivityMode && !query.opportunity
+      ? "最近活动 · 从近到远"
+      : activeOption.label;
 
   return (
     <span className="tm-sort-ctl">
@@ -669,14 +580,15 @@ function CustomerSortControls({
       <Popover.Root open={open && !disabled} onOpenChange={setOpen}>
         <Popover.Trigger asChild>
           <button
+            ref={triggerRef}
             type="button"
             className="rd-select m1-sort-trigger"
-            aria-label={`客户统计排序项：${activeOption.label}`}
+            aria-label={`客户统计排序项：${triggerLabel}`}
             aria-haspopup="menu"
             aria-expanded={open && !disabled}
             disabled={disabled}
           >
-            <span>{activeOption.label}</span>
+            <span>{triggerLabel}</span>
             <ChevronDown size={14} aria-hidden />
           </button>
         </Popover.Trigger>
@@ -728,12 +640,14 @@ function CustomerSortControls({
           </Button>
         ) : (
           <Button
+            ref={dirBtnRef}
             size="sm"
             className="tm-sort-dir"
             disabled={disabled}
             aria-label={activeDirection === "DESC" ? `当前${descLabel}，点此切换为${ascLabel}` : `当前${ascLabel}，点此切换为${descLabel}`}
             icon={activeDirection === "DESC" ? <ArrowDown size={13} aria-hidden /> : <ArrowUp size={13} aria-hidden />}
             onClick={() => {
+              scheduleFocusRestore("dir");
               const nextDir = activeDirection === "DESC" ? "ASC" : "DESC";
               if (activeIsTeam && query.teamSort) onChange({ teamSort: query.teamSort, teamDirection: nextDir });
               else if (query.sortKey) onChange({ sortKey: query.sortKey, direction: nextDir });
@@ -747,7 +661,151 @@ function CustomerSortControls({
   );
 }
 
-/** 「客户统计」主表（仅 CUSTOMERS 视图）：含团队列、5 组可选团队扩展列、新列序与表体内加载/空/错态。总览、活跃等视角仍走原 AnalyticsTable。 */
+type GroupDirectoryItem = SupportAnalyticsResponse["scopeSummary"]["groups"][number];
+
+function groupColorSlot(groupId: string | null | undefined): 1 | 2 | 3 | 4 | 5 | 6 | null {
+  if (!groupId || !/^[1-9]\d*$/.test(groupId)) return null;
+  return (Number((BigInt(groupId) - BigInt(1)) % BigInt(6)) + 1) as 1 | 2 | 3 | 4 | 5 | 6;
+}
+
+function activityDaysAgo(lastEffectiveAt: string | null): number | null {
+  if (!lastEffectiveAt) return null;
+  const ts = parseBusinessTime(lastEffectiveAt);
+  if (!Number.isFinite(ts)) return null;
+  const zoneId = businessZone().zoneId;
+  const todayStr = businessDay(0, zoneId);
+  const eventStr = new Intl.DateTimeFormat("en-CA", { timeZone: zoneId, year: "numeric", month: "2-digit", day: "2-digit" }).format(ts);
+  const [ty, tm, td] = todayStr.split("-").map(Number);
+  const [ey, em, ed] = eventStr.split("-").map(Number);
+  if (![ty, tm, td, ey, em, ed].every(Number.isFinite)) return null;
+  return Math.max(0, Math.round((Date.UTC(ty, tm - 1, td) - Date.UTC(ey, em - 1, ed)) / 86_400_000));
+}
+
+function formatNextDueShort(nextDueAt: string | null): { label: string; title?: string } {
+  if (!nextDueAt) return { label: "—" };
+  const parsed = businessListTime(nextDueAt);
+  if (!parsed.iso) return { label: parsed.short };
+  return { label: `下次 ${parsed.short.split(" ")[0]}`, title: `下次维护：${parsed.full}` };
+}
+
+function activityServiceTag(task: SupportAnalyticsCustomer["task"]): { label: string; tone: "warn" | "blue" | "neutral"; replyIcon?: boolean } {
+  if (task.status === "UNAVAILABLE") return { label: "暂时无法确认", tone: "neutral" };
+  if (task.waitingReply === true) return { label: "待回复", tone: "warn", replyIcon: true };
+  if (task.due === true) return { label: "待维护", tone: "neutral" };
+  if (task.firstContact === true) return { label: "首次待联系", tone: "blue" };
+  if (task.enabled === false) return { label: "暂停主动维护", tone: "neutral" };
+  if (task.status !== "COMPLETE") return { label: "未知", tone: "neutral" };
+  return { label: "正常跟进", tone: "neutral" };
+}
+
+function ActivityAdvisorCell({ row, groups }: { row: SupportAnalyticsCustomer; groups: readonly GroupDirectoryItem[] }) {
+  const { url, onError } = useSupportAvatar(row.owner.advisorAvatarRef, 26, row.owner.advisorAvatar?.version);
+  if (row.category === "ANOMALY") {
+    return (
+      <div className="m1-act-own">
+        <span className="m1-act-av" data-nil="" aria-hidden="true">
+          <TriangleAlert size={13} strokeWidth={2} aria-hidden />
+        </span>
+        <div className="m1-act-two">
+          <span className="m1-act-own-muted">归属异常</span>
+          <span className="m1-act-sub">待核对</span>
+        </div>
+      </div>
+    );
+  }
+  if (!row.owner.agentId) {
+    return (
+      <div className="m1-act-own">
+        <span className="m1-act-av" data-nil="" aria-hidden="true">—</span>
+        <div className="m1-act-two">
+          <span className="m1-act-own-muted">{row.category === "PENDING" ? "无专属客服" : "归属未知"}</span>
+          <span className="m1-act-sub">{row.category === "PENDING" ? "待分配" : "待核对"}</span>
+        </div>
+      </div>
+    );
+  }
+  const slot = groupColorSlot(row.owner.groupId);
+  const groupName = row.owner.groupId
+    ? (groups.find(group => group.groupId === row.owner.groupId)?.name || "组名未同步")
+    : (row.placement === "UNGROUPED" ? "待分组" : "组未知");
+  const advisorFallback = row.owner.agentName || "名称未同步";
+  const advisorDisplay = row.owner.agentIdentity?.displayName || advisorFallback;
+  const advisorFull = adminIdentityFullText(row.owner.agentIdentity, advisorDisplay);
+  // 没花名时登录名放第二行写全，名字不用给它让位（PRD 花名 4.1）。
+  const identity = row.owner.agentIdentity;
+  const advisorAccount = identity && !identity.alias && identity.account !== identity.displayName ? identity.account : null;
+  return (
+    <div className="m1-act-own" title={`${advisorFull} · ${groupName}`}>
+      {url ? (
+        <img src={url} alt="" aria-hidden="true" width={26} height={26} className="m1-act-av-img" onError={onError} />
+      ) : (
+        <span className="m1-act-av" data-group={slot ?? undefined} aria-hidden="true">
+          {advisorDisplay.trim().slice(0, 1) || "?"}
+        </span>
+      )}
+      <div className="m1-act-two">
+        <span className="m1-act-own-name">
+          <AdminIdentityInline identity={identity} fallback={<span className="m1-act-el">{advisorDisplay}</span>} clip wrap={false} compact={!identity?.alias} showTitle={false} />
+        </span>
+        <span className="m1-act-sub">
+          {advisorAccount && <span className="m1-act-acct">{advisorAccount}</span>}
+          {advisorAccount && <span className="m1-act-sep" aria-hidden="true">·</span>}
+          <span className="m1-act-grp" data-has-dot={url ? "" : undefined}>
+            {url && <span className="m1-act-gd" data-group={slot ?? undefined} aria-hidden="true" />}
+            <span className="m1-act-el">{groupName}</span>
+          </span>
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function activityBalanceCell(row: SupportAnalyticsCustomer, currency: Currency): ReactNode {
+  const unit = nexGridBrandText(currency);
+  const bal = "balances" in row.funds ? row.funds.balances?.find(item => item.currency === currency) : undefined;
+  if (row.funds.balanceStatus === "READY" && bal?.confirmedAmount != null) {
+    const formatted = fullAmount(bal.confirmedAmount);
+    const isZero = /^-?0(\.0+)?$/.test(bal.confirmedAmount);
+    const fullText = `${bal.confirmedAmount} ${unit}`;
+    return (
+      <span className={isZero ? "m1-act-zero" : "m1-act-val is-hold"} title={fullText} aria-label={`余额 ${fullText}`}>
+        {formatted}
+      </span>
+    );
+  }
+  if (bal?.observedAmount != null) {
+    return <TeamDash reason={`已数到 ${bal.observedAmount} ${unit}，完整数还在统计`} />;
+  }
+  return <TeamDash reason={row.funds.balanceStatus === "UNAVAILABLE" ? "余额资料暂不可用" : "余额尚未核实"} />;
+}
+
+function activityDeviceCell(key: "heldDevices" | "onlineDevices", row: SupportAnalyticsCustomer): ReactNode {
+  if (key === "heldDevices") {
+    if (row.deviceCounts) {
+      const values = customerDeviceValues(row.deviceCounts);
+      if (values.deviceHeldCount === null) return <TeamDash reason={values.deviceHeldReason} />;
+      return <span className={values.deviceHeldCount === 0 ? "m1-act-zero" : "m1-act-val"}>{fmtNum(values.deviceHeldCount)}</span>;
+    }
+    if (row.devices.held.status === "AVAILABLE" && row.devices.held.confirmed !== null) {
+      return <span className={row.devices.held.confirmed === 0 ? "m1-act-zero" : "m1-act-val"}>{fmtNum(row.devices.held.confirmed)}</span>;
+    }
+    return (
+      <TeamDash
+        reason={
+          row.devices.held.observed !== null
+            ? `已数到 ${row.devices.held.observed} 台，完整数还在统计`
+            : "持有设备数暂时无法确认"
+        }
+      />
+    );
+  }
+  if (!row.deviceCounts) return <TeamDash />;
+  const values = customerDeviceValues(row.deviceCounts);
+  if (values.deviceOnlineCount === null) return <TeamDash reason={values.deviceOnlineReason} />;
+  return <span className={values.deviceOnlineCount === 0 ? "m1-act-zero" : "m1-act-val"}>{fmtNum(values.deviceOnlineCount)}</span>;
+}
+
+/** 「客户统计」主表（仅 CUSTOMERS 视图）：含团队列、5 组可选团队扩展列、新列序与表体内加载/空/错态。本人数据的其他视角走 PersonalAnalyticsTable。 */
 function CustomerStatisticsTable({
   data,
   loading,
@@ -755,6 +813,9 @@ function CustomerStatisticsTable({
   cancelled,
   personal,
   query,
+  currency,
+  groups,
+  isActivityLayout,
   perf,
   team,
   teamFresh,
@@ -779,6 +840,9 @@ function CustomerStatisticsTable({
   cancelled: boolean;
   personal: boolean;
   query: AnalyticsQueryState;
+  currency: Currency;
+  groups: readonly GroupDirectoryItem[];
+  isActivityLayout: boolean;
   perf: AnalyticsPerf;
   team?: TeamContext;
   teamFresh: ReturnType<typeof teamFreshness>;
@@ -811,11 +875,26 @@ function CustomerStatisticsTable({
   const recentDirectAmountVisible = isTeamShell && showInviteCounts && columns.isVisible("recentDirectAmount");
   const recentDirectPaidVisible = isTeamShell && showInviteCounts && columns.isVisible("recentDirectPaidCount");
   const visibleDevices = visibleDeviceColumns(columns);
-  const extraCount = visibleDevices.length + [
+  const teamExtraCount = [
     teamAmountVisible, directTeamVisible, indirectTeamVisible, firstSevenTeamVisible, selfPaymentVisible,
     recentTeamAmountVisible, recentDirectAmountVisible, recentDirectPaidVisible,
   ].filter(Boolean).length;
-  const visibleColumnCount = 5 + (showInviter ? 1 : 0) + (showInviteCounts ? 1 : 0) + extraCount;
+  const extraCount = visibleDevices.length + teamExtraCount;
+  const activityLastVisible = isActivityLayout && columns.isVisible("activityLast");
+  const activityDays30Visible = isActivityLayout && M1_ACTIVITY_B352_ENABLED && columns.isVisible("activityDays30");
+  const activityOnlineVisible = isActivityLayout && M1_ACTIVITY_B352_ENABLED && columns.isVisible("activityOnline");
+  const activityServiceVisible = isActivityLayout && columns.isVisible("activityService");
+  const activityBalanceVisible = isActivityLayout && columns.isVisible("activityBalance");
+  const activityTimesVisible = isActivityLayout && columns.isVisible("activityTimes");
+  const activityColCount = 3 + visibleDevices.length + teamExtraCount + [
+    activityLastVisible, activityDays30Visible, activityOnlineVisible, activityServiceVisible, activityBalanceVisible, activityTimesVisible,
+  ].filter(Boolean).length;
+  const visibleColumnCount = isActivityLayout
+    ? activityColCount
+    : 5 + (showInviter ? 1 : 0) + (showInviteCounts ? 1 : 0) + extraCount;
+  const activityDaysWindow = activityDays ?? 30;
+  const currencyUnit = nexGridBrandText(currency);
+  const activityCompactFit = isActivityLayout && teamExtraCount === 0 && !columns.isVisible("onlineDevices");
   const activeTeamWindow: TeamWindow = query.teamWindow ?? DEFAULT_TEAM_WINDOW;
   const activeWinLabel = teamWindowLabel(activeTeamWindow);
 
@@ -825,6 +904,7 @@ function CustomerStatisticsTable({
   const activeDirection: "ASC" | "DESC" = query.teamSort && isTeamShell
     ? (query.teamDirection ?? "DESC")
     : query.sortKey === "PERFORMANCE_AMOUNT" ? "DESC" : (query.direction ?? "DESC");
+  const isDefaultActivitySort = isActivityLayout && !query.sortKey && !(query.teamSort && isTeamShell) && !query.opportunity;
 
   const teamHeaderSubTone = teamFresh?.state === "delayed" || teamFresh?.state === "failed" ? "warn" as const : undefined;
   const teamHeaderSub: ReactNode = teamFresh
@@ -859,17 +939,152 @@ function CustomerStatisticsTable({
 
   const records = data?.records ?? [];
 
+  const renderTeamExtraHeaders = () => (
+    <>
+      {teamAmountVisible && (
+        <Th align="right" className="m1-cust-c-team-num" title="团队累计有效付款订单额（USDT），不随月份、统计规则、币种变；只显示，不能点。">
+          <TeamTh
+            align="right"
+            main="团队订单额"
+            sortMark={query.teamSort === "TEAM_AMOUNT_USDT" ? <TeamSortMark sort="TEAM_AMOUNT_USDT" direction={activeDirection} directionLabels={["从高到低", "从低到高"]} compact /> : undefined}
+            sub={<span className="m1-th-lock"><Lock size={11} aria-hidden /><span>累计 · USDT</span></span>}
+          />
+        </Th>
+      )}
+      {directTeamVisible && (
+        <Th align="right" className="m1-cust-c-team-num" title="直接邀请（第 1 层）付费人数和累计订单额（USDT），不随筛选条件变；只显示，不能点。">
+          <TeamTh
+            align="right"
+            main="直接邀请"
+            sortMark={query.teamSort === "DIRECT_PAID_COUNT" ? <TeamSortMark sort="DIRECT_PAID_COUNT" direction={activeDirection} compact /> : undefined}
+            sub={<span className="m1-th-lock"><Lock size={11} aria-hidden /><span>付费人数 · 订单额 USDT</span></span>}
+          />
+        </Th>
+      )}
+      {indirectTeamVisible && (
+        <Th align="right" className="m1-cust-c-team-num" title="间接邀请（第 2 层及以下）付费人数和累计订单额（USDT），不随筛选条件变；只显示，不能点。">
+          <TeamTh align="right" main="间接邀请" sub={<span className="m1-th-lock"><Lock size={11} aria-hidden /><span>付费人数 · 订单额 USDT</span></span>} />
+        </Th>
+      )}
+      {firstSevenTeamVisible && (
+        <Th align="right" className="m1-cust-c-team-num" title="第 1–7 层总人数和累计订单额（USDT），不随筛选条件变；只显示，不能点。第 7 层以下超出 1–7 层统计范围；团队等级、七层奖励和对碰各按原规则计算，这里的人数和金额只用于观察。">
+          <TeamTh align="right" main="第 1–7 层" sub={<span className="m1-th-lock"><Lock size={11} aria-hidden /><span>人数 · 订单额 USDT</span></span>} />
+        </Th>
+      )}
+      {selfPaymentVisible && (
+        <Th align="right" className="m1-cust-c-team-num" title="这位客户本人的累计有效付款订单额（USDT）和单数，不随筛选条件变；只显示，不能点。">
+          <TeamTh align="right" main="本人付费" sub={<span className="m1-th-lock"><Lock size={11} aria-hidden /><span>累计 · USDT</span></span>} />
+        </Th>
+      )}
+      {recentTeamAmountVisible && (
+        <Th align="right" className="m1-cust-c-team-num" title={`团队成员${activeWinLabel}有效付款净订单额（USDT），不随月份、统计规则、币种变；只显示，不能点。`}>
+          <TeamTh
+            align="right"
+            main={`${activeWinLabel} 新增订单额`}
+            sortMark={query.teamSort === "RECENT_TEAM_AMOUNT_USDT" ? <TeamSortMark sort="RECENT_TEAM_AMOUNT_USDT" direction={activeDirection} directionLabels={["从高到低", "从低到高"]} compact /> : undefined}
+            sub={<span className="m1-th-lock"><Lock size={11} aria-hidden /><span>全部层 · USDT</span></span>}
+          />
+        </Th>
+      )}
+      {recentDirectAmountVisible && (
+        <Th align="right" className="m1-cust-c-team-num" title={`直接邀请（第 1 层）成员${activeWinLabel}有效付款净订单额（USDT），不随月份、统计规则、币种变；只显示，不能点。`}>
+          <TeamTh align="right" main={`${activeWinLabel} 直接新增订单额`} sub={<span className="m1-th-lock"><Lock size={11} aria-hidden /><span>第 1 层 · USDT</span></span>} />
+        </Th>
+      )}
+      {recentDirectPaidVisible && (
+        <Th align="right" className="m1-cust-c-team-num" title={`直接邀请（第 1 层）成员${activeWinLabel}首次有效付款人数，不随月份、统计规则、币种变；只显示，不能点。`}>
+          <TeamTh align="right" main={`${activeWinLabel} 直接新付费人数`} sub={<span className="m1-th-lock"><Lock size={11} aria-hidden /><span>第 1 层</span></span>} />
+        </Th>
+      )}
+    </>
+  );
+
+  const renderTeamExtraCells = (teamRow: { teamStatus: SupportAnalyticsCustomer["teamStatus"]; teamStats: SupportAnalyticsCustomer["teamStats"] }) => (
+    <>
+      {teamAmountVisible && <Td align="right" className="m1-cust-c-team-num"><TeamAmountListCell row={teamRow} lead={query.teamSort === "TEAM_AMOUNT_USDT"} /></Td>}
+      {directTeamVisible && <Td align="right" className="m1-cust-c-team-num"><TeamPaidGroupListCell row={teamRow} group="direct" leadPaid={query.teamSort === "DIRECT_PAID_COUNT"} /></Td>}
+      {indirectTeamVisible && <Td align="right" className="m1-cust-c-team-num"><TeamPaidGroupListCell row={teamRow} group="indirect" /></Td>}
+      {firstSevenTeamVisible && <Td align="right" className="m1-cust-c-team-num"><TeamFirstSevenListCell row={teamRow} /></Td>}
+      {selfPaymentVisible && <Td align="right" className="m1-cust-c-team-num"><TeamSelfPaymentListCell row={teamRow} /></Td>}
+      {recentTeamAmountVisible && <Td align="right" className="m1-cust-c-team-num"><TeamRecentAmountListCell row={teamRow} group="total" teamWindow={activeTeamWindow} lead={query.teamSort === "RECENT_TEAM_AMOUNT_USDT"} /></Td>}
+      {recentDirectAmountVisible && <Td align="right" className="m1-cust-c-team-num"><TeamRecentAmountListCell row={teamRow} group="direct" teamWindow={activeTeamWindow} /></Td>}
+      {recentDirectPaidVisible && <Td align="right" className="m1-cust-c-team-num"><TeamRecentDirectPaidListCell row={teamRow} teamWindow={activeTeamWindow} /></Td>}
+    </>
+  );
+
   return (
     <Table
-      label="客户统计"
+      label={isActivityLayout ? "客户统计 · 活跃" : "客户统计"}
       aria-busy={loading}
       className="m1-analytics-table m1-customer-table"
       data-team-v2=""
-      data-extra-cols={extraCount > 0 ? String(extraCount) : undefined}
-      data-inviter={showInviter ? "" : undefined}
-      data-invites={showInviteCounts ? "" : undefined}
+      data-activity={isActivityLayout ? "" : undefined}
+      data-activity-fit={activityCompactFit ? "" : undefined}
+      data-activity-b352={activityCompactFit && (activityDays30Visible || activityOnlineVisible) ? "" : undefined}
+      data-extra-cols={!isActivityLayout && extraCount > 0 ? String(extraCount) : undefined}
+      data-inviter={!isActivityLayout && showInviter ? "" : undefined}
+      data-invites={!isActivityLayout && showInviteCounts ? "" : undefined}
     >
       <thead>
+        {isActivityLayout ? (
+          <Tr>
+            <Th sticky="start" className="m1-act-c-customer"><TeamTh main="客户" sub="等级 · 用户编码" /></Th>
+            <Th className="m1-act-c-advisor"><TeamTh main="专属客服" sub="组" /></Th>
+            {activityLastVisible && (
+              <Th className="m1-act-c-last">
+                <TeamTh
+                  main="最近活动"
+                  sortMark={query.sortKey === "LAST_ACTIVE_AT" || isDefaultActivitySort ? (
+                    <span className="tm-sort-mark" data-compact="" aria-label={`当前按最近活动${activeDirection === "DESC" ? "从近到远" : "从早到晚"}排序`}>
+                      {activeDirection === "DESC" ? <ArrowDown size={11} strokeWidth={2} aria-hidden /> : <ArrowUp size={11} strokeWidth={2} aria-hidden />}
+                    </span>
+                  ) : undefined}
+                  sub="具体时间"
+                />
+              </Th>
+            )}
+            {activityDays30Visible && (
+              <Th className="m1-act-c-days">
+                <TeamTh main={`${activityDaysWindow} 天活跃天数`} sub={`共 ${activityDaysWindow} 天`} />
+              </Th>
+            )}
+            {activityOnlineVisible && (
+              <Th className="m1-act-c-online">
+                <TeamTh main="在线" sub="最近登录" />
+              </Th>
+            )}
+            {activityServiceVisible && (
+              <Th className="m1-act-c-service">
+                <TeamTh main="服务状态" sub="下次维护" />
+              </Th>
+            )}
+            {activityBalanceVisible && (
+              <Th align="right" className="m1-act-c-balance">
+                <TeamTh align="right" main="余额" sub={currencyUnit} />
+              </Th>
+            )}
+            {visibleDevices.map(column => (
+              <Th key={column.key} align="right" className="m1-act-c-device">
+                <TeamTh align="right" main={column.key === "heldDevices" ? "设备" : column.label} sub="台" />
+              </Th>
+            ))}
+            {renderTeamExtraHeaders()}
+            {activityTimesVisible && (
+              <Th className="m1-act-c-times">
+                <TeamTh
+                  main="注册时间"
+                  sortMark={query.sortKey === "REGISTERED_AT" ? (
+                    <span className="tm-sort-mark" data-compact="" aria-label={`当前按注册时间${activeDirection === "DESC" ? "从近到远" : "从早到晚"}排序`}>
+                      {activeDirection === "DESC" ? <ArrowDown size={11} strokeWidth={2} aria-hidden /> : <ArrowUp size={11} strokeWidth={2} aria-hidden />}
+                    </span>
+                  ) : undefined}
+                  sub="绑定时间"
+                />
+              </Th>
+            )}
+            <Th sticky="end" align="right" className="m1-act-c-op">操作</Th>
+          </Tr>
+        ) : (
         <Tr>
           <Th sticky="start" className="m1-cust-c-customer">{personal ? "客户" : "客户 / 专属客服"}</Th>
           {showInviter && (
@@ -899,61 +1114,7 @@ function CustomerStatisticsTable({
               </Th>
             )
           )}
-          {teamAmountVisible && (
-            <Th align="right" className="m1-cust-c-team-num" title="团队累计有效付款订单额（USDT），不随月份、统计规则、币种变；只显示，不能点。">
-              <TeamTh
-                align="right"
-                main="团队订单额"
-                sortMark={query.teamSort === "TEAM_AMOUNT_USDT" ? <TeamSortMark sort="TEAM_AMOUNT_USDT" direction={activeDirection} directionLabels={["从高到低", "从低到高"]} compact /> : undefined}
-                sub={<span className="m1-th-lock"><Lock size={11} aria-hidden /><span>累计 · USDT</span></span>}
-              />
-            </Th>
-          )}
-          {directTeamVisible && (
-            <Th align="right" className="m1-cust-c-team-num" title="直接邀请（第 1 层）付费人数和累计订单额（USDT），不随筛选条件变；只显示，不能点。">
-              <TeamTh
-                align="right"
-                main="直接邀请"
-                sortMark={query.teamSort === "DIRECT_PAID_COUNT" ? <TeamSortMark sort="DIRECT_PAID_COUNT" direction={activeDirection} compact /> : undefined}
-                sub={<span className="m1-th-lock"><Lock size={11} aria-hidden /><span>付费人数 · 订单额 USDT</span></span>}
-              />
-            </Th>
-          )}
-          {indirectTeamVisible && (
-            <Th align="right" className="m1-cust-c-team-num" title="间接邀请（第 2 层及以下）付费人数和累计订单额（USDT），不随筛选条件变；只显示，不能点。">
-              <TeamTh align="right" main="间接邀请" sub={<span className="m1-th-lock"><Lock size={11} aria-hidden /><span>付费人数 · 订单额 USDT</span></span>} />
-            </Th>
-          )}
-          {firstSevenTeamVisible && (
-            <Th align="right" className="m1-cust-c-team-num" title="第 1–7 层总人数和累计订单额（USDT），不随筛选条件变；只显示，不能点。第 7 层以下超出 1–7 层统计范围；团队等级、七层奖励和对碰各按原规则计算，这里的人数和金额只用于观察。">
-              <TeamTh align="right" main="第 1–7 层" sub={<span className="m1-th-lock"><Lock size={11} aria-hidden /><span>人数 · 订单额 USDT</span></span>} />
-            </Th>
-          )}
-          {selfPaymentVisible && (
-            <Th align="right" className="m1-cust-c-team-num" title="这位客户本人的累计有效付款订单额（USDT）和单数，不随筛选条件变；只显示，不能点。">
-              <TeamTh align="right" main="本人付费" sub={<span className="m1-th-lock"><Lock size={11} aria-hidden /><span>累计 · USDT</span></span>} />
-            </Th>
-          )}
-          {recentTeamAmountVisible && (
-            <Th align="right" className="m1-cust-c-team-num" title={`团队成员${activeWinLabel}有效付款净订单额（USDT），不随月份、统计规则、币种变；只显示，不能点。`}>
-              <TeamTh
-                align="right"
-                main={`${activeWinLabel} 新增订单额`}
-                sortMark={query.teamSort === "RECENT_TEAM_AMOUNT_USDT" ? <TeamSortMark sort="RECENT_TEAM_AMOUNT_USDT" direction={activeDirection} directionLabels={["从高到低", "从低到高"]} compact /> : undefined}
-                sub={<span className="m1-th-lock"><Lock size={11} aria-hidden /><span>全部层 · USDT</span></span>}
-              />
-            </Th>
-          )}
-          {recentDirectAmountVisible && (
-            <Th align="right" className="m1-cust-c-team-num" title={`直接邀请（第 1 层）成员${activeWinLabel}有效付款净订单额（USDT），不随月份、统计规则、币种变；只显示，不能点。`}>
-              <TeamTh align="right" main={`${activeWinLabel} 直接新增订单额`} sub={<span className="m1-th-lock"><Lock size={11} aria-hidden /><span>第 1 层 · USDT</span></span>} />
-            </Th>
-          )}
-          {recentDirectPaidVisible && (
-            <Th align="right" className="m1-cust-c-team-num" title={`直接邀请（第 1 层）成员${activeWinLabel}首次有效付款人数，不随月份、统计规则、币种变；只显示，不能点。`}>
-              <TeamTh align="right" main={`${activeWinLabel} 直接新付费人数`} sub={<span className="m1-th-lock"><Lock size={11} aria-hidden /><span>第 1 层</span></span>} />
-            </Th>
-          )}
+          {renderTeamExtraHeaders()}
           {visibleDevices.map(column => <Th key={column.key} align="right" className="m1-cust-c-team-num">{column.label}</Th>)}
           <Th
             align="right"
@@ -990,6 +1151,7 @@ function CustomerStatisticsTable({
           </Th>
           <Th sticky="end" className="m1-cust-c-op">操作</Th>
         </Tr>
+        )}
       </thead>
       <tbody>
         {loading && !data && (
@@ -1033,7 +1195,7 @@ function CustomerStatisticsTable({
               state="empty"
               title={
                 data?.total === null
-                  ? "还没数到记录，总数还在统计。"
+                  ? query.firstState && query.firstState !== "ALL" ? "首充记录还没读全，暂时列不出名单。" : "还没数到记录，总数还在统计。"
                   : canClearFilters
                     ? "没有符合条件的客户。"
                     : "当前筛选下没有记录。"
@@ -1083,6 +1245,149 @@ function CustomerStatisticsTable({
             }, trigger);
           });
           const teamRow = { teamStatus: row.teamStatus, teamStats: row.teamStats };
+          if (isActivityLayout) {
+            const rowCode = m1CustomerCode(row.customerId);
+            const rawLevel = row.level ? nexGridBrandText(row.level.trim()) : "";
+            const isZeroLevel = /^v?0$/i.test(rawLevel);
+            const daysAgo = activityDaysAgo(row.activity.lastEffectiveAt);
+            const b352 = readCustomerActivityB352(row);
+            const actTag = activityServiceTag(row.task);
+            const nextDue = row.task.status === "UNAVAILABLE" ? { label: "—" } : formatNextDueShort(row.task.nextDueAt);
+            const actDaysWindow = b352?.activeWindowDays ?? activityDaysWindow;
+            return (
+              <Tr key={row.customerId} inert={loading} selected={selectedInviteesId === row.customerId}>
+                <Td sticky="start" className="m1-act-c-customer">
+                  <div className="m1-act-who" title={`${rowName} · ${rowCode}`}>
+                    <SupportAvatar name={rowName} path={row.avatar ?? undefined} size={30} readOnly />
+                    <div className="m1-act-two">
+                      <span className="m1-act-ln1">
+                        <button type="button" className="m1-act-nm" title={`${rowName}：查看资料与记录`} onClick={() => openProfile(row.customerId)}>
+                          <span>{rowName}</span>
+                        </button>
+                        {rawLevel && <span className={isZeroLevel ? "m1-act-lv is-zero" : "m1-act-lv"}>{rawLevel}</span>}
+                      </span>
+                      <span className="m1-act-sub m-user-code">{rowCode}</span>
+                    </div>
+                  </div>
+                </Td>
+                <Td className="m1-act-c-advisor">
+                  <ActivityAdvisorCell row={row} groups={groups} />
+                </Td>
+                {activityLastVisible && (
+                  <Td className="m1-act-c-last">
+                    {row.activity.lastEffectiveAt ? (
+                      <div className="m1-act-two">
+                        {M1_ACTIVITY_B352_ENABLED && b352?.dormant && daysAgo !== null && daysAgo > 0 ? (
+                          <span>
+                            <span className="m1-act-tag is-warn">
+                              <Moon size={11} strokeWidth={2} aria-hidden />
+                              <span>{daysAgo} 天没来</span>
+                            </span>
+                          </span>
+                        ) : (
+                          <span className="m1-act-strong">{daysAgo === 0 ? "今天" : daysAgo !== null ? `${daysAgo} 天前` : "活动记录"}</span>
+                        )}
+                        <span className="m1-act-sub"><ListTime value={row.activity.lastEffectiveAt} /></span>
+                      </div>
+                    ) : row.activity.state === "UNKNOWN" || row.activity.status !== "AVAILABLE" ? (
+                      <div className="m1-act-two">
+                        <TeamDash reason="活动记录暂时无法确认" />
+                        <span className="m1-act-sub">—</span>
+                      </div>
+                    ) : (
+                      <span className="m1-act-muted">还没有活动</span>
+                    )}
+                  </Td>
+                )}
+                {activityDays30Visible && (
+                  <Td className="m1-act-c-days">
+                    {b352 && b352.activeDays != null ? (
+                      b352.activeDays === 0 ? (
+                        <span className="m1-act-zero" title={b352.activeDaysCoverage === "PARTIAL" ? "采集覆盖不全，已记录 0 天" : undefined}>0 天</span>
+                      ) : (
+                        <div className="m1-act-days" title={b352.activeDaysCoverage === "PARTIAL" ? `采集覆盖不全，已记录 ${b352.activeDays} 天` : `近 ${actDaysWindow} 天内活跃 ${b352.activeDays} 天`}>
+                          <span className="m1-act-days-num">
+                            <span className="m1-act-val">{fmtNum(b352.activeDays)}</span>
+                            <span className="m1-act-unit">天</span>
+                          </span>
+                          <span className="m1-act-tk" aria-hidden="true">
+                            <i style={{ width: `${Math.min(100, Math.max(4, (b352.activeDays / Math.max(1, actDaysWindow)) * 100))}%` }} />
+                          </span>
+                        </div>
+                      )
+                    ) : (
+                      <TeamDash reason={b352?.activeDaysCoverage === "FAILED" ? "活跃天数读取失败" : "活跃天数暂时无法确认"} />
+                    )}
+                  </Td>
+                )}
+                {activityOnlineVisible && (
+                  <Td className="m1-act-c-online">
+                    {b352?.onlineState === "ONLINE" ? (
+                      <div className="m1-act-two">
+                        <span className="m1-act-ln1"><span className="m1-act-dot is-on" aria-hidden="true" /><span className="m1-act-online">在线</span></span>
+                        <span className="m1-act-sub"><ListTime value={b352.lastLoginAt ?? null} /></span>
+                      </div>
+                    ) : b352?.onlineState === "OFFLINE" ? (
+                      <div className="m1-act-two">
+                        <span className="m1-act-ln1"><span className="m1-act-dot is-off" aria-hidden="true" /><span className="m1-act-offline">离线</span></span>
+                        <span className="m1-act-sub">{b352.everLoggedIn === false ? "未登录" : <ListTime value={b352.lastLoginAt ?? null} />}</span>
+                      </div>
+                    ) : (
+                      <div className="m1-act-two">
+                        <span className="m1-act-ln1"><span className="m1-act-dot is-unk" aria-hidden="true" /><span className="m1-act-muted">未知</span></span>
+                        <span className="m1-act-sub">{b352?.onlineState === "FAILED" ? "读取失败" : "—"}</span>
+                      </div>
+                    )}
+                  </Td>
+                )}
+                {activityServiceVisible && (
+                  <Td className="m1-act-c-service">
+                    {!row.owner.agentId && row.category !== "ANOMALY" ? (
+                      <div className="m1-act-two">
+                        <TeamDash
+                          reason="还没分配专属客服，没有维护任务"
+                          ariaLabel="服务状态：还没分配专属客服，没有维护任务"
+                        />
+                        <span className="m1-act-sub">—</span>
+                      </div>
+                    ) : (
+                      <div className="m1-act-two">
+                        <span>
+                          <span className={`m1-act-tag is-${actTag.tone}`}>
+                            {actTag.replyIcon && <MessageSquare size={11} strokeWidth={2} aria-hidden />}
+                            <span>{actTag.label}</span>
+                          </span>
+                        </span>
+                        <span className="m1-act-sub" title={nextDue.title}>{nextDue.label}</span>
+                      </div>
+                    )}
+                  </Td>
+                )}
+                {activityBalanceVisible && (
+                  <Td align="right" className="m1-act-c-balance">{activityBalanceCell(row, currency)}</Td>
+                )}
+                {visibleDevices.map(column => (
+                  <Td key={column.key} align="right" className="m1-act-c-device">{activityDeviceCell(column.key, row)}</Td>
+                ))}
+                {renderTeamExtraCells(teamRow)}
+                {activityTimesVisible && (
+                  <Td className="m1-act-c-times">
+                    <div className="m1-act-two">
+                      <span className="m1-act-time-main"><ListTime value={row.registeredAt} /></span>
+                      <span className="m1-act-sub"><ListTime value={row.assignedAt} /></span>
+                    </div>
+                  </Td>
+                )}
+                <Td sticky="end" align="right" className="m1-act-c-op">
+                  {session && row.category === "BOUND" ? (
+                    <Button size="sm" loading={checking} disabledReason={session.blocked} onClick={() => session.start(row)}>发起会话</Button>
+                  ) : (
+                    <Button size="sm" onClick={() => openProfile(row.customerId)}>查看资料</Button>
+                  )}
+                </Td>
+              </Tr>
+            );
+          }
           const activityText = row.activity.state === "ACTIVE" ? "本统计期活跃" : row.activity.state === "INACTIVE" ? "本统计期未活跃" : "活动未知";
           return (
             <Tr key={row.customerId} inert={loading} selected={selectedInviteesId === row.customerId}>
@@ -1164,14 +1469,7 @@ function CustomerStatisticsTable({
                   </Td>
                 )
               )}
-              {teamAmountVisible && <Td align="right" className="m1-cust-c-team-num"><TeamAmountListCell row={teamRow} lead={query.teamSort === "TEAM_AMOUNT_USDT"} /></Td>}
-              {directTeamVisible && <Td align="right" className="m1-cust-c-team-num"><TeamPaidGroupListCell row={teamRow} group="direct" leadPaid={query.teamSort === "DIRECT_PAID_COUNT"} /></Td>}
-              {indirectTeamVisible && <Td align="right" className="m1-cust-c-team-num"><TeamPaidGroupListCell row={teamRow} group="indirect" /></Td>}
-              {firstSevenTeamVisible && <Td align="right" className="m1-cust-c-team-num"><TeamFirstSevenListCell row={teamRow} /></Td>}
-              {selfPaymentVisible && <Td align="right" className="m1-cust-c-team-num"><TeamSelfPaymentListCell row={teamRow} /></Td>}
-              {recentTeamAmountVisible && <Td align="right" className="m1-cust-c-team-num"><TeamRecentAmountListCell row={teamRow} group="total" teamWindow={activeTeamWindow} lead={query.teamSort === "RECENT_TEAM_AMOUNT_USDT"} /></Td>}
-              {recentDirectAmountVisible && <Td align="right" className="m1-cust-c-team-num"><TeamRecentAmountListCell row={teamRow} group="direct" teamWindow={activeTeamWindow} /></Td>}
-              {recentDirectPaidVisible && <Td align="right" className="m1-cust-c-team-num"><TeamRecentDirectPaidListCell row={teamRow} teamWindow={activeTeamWindow} /></Td>}
+              {renderTeamExtraCells(teamRow)}
               {visibleDevices.map(column => <Td key={column.key} align="right" className="m1-cust-c-team-num">{deviceCell(column.key, row.deviceCounts)}</Td>)}
               <Td align="right" className="m1-cust-c-perf">
                 {isCurrentAsset ? (
@@ -1238,23 +1536,14 @@ function SessionBusyDialog({ customer, hold, onRead, onClose }: { customer: stri
   </Modal>;
 }
 
-// A return visit can start a fresh period read using only the last calendar bounds.
-// This optimization is only for new instances, not retained workbenches.
-let overviewCalendar: { epoch: number; adminId: number; months: readonly SupportAnalyticsMonth[] } | undefined;
-type EntryPeriod = { query: string; controller: AbortController; read: Promise<PromiseSettledResult<SupportAnalyticsResponse>[]> };
-
-function readEntryPeriod(month: string, months: readonly SupportAnalyticsMonth[], parent: AbortSignal): EntryPeriod {
-  const query = analyticsWireQuery({ ...initialAnalyticsQuery("ALL", month), basis: "PERIOD_EVENT" }, months);
-  const controller = new AbortController();
-  const signal = AbortSignal.any([parent, controller.signal]);
-  return { query: JSON.stringify(query), controller, read: Promise.allSettled([analytics.query({ ...query, signal })]) };
-}
-
+// Resolve the whole authorized directory separately; a list or KPI failure cannot close the other blocks.
+const managementScopeQuery: SupportAnalyticsQuery = {
+  view: "CUSTOMERS", basis: "CURRENT_ASSET", currency: "USDT", pageNum: 1, pageSize: 1, visiblePaging: 1,
+};
 type OverviewOpening = {
   epoch: number; adminId: number; controller: AbortController;
   calendar: Promise<PromiseSettledResult<Awaited<ReturnType<typeof analytics.months>>>[]>;
   scope: Promise<PromiseSettledResult<SupportAnalyticsResponse>[]>;
-  period?: EntryPeriod;
 };
 let opening: OverviewOpening | undefined;
 
@@ -1262,11 +1551,11 @@ let opening: OverviewOpening | undefined;
 export function beginOverviewOpening(epoch: number, navigation: AbortSignal) {
   const { session, authEpoch, isAuthenticated } = useAdminAuth.getState();
   if (navigation.aborted || !isAuthenticated || epoch !== authEpoch || !session?.supportReadModes?.includes("ALL")
-    || location.pathname === "/service/overview" || (overviewCalendar?.epoch === epoch && overviewCalendar.adminId === session.adminId)) return;
+    || location.pathname === "/service/overview") return;
   opening?.controller.abort();
   const controller = new AbortController();
   const { signal } = controller;
-  const query = analyticsWireQuery(initialAnalyticsQuery("ALL"), []);
+  const query = managementScopeQuery;
   const entry: OverviewOpening = {
     epoch, adminId: session.adminId, controller,
     calendar: Promise.allSettled([analytics.months(signal)]),
@@ -1279,12 +1568,6 @@ export function beginOverviewOpening(epoch: number, navigation: AbortSignal) {
     controller.abort();
   };
   navigation.addEventListener("abort", discard, { once: true, signal });
-  void entry.calendar.then(([result]) => {
-    if (opening !== entry || result.status !== "fulfilled" || result.value.generation !== "READY") return;
-    if (useAdminAuth.getState().authEpoch !== epoch) return discard();
-    const month = analyticsBusinessMonth();
-    if (result.value.months.some(row => row.month === month)) entry.period = readEntryPeriod(month, result.value.months, signal);
-  });
 }
 
 export function M1AnalyticsWorkbench(props: { permission: Permission; ctx: MCtx }) {
@@ -1375,13 +1658,17 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
   const [scopeRetry, setScopeRetry] = useState(0), [queryState, setQueryState] = useState(initialAnalyticsQuery("PERSONAL"));
   const [data, setData] = useState<SupportAnalyticsResponse | null>(null), [error, setError] = useState("");
   const [loading, setLoading] = useState(false), [retry, setRetry] = useState(0), [cancelled, setCancelled] = useState(false);
-  const loadedStatistics = useRef<{ query: AnalyticsQueryState; sort?: TeamSort } | null>(null);
+  const loadedStatistics = useRef<{ query: AnalyticsQueryState; sort?: TeamSort; agentMonth?: string } | null>(null);
   const [pendingPager, setPendingPager] = useState<ReturnType<typeof paginationFor>>(null);
   const pager = data ? paginationFor(data) : pendingPager?.view === queryState.view ? pendingPager : null;
   const restoreExports = useRef(searchParams.get("view") === "exports");
   const [section, setSection] = useState<Section>(() => canManageTodo && searchParams.get("view") === "todo" ? "todo" : "stats");
   const todoActive = canManageTodo && section === "todo";
-  const lastDataView = useRef<SupportAnalyticsView>("OVERVIEW");
+  const lastDataView = useRef<SupportAnalyticsView>("AGENTS");
+  const [selectedAgent, setSelectedAgent] = useState<M1AgentPickerOption | null>(null);
+  const [unverifiedAgent, setUnverifiedAgent] = useState(false);
+  const [selectionError, setSelectionError] = useState("");
+  const conflictRetried = useRef(false);
   const [profileId, setProfileId] = useState<string | null>(null);
   const [invitationProjection, setInvitationProjection] = useState<boolean>();
   const authorized = canReadSupportTeam(authSession);
@@ -1422,7 +1709,6 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
     : data?.team?.mode !== "NO_ACCESS");
   const customerTeamFresh = customerTeam ? teamFreshness(customerTeam, freshNow) : null;
   const inviteesTrigger = useRef<HTMLButtonElement | null>(null);
-  const [agentDrawerStatus, setAgentDrawerStatus] = useState<"denied" | "missing" | null>(null);
   const [periodDetail, setPeriodDetail] = useState<SupportAnalyticsDetailView | null>(null);
   const [personalPeriodRetry, setPersonalPeriodRetry] = useState(0);
   const [fundMetric, setFundMetric] = useState<FundMetric | null>(null);
@@ -1437,7 +1723,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
   // 「返回负责组客户」 from M3 brings back the list view, filters and page saved when 发起会话 was clicked.
   const [savedSession] = useState(() => {
     if (typeof window === "undefined" || personalData || todoActive || fromOverview || searchParams.get("restore") !== "customers") return null;
-    let saved: { adminId?: number; query?: AnalyticsQueryState; teamVersion?: string; payableVersion?: string } | null = null;
+    let saved: { adminId?: number; query?: AnalyticsQueryState; teamVersion?: string; payableVersion?: string; preset?: string } | null = null;
     try { saved = JSON.parse(sessionStorage.getItem(SESSION_RETURN_KEY) ?? "null"); } catch { return null; }
     if (saved?.adminId !== adminId || saved?.query?.view !== "CUSTOMERS" || saved.query.mode !== undefined) return null;
     return saved;
@@ -1474,7 +1760,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
   const waitingForGroup = unavailableGroupId !== undefined;
   useEffect(() => { if (!waitingForGroup) setRestoreNotice(""); }, [queryState.groupId, section]);
   const controllerRef = useRef<AbortController | null>(null), scopeControllerRef = useRef<AbortController | null>(null), generation = useRef(0);
-  const entryStatistics = useRef<{ query: string; data: SupportAnalyticsResponse; period?: EntryPeriod } | null>(null);
+  const entryStatistics = useRef<{ query: string; data: SupportAnalyticsResponse } | null>(null);
   const isPersonal = scope?.scopeSummary.mode === "PERSONAL";
   const custRecords = data?.view === "CUSTOMERS" ? data.records : undefined;
   const custShowInviter = custRecords && custRecords.length > 0
@@ -1494,14 +1780,18 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
     { key: "selfPayment", label: "本人付费订单额", extra: true, group: "团队" },
     ...teamGrowthColumns(queryState.teamWindow, growthCapability, customerTeam),
     ...(!isPersonal ? deviceColumns : []),
+    ...(!isPersonal ? activityColumns(M1_ACTIVITY_B352_ENABLED) : []),
     { key: "perf", label: "累计业绩额", locked: "核心业绩列不能关" },
     { key: "first", label: "首充", locked: "首充状态不能关" },
     { key: "status", label: "服务状态 / 最近活动", locked: "服务状态列不能关" },
     { key: "actions", label: "操作", locked: "操作列不能关" },
   ], [isPersonal, custShowInviter, custShowInviteCounts, isCustomerTeamLegacy, queryState.teamWindow, growthCapability, customerTeam]);
-  const { columns: customerColumns, controls: customerPresets, columnsReady } = useM1CustomerColumns(
-    "m1-analytics-customers-v3", customerColumnDefs, isCustomerTeamShell && custShowInviteCounts, teamList.deviceCapability, columnsDisabled,
-    fromOverview && searchParams.get("view") === "customers" ? searchParams.get("preset") : null);
+  const customerEntryPreset = savedSession?.preset === "activity" || searchParams.get("dataset") === "ACTIVITY" && searchParams.get("view") !== "my-data" ? "activity"
+    : searchParams.get("view") === "customers" && (fromOverview || searchParams.get("preset") === "activity") ? searchParams.get("preset") : null;
+  const { columns: customerColumns, controls: customerPresets, columnsReady, isActivityMode: isCustomerActivityMode,
+    entry: columnEntry, setEntry: setColumnEntry } = useM1CustomerColumns(
+    "m1-analytics-customers-v4", customerColumnDefs, isCustomerTeamShell && custShowInviteCounts, teamList.deviceCapability, columnsDisabled,
+    customerEntryPreset);
   const waitingForColumns = isCustomerStatistics && !columnsReady;
   const includeDeviceCounts = isCustomerStatistics && visibleDeviceColumns(customerColumns).length > 0;
   const deviceReadKey = deviceRead.keyFor(includeDeviceCounts);
@@ -1538,7 +1828,36 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
   const exportsOnly = hasMyExports && (statisticsUnavailable ? mineTotal !== undefined : noScopedContent && mineTotal !== undefined && mineTotal !== 0);
   const exportReadFailed = statisticsUnavailable && !exportsOnly && !!hasMyExports;
   const showStatistics = Boolean(scope && !noScopedContent && section === "stats");
-  const statisticsCalendar = queryState.basis === "PERIOD_EVENT" ? monthCalendar : null;
+  const managedData = showStatistics && !isPersonal && !isCustomerStatistics;
+  const agentsActive = managedData && queryState.view === "AGENTS";
+  const statisticsCalendar = queryState.basis === "PERIOD_EVENT" || agentsActive ? monthCalendar : null;
+  const businessMonth = analyticsBusinessMonth();
+  const agentMonth = agentsActive && calendarGeneration === "READY" ? monthCalendar?.find(row => row.month === businessMonth) : undefined;
+  const showBuckets = managedData && scope?.scopeSummary.mode === "ALL" && queryState.view === "FINANCE"
+    && !queryState.groupId && !queryState.agentId && !waitingForGroup && queryState.basis === "PERIOD_EVENT";
+  const bucketMonth = showBuckets && !calendarError && !calendarReading ? monthCalendar?.find(row => row.month === queryState.month) : undefined;
+  function rejectGroup(cause: unknown) {
+    // 组看不了时后端固定回 SUPPORT_GROUP_NOT_FOUND；403 是账号自己的权限变了，不能说成原组失效。
+    if (!queryState.groupId || !(cause instanceof SupportClientError) || cause.backendMessage !== "SUPPORT_GROUP_NOT_FOUND") return false;
+    setUnavailableGroupId(String(queryState.groupId));
+    setRestoreNotice("原组已不在当前负责范围，请重新选择分组。");
+    setPendingPager(null); setData(null); setProfileId(null); setFundMetric(null); teamList.reset();
+    return true;
+  }
+  const { headline, unattributed, optionsFor } = useDataSources(
+    showStatistics && !isPersonal && !waitingForGroup && !noManagedGroups ? scope : null,
+    queryState.groupId, bucketMonth, rejectGroup, unverifiedAgent || !!selectionError);
+  // 同页选择直接用选项。深链或会话返回没有选项，先等名单确认权限，再补一次选中账号。
+  const agentValue = String(queryState.agentId ?? "");
+  const activeAgent = selectedAgent?.id === agentValue && !selectionError && !unverifiedAgent ? selectedAgent : null;
+  useEffect(() => {
+    if (!agentValue || activeAgent || unverifiedAgent || selectionError || waitingForGroup || !showStatistics || isPersonal) return;
+    const controller = new AbortController();
+    void optionsFor("", controller.signal, agentValue).then(([item]) => {
+      if (!controller.signal.aborted && item?.id === agentValue) setSelectedAgent(item);
+    }).catch(() => { /* 不借用别的客服身份；条件标签保留编号。 */ });
+    return () => controller.abort();
+  }, [agentValue, activeAgent, unverifiedAgent, selectionError, waitingForGroup, showStatistics, isPersonal, optionsFor]);
   const fundSource = useMemo<StatisticSource | null>(() => {
     if (periodDetail && personalPeriod && monthCalendar) return { kind: "fund", metric: "net", detailView: periodDetail, origin: personalPeriod,
       query: { mode: queryState.mode, view: "OVERVIEW", basis: "PERIOD_EVENT", ...analyticsMonthWindow(queryState.month, monthCalendar), currency: queryState.currency ?? "USDT" } };
@@ -1548,10 +1867,10 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
   // A session hint only chooses the requested projection. The response still resolves current authority.
   const entryReadMode = personalData ? "PERSONAL" : readModes?.includes("ALL") ? "ALL" : readModes?.includes("MANAGED") ? "MANAGED" : readModes?.includes("PERSONAL") ? "PERSONAL" : "ALL";
   const showPersonalPeriod = isPersonal && showStatistics;
-  const needsCalendar = showPersonalPeriod || showStatistics && queryState.basis === "PERIOD_EVENT";
+  const needsCalendar = showPersonalPeriod || showStatistics && !waitingForGroup && (agentsActive || queryState.basis === "PERIOD_EVENT");
   // Only overlap the default entry reads. Apply the calendar after the current scope is confirmed.
   const entryCalendar = useRef<Promise<PromiseSettledResult<Awaited<ReturnType<typeof analytics.months>>>[]> | null>(null);
-  useEffect(() => { if (queryState.view !== "CUSTOMERS") lastDataView.current = queryState.view; }, [queryState.view]);
+  useEffect(() => { if (managedData) lastDataView.current = queryState.view; }, [managedData, queryState.view]);
   // The 正式转绑 links from M3 land on the customer's transfer form, whichever tab this role opens on. Personal mode keeps its drawer.
   const scopeMode = scope?.scopeSummary.mode;
   const transferEntryConsumed = useRef(false);
@@ -1612,30 +1931,22 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
     if (!needsCalendar) { setMonthCalendar(null); setCalendarGeneration(undefined); return; }
     const pending = entryCalendar.current;
     entryCalendar.current = null;
-    if (!pending && entryStatistics.current?.period) {
-      entryStatistics.current.period.controller.abort();
-      entryStatistics.current = null;
-    }
     const calendar = pending ? pending.then(([result]) => {
       if (result.status === "rejected") throw result.reason;
       return result.value;
     }) : analytics.months(controller.signal);
     void calendar.then(({ months, generation }) => {
       if (controller.signal.aborted) return;
-      if (adminId && scope?.scopeSummary.mode === "ALL" && generation === "READY") {
-        overviewCalendar = { epoch: useAdminAuth.getState().authEpoch, adminId, months };
-      }
       pendingCalendar.current = false;
       setMonthCalendar(months); setCalendarGeneration(generation);
-      if (months[0]) setQueryState(previous => months.some(month => month.month === previous.month) ? previous : changeAnalyticsQuery(previous, { month: months[0].month }));
+      if (months[0]) setQueryState(previous => previous.view === "AGENTS" || months.some(month => month.month === previous.month) ? previous : changeAnalyticsQuery(previous, { month: months[0].month }));
     })
       .catch(cause => {
         if (controller.signal.aborted || isSupportSessionExpired(cause)) return;
-        entryStatistics.current?.period?.controller.abort();
-        entryStatistics.current = null;
         closeEvents(); setPeriodDetail(null); setFundMetric(null);
+        pendingCalendar.current = false;
         if (queryState.view === "FINANCE") { setData(null); setProfileId(null); }
-        if (!m1MayKeep(cause)) {
+        if (managedData || !m1MayKeep(cause)) {
           setMonthCalendar(null); setCalendarGeneration(undefined); setPersonalPeriod(null);
           if (queryState.basis === "PERIOD_EVENT") { setData(null); setProfileId(null); }
         }
@@ -1643,7 +1954,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
         else setCalendarError(analyticsErrorText(cause));
       }).finally(() => { if (!controller.signal.aborted) setCalendarReading(false); });
     return () => controller.abort();
-  }, [needsCalendar, scopeRetry, calendarRetry]);
+  }, [needsCalendar, scopeRetry, calendarRetry, scopeRefresh]);
   useEffect(() => {
     if (noStatisticsMode) return;
     if (personalData && !canMine) { setScopeDenied(true); return; }
@@ -1658,25 +1969,14 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
     }
     targetedRefresh.current = false;
     const params = new URLSearchParams(window.location.search);
-    const entryMonth = params.get("month") ?? analyticsBusinessMonth();
     const early = !rechecking && opening && !scopeRetry && !window.location.search && !managementReturnQuery.current && readModes?.includes("ALL")
       && opening.adminId === adminId && opening.epoch === useAdminAuth.getState().authEpoch ? opening : undefined;
     if (opening && opening !== early) opening.controller.abort();
     opening = undefined;
     if (early) controller.signal.addEventListener("abort", () => early.controller.abort(), { once: true });
-    const overviewTab = entryReadMode === "ALL" && params.get("view") === "data"
-      && params.get("dataset") === "OVERVIEW" && params.get("basis") === "PERIOD_EVENT"
-      && params.get("currency") === "USDT" && !params.has("groupId") && !params.has("agentId")
-      && params.getAll("month").length === 1;
-    entryCalendar.current = !rechecking && !scopeRetry && (!window.location.search || overviewTab) && !managementReturnQuery.current
-      && readModes?.length && entryReadMode === "ALL"
+    entryCalendar.current = !rechecking && !scopeRetry && !window.location.search && !managementReturnQuery.current
+      && readModes?.length && entryReadMode !== "PERSONAL"
       ? early?.calendar ?? Promise.allSettled([analytics.months(controller.signal)]) : null;
-    let period = early?.period;
-    if (entryCalendar.current && readModes?.includes("ALL") && overviewCalendar
-      && overviewCalendar.adminId === adminId && overviewCalendar.epoch === useAdminAuth.getState().authEpoch
-      && overviewCalendar.months.some(row => row.month === entryMonth)) {
-      period = readEntryPeriod(entryMonth, overviewCalendar.months, controller.signal);
-    }
     (async () => {
       if (personalData && personalCapability !== "supported") {
         throw new AnalyticsEntryError(personalCapability === "unsupported" ? "暂未开放" : ADMIN_ERROR_MESSAGES.SUPPORT_CONTRACT_MALFORMED);
@@ -1684,33 +1984,19 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
       const agentId = personalData ? undefined : analyticsEntryAgent(window.location.search);
       const initial = initialAnalyticsQuery(entryReadMode);
       if (personalData) initial.mode = "PERSONAL";
-      let query = analyticsWireQuery(personalData && params.get("dataset") === "DEVICES"
-        ? changeAnalyticsQuery(initial, { view: "DEVICES", basis: "CURRENT_ASSET" }) : initial, []);
-      // The unfiltered overview also contains the complete authorized scope.
-      // Reuse it for the table only if the newly read calendar confirms the exact window.
-      if (rechecking && showStatistics && entryReadMode === "ALL" && queryState.view === "OVERVIEW"
-        && !queryState.groupId && !queryState.agentId && queryState.basis === "PERIOD_EVENT"
-        && monthCalendar?.some(row => row.month === queryState.month)) {
-        query = analyticsWireQuery(queryState, monthCalendar);
-      }
+      const query = entryReadMode === "PERSONAL" ? analyticsWireQuery(personalData && params.get("dataset") === "DEVICES"
+        ? changeAnalyticsQuery(initial, { view: "DEVICES", basis: "CURRENT_ASSET" }) : initial, []) : managementScopeQuery;
       let next: SupportAnalyticsResponse;
-      try {
-        if (early) {
-          const [result] = await early.scope;
-          if (result.status === "rejected") throw result.reason;
-          next = result.value;
-        } else next = await analytics.query({ ...query, signal: controller.signal });
-      } catch (cause) {
-        // A stale seat/supervisor hint can request a projection no longer allowed to this operator.
-        if (personalData || controller.signal.aborted || query.view === "OVERVIEW" || !(cause instanceof SupportClientError) || cause.status !== 403) throw cause;
-        query = analyticsWireQuery(initialAnalyticsQuery("ALL"), []);
-        next = await analytics.query({ ...query, signal: controller.signal });
-      }
+      if (early) {
+        const [result] = await early.scope;
+        if (result.status === "rejected") throw result.reason;
+        next = result.value;
+      } else next = await analytics.query({ ...query, signal: controller.signal });
       return { next, agentId, query };
     })().then(({ next, agentId, query }) => {
       if (controller.signal.aborted) return;
       pendingScope.current = false;
-      entryStatistics.current = { query: JSON.stringify(query), data: next, period };
+      entryStatistics.current = { query: JSON.stringify(query), data: next };
       if (rechecking) {
         if (scope.scopeSummary.mode !== next.scopeSummary.mode) {
           setScope(null); setData(null); setProfileId(null); setScopeRetry(n => n + 1);
@@ -1731,7 +2017,6 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
       const params = new URLSearchParams(window.location.search);
       if (canManageTodo && params.get("view") === "todo") {
         const nextQuery = initialAnalyticsQuery(next.scopeSummary.mode);
-        if (next.generation !== "LEGACY" && nextQuery.view === "OVERVIEW") nextQuery.basis = "PERIOD_EVENT";
         setScope(next);
         setQueryState(nextQuery);
         return;
@@ -1756,18 +2041,20 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
         teamList.version.current = savedSession.teamVersion;
         teamList.known.current = true;
       }
-      const requestedGroup = personalData ? undefined : remembered ? remembered.groupId : params.get("groupId");
+      const requestedGroup = personalData ? undefined : remembered ? unavailableGroupId ?? remembered.groupId : params.get("groupId");
+      if (!remembered && !personalData && params.has("groupId") && (params.getAll("groupId").length !== 1 || !requestedGroup)) {
+        throw new AnalyticsEntryError("原组已不在当前负责范围，请重新选择分组。");
+      }
       const personal = next.scopeSummary.mode === "PERSONAL";
       const groupId = requestedGroup && !personal && next.scopeSummary.groups.some(group => group.groupId === String(requestedGroup)) ? requestedGroup : undefined;
       if (customerGroup && String(groupId) !== customerGroup) throw new SupportClientError(403, undefined, undefined);
-      const lostGroupId = requestedGroup && groupId === undefined && (!remembered || remembered === sessionReturn) ? String(requestedGroup) : undefined;
+      const lostGroupId = requestedGroup && groupId === undefined ? String(requestedGroup) : undefined;
       const restored: AnalyticsQueryState = remembered ? { ...changeAnalyticsQuery(remembered, { groupId, view: next.scopeSummary.mode === "PERSONAL" && ["OVERVIEW", "AGENTS"].includes(remembered.view) ? "CUSTOMERS" : remembered.view }), agentId: groupId === remembered.groupId ? remembered.agentId : undefined } : { ...initialAnalyticsQuery(next.scopeSummary.mode), ...(agentId === undefined ? {} : { view: "CUSTOMERS" as const, category: "BOUND" as const }) };
       if (!remembered) {
         if (freshEntry && params.get("view") === "customers" && !personal) {
           restored.view = "CUSTOMERS";
           restored.category = "BOUND";
         }
-        if (next.generation !== "LEGACY" && restored.view === "OVERVIEW" && agentId === undefined) restored.basis = "PERIOD_EVENT";
         const fields = { dataset: ["OVERVIEW", "AGENTS", "CUSTOMERS", "FINANCE", "DEVICES", "ACTIVITY"], basis: BASIS_OPTIONS.map(x => x.value), currency: ["USDT", "UVT"], category: ["ALL", "BOUND", "PENDING", "ANOMALY"], firstState: FIRST_OPTIONS.map(x => x.value), filter: PERSONAL_FILTER_OPTIONS.map(x => x.value) };
         const changes: Partial<AnalyticsQueryState> = {};
         for (const [key, choices] of Object.entries(fields)) {
@@ -1780,6 +2067,13 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
         if (personalData && changes.view === "DEVICES" && !changes.basis) changes.basis = "CURRENT_ASSET";
         if (groupId !== undefined) changes.groupId = groupId;
         const month = params.get("month"); if (month && /^\d{4}-(0[1-9]|1[0-2])$/.test(month)) changes.month = month;
+        if (!personal && changes.view === "OVERVIEW") {
+          changes.view = changes.basis === "CURRENT_ASSET" ? "DEVICES" : changes.month || changes.basis === "PERIOD_EVENT" ? "FINANCE" : "AGENTS";
+          if (changes.view === "FINANCE") changes.basis = "PERIOD_EVENT";
+        } else if (!personal && changes.view === "ACTIVITY") {
+          changes.view = "CUSTOMERS";
+          setColumnEntry("activity");
+        }
         // 切组会清客服，恢复时先核对组，再还原同一组下的客服。
         Object.assign(restored, changeAnalyticsQuery(restored, changes));
         if (!lostGroupId) restored.agentId = agentId;
@@ -1787,7 +2081,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
         // 从别页带条件进入时只按入口条件查，不套用之前记住的关键词。
         if (!freshEntry && agentId === undefined && !requestedGroup && !Object.keys(changes).length) {
           try {
-            const savedKeyword = sessionStorage.getItem(keywordKey);
+            const savedKeyword = sessionStorage.getItem(keywordSlot(keywordKey, restored.view));
             if (savedKeyword && savedKeyword.length <= 200) { restored.keyword = savedKeyword; setKeyword(savedKeyword); }
           } catch { /* Search remains usable without memory. */ }
         }
@@ -1796,6 +2090,15 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
         restored.mode = "PERSONAL";
         restored.groupId = restored.agentId = undefined;
       }
+      if (!personal && restored.view !== "CUSTOMERS") {
+        restored.firstState = restored.filter = "ALL";
+        restored.category = restored.category === "BOUND" ? "BOUND" : "ALL";
+        if (restored.view === "AGENTS") restored.basis = "CURRENT_CUSTOMER_HISTORY";
+        if (restored.view === "DEVICES") restored.basis = "CURRENT_ASSET";
+        if (restored.view === "FINANCE" && (!remembered && !params.has("basis") || restored.basis === "CURRENT_ASSET")) restored.basis = "PERIOD_EVENT";
+        restored.sortKey = restored.direction = undefined;
+      }
+      setUnverifiedAgent(!personal && restored.agentId !== undefined);
       const bindingSource = remembered ? remembered.bindingSource : analyticsEntry ? readM1BindingSource(params) : undefined;
       restored.bindingSource = restored.view === "CUSTOMERS" && isBindingSource(bindingSource) ? bindingSource : undefined;
       if (restored.bindingSource) {
@@ -1812,6 +2115,10 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
       } else {
         if (option) restored.sortKey = option.value;
         restored.direction = (option || !sortKey && restored.view !== "CUSTOMERS") && (direction === "ASC" || direction === "DESC") ? direction : undefined;
+      }
+      if (!personal && restored.view === "DEVICES") {
+        restored.sortKey ??= "HASHRATE";
+        restored.direction ??= "DESC";
       }
       const recent = restored.view === "CUSTOMERS" && !dropGrowth;
       const order = readTeamOrder(remembered ? new URLSearchParams({
@@ -1839,7 +2146,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
             && /^[0-9a-f]{64}$/.test(savedSession.payableVersion)) teamList.payableVersion.current = savedSession.payableVersion;
         }
       }
-      if (!remembered && !lostGroupId && restored.view !== "OVERVIEW" && analyticsEntry) {
+      if (!remembered && !lostGroupId && analyticsEntry && (personal || !["OVERVIEW", "ACTIVITY"].includes(params.get("dataset") ?? ""))) {
         restored.pageSize = ANALYTICS_SIZES.find(size => String(size) === params.get("pageSize")) ?? ANALYTICS_SIZES[0];
         // 分析表第二页起必须携带同一份查询版本，失效时沿用 409 的回首页处理。
         const page = Number(params.get("page")), version = params.get("expectedVersion");
@@ -1883,11 +2190,10 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
       if (scopeRetry > 0 && next.scopeSummary.mode === "MANAGED" && next.scopeSummary.groups.length === 0 && !readModes?.includes("PERSONAL")) {
         setExportScopeRevision(revision => revision + 1);
       }
-      if (!personal && restored.basis !== "PERIOD_EVENT") entryCalendar.current = null;
+      if (!personal && restored.view !== "AGENTS" && restored.basis !== "PERIOD_EVENT") entryCalendar.current = null;
       setScope(next); setQueryState(restored);
     }).catch(cause => {
       if (controller.signal.aborted || isSupportSessionExpired(cause)) return;
-      period?.controller.abort();
       closeEvents(); setPeriodDetail(null); setFundMetric(null);
       if (rechecking && m1MayKeep(cause)) {
         if (queryState.view === "FINANCE") { setData(null); setProfileId(null); }
@@ -1949,7 +2255,6 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
   }, [restoreNoticeFocusTick]);
   useLayoutEffect(() => {
     if (!showStatistics || waitingForGroup) {
-      entryStatistics.current?.period?.controller.abort();
       entryStatistics.current = null;
       if (loadedStatistics.current) {
         loadedStatistics.current = null;
@@ -1958,7 +2263,8 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
       setLoading(false);
       return;
     }
-    if (pendingScope.current || scopeError || queryState.basis === "PERIOD_EVENT" && (pendingCalendar.current || !statisticsCalendar?.some(month => month.month === queryState.month))) {
+    if (pendingScope.current || scopeError || agentsActive && (pendingCalendar.current || !statisticsCalendar && !calendarError && !calendarDenied)
+      || queryState.basis === "PERIOD_EVENT" && (pendingCalendar.current || !statisticsCalendar?.some(month => month.month === queryState.month))) {
       setLoading(false);
       return;
     }
@@ -1969,7 +2275,8 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
     }
     const current = ++generation.current, controller = new AbortController(); controllerRef.current = controller;
     // 提示中的刷新只递增 retry。条件或页码改变后不能沿用之前的行。
-    const sameQuery = loadedStatistics.current?.query === queryState && loadedStatistics.current.sort === customerQuery.teamSort;
+    const sameQuery = loadedStatistics.current?.query === queryState && loadedStatistics.current.sort === customerQuery.teamSort
+      && loadedStatistics.current.agentMonth === agentMonth?.month;
     if (!sameQuery) { setData(null); setProfileId(null); }
     setError(""); setLoading(true); setCancelled(false);
     if (waitingForColumns || waitingForOpportunity) return () => controller.abort();
@@ -1977,20 +2284,9 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
     const freshTeam = sameQuery && refreshFirstPage.current && !queryState.expectedVersion && !teamList.returnedQuery.current;
     refreshFirstPage.current = false;
     (async () => {
-      const query = analyticsWireQuery(queryState, statisticsCalendar ?? []);
+      const query = analyticsWireQuery(agentMonth ? { ...queryState, basis: "PERIOD_EVENT", month: agentMonth.month } : queryState, statisticsCalendar ?? []);
       const entry = entryStatistics.current;
       entryStatistics.current = null;
-      if (entry?.period) {
-        const period = entry.period;
-        if (scope?.scopeSummary.mode === "ALL" && scope.generation === "READY" && calendarGeneration === "READY"
-          && period.query === JSON.stringify(query)) {
-          controller.signal.addEventListener("abort", () => period.controller.abort(), { once: true });
-          const [result] = await period.read;
-          if (result.status === "rejected") throw result.reason;
-          if (result.value.generation === scope.generation) return result.value;
-        }
-        period.controller.abort();
-      }
       // 范围探测永远走原接口，不能充当带团队统计的客户表结果。
       if (query.view === "CUSTOMERS") {
         if (opportunityError) throw new AnalyticsEntryError(opportunityError);
@@ -2029,6 +2325,8 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
     })().then(next => {
       if (controller.signal.aborted || current !== generation.current) return;
       if (next.scopeSummary.mode !== scope?.scopeSummary.mode) { setScope(null); setScopeRetry(n => n + 1); return; }
+      conflictRetried.current = false;
+      setSelectionError(""); setUnverifiedAgent(false);
       if (next.team) {
         teamList.payableVersion.current = next.payableVersion;
         if (next.view === "CUSTOMERS") {
@@ -2073,7 +2371,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
         }
       }
       if (next.view === "CUSTOMERS") deviceRead.complete();
-      loadedStatistics.current = { query: queryState, sort: customerQuery.teamSort };
+      loadedStatistics.current = { query: queryState, sort: customerQuery.teamSort, agentMonth: agentMonth?.month };
       if (next.view !== "AGENTS" && next.view !== "OVERVIEW") {
         const present = (id: string) => next.records.some(row => row.customerId === id);
         // 资料独立按客户重读；掉出本页不等于失去查看权限。
@@ -2088,6 +2386,18 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
       if (sameQuery && data && data.view !== "FINANCE" && m1MayKeep(cause)) return;
       setPendingPager(null); setData(null); setProfileId(null);
       teamList.drawer.onClose();
+      if (!isPersonal && cause instanceof SupportClientError) {
+        const status = analyticsResponseStatus(cause);
+        if (rejectGroup(cause)) return;
+        if ((status === 403 || status === 404) && queryState.agentId) {
+          setSelectedAgent(null);
+          const message = ADMIN_ERROR_MESSAGES.SUPPORT_AGENT_NOT_FOUND;
+          setError(message);
+          setSelectionError(message);
+          if (status === 403) announcePermissionDenied({ silent: true });
+          return;
+        }
+      }
       if (queryState.view === "CUSTOMERS" && cause instanceof SupportClientError) {
         const failure = teamReadFailure(cause);
         if (failure.kind === "changed" && !teamList.changing.current) return onTeamFailure(failure);
@@ -2096,7 +2406,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
           || payable && failure.code === "SUPPORT_PAYABLE_VERSION_CHANGED")
           && (queryState.expectedVersion || teamList.returnedQuery.current || teamList.version.current || queryState.pageNum > 1)) {
           teamList.restart(false);
-          setRestoreNotice(analyticsErrorText(cause));
+          setRestoreNotice(VERSION_RESTARTED);
           change({}, true);
           return;
         }
@@ -2107,8 +2417,11 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
         }
       } else if (cause instanceof SupportClientError && (cause.status === 409 || cause.apiCode === 409)) {
         setEventsOpen(false); setFundMetric(null); setProfileId(null);
-        if (queryState.expectedVersion) {
-          if (queryState.mode === "PERSONAL") setRestoreNotice(analyticsErrorText(cause));
+        if (queryState.expectedVersion || managedData && !conflictRetried.current) {
+          conflictRetried.current = true;
+          if (managedData || queryState.mode === "PERSONAL") setRestoreNotice(VERSION_RESTARTED);
+          // 名单换了版本，顶部总数和两桶业绩一起重读，不留旧数。
+          if (managedData) { headline.onRetry(); unattributed.onRetry(); }
           setQueryState(previous => changeAnalyticsQuery(previous, {}));
         }
       }
@@ -2119,7 +2432,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
       }
     }).finally(() => { if (!controller.signal.aborted && current === generation.current) setLoading(false); });
     return () => { controller.abort(); generation.current++; };
-  }, [showStatistics, waitingForGroup, queryState, retry, scope, statisticsCalendar, customerGrowth, waitingForColumns, deviceReadKey, clearGrowth, waitingForOpportunity, opportunityError]);
+  }, [showStatistics, waitingForGroup, queryState, retry, scope, statisticsCalendar, agentMonth, agentsActive && calendarError, agentsActive && calendarDenied, customerGrowth, waitingForColumns, deviceReadKey, clearGrowth, waitingForOpportunity, opportunityError]);
   useEffect(() => {
     const origin = personalPeriod?.performance;
     const period = origin?.period?.totals;
@@ -2160,54 +2473,48 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
   const change = (changes: Partial<AnalyticsQueryState>, discardPage = false) => {
     const retainPage = !discardPage && (changes.pageSize !== undefined || isCustomerStatistics && (!changes.view || changes.view === "CUSTOMERS"));
     setPendingPager(retainPage ? (data ? paginationFor(data) : pendingPager) : null);
-    setAgentDrawerStatus(null);
     controllerRef.current?.abort(); generation.current++; setData(null); setProfileId(null); setFundMetric(null); setError("");
     if ((changes.month !== undefined && changes.month !== queryState.month) || (changes.currency !== undefined && changes.currency !== queryState.currency)) {
       closeEvents();
       setPeriodDetail(null);
       setPersonalPeriod(null);
     }
-    const basis = scope?.generation !== "LEGACY" && changes.basis === undefined
-      ? changes.view === "OVERVIEW" ? "PERIOD_EVENT" : changes.view === "AGENTS" ? "CURRENT_CUSTOMER_HISTORY" : undefined : undefined;
+    if (Object.hasOwn(changes, "groupId") || Object.hasOwn(changes, "agentId") && changes.agentId !== queryState.agentId) {
+      setSelectionError(""); setUnverifiedAgent(false);
+      if (!changes.agentId) setSelectedAgent(null);
+    }
     if (changes.view === "CUSTOMERS" && !dropGrowth) changes = { teamWindow: DEFAULT_TEAM_WINDOW, ...changes };
-    setQueryState(previous => changeAnalyticsQuery(previous, basis ? { ...changes, basis } : changes));
+    if (changes.view && changes.view !== "CUSTOMERS") setColumnEntry(null);
+    conflictRetried.current = false;
+    if (!discardPage) setRestoreNotice(current => current === VERSION_RESTARTED ? "" : current);
+    setQueryState(previous => {
+      const next = changeAnalyticsQuery(previous, changes);
+      if (!isPersonal && next.view === "DEVICES") {
+        if (changes.view || !changes.sortKey && Object.hasOwn(changes, "sortKey")) next.sortKey = "HASHRATE";
+        next.direction ??= "DESC";
+      }
+      return next;
+    });
   };
   const selectGroup = (value: string) => {
     if (waitingForGroup) {
       setUnavailableGroupId(undefined);
       setRestoreNotice("");
     }
-    change({ groupId: value === "all" ? undefined : value });
+    change({ groupId: !value || value === "all" ? undefined : value });
   };
   function refreshScope(invalidated = false, targeted = false) {
-    setAgentDrawerStatus(null);
     closeEvents();
     targetedRefresh.current = targeted;
     setFundMetric(null);
     scopeControllerRef.current?.abort(); controllerRef.current?.abort(); generation.current++;
     clearSessionFeedback();
-    managementReturnQuery.current = invalidated ? changeAnalyticsQuery(queryState, { groupId: undefined, keyword: undefined }) : { ...queryState, pageNum: 1, expectedVersion: undefined };
+    managementReturnQuery.current = invalidated ? changeAnalyticsQuery(queryState, { keyword: undefined }) : { ...queryState, pageNum: 1, expectedVersion: undefined };
     if (invalidated) setKeyword("");
     if (!targeted) setScope(null);
     setScopeError(""); setData(null); setProfileId(null); setError("");
     setScopeRetry(n => n + 1);
   }
-  const invalidateAgentScope = useCallback(() => {
-    refreshScope(true);
-    setAgentDrawerStatus("denied");
-  }, [queryState]);
-  const reloadAfterMissingAgent = useCallback((accountId: string) => {
-    controllerRef.current?.abort();
-    generation.current++;
-    setData(null);
-    setAgentDrawerStatus("missing");
-    setQueryState(previous => ({
-      ...previous,
-      agentId: String(previous.agentId) === accountId ? undefined : previous.agentId,
-      pageNum: 1, expectedVersion: undefined,
-    }));
-  }, []);
-  const unavailableAgentDrawer = agentDrawerStatus && <AgentStatisticsDrawer read={{ status: agentDrawerStatus }} month={queryState.month} currency={queryState.currency ?? "USDT"} drill={change} onClose={() => setAgentDrawerStatus(null)} />;
   function reloadFirstPage() {
     if (capabilityFailed) return teamList.retryCapability();
     change({}); setRetry(n => n + 1);
@@ -2232,7 +2539,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
     }
   }, [queryState]);
   function openSessions(row: TodoSessionTarget) {
-    try { sessionStorage.setItem(SESSION_RETURN_KEY, JSON.stringify({ adminId, query: queryState, teamVersion: teamList.version.current, payableVersion: teamList.payableVersion.current })); } catch { /* without storage the back link opens the default list */ }
+    try { sessionStorage.setItem(SESSION_RETURN_KEY, JSON.stringify({ adminId, query: queryState, preset: columnEntry, teamVersion: teamList.version.current, payableVersion: teamList.payableVersion.current })); } catch { /* without storage the back link opens the default list */ }
     router.push(`/service/sessions?customerId=${encodeURIComponent(row.customerId)}&from=customers`);
   }
   function openTodoSessions(row: TodoSessionTarget) {
@@ -2265,6 +2572,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
     if (!data) return;
     const next = nextAnalyticsPage(queryState, data, number);
     if (!next) return;
+    setRestoreNotice(current => current === VERSION_RESTARTED ? "" : current);
     forgetDrawerSource();
     controllerRef.current?.abort(); generation.current++; setData(null); setProfileId(null);
     setPendingPager(paginationFor(data));
@@ -2282,15 +2590,20 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
     const paging = section === "stats" && queryState.view !== "OVERVIEW"
       ? { page: queryState.pageNum, pageSize: queryState.pageSize ?? ANALYTICS_SIZES[0], expectedVersion: queryState.expectedVersion }
       : { expectedVersion: undefined };
-    const fields = { ...paging, ...analyticsFields(queryState), agentId: section === "stats" ? queryState.agentId : undefined, groupId: unavailableGroupId ?? queryState.groupId };
+    const fields = { ...paging, ...analyticsFields(queryState), agentId: section === "stats" ? queryState.agentId : undefined, groupId: unavailableGroupId ?? queryState.groupId,
+      preset: currentTab === "customers" && columnEntry === "activity" ? "activity" : undefined };
     for (const [key, value] of Object.entries(fields)) {
       if (section !== "stats" && ["filter", "teamSort", "teamDirection", "teamWindow", "opportunity", "bindingSource"].includes(key)) continue;
       if (value === undefined || (key === "teamWindow" && value === DEFAULT_TEAM_WINDOW)) url.searchParams.delete(key);
       else url.searchParams.set(key, String(value));
     }
     teamList.replaceQuery(url, queryState.keyword);
-    try { sessionStorage.setItem(keywordKey, queryState.keyword ?? ""); } catch { /* Search remains usable without memory. */ }
-  }, [scope, noScopedContent, section, todoActive, currentTab, queryState, unavailableGroupId, keywordKey, exportsPorts]);
+    try {
+      // 搜客服和搜客户的词分开记；只留当前名单的那一份。
+      sessionStorage.removeItem(keywordSlot(keywordKey, queryState.view === "AGENTS" ? "CUSTOMERS" : "AGENTS"));
+      sessionStorage.setItem(keywordSlot(keywordKey, queryState.view), queryState.keyword ?? "");
+    } catch { /* Search remains usable without memory. */ }
+  }, [scope, noScopedContent, section, todoActive, currentTab, queryState, columnEntry, unavailableGroupId, keywordKey, exportsPorts]);
   useLayoutEffect(() => {
     if ((!scope && !canManageTodo) || !pendingTabFocus.current) return;
     document.getElementById(tabIds.tab(pendingTabFocus.current))?.focus();
@@ -2298,6 +2611,18 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
   }, [section, queryState.view, scope, canManageTodo, tabIds]);
   /** 首读失败「重试」读到之后焦点落在页面标题（两种外框里都是同一个 h1），不掉到页面上（BUG-710 N01）。 */
   const workbenchRef = useRef<HTMLElement>(null);
+  const customerFilterRef = useRef<HTMLDivElement>(null);
+  const pendingAnomalyFocusRef = useRef(false);
+  useLayoutEffect(() => {
+    if (!pendingAnomalyFocusRef.current || queryState.category !== "ANOMALY") return;
+    const chipBtn = customerFilterRef.current?.querySelector<HTMLButtonElement>(
+      'button.rd-chip-x[aria-label="移除条件 客户类别：归属异常"]',
+    );
+    if (chipBtn) {
+      pendingAnomalyFocusRef.current = false;
+      chipBtn.focus();
+    }
+  }, [queryState.category, showStatistics, managedData]);
   const workbenchTitle = useMemo(() => ({ get current() { return workbenchRef.current?.querySelector<HTMLElement>("h1") ?? null; } }), []);
   const visible = authSession ? resolveVisibleDomains(authSession) : [];
   const leaderboardReachable = !!authSession && (scope || readModes?.length || authSession.role === "super" || authSession.role === "superadmin") && authSession.authorities.some(code => code === "service_m1_read" || code === "service_m3_read") && canAccessResolvedPath(visible, "/service/leaderboard");
@@ -2315,8 +2640,9 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
   const canRequestExports = authSession?.authorities.some(code => code === PERFORMANCE_EXPORT_SUMMARY || code === PERFORMANCE_EXPORT_DETAIL);
   const scopeBlock = scopeReading ? "正在核对当前可见范围…" : scopeError || (scopeDenied || waitingForGroup ? "无权限访问" : undefined);
   const sectionRead = { scopeBlock, onRefreshingChange: setSectionReading };
-  const statisticsReading = showStatistics && (loading || calendarReading || periodReading);
-  const customerBlock = scopeBlock || (statisticsReading ? "正在加载…" : error || calendarError || undefined);
+  const listReading = showStatistics && (loading || calendarReading || periodReading);
+  const statisticsReading = listReading || showStatistics && (headline.loading || unattributed.loading);
+  const customerBlock = scopeBlock || (loading || calendarReading || periodReading ? "正在加载…" : error || calendarError || undefined);
   const sessionStart: CustomerSessionStart = { checkingId: sessionCheck, blocked: customerBlock,
     start: row => { if (!customerBlock) checkReception(row, () => openSessions(row), () => setSessionError(row)); } };
   // 导出按范围和月份取数，不使用统计名单及其筛选结果。
@@ -2356,7 +2682,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
     } else if (exportsOnly) setExportRecordsRefresh(revision => revision + 1);
     else if (exportReadFailed) exportsPorts?.invalidateAccess();
     else if (noStatisticsMode) setExportScopeRevision(revision => revision + 1);
-    else if (section === "pool") setScopeRefresh(value => value + 1);
+    else if (section === "pool" || managedData) setScopeRefresh(value => value + 1);
     else refreshScope();
   };
   const header = <><PageHeader pageId="M1" back={home ? <Link href={home} prefetch={false}><ArrowLeft size={14} aria-hidden /> 返回今日概览</Link> : undefined} align="summary" guideId={todoActive && !noScopedContent ? undefined : guideId} readOnly={pageReadOnly} title="客服工作台" summary={exportsOnly && !todoActive ? "查看和下载你提交的业绩导出。" : noScopedContent ? "设置负责组后，这里显示组里的客服和客户。" : "先处理客户待办，再核对分配和维护进展。"} actions={<>
@@ -2366,20 +2692,19 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
     {!noScopedContent && (todoActive || scope && !personalHeader) && sessionsReachable && <Button onClick={() => router.push("/service/sessions?tab=pending")}>会话审阅</Button>}
     {personalHeader && leaderboardReachable && <Button onClick={() => router.push("/service/leaderboard")}>业绩榜</Button>}
   </>} />
-    {scope && scopeError && <Notice tone="warn" title={m1Stale(scope.asOf)} action={<Button size="sm" onClick={() => setScopeRefresh(value => value + 1)}>重试</Button>}>{scopeError}</Notice>}
+    {scope && scopeError && <Notice tone="warn" title={m1Stale(data?.asOf ?? scope.asOf)} action={<Button size="sm" onClick={() => setScopeRefresh(value => value + 1)}>重试</Button>}>{scopeError}</Notice>}
     {!todoActive && ctx.scopeNotice && <TodoHoldNotice message={ctx.scopeNotice.text} onDismiss={ctx.scopeNotice.dismiss} />}
   </>;
   const related = !personalHeader && leaderboardReachable && <nav className="rd-links" aria-label="相关页面"><span>相关页面</span><a className="rd-link" href="/service/leaderboard" onClick={event => { event.preventDefault(); router.push("/service/leaderboard"); }}>业绩榜</a></nav>;
   const dialogPorts = exportsPorts === undefined ? openedExportPorts : exportsPorts;
   const exportDialog = openedExportPorts && dialogPorts && !statisticsUnavailable && <PerfExportDialog key="performance-export" ports={dialogPorts}
-    exportBlocked={exportDisabledReason || (!exportsPorts || statisticsReading ? "正在加载导出内容…" : !canOpenExport ? "无权限访问" : undefined)}
+    exportBlocked={exportDisabledReason || (!exportsPorts || listReading ? "正在加载导出内容…" : !canOpenExport ? "无权限访问" : undefined)}
     initialMonth={queryState.month} initialScope={scope ? queryState.groupId ? `GROUP:${queryState.groupId}` : scope.scopeSummary.mode === "PERSONAL" ? "SELF" : scope.scopeSummary.mode === "MANAGED" ? "MANAGED_GROUPS" : "ALL" : undefined}
     onClose={() => setOpenedExportPorts(null)} onRecords={() => { setOpenedExportPorts(null); openTab("exports"); }} />;
   const currency = queryState.currency ?? "USDT";
   const tabs = roleTabs(isPersonal, canMine, Boolean(exportsPorts?.persona.canReadMine)).filter(tab => tab !== "todo" || canManageTodo);
   function openTab(tab: M1Tab) {
     setPendingPager(null);
-    setAgentDrawerStatus(null);
     teamList.drawer.onClose();
     personalTeam.drawer.onClose();
     // Group changes in 客服与分组 feed the scope (group chips, names); re-read it once the supervisor leaves that tab.
@@ -2407,8 +2732,8 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
     if (tab === "mine") { setSection("mine"); return; }
     if (tab === "todo" || tab === "pool" || tab === "team") { clearSessionFeedback(); setSection(tab); return; }
     setSection("stats");
-    if (tab === "customers" && queryState.view !== "CUSTOMERS") change({ view: "CUSTOMERS" });
-    if (tab === "data" && queryState.view === "CUSTOMERS") change({ view: lastDataView.current });
+    if (tab === "customers" && queryState.view !== "CUSTOMERS") switchDataset("CUSTOMERS");
+    if (tab === "data" && queryState.view === "CUSTOMERS") switchDataset(lastDataView.current);
   }
   const navigation = <PageTabs ids={tabIds} label="客服工作台" value={currentTab} items={tabs.map(tab => ({ value: tab, label: TAB_LABEL[tab], count: tab === "pool" ? scope?.scopeSummary.pending ?? "—" : tab === "todo" ? todoCount : undefined }))} onChange={tab => {
     if (document.activeElement?.closest('[role="tablist"][aria-label="客服工作台"]')) pendingTabFocus.current = tab;
@@ -2513,7 +2838,6 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
           onRetry={exportReadFailed ? refreshWorkbench : scopeError ? () => { setScopeError(""); setScopeRetry(n => n + 1); } : undefined} retryLabel="重试" afterRetryFocus={workbenchTitle} />}</Panel></>}
     {noScopedContent && !exportsOnly && exportsPorts && <PerfExportRecords ports={exportsPorts} recoveryOnly />}
     {scopeDenied && related}
-    {unavailableAgentDrawer}
     {exportDialog}
   </section>;
 
@@ -2527,8 +2851,8 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
   const selectedGroup = queryState.groupId === undefined ? undefined : scope.scopeSummary.groups.find(g => g.groupId === String(queryState.groupId));
   const groups = scope.scopeSummary.groups;
   const defaultBasis = queryState.view === "DEVICES" ? "CURRENT_ASSET"
-    : queryState.view === "OVERVIEW" && scope.generation !== "LEGACY" ? "PERIOD_EVENT" : "CURRENT_CUSTOMER_HISTORY";
-  const activeConditions = activeAnalyticsConditions(queryState, groups, defaultBasis, isPersonal);
+    : managedData && queryState.view === "FINANCE" ? "PERIOD_EVENT" : "CURRENT_CUSTOMER_HISTORY";
+  const activeConditions = activeAnalyticsConditions(queryState, groups, defaultBasis, isPersonal, activeAgent);
   const monthOptions = monthCalendar ? analyticsMonths(monthCalendar) : [];
   const drill: Drill = changes => { setSection("stats"); setKeyword(""); change({ groupId: undefined, agentId: undefined, category: "ALL", keyword: undefined, firstState: "ALL", filter: "ALL", sortKey: undefined, direction: undefined, ...changes }); };
   const current = data?.selectedCurrent ?? data?.scopeSummary.current, personnel = data?.scopeSummary.personnel;
@@ -2538,35 +2862,19 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
     || data.view !== "OVERVIEW" && data.generation !== "LEGACY" && !["READY", "AVAILABLE"].includes(data.recordsStatus));
   const scopeCurrent = scope.selectedCurrent ?? scope.scopeSummary.current;
   const deposits = queryState.basis === "PERIOD_EVENT" ? data?.scopeSummary.financial.currencies.find(x => x.currency === currency)?.deposits : current?.ownLifetime.find(x => x.currency === currency)?.deposits;
-  /** 旧资金汇总的几格（按订单和付款记录统计）：总览里口径和统计条的「客户入金」不同，收进第二层折叠并写清口径；资金视角照旧铺开。 */
-  const legacyInFold = queryState.view === "OVERVIEW" && queryState.basis !== "CURRENT_ASSET";
   const legacyFunds = data && <>
     <div><span>{queryState.basis === "PERIOD_EVENT" ? "期间充值" : "客户累计充值"} / {nexGridBrandText(currency)}</span><MoneyValue money={deposits} label={`充值 ${nexGridBrandText(currency)}`} onClick={() => change({ view: "FINANCE", basis: queryState.basis === "CURRENT_ASSET" ? "CURRENT_CUSTOMER_HISTORY" : queryState.basis })} /></div>
     {queryState.basis === "PERIOD_EVENT" && <><div><span>首次付款客户</span><CountValue count={data.scopeSummary.financial.firstCandidates} label="首次付款客户（按付款记录）；查看同范围资金事件" onClick={() => change({ view: "FINANCE" })} /></div><div><span>期间购机 / {nexGridBrandText(currency)}</span><MoneyValue money={data.scopeSummary.financial.currencies.find(x => x.currency === currency)?.purchases} label={`期间购机 ${nexGridBrandText(currency)}；查看同范围资金事件`} onClick={() => change({ view: "FINANCE" })} /></div></>}
   </>;
-  /** 组卡的业绩额都没有数、原因相同时，原因在「负责组」标题行写一次。 */
-  const groupsGap = (() => {
-    if (!data || queryState.basis === "CURRENT_ASSET" || !data.scopeSummary.groups.length) return undefined;
-    const values = data.scopeSummary.groups.slice(0, 4).map(group => { const gp = perf.groups[group.groupId]; return (queryState.basis === "PERIOD_EVENT" ? gp?.period : gp?.current) ?? PERF_UNAVAILABLE_VALUE; });
-    const reasons = new Set(values.map(value => value.state === "unavailable" ? value.reason : value.state === "partial" ? "有数据没核完" : ""));
-    return reasons.size === 1 ? [...reasons][0] || undefined : undefined;
-  })();
-  /** 折叠标题写结论，不重复里面的数字（DP-04、DP-61）。 */
-  const perfConclusion = (value: PerfValue) => value.state === "complete" ? "已核完" : value.state === "partial" ? "有数据没核完" : value.reason;
-  const overviewSummary = !data || queryState.view !== "OVERVIEW" ? undefined
-    : queryState.basis === "PERIOD_EVENT" ? `期间业绩 · ${perfConclusion(perf.scope.period.amount)}`
-    : queryState.basis === "CURRENT_ASSET" ? "按当前设备 · 不含业绩额"
-    : `当前客户累计 · ${perfConclusion(perf.scope.current)}`;
-  const basisExplain = queryState.view === "OVERVIEW" ? "按发生时归属：组卡写这个月的业绩额，下面一行写当前客户累计。按现在的客户：只写当前客户累计。按当前设备：只写设备，不写业绩额。"
-    : "客服表的当前客户累计业绩额总是按现在的客户算。选「按发生时归属」时，近 30 天活跃换成所选月份的活跃；选「按当前设备」时，累计业绩额那一列换成持有设备。";
+  const basisExplain = "选「按发生时归属」时，统计所选月份发生的业务；选「按当前设备」时，不取历史首充和累计业绩额。";
   const basisField = <FilterField label={<span className="m1-field-label">统计规则<Explain label="统计规则的说明" content={basisExplain} /></span>}><Select aria-label="统计规则" value={queryState.basis ?? "CURRENT_CUSTOMER_HISTORY"} options={BASIS_OPTIONS.filter(x => queryState.view !== "FINANCE" || x.value !== "CURRENT_ASSET")} onChange={value => { const found = BASIS_OPTIONS.find(x => x.value === value && (queryState.view !== "FINANCE" || x.value !== "CURRENT_ASSET")); if (found) change({ basis: found.value }); }} /></FilterField>;
   const monthField = <AnalyticsSelect label="月份" value={queryState.month} options={(monthCalendar ?? []).map(({ month }) => ({ value: month, label: month }))} onChange={month => change({ month })} />;
   // 排序项和方向共用一个下拉（ST-05）。
   const sortChoices = analyticsSortOptions(queryState)
     .flatMap(x => { const [down, up] = sortDirectionText(x.value); return [{ value: `${x.value}:DESC`, label: `${x.label} · ${down}` }, { value: `${x.value}:ASC`, label: `${x.label} · ${up}` }]; });
   const perfSortShown = allowsPerformanceSort(queryState, scope);
-  const sortValue = queryState.sortKey ? `${queryState.sortKey}:${queryState.direction ?? "DESC"}` : queryState.view === "AGENTS" ? "BOUND_CUSTOMER_COUNT:DESC" : "";
-  const sortField = queryState.view !== "OVERVIEW" && <FilterField label="排序"><Select aria-label="排序" value={sortValue} options={[...(queryState.view === "AGENTS" ? [] : [{ value: "", label: "默认顺序" }]), ...(perfSortShown ? [{ value: "PERFORMANCE_AMOUNT:DESC", label: "累计业绩额 · 从高到低" }] : []), ...sortChoices]}
+  const sortValue = queryState.sortKey ? `${queryState.sortKey}:${queryState.direction ?? "DESC"}` : "";
+  const sortField = <FilterField label="排序"><Select aria-label="排序" value={sortValue} options={[{ value: "", label: "默认顺序" }, ...(perfSortShown ? [{ value: "PERFORMANCE_AMOUNT:DESC", label: "累计业绩额 · 从高到低" }] : []), ...sortChoices]}
     onChange={value => { if (value === "PERFORMANCE_AMOUNT:DESC") { change({ sortKey: "PERFORMANCE_AMOUNT", direction: "DESC" }); return; } if (!value) { change({ sortKey: undefined, direction: undefined }); return; } const [key, direction] = value.split(":"); const found = SORT_OPTIONS[queryState.view].find(x => x.value === key); if (found) change({ sortKey: found.value, direction: direction === "ASC" ? "ASC" : "DESC" }); }} /></FilterField>;
   const caption = queryState.basis === "PERIOD_EVENT" ? `统计 ${queryState.month} 当月发生的业务（${businessZone().label}）；绑定和设备按当前状态` : queryState.basis === "CURRENT_ASSET" ? "按当前设备和活跃状态统计；不含首充和累计资金" : "按客户注册以来的累计数据统计，不是本月新增";
   const activityDays = (data?.selectedCurrent ?? data?.scopeSummary.current ?? scopeCurrent)?.activity.window.days ?? null;
@@ -2577,6 +2885,21 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
     : queryState.basis === "CURRENT_ASSET"
       ? `按当前设备 · 不取历史首充和累计业绩额 · 活跃按${activityWindowText}`
       : `按现在名下客户 · 首充按注册以来 · 活跃按${activityWindowText} · 充值、邀请累充排序按 ${currencyUnit}`;
+  const anomalyCount = headline.data?.scopeSummary.anomaly ?? null;
+  const openAnomalyCustomers = () => {
+    pendingAnomalyFocusRef.current = true;
+    setKeyword("");
+    change({
+      view: "CUSTOMERS",
+      category: "ANOMALY",
+      agentId: undefined,
+      bindingSource: undefined,
+      opportunity: undefined,
+      keyword: undefined,
+      firstState: "ALL",
+      filter: "ALL",
+    });
+  };
   const customerTeamExplain = isCustomerStatistics && (isCustomerTeamShell || isCustomerTeamNoStats)
     ? <p>团队列固定为累计 USDT，按当前邀请关系统计，和奖励结算记录不一定一致；带下划线的人数可点开名单，其余团队数和金额只显示。</p>
     : null;
@@ -2594,6 +2917,161 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
     change({ groupId: undefined, agentId: undefined, basis: defaultBasis, keyword: undefined, firstState: "ALL", filter: "ALL", category: "ALL", sortKey: undefined, direction: undefined });
   };
   const canClearAnalyticsFilters = activeConditions.length > 0 || queryState.basis !== defaultBasis;
+
+  function switchDataset(view: SupportAnalyticsView, agent?: M1AgentRow, preset?: "all" | "active30d" | "firstConfirmed" | "unconfirmed") {
+    const drillDown = !!agent || !!preset;
+    // 顶部数字按组统计，不继承下面列表的客服；行内入口固定为该客服。
+    const retainAgent = !drillDown && view !== "AGENTS" && queryState.view !== "AGENTS";
+    const agentId = agent?.adminId ?? (retainAgent ? queryState.agentId : undefined);
+    const active = preset === "active30d";
+    setKeyword("");
+    teamList.reset();
+    setColumnEntry(active ? "activity" : null);
+    if (agent) setSelectedAgent({ ...agent, id: String(agent.adminId) });
+    change({ view, agentId, keyword: undefined, category: drillDown || agentId ? "BOUND" : "ALL",
+      month: view === "FINANCE" && monthCalendar?.length && !monthCalendar.some(m => m.month === queryState.month)
+        ? monthCalendar[0].month : queryState.month,
+      basis: view === "DEVICES" ? "CURRENT_ASSET" : view === "FINANCE" && !agent ? "PERIOD_EVENT" : "CURRENT_CUSTOMER_HISTORY",
+      firstState: preset === "firstConfirmed" ? "CONFIRMED" : preset === "unconfirmed" ? "NONE" : "ALL",
+      filter: active ? "WINDOW_ACTIVE" : "ALL", bindingSource: undefined, opportunity: undefined,
+      sortKey: undefined, direction: undefined, teamSort: undefined, teamDirection: undefined,
+      teamWindow: view === "CUSTOMERS" && !dropGrowth ? DEFAULT_TEAM_WINDOW : undefined });
+  }
+  const segment: M1DataSegment = queryState.view === "DEVICES" ? "devices" : queryState.view === "FINANCE" ? "finance" : "agents";
+  const agentPicker: M1AgentPickerProps = {
+    value: agentValue, options: [], optionsFor, disabled: waitingForGroup,
+    selectedOption: !agentValue ? null : activeAgent ? activeAgent
+      : { id: agentValue, name: `账号 ${agentValue}`, username: "" },
+    onChange: (id, option) => { setSelectedAgent(option); change({ agentId: id || undefined }); },
+  };
+  const listLoading = loading || agentsActive && !waitingForGroup && !monthCalendar && !calendarError && !calendarDenied;
+  const listError = waitingForGroup ? "原组已不在当前负责范围，请重新选择分组。" : !data && error || undefined;
+  const retryList = () => { conflictRetried.current = false; setRetry(n => n + 1); };
+  const list = {
+    searchDraft: keyword, onSearchDraftChange: setKeyword,
+    onQuery: () => { if (!waitingForGroup && keyword.length <= 200) change({ keyword: keyword.trim() || undefined }); },
+    canClear: !waitingForGroup && (canClearAnalyticsFilters || !!keyword || segment !== "devices" && currency !== "USDT"
+      || queryState.basis === "PERIOD_EVENT" && queryState.month !== businessMonth),
+    onClear: () => { setKeyword(""); change({ groupId: undefined, agentId: undefined, basis: defaultBasis,
+      keyword: undefined, firstState: "ALL", filter: "ALL", category: "ALL", month: businessMonth, currency: "USDT",
+      sortKey: undefined, direction: undefined }); },
+    appliedChips: activeConditions.map(({ key, label, remove }) => ({ key, label,
+      title: key === "agent" && activeAgent ? agentText(activeAgent, true) : undefined, onRemove: () => {
+      if (key === "keyword") setKeyword("");
+      change(remove);
+    } })),
+    currency, currencyOptions: ["USDT", "UVT"],
+    onCurrencyChange: (value: string) => { if (value === "USDT" || value === "UVT") change({ currency: value }); },
+    loading: listLoading, onCancelLoad: loading ? cancelLoading : undefined, cancelled,
+    error: listError, onRetry: waitingForGroup ? undefined : cancelled ? reloadFirstPage : retryList,
+    emptyTitle: data?.total === null ? "还没数到记录，总数还在统计。" : undefined,
+    pager: {
+      page: queryState.pageNum, pageSize: queryState.pageSize ?? ANALYTICS_SIZES[0], sizes: ANALYTICS_SIZES,
+      total: pager?.total ?? null, observedCount: pager?.observedTotal, currentPageCount: data?.records.length ?? 0,
+      versionState: pager?.versionState, canNext: pager?.canContinue, loading: listLoading || !!scopeBlock || !!error || !data,
+      onPage: page, onPageSize: (pageSize: number) => change({ pageSize }),
+    },
+  };
+  const financePeriod = queryState.basis === "PERIOD_EVENT";
+  const hasFinanceKeyword = Boolean(queryState.keyword?.trim());
+  // 没选客服时，资金按范围内全部客户算，比顶部「当前客户」多出待分配和归属异常的。
+  const fundsBeyondBound = queryState.category !== "BOUND";
+  const attribution = unattributed.data?.performance?.attribution;
+  const orderAmounts = data?.scopeSummary.financial.currencies.find(row => row.currency === currency);
+  const openCustomer = (row: { userId: number | string }) => { setInviteesView(null); setProfileId(String(row.userId)); };
+  const panelTime = data ?? headline.data;
+  const managedPanel = managedData && <M1AgentDataPanel
+    panelState={noManagedGroups ? "no-groups" : "ready"}
+    scopeMode={mode === "ALL" ? "all" : "managed"}
+    capabilities={{ agentTodo: false, financeEnriched: false, deviceEnriched: false, deviceEarnings: false }}
+    updatedLabel={panelTime && <AnalyticsFreshness asOf={panelTime.asOf} delayMinutes={analyticsDelayMinutes(panelTime)} label="" explain={false} onRefresh={refreshWorkbench} />}
+    updateNote={panelTime ? analyticsUpdateNote(analyticsDelayMinutes(panelTime)) : updateNote}
+    syncingNote={statisticsSyncing ? "数据仍在同步" : undefined}
+    refreshing={statisticsReading || scopeReading} onRefresh={refreshWorkbench}
+    groupOptions={[{ id: "", name: mode === "ALL" ? "全部获准范围" : "全部负责组" }, ...groups.map(g => ({ id: g.groupId, name: g.name || "组名未同步" }))]}
+    selectedGroupId={waitingForGroup ? "unavailable" : String(queryState.groupId ?? "")} onGroupChange={selectGroup}
+    staleBanner={data && error ? { timestampText: dateText(data.asOf), detail: error, retrying: loading, onRetry: retryList } : null}
+    infoBanner={restoreNotice ? { text: restoreNotice, actionLabel: "知道了", onAction: () => setRestoreNotice("") }
+      : agentsActive && (calendarError || calendarDenied) ? { text: calendarError || ADMIN_ERROR_MESSAGES.SUPPORT_SCOPE_FORBIDDEN,
+        actionLabel: "重试", onAction: () => setCalendarRetry(n => n + 1) } : null}
+    headline={{ ...headlineValues(headline.data), loading: headline.loading || unverifiedAgent && !listError, retrying: headline.retrying,
+      error: waitingForGroup || unverifiedAgent ? listError : selectionError || headline.error,
+      onRetry: waitingForGroup || selectionError ? undefined : unverifiedAgent ? retryList : headline.onRetry,
+      onOpenBoundCustomers: () => switchDataset("CUSTOMERS", undefined, "all"),
+      onOpenActiveCustomers: () => switchDataset("CUSTOMERS", undefined, "active30d"),
+      onOpenFirstConfirmedCustomers: () => switchDataset("CUSTOMERS", undefined, "firstConfirmed"),
+      onOpenDevices: () => switchDataset("DEVICES", undefined, "all"),
+    }}
+    segment={segment} onSegmentChange={next => switchDataset(next === "agents" ? "AGENTS" : next === "finance" ? "FINANCE" : "DEVICES")}
+    sortField={(queryState.sortKey as M1DataSortField | undefined) ?? defaultSortForSegment(segment).field}
+    sortDirection={queryState.direction ?? "DESC"} onSortChange={(sortKey, direction) => {
+      if (sortKey !== "WAITING_REPLY_COUNT" && sortKey !== "DUE_COUNT") change({ sortKey, direction });
+    }}
+    agents={{ ...list, appliedSearch: queryState.keyword,
+      rows: data?.view === "AGENTS" ? data.records.map(row => agentRow(row, groups, currency, businessMonth)) : [],
+      onOpenAgentCustomers: (row, preset) => switchDataset("CUSTOMERS", row, preset),
+      onOpenAgentDevices: row => switchDataset("DEVICES", row),
+      onOpenAgentFinance: row => switchDataset("FINANCE", row),
+      onOpenAgentLeaderboard: leaderboardReachable ? row => {
+        const params = new URLSearchParams({ agentId: String(row.adminId) });
+        if (mode === "MANAGED") {
+          params.set("scope", "managedGroups");
+          if (queryState.groupId) params.set("groupId", String(queryState.groupId));
+        }
+        router.push(`/service/leaderboard?${params}`);
+      } : undefined,
+    }}
+    finance={{ ...list, agentPicker, eventKind: "", rows: data?.view === "FINANCE" ? data.records.map(financeRow) : [],
+      basis: financePeriod ? "PERIOD_EVENT" : "CURRENT_CUSTOMER",
+      onBasisChange: basis => change({ basis: basis === "CURRENT_CUSTOMER" ? "CURRENT_CUSTOMER_HISTORY" : "PERIOD_EVENT", direction: undefined }),
+      month: queryState.month, monthOptions: monthOptions.map(row => row.value), onMonthChange: month => change({ month }),
+      monthsLoading: financePeriod && !waitingForGroup && !monthCalendar && !calendarError && !calendarDenied,
+      monthsError: financePeriod ? calendarError || (calendarDenied ? ADMIN_ERROR_MESSAGES.SUPPORT_SCOPE_FORBIDDEN
+        : monthCalendar?.length === 0 ? calendarGeneration === "UPGRADING" ? "数据正在升级" : PERF_UNAVAILABLE_VALUE.reason : undefined) : undefined,
+      monthsRetrying: calendarReading, onRetryMonths: () => setCalendarRetry(n => n + 1), timeZoneLabel: businessZone().label,
+      onOpenCustomerDetail: openCustomer, onOpenCustomerFinance: openCustomer,
+      summary: {
+        showUnattributed: showBuckets, unattributedPeriodLabel: `${queryState.month} · USDT`,
+        unattributedLoading: unattributed.loading, unattributedError: unattributed.error,
+        unattributedRetrying: unattributed.retrying, onRetryUnattributed: unattributed.onRetry,
+        unassignedPerformance: bucketMoney(attribution?.unassigned?.amount), unknownOwnerPerformance: bucketMoney(attribution?.unknown?.amount),
+        currentFundsScopeLabel: activeAgent
+          ? (
+            <span title={agentText(activeAgent, true)}>
+              {agentText(activeAgent)}名下 · {hasFinanceKeyword ? "符合搜索的客户 · " : ""}不随月份变 · {currency}
+            </span>
+          )
+          : hasFinanceKeyword
+            ? `符合搜索的客户 · 不随月份变 · ${currency}`
+            : fundsBeyondBound
+              ? <span title="包括待分配和归属异常的客户；顶部「当前客户」只数已分配给客服的。">含待分配客户 · 不随月份变 · {currency}</span>
+              : undefined,
+        currentFundsLoading: loading && !data, currentFundsError: listError, onRetryCurrentFunds: list.onRetry,
+        currentBalance: measuredMoney(fundAmount(data?.funds ?? null, "balance", currency)),
+        withdrawingAmount: measuredMoney(fundAmount(data?.funds ?? null, "processingPrincipal", currency)),
+        completedWithdrawAmount: measuredMoney(fundAmount(data?.funds ?? null, "successPrincipal", currency)),
+        completedWithdrawNetAmount: measuredMoney(fundAmount(data?.funds ?? null, "successNet", currency)),
+        onOpenFundDetail: metric => setFundMetric(({ currentBalance: "balance", withdrawingAmount: "processingPrincipal",
+          completedWithdrawAmount: "successPrincipal", completedWithdrawNetAmount: "successNet" } as const)[metric]),
+        showOrderBasisFold: true, orderBasisLoading: loading && !data, orderBasisError: listError,
+        onRetryOrderBasis: list.onRetry,
+        orderBasisNote: financePeriod
+          ? `${queryState.month} 发生 · 金额单位 ${currency}`
+          : `${currency} · 注册以来，${hasFinanceKeyword ? "只算符合搜索的客户" : fundsBeyondBound ? "按现在的客户算，含待分配的" : "按现在名下的客户算"}，不分月份`,
+        firstPaidCustomers: measuredCount(data?.scopeSummary.financial.firstCandidates),
+        periodDeposit: measuredMoney(orderAmounts?.deposits), periodDevicePurchase: measuredMoney(orderAmounts?.purchases),
+        cumulativeDeposit: measuredMoney(deposits),
+        // 期间三项不按客户关键词裁剪，点开回到完整记录；客户累计充值跟着搜索算，点开保留搜索。
+        onOpenOrderBasisDetail: metric => {
+          if (metric === "cumulativeDeposit") { change({ sortKey: undefined, direction: undefined }); return; }
+          setKeyword("");
+          change({ keyword: undefined, category: "ALL", sortKey: undefined, direction: undefined });
+        },
+      },
+    }}
+    devices={{ ...list, agentPicker, statusFilter: "", rows: data?.view === "DEVICES" ? data.records.map(deviceRow) : [],
+      onOpenCustomerDetail: openCustomer, onOpenCustomerDevices: openCustomer }}
+  />;
   return <section ref={workbenchRef} className="sa-workbench" {...tabIds.panel(currentTab)}>
     {header}
     {!isPersonal && <M1LiveService ctx={ctx} sessionsReachable={sessionsReachable} />}
@@ -2634,10 +3112,35 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
       sizes={ANALYTICS_SIZES} onPageSize={size => setEventPage({ number: 1, size })}
       onPage={number => { if (events.version) setEventPage({ number, size: events.pageSize, version: events.version }); }}
       onClose={closeEvents} />}
-    {showStatistics && <Panel className="sa-stats" title={isPersonal ? "本人客户画像" : currentTab === "customers" ? mode === "ALL" ? "全部客户" : "负责组客户" : mode === "ALL" ? "平台运营总览" : "我的分组数据"}
+    {managedPanel}
+    {showStatistics && !managedData && <Panel className="sa-stats" title={isPersonal ? "本人客户画像" : mode === "ALL" ? "全部客户" : "负责组客户"}
       sub={<>
         <span>{waitingForGroup ? "—" : selectedGroup?.name || (queryState.groupId ? "组名未同步" : isPersonal ? "本人当前客户" : mode === "ALL" ? "全部获准客服范围" : `全部负责组 · ${groups.length} 个`)}{isCustomerStatistics || queryState.basis === "CURRENT_ASSET" ? "" : ` · ${nexGridBrandText(currency)}`}{data ? <> · <AnalyticsFreshness asOf={data.asOf} delayMinutes={delayMinutes} label="" explain={false} onRefresh={() => refreshScope()} />{statisticsSyncing ? " · 数据仍在同步" : ""}</> : <> · {businessZone().label}</>}</span>
-        {isCustomerStatistics && (isCustomerTeamShell || isCustomerTeamNoStats) && (
+        {!isPersonal && isCustomerStatistics && queryState.category !== "ANOMALY" && (
+          headline.error ? (
+            <span className="m1-cust-anomaly-err" role="status" title={headline.error}>
+              <TriangleAlert size={13} strokeWidth={2} aria-hidden />
+              <span>归属异常 —</span>
+              <InlineRetry
+                onRetry={headline.onRetry}
+                retrying={headline.retrying}
+                aria-label="重试读取归属异常人数"
+              />
+            </span>
+          ) : anomalyCount !== null && anomalyCount > 0 ? (
+            <button
+              type="button"
+              className="m1-cust-anomaly-btn"
+              disabled={loading}
+              onClick={openAnomalyCustomers}
+            >
+              <TriangleAlert size={13} strokeWidth={2} aria-hidden />
+              <span>归属异常 {fmtNum(anomalyCount)} 位</span>
+              <ChevronRight size={12} strokeWidth={1.9} aria-hidden />
+            </button>
+          ) : null
+        )}
+        {isCustomerStatistics && !isCustomerActivityMode && (isCustomerTeamShell || isCustomerTeamNoStats) && (
           <span className="m1-panel-hint">
             团队列里带<span className="tm-hint-u">下划线</span>的人数可点开名单，其余团队数和金额只显示
             {isCustomerTeamPublished && growthNote && ` · ${growthNote}`}
@@ -2645,7 +3148,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
         )}
       </>}
       actions={isCustomerStatistics ? <>
-        {isCustomerTeamShell && growthEnabled && (
+        {isCustomerTeamShell && growthEnabled && (!isCustomerActivityMode || ["recentTeamAmount", "recentDirectAmount", "recentDirectPaidCount"].some(key => customerColumns.isVisible(key)) || (customerQuery.teamSort ? TEAM_GROWTH_SORTS.includes(customerQuery.teamSort as typeof TEAM_GROWTH_SORTS[number]) : false)) && (
           <TeamWindowSwitch
             compact
             value={queryState.teamWindow ?? DEFAULT_TEAM_WINDOW}
@@ -2660,11 +3163,12 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
           perfSortShown={perfSortShown}
           teamMode={customerTeam?.mode}
           canTeamSort={isCustomerTeamShell}
+          isActivityMode={isCustomerActivityMode}
           disabled={!!queryState.opportunity || (isCustomerTeamShell ? teamControlsDisabled : loading)}
           onChange={change}
         />
         {!isPersonal && customerPresets}
-        {(isCustomerTeamShell || !isPersonal && teamList.deviceCapability === "supported") && (
+        {(isCustomerTeamShell || !isPersonal) && (
           <ColumnPicker
             columns={customerColumns}
             title="显示更多列"
@@ -2677,18 +3181,15 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
         )}
       </> : undefined}
       explain={isPersonal ? <><p>你现在名下的客户。累计业绩额是这位客户自 2026-11-20 22:57 起的入金减提现。</p><p>{caption}。{updateNote}</p>{customerTeamExplain}</>
-        : mode === "MANAGED" ? currentTab === "customers" ? <><p>只算你负责的组：{groups.map(g => g.name || "组名未同步").join("、") || "—"}。别的组、未分配和归属未知的业绩不在这里。</p><p>{updateNote}</p>{customerTeamExplain}</>
-          : <><p>只算你负责的组：{groups.map(g => g.name || "组名未同步").join("、") || "—"}。</p><p>别的组不在这里。</p><p>未分配和归属未知的业绩只有超级管理员能看。</p><p>{updateNote}</p></>
-        : <><p>期间业绩按所选月份里发生的业务和当时的归属算；当前客户累计按现在的客户算，自 2026-11-20 22:57 起。</p><p>{caption}。{updateNote}</p>{customerTeamExplain}</>} explainLabel={`${isPersonal ? "本人客户画像" : currentTab === "customers" ? mode === "ALL" ? "全部客户" : "负责组客户" : mode === "ALL" ? "平台运营总览" : "我的分组数据"}的说明`}>
+        : mode === "MANAGED" ? <><p>只算你负责的组：{groups.map(g => g.name || "组名未同步").join("、") || "—"}。别的组、未分配和归属未知的业绩不在这里。</p><p>{updateNote}</p>{customerTeamExplain}</>
+        : <><p>期间业绩按所选月份里发生的业务和当时的归属算；当前客户累计按现在的客户算，自 2026-11-20 22:57 起。</p><p>{caption}。{updateNote}</p>{customerTeamExplain}</>} explainLabel={`${isPersonal ? "本人客户画像" : mode === "ALL" ? "全部客户" : "负责组客户"}的说明`}>
       {restoreNotice && <Notice tone="warn" action={<Button ref={restoreNoticeActionRef} size="sm" type="button" onClick={() => setRestoreNotice("")}>知道了</Button>}>{restoreNotice}</Notice>}
-      {(isPersonal || queryState.view !== "CUSTOMERS") && <PageTabs level={2} label="数据视角" value={queryState.view} items={DATASETS.filter(x => isPersonal ? !["OVERVIEW", "AGENTS"].includes(x.value) : x.value !== "CUSTOMERS")} onChange={value => change({ view: value, ...(value === "DEVICES" ? { basis: "CURRENT_ASSET" as const } : {}) })} />}
-      {/* 总览只有三个范围控件：包一层让三格等宽铺开（样式见 m1-analytics-workbench.css）。 */}
-      <div className={queryState.view === "OVERVIEW" ? "m1-overview-filter" : undefined}>
-      <FilterBar onSubmit={() => change({ keyword: keyword.trim() || undefined })} querying={loading} action={queryState.view === "OVERVIEW" ? <></> : <Button type="submit">查询</Button>} onClear={clearAnalyticsFilters} canClear={canClearAnalyticsFilters}
-        sort={!isPersonal && !isCustomerStatistics ? sortField : undefined}
+      {isPersonal && <PageTabs level={2} label="数据视角" value={queryState.view} items={PERSONAL_DATASETS} onChange={value => change({ view: value, ...(value === "DEVICES" ? { basis: "CURRENT_ASSET" as const } : {}) })} />}
+      <div ref={customerFilterRef}>
+      <FilterBar onSubmit={() => change({ keyword: keyword.trim() || undefined })} querying={loading} action={<Button type="submit">查询</Button>} onClear={clearAnalyticsFilters} canClear={canClearAnalyticsFilters}
         moreCount={isCustomerStatistics ? activeConditions.filter(condition => condition.key === "firstState").length : activeConditions.filter(condition => ["basis", "firstState", "direction"].includes(condition.key)).length}
         applied={activeConditions.map(condition => ({ key: condition.key, label: condition.label, onRemove: () => { if (condition.key === "keyword") setKeyword(""); change(condition.remove); } }))}
-        more={queryState.view === "OVERVIEW" ? undefined : isCustomerStatistics ? (
+        more={isCustomerStatistics ? (
           <AnalyticsSelect label="首充状态" value={queryState.firstState ?? "ALL"} options={queryState.basis === "CURRENT_ASSET" ? [FIRST_OPTIONS[0]] : FIRST_OPTIONS} onChange={value => { const found = FIRST_OPTIONS.find(x => x.value === value); if (found) change({ firstState: found.value }); }} />
         ) : <>
         {basisField}
@@ -2699,8 +3200,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
 </>}>
         {/* 负责组是范围控件：放在筛选条同一行最左（ST-15、ST-16）。 */}
         {!isPersonal && <FilterField label="负责组"><Select aria-label="负责组范围" value={waitingForGroup ? "" : String(queryState.groupId ?? "all")} placeholder="—" onChange={selectGroup} options={[{ value: "all", label: mode === "ALL" ? "全部获准范围" : "全部负责组" }, ...groups.map(g => ({ value: g.groupId, label: g.name || "组名未同步" }))]} /></FilterField>}
-        {queryState.view === "OVERVIEW" && <>{basisField}{queryState.basis === "PERIOD_EVENT" && monthField}</>}
-        {queryState.view !== "OVERVIEW" && <FilterField label={isPersonal || queryState.view !== "AGENTS" ? "客户" : "客服"} grow><Input value={keyword} maxLength={200} onChange={event => setKeyword(event.target.value)} placeholder={isPersonal || queryState.view !== "AGENTS" ? "客户名称或用户编码" : "客服名字或登录名"} aria-label={isPersonal || queryState.view !== "AGENTS" ? "查询客户名称或用户编码" : "查询客服名字或登录名"} /></FilterField>}
+        <FilterField label="客户" grow><Input value={keyword} maxLength={200} onChange={event => setKeyword(event.target.value)} placeholder="客户名称或用户编码" aria-label="查询客户名称或用户编码" /></FilterField>
         {["CUSTOMERS", "ACTIVITY"].includes(queryState.view) && <AnalyticsSelect label="服务状态" value={queryState.filter ?? "ALL"} options={isPersonal ? PERSONAL_FILTER_OPTIONS : FILTER_OPTIONS} onChange={value => change({ filter: value as AnalyticsQueryState["filter"] })} />}
       </FilterBar>
       </div>
@@ -2743,7 +3243,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
               />
             </span>
             <span className="m1-cond-follow">{customerCondFollow}</span>
-            {!isCustomerTeamLegacy && (
+            {!isCustomerActivityMode && !isCustomerTeamLegacy && (
               <span className="m1-cond-fix">
                 <Lock size={12} strokeWidth={2} aria-hidden />
                 <span>
@@ -2755,11 +3255,15 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
             )}
           </div>
           <div className="m1-cust-legend">
-            <span><span className="m1-ld is-on" aria-hidden="true" />本统计期活跃</span>
-            <span><span className="m1-ld is-off" aria-hidden="true" />本统计期未活跃</span>
+            {!isCustomerActivityMode && (
+              <>
+                <span><span className="m1-ld is-on" aria-hidden="true" />本统计期活跃</span>
+                <span><span className="m1-ld is-off" aria-hidden="true" />本统计期未活跃</span>
+              </>
+            )}
             <span><span className="m1-ld-dash" aria-hidden="true">—</span>暂时无法确认，悬停看原因</span>
             <span>点客户名查看资料与记录</span>
-            {(isCustomerTeamShell || isCustomerTeamNoStats) && (
+            {!isCustomerActivityMode && (isCustomerTeamShell || isCustomerTeamNoStats) && (
               <span>团队按当前邀请关系统计，和奖励结算记录不一定一致</span>
             )}
           </div>
@@ -2799,6 +3303,9 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
           cancelled={cancelled}
           personal={isPersonal}
           query={customerQuery}
+          currency={currency}
+          groups={groups}
+          isActivityLayout={isCustomerActivityMode}
           perf={perf}
           team={customerTeam}
           teamFresh={customerTeamFresh}
@@ -2808,7 +3315,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
           showInviteCounts={custShowInviteCounts}
           activityDays={activityDays}
           selectedInviteesId={inviteesView?.subject.targetId}
-          session={!isPersonal ? sessionStart : undefined}
+          session={!isPersonal && sessionsReachable && canReplyM3 ? sessionStart : undefined}
           openProfile={(id) => { setInviteesView(null); setProfileId(id); }}
           openInvitees={canOpenInvitees ? (target, trigger) => { inviteesTrigger.current = trigger ?? null; setProfileId(null); setInviteesView(target); } : undefined}
           onRetry={reloadFirstPage}
@@ -2822,69 +3329,25 @@ function ResolvedAnalyticsWorkbench({ permission, ctx, personalData }: { permiss
       {error && !data ? <BlockState state="error" title="统计数据加载失败" detail={error}
         onRetry={reloadFirstPage} retryLabel={error.includes("第一页") ? "从第一页重新加载" : "重试"} /> : cancelled && <div className="sa-state" role="status">已取消加载，筛选条件不变。<Button type="button" size="sm" onClick={reloadFirstPage}>重试</Button></div>}
       {data && current && personnel && <>
-        {(queryState.view === "OVERVIEW" || queryState.view === "FINANCE") && <Fold title="经营概况" summary={overviewSummary ?? fundsSummary[fundsCoverage(data.funds)]} explain={queryState.view === "OVERVIEW" && queryState.basis === "PERIOD_EVENT" && perf.attribution ? "业绩按所选月份发生时的归属算。当时还没分组的客服的业绩算给客服本人、不进组，所以组卡和下面两类加起来比总额少；在业绩榜里能看到。" : caption}>
-          {queryState.view === "OVERVIEW" && queryState.basis !== "CURRENT_ASSET" && <ListBand className="m1-inset-band" label="经营概况" mode="summary" items={[
-            ...(queryState.basis === "PERIOD_EVENT" ? [
-              { key: "amount", label: "期间业绩额", dot: "all", value: perfText(perf.scope.period.amount), unit: perf.scope.period.amount.state === "complete" ? "USDT" : undefined, sub: perfNote(perf.scope.period.amount) } as ListBandItem,
-              { key: "inflow", label: "客户入金", dot: "neutral", value: perfText(perf.scope.period.inflow), unit: perf.scope.period.inflow.state === "complete" ? "USDT" : undefined } as ListBandItem,
-              { key: "withdrawal", label: "客户提现", dot: "neutral", value: perfText(perf.scope.period.withdrawal), unit: perf.scope.period.withdrawal.state === "complete" ? "USDT" : undefined } as ListBandItem,
-            ] : [
-              { key: "current", label: "当前客户累计业绩额", dot: "all", value: perfText(perf.scope.current), unit: perf.scope.current.state === "complete" ? "USDT" : undefined, sub: perfNote(perf.scope.current) } as ListBandItem,
-            ]),
-            // 当前客户只在统计条主显示一处，点开看客户表；下面一行不再重复「已绑定客户」（DP-61）。
-            { key: "bound", label: "当前客户", dot: "neutral", value: data.scopeSummary.bound ?? "—", unit: data.scopeSummary.bound == null ? undefined : "位", onSelect: () => change({ view: "CUSTOMERS", category: "BOUND", firstState: "ALL", filter: "ALL" }), openLabel: "查看当前客户" } as ListBandItem,
-          ]} />}
-          <div className={`sa-metrics ${queryState.view === "OVERVIEW" ? "sa-metrics-overview" : ""}`} aria-label="所选范围汇总">
-          {!isPersonal && <div><span>专属客服</span><CountValue count={personnel.serviceAccounts} label="专属客服" onClick={() => change({ view: "AGENTS" })} /></div>}
-          {mode === "ALL" && <><div><span>主管</span><CountValue count={personnel.supervisors} label="主管账号；客服列表保留兼任标识" onClick={() => change({ view: "AGENTS" })} /></div><div><span>负责组</span><CountValue count={personnel.groups} label="负责组" onClick={() => change({ view: "OVERVIEW" })} /></div></>}
-          {!isPersonal && !(queryState.view === "OVERVIEW" && queryState.basis !== "CURRENT_ASSET") && <div><span>已绑定客户</span><Numeric value={data.scopeSummary.bound === null ? null : String(data.scopeSummary.bound)} label="当前绑定客户" onClick={() => change({ view: "CUSTOMERS", category: "BOUND", firstState: "ALL", filter: "ALL" })} /></div>}
+        {queryState.view === "FINANCE" && <Fold title="经营概况" summary={fundsSummary[fundsCoverage(data.funds)]} explain={caption}>
+          <div className="sa-metrics" aria-label="所选范围汇总">
           <div><span>已首充客户 · 当前</span><CountValue count={current.firstConfirmed} label="当前客户已首充" onClick={() => change({ view: "CUSTOMERS", basis: "CURRENT_CUSTOMER_HISTORY", firstState: "CONFIRMED" })} /></div>
           <div><span>持有设备 · 当前</span><CountValue count={current.devices.held} label="当前持有设备" onClick={() => change({ view: "DEVICES", basis: "CURRENT_ASSET" })} /></div>
-          {!isPersonal && <div><span>当前统计期活跃 · 当前</span><CountValue count={current.activity.active} coverage={[current.activity.status, current.activity.window.status]} label="当前统计期活跃" onClick={() => change({ view: "ACTIVITY", filter: "WINDOW_ACTIVE" })} /></div>}
-          {/* 按当前设备不查历史资金（B80），旧口径格不出，免得看着像读取失败。 */}
-          {!legacyInFold && queryState.basis !== "CURRENT_ASSET" && legacyFunds}
+          {legacyFunds}
         </div>
-        {legacyInFold && <Fold inset title="按订单和付款记录统计" summary={queryState.basis === "PERIOD_EVENT" ? "口径和上面的客户入金不同" : "口径和上面的累计业绩额不同"}><div className="sa-metrics" aria-label="按订单和付款记录统计">{legacyFunds}</div></Fold>}
         {queryState.view === "FINANCE" && <section className="sa-current-funds" aria-label="当前客户资金观测"><p>当前客户资金<Explain label="当前客户资金的说明" content="当前筛选客户的余额和提现，不受月份筛选；系统没有记下提现当时客户归谁。" /></p><div className="sa-inline-metrics">{(["balance", "successPrincipal", "successNet", "processingPrincipal"] as const).map(metric => {
           const amount = fundAmount(data.funds, metric, currency);
           return <div key={metric}><span>{fundLabels[metric]} / {nexGridBrandText(currency)}</span><Numeric kind="amount" cat={metric === "balance" ? "hold" : "flow"} value={amount.confirmed} observed={amount.observed} label={fundLabels[metric] + " " + nexGridBrandText(currency)} onClick={() => setFundMetric(metric)} /></div>;
         })}</div></section>}
-        {queryState.view === "OVERVIEW" && <div className="sa-coverage"><div><span>待分配</span><Numeric value={data.scopeSummary.pending === null ? null : String(data.scopeSummary.pending)} label="待分配客户，打开待分配客户池" onClick={() => openTab("pool")} /></div><div><span>归属异常</span><Numeric value={data.scopeSummary.anomaly === null ? null : String(data.scopeSummary.anomaly)} label="归属异常" onClick={() => change({ view: "CUSTOMERS", category: "ANOMALY", firstState: "ALL", filter: "ALL" })} /></div></div>}</Fold>}
-        {queryState.view === "OVERVIEW" ? <>
-          {queryState.groupId === undefined && <section className="sa-group-comparison" aria-label="负责组概览">
-            <div className="sa-group-head"><h3>负责组</h3><Explain label="负责组的说明" content={queryState.basis === "PERIOD_EVENT" ? "期间业绩额按发生时所在的组算。当前客户累计业绩额按组里现在的客户算，自 2026-11-20 22:57 起。" : queryState.basis === "CURRENT_ASSET" ? "按组里现在的客户持有的设备算；点数字看设备列表。" : "按组里现在的客户算累计业绩额，自 2026-11-20 22:57 起；点数字看客户表。"} /><span className="rd-note">{data.scopeSummary.groups.length > 4 ? `展示 4 / ${data.scopeSummary.groups.length} 组` : `${data.scopeSummary.groups.length} 组`}{groupsGap ? ` · ${groupsGap}` : ""}</span></div>
-            <ul>{data.scopeSummary.groups.slice(0, 4).map(group => {
-              const gp = perf.groups[group.groupId], period = gp?.period ?? PERF_UNAVAILABLE_VALUE, cumulative = gp?.current ?? PERF_UNAVAILABLE_VALUE;
-              const keyValue = queryState.basis === "CURRENT_ASSET" ? null : queryState.basis === "PERIOD_EVENT" ? period : cumulative;
-              return <li key={group.groupId}>
-              <button type="button" className="sa-group-name" title={group.name ?? "组名未同步"} onClick={() => change({ groupId: group.groupId, view: "AGENTS" })}>{group.name || "组名未同步"}</button>
-              <div className="sa-group-key"><span>{queryState.basis === "PERIOD_EVENT" ? `期间业绩额 · ${queryState.month}` : queryState.basis === "CURRENT_ASSET" ? "持有设备 · 当前" : `当前客户累计业绩额 · ${PERF_SINCE}`}</span>
-                <strong>{keyValue ? <><button type="button" className={`rd-link sa-number sa-link${catClass("flow", perfText(keyValue))}`} title={perfNote(keyValue)} onClick={() => change({ groupId: group.groupId, view: queryState.basis === "PERIOD_EVENT" ? "OVERVIEW" : "CUSTOMERS" })}>{perfText(keyValue)}</button>{keyValue.state === "complete" && <small>USDT</small>}</>
-                  : <><CountValue count={group.current.devices.held} label="组持有设备" onClick={() => change({ groupId: group.groupId, view: "DEVICES", basis: "CURRENT_ASSET" })} />{countValue(group.current.devices.held) !== null && <small>台</small>}</>}</strong></div>
-              <dl className="rd-stat-rows">
-                {queryState.basis === "PERIOD_EVENT" && <div className="rd-stat-row"><dt>当前客户累计业绩额</dt><dd><button type="button" className={`rd-link sa-number sa-link${catClass("flow", perfText(cumulative))}`} title={perfNote(cumulative)} onClick={() => change({ groupId: group.groupId, view: "CUSTOMERS", basis: "CURRENT_CUSTOMER_HISTORY" })}>{perfText(cumulative)}</button>{cumulative.state === "complete" && " USDT"}</dd></div>}
-                <div className="rd-stat-row"><dt>当前客户</dt><dd><Numeric value={group.total === null ? null : String(group.total)} label="组当前客户" onClick={() => change({ groupId: group.groupId, view: "CUSTOMERS" })} />{group.total !== null && " 位"}</dd></div>
-                <div className="rd-stat-row"><dt>专属客服</dt><dd><CountValue count={group.personnel.serviceAccounts} label="组专属客服" onClick={() => change({ groupId: group.groupId, view: "AGENTS" })} />{countValue(group.personnel.serviceAccounts) !== null && " 位"}</dd></div>
-              </dl>
-            </li>; })}</ul>
-          </section>}
-          {perf.attribution && queryState.basis === "PERIOD_EVENT" && queryState.groupId === undefined && <section className="sa-group-comparison m1-attribution" aria-label="不在负责组里的业绩">
-            <div className="sa-group-head"><h3>不在负责组里的业绩</h3><Explain label="不在负责组里的业绩的说明" content="只有超级管理员看得到。这两类不算给任何客服，没有明细。" /><span className="rd-note">2 类 · {queryState.month}</span></div>
-            <ul>{([["未分配", perf.attribution.unassigned, "当时没有绑定客服的客户的业绩。"], ["归属未知", perf.attribution.unknown, "金额已核；查不清当时归哪位客服，不算给任何客服，不用处理。"]] as const).map(([label, value, explain]) => <li key={label}>
-              <span className="m1-bucket-name">{label}<Explain label={`${label}的说明`} content={explain} /></span>
-              <div className="sa-group-key"><span>业绩额 · {queryState.month}</span><strong><span className={catClass("flow", perfText(value))}>{perfText(value)}</span>{value.state === "complete" && <small>USDT</small>}</strong></div>
-            </li>)}</ul>
-          </section>}
-          {noManagedGroups && <BlockState state="empty" title="当前没有负责组。" />}
-        </> : <>
+        </Fold>}
+        <>
           {sessionError && <TodoHoldNotice name={customerName(sessionError)} onRead={() => { const row = sessionError; setSessionError(null); openSessions(row); }} onDismiss={() => setSessionError(null)} />}
-          <AnalyticsTable invitationProjection={invitationProjection} data={data} currency={currency} drill={change} openProfile={(id) => { setInviteesView(null); setProfileId(id); }} openInvitees={canOpenInvitees ? (target, trigger) => { inviteesTrigger.current = trigger ?? null; setProfileId(null); setInviteesView(target); } : undefined} selectedInviteesId={inviteesView?.subject.targetId} session={undefined} perf={perf} query={queryState} onSourceRefreshed={setData} onSourceDenied={invalidateAgentScope} onAgentMissing={reloadAfterMissingAgent} canClearFilters={canClearAnalyticsFilters} onClearFilters={clearAnalyticsFilters} /></>}
+          <PersonalAnalyticsTable invitationProjection={invitationProjection} data={data} currency={currency} openProfile={(id) => { setInviteesView(null); setProfileId(id); }} openInvitees={canOpenInvitees ? (target, trigger) => { inviteesTrigger.current = trigger ?? null; setProfileId(null); setInviteesView(target); } : undefined} selectedInviteesId={inviteesView?.subject.targetId} session={undefined} perf={perf} canClearFilters={canClearAnalyticsFilters} onClearFilters={clearAnalyticsFilters} /></>
       </>}
       </>}
-      {pager && <AnalyticsPagination data={pager} page={queryState.pageNum} pageSize={queryState.pageSize ?? ANALYTICS_SIZES[0]} sizes={ANALYTICS_SIZES} loading={statisticsReading || !!scopeBlock || !!error || !data} onPage={page} onPageSize={pageSize => change({ pageSize })} />}
+      {pager && <AnalyticsPagination data={pager} page={queryState.pageNum} pageSize={queryState.pageSize ?? ANALYTICS_SIZES[0]} sizes={ANALYTICS_SIZES} loading={listReading || !!scopeBlock || !!error || !data} onPage={page} onPageSize={pageSize => change({ pageSize })} />}
       {data && queryState.view !== "OVERVIEW" && data.versionState === "UNKNOWN" && <p className="sa-disclosure">这份数据还在变，暂时不能翻页；请刷新后重试。</p>}
     </Panel>}
-    {unavailableAgentDrawer}
     {(showStatistics || periodDetail) && fundSource && <M1StatisticDetails key={`${periodDetail ?? fundMetric}:${fundSource.kind === "fund" ? fundSource.origin.asOf : ""}`} source={fundSource} onClose={() => { setFundMetric(null); setPeriodDetail(null); }} onInvalid={invalidateFund} />}
     {commonDialogs}
   </section>;

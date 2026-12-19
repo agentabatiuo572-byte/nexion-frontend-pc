@@ -100,7 +100,13 @@ export function readBoardAddress(params: URLSearchParams) {
     groupId: !repeated && validScope && validGroup ? groupId ?? undefined : undefined,
     pageNum: !invalid && page ? Number(page) : 1,
     pageSize: !repeated && validSize && pageSize ? Number(pageSize) : DEFAULT_PAGE_SIZE };
-  return { query, range, month: !repeated && validMonth ? month ?? undefined : undefined, invalid };
+  const agents = params.getAll("agentId");
+  const agentId = agents.length === 1 && /^[1-9]\d*$/.test(agents[0]) && Number.isSafeInteger(Number(agents[0])) ? agents[0] : undefined;
+  // 不能把无效范围恢复成全员后继续定位。定位链接只沿用范围和每页条数。
+  if (agentId && validScope && validGroup && !repeated) {
+    return { query: { ...query, board: DEFAULT_BOARD, pageNum: 1 } satisfies LeaderboardQuery, range: DEFAULT_RANGE, agentId, invalid: false };
+  }
+  return { query, range, month: !repeated && validMonth ? month ?? undefined : undefined, invalid, invalidAgent: agents.length > 0 && !agentId };
 }
 
 export function writeBoardAddress(url: URL, query: LeaderboardQuery, range: BoardRange, month?: string) {

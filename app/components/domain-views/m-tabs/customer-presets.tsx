@@ -14,13 +14,14 @@ import { useMemo, useRef, type KeyboardEvent } from "react";
 import { SlidersHorizontal } from "lucide-react";
 import "./customer-presets.css";
 
-export type CustomerPresetKey = "service" | "funds" | "fission" | "devices" | (string & {});
+export type CustomerPresetKey = "service" | "funds" | "fission" | "devices" | "activity" | (string & {});
 
-export const CUSTOMER_PRESET_LABELS: Readonly<Record<"service" | "funds" | "fission" | "devices", string>> = {
+export const CUSTOMER_PRESET_LABELS: Readonly<Record<"service" | "funds" | "fission" | "devices" | "activity", string>> = {
   service: "服务",
   funds: "资金",
   fission: "裂变",
   devices: "设备",
+  activity: "活跃",
 };
 
 export interface CustomerPresetOption {
